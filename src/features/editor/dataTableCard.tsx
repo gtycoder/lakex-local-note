@@ -112,8 +112,10 @@ export const DATA_TABLE_SLASH_ITEMS = [
 export const DATA_TABLE_MAIN_SEARCH = "/table";
 export const DATA_TABLE_GALLERY_MAIN_SEARCH = "/gallery";
 export const DATA_TABLE_KANBAN_MAIN_SEARCH = "/kanban";
-/** 插入面板图标 symbol id（全限定；见 DataTableIconSymbol）。 */
+/** 插入面板图标 symbol id（全限定；见 DataTableIconSymbol）：表格 / 画册 / 看板三个入口各一个。 */
 export const DATA_TABLE_ICON_ID = "icon-lake-data-table";
+export const DATA_TABLE_GALLERY_ICON_ID = "icon-lake-data-table-gallery";
+export const DATA_TABLE_KANBAN_ICON_ID = "icon-lake-data-table-kanban";
 /** 卡值格式版本（后续做字段类型/视图配置时靠它迁移）。 */
 export const DATA_TABLE_VERSION = DATA_TABLE_CARD_VERSION;
 /** 单元格停顿多久后才落一次卡值（= 一次撤销事务）。 */
@@ -167,12 +169,30 @@ function assetCopyFailureMessage(failures: readonly DataTableAssetCopyFailure[])
 /** 插入面板图标：只渲染 `<symbol>`（内核 sprite 约定；颜色继承 currentColor，不锁主题）。 */
 export function DataTableIconSymbol() {
   return (
-    <symbol id={DATA_TABLE_ICON_ID} viewBox="0 0 72 72" fill="none">
-      <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
-      <path d="M9 28H63" stroke="currentColor" strokeWidth="3" />
-      <path d="M27 28V58M45 28V58" stroke="currentColor" strokeWidth="3" />
-      <path d="M9 28V18C9 15.8 10.8 14 13 14H59C61.2 14 63 15.8 63 18V28Z" fill="currentColor" fillOpacity="0.14" />
-    </symbol>
+    <>
+      <symbol id={DATA_TABLE_ICON_ID} viewBox="0 0 72 72" fill="none">
+        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
+        <path d="M9 28H63" stroke="currentColor" strokeWidth="3" />
+        <path d="M27 28V58M45 28V58" stroke="currentColor" strokeWidth="3" />
+        <path d="M9 28V18C9 15.8 10.8 14 13 14H59C61.2 14 63 15.8 63 18V28Z" fill="currentColor" fillOpacity="0.14" />
+      </symbol>
+      {/* 画册：封面墙（2×2 卡片，语雀 Add tab 同款语义）。 */}
+      <symbol id={DATA_TABLE_GALLERY_ICON_ID} viewBox="0 0 72 72" fill="none">
+        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
+        <rect x="15" y="21" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" fill="currentColor" fillOpacity="0.14" />
+        <rect x="39" y="21" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" />
+        <rect x="15" y="39" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" />
+        <rect x="39" y="39" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" fill="currentColor" fillOpacity="0.14" />
+      </symbol>
+      {/* 看板：三列 + 列内卡片（语雀 Add tab 同款语义）。 */}
+      <symbol id={DATA_TABLE_KANBAN_ICON_ID} viewBox="0 0 72 72" fill="none">
+        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
+        <path d="M27 14V58M45 14V58" stroke="currentColor" strokeWidth="3" />
+        <rect x="13" y="21" width="10" height="9" rx="2.5" fill="currentColor" fillOpacity="0.14" />
+        <rect x="31" y="21" width="10" height="14" rx="2.5" fill="currentColor" fillOpacity="0.14" />
+        <rect x="49" y="21" width="10" height="6" rx="2.5" fill="currentColor" fillOpacity="0.14" />
+      </symbol>
+    </>
   );
 }
 
@@ -1001,7 +1021,7 @@ export const DATA_TABLE_CARD_META = {
     icon: DATA_TABLE_ICON_ID,
     mainSearch: DATA_TABLE_MAIN_SEARCH,
     label: "数据表",
-    description: "卡内可编辑的数据表（表格 / 看板 / 画册）",
+    description: "在文档里直接编辑",
     keywords: ["table", "数据表", "表格", "多维表", "bitable", "grid"],
   },
   initValue: DATA_TABLE_INITIAL_VALUE,
@@ -1015,8 +1035,9 @@ export const DATA_TABLE_GALLERY_CARD_META = {
   slash: {
     ...DATA_TABLE_CARD_META.slash,
     mainSearch: DATA_TABLE_GALLERY_MAIN_SEARCH,
+    icon: DATA_TABLE_GALLERY_ICON_ID,
     label: "画册",
-    description: "卡内数据表的画册视图（封面墙）",
+    description: "封面墙展示记录",
     keywords: ["gallery", "画册", "图库", "封面", "table"],
   },
   initValue: DATA_TABLE_GALLERY_INITIAL_VALUE,
@@ -1028,8 +1049,9 @@ export const DATA_TABLE_KANBAN_CARD_META = {
   slash: {
     ...DATA_TABLE_CARD_META.slash,
     mainSearch: DATA_TABLE_KANBAN_MAIN_SEARCH,
+    icon: DATA_TABLE_KANBAN_ICON_ID,
     label: "看板",
-    description: "卡内数据表的看板视图（按单选分组）",
+    description: "按单选字段分组",
     keywords: ["kanban", "看板", "状态", "分组", "table"],
   },
   initValue: DATA_TABLE_KANBAN_INITIAL_VALUE,

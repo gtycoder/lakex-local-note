@@ -20,7 +20,9 @@ import {
   DATA_TABLE_GALLERY_INITIAL_VALUE,
   DATA_TABLE_GALLERY_MAIN_SEARCH,
   DATA_TABLE_GALLERY_SLASH_ITEM,
+  DATA_TABLE_GALLERY_ICON_ID,
   DATA_TABLE_ICON_ID,
+  DATA_TABLE_KANBAN_ICON_ID,
   DATA_TABLE_INITIAL_VALUE,
   DATA_TABLE_KANBAN_CARD_NAME,
   DATA_TABLE_KANBAN_INITIAL_VALUE,
@@ -182,12 +184,20 @@ describe("数据表卡：注册形状与接线", () => {
     expect(dataTableCardConfig.slash.label).toBe("数据表");
     expect(dataTableGalleryCardConfig.slash.label).toBe("画册");
     expect(dataTableKanbanCardConfig.slash.label).toBe("看板");
+    // 三个入口各有自己的图标 id + 一句话说明（面板里必须单行，不带括号补充）。
+    expect(new Set([dataTableCardConfig.slash.icon, dataTableGalleryCardConfig.slash.icon, dataTableKanbanCardConfig.slash.icon]).size).toBe(3);
+    for (const meta of [dataTableCardConfig.slash, dataTableGalleryCardConfig.slash, dataTableKanbanCardConfig.slash]) {
+      expect(meta.description).not.toContain("（");
+      expect(meta.description.length).toBeLessThanOrEqual(12);
+    }
     expect(dataTableCardConfig.cardType).toBe("block");
   });
 
   it("图标走 sprite 约定：只渲染 symbol、颜色 currentColor，不引第二套图标源", () => {
     const html = renderToStaticMarkup(DataTableIconSymbol());
     expect(html).toContain('<symbol id="' + DATA_TABLE_ICON_ID + '"');
+    expect(html).toContain('<symbol id="' + DATA_TABLE_GALLERY_ICON_ID + '"');
+    expect(html).toContain('<symbol id="' + DATA_TABLE_KANBAN_ICON_ID + '"');
     expect(html).toContain("currentColor");
     expect(html).not.toContain("<svg");
   });
