@@ -220,6 +220,30 @@
   font-weight: var(--lake-font-weight-regular);
 }
 
+/* 表头类型胶囊 = 字段菜单触发器（改类型 / 选项…）；只加按钮复位，类型文字仍由 .headtype 排版。 */
+.lake-data-table__headtype-trigger {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-text-4);
+  cursor: pointer;
+}
+
+.lake-data-table__headtype-trigger:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-2);
+}
+
+.lake-data-table__headtype-trigger:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
 .lake-data-table__head-del {
   flex: 0 0 auto;
   display: inline-flex;
@@ -671,6 +695,82 @@
   font-size: var(--lake-font-size-small);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- 字段菜单 / 选项管理浮层 ---------- */
+
+.lake-data-table__fieldmenu-title {
+  margin: 2px 0 4px;
+  padding: 0 8px;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-micro);
+  font-weight: var(--lake-font-weight-regular);
+}
+
+.lake-data-table__options-dialog,
+.lake-data-table__typeconfirm {
+  width: min(420px, calc(100vw - var(--lake-space-xxl) - var(--lake-space-xxl)));
+}
+
+.lake-data-table__options-dialog {
+  max-height: min(80vh, 620px);
+}
+
+.lake-data-table__dialog-note {
+  margin: 0 0 var(--lake-space-sm);
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  line-height: var(--lake-line-height-normal);
+}
+
+.lake-data-table__dialog-error {
+  margin: var(--lake-space-xs) 0 0;
+  color: var(--lake-status-error);
+  font-size: var(--lake-font-size-small);
+}
+
+.lake-data-table__option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 1px;
+}
+
+.lake-data-table__option-row {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-xs);
+}
+
+.lake-data-table__option-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lake-data-table__option-del {
+  flex: 0 0 auto;
+}
+
+.lake-data-table__option-addrow {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  margin-top: var(--lake-space-sm);
+}
+
+.lake-data-table__option-hint {
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-micro);
+}
+
+.lake-data-table__option-empty {
+  margin: 0;
+  padding: var(--lake-space-md) 0;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-small);
+  text-align: center;
 }
 
 /* ---------- 卡内提示 ---------- */

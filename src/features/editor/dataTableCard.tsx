@@ -21,7 +21,7 @@
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { BitableFieldType, BitableView, BitableViewType } from "../../core/bitable/types.js";
-import { addAttachment, addRecord, addView, deleteField as deleteFieldOp, deleteRecord, removeAttachment, renameField as renameFieldOp, setActiveView, updateCell } from "../../core/dataTableCard/ops.js";
+import { addAttachment, addRecord, addView, changeFieldType as changeFieldTypeOp, deleteField as deleteFieldOp, deleteRecord, removeAttachment, renameField as renameFieldOp, setActiveView, updateCell } from "../../core/dataTableCard/ops.js";
 import {
   DATA_TABLE_CARD_VERSION,
   DATA_TABLE_MAX_BYTES,
@@ -49,6 +49,7 @@ import {
   DATA_TABLE_KANBAN_INITIAL_VALUE,
   DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD,
   addFieldOfType,
+  applySelectOptionDrafts,
   attachmentCountOfRecord,
   createDataTableValue,
   dataTableCardJsonBytes,
@@ -58,6 +59,7 @@ import {
   isTemplateValueOf,
   patchView,
   renderKindOf,
+  type DataTableSelectOptionDraft,
   type DataTableTemplate,
 } from "./dataTableCard/model.js";
 import { uploadDataTableFiles, pickDataTableFiles } from "./dataTableAssets";
@@ -215,6 +217,8 @@ interface ViewCallbacks {
   onAddField?: (type: BitableFieldType) => void;
   onDeleteField?: (fieldId: string) => void;
   onRenameField?: (fieldId: string, name: string) => void;
+  onChangeFieldType?: (fieldId: string, type: BitableFieldType) => boolean;
+  onSaveFieldOptions?: (fieldId: string, options: DataTableSelectOptionDraft[]) => boolean;
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
@@ -268,6 +272,8 @@ function ViewBody({
       onAddField={callbacks?.onAddField}
       onDeleteField={callbacks?.onDeleteField}
       onRenameField={callbacks?.onRenameField}
+      onChangeFieldType={callbacks?.onChangeFieldType}
+      onSaveFieldOptions={callbacks?.onSaveFieldOptions}
       onAddFiles={callbacks?.onAddFiles}
       onPickFiles={callbacks?.onPickFiles}
       onRemoveAttachment={callbacks?.onRemoveAttachment}
@@ -632,6 +638,19 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     applyDraft(renameFieldOp(draftRef.current, fieldId, name), true);
   }, [applyDraft]);
 
+  /** 改字段类型：ops 已拦 caps / 主字段 / 同类型；这里只负责一次落盘并回报是否成功。 */
+  const changeFieldType = useCallback((fieldId: string, type: BitableFieldType): boolean => {
+    return applyDraft(changeFieldTypeOp(draftRef.current, fieldId, type), true);
+  }, [applyDraft]);
+
+  /** 选项管理保存：删除 → 改名（含环）→ 新增都由 core ops 组合，一次落一份卡值。 */
+  const saveFieldOptions = useCallback((fieldId: string, options: DataTableSelectOptionDraft[]): boolean => {
+    const current = draftRef.current;
+    const next = applySelectOptionDrafts(current, fieldId, options);
+    if (next === current) return true;
+    return applyDraft(next, true);
+  }, [applyDraft]);
+
   const switchViewType = useCallback((type: BitableViewType) => {
     const current = draftRef.current;
     const existing = current.views.find((view) => view.type === type);
@@ -723,11 +742,13 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     onAddField: addField,
     onDeleteField: removeField,
     onRenameField: renameField,
+    onChangeFieldType: changeFieldType,
+    onSaveFieldOptions: saveFieldOptions,
     onAddFiles: addFiles,
     onPickFiles: pickFiles,
     onRemoveAttachment: removeAttachmentRef,
     onPatchView: patchActiveView,
-  }), [addField, addFiles, addRow, changeCell, flush, onCompositionEnd, onCompositionStart, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField]);
+  }), [addField, addFiles, addRow, changeFieldType, changeCell, flush, onCompositionEnd, onCompositionStart, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
 
   return (
     <div ref={rootRef} className="lake-data-table" data-mode="edit" data-event-boundary="card">

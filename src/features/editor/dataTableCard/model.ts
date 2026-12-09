@@ -37,7 +37,13 @@ import {
 } from "../../../core/dataTableCard/value.js";
 
 export type { DataTableAttachmentRef };
-import { galleryCoverOf, kanbanGroupFieldOf } from "../../../core/dataTableCard/ops.js";
+import {
+  addSelectOption,
+  deleteSelectOption,
+  galleryCoverOf,
+  kanbanGroupFieldOf,
+  renameSelectOption,
+} from "../../../core/dataTableCard/ops.js";
 import { isDataTableImageRef } from "../dataTableAssets.js";
 
 /** 卡片注册名（写进卡值 `$name`；改它旧正文会渲染成 fallback）。 */
@@ -185,6 +191,95 @@ export function optionValueOf(field: BitableField, raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "";
   const options = optionsOf(field);
   return (options.find((option) => option.id === raw) ?? options.find((option) => option.name === raw))?.id ?? raw;
+}
+
+/**
+ * 选项管理浮层的**保存草稿**：id = 已有选项（null = 本次新增），name 已由浮层校验去重/非空。
+ * 保存由 applySelectOptionDrafts 组合 core 的三个不可变 op，一次落一份卡值（一次撤销事务）。
+ */
+export interface DataTableSelectOptionDraft {
+  id: string | null;
+  name: string;
+}
+
+/**
+ * 把浮层草稿落成卡值（删除 → 改名 → 新增，全部走 core ops）：
+ * - 先删草稿里已移除的选项（op 会清掉等于 option id / 旧选项名的单元格）；
+ * - 改名按「目标名没被占用」的顺序应用；互相占名的环（A↔B）先改临时唯一名再改终名，
+ *   避免逐条 rename 因中间态重名被拒而留下错误结果；
+ * - 任一步触顶 / 失败 → 返回原引用（整批不保存，绝不落半份）。
+ */
+export function applySelectOptionDrafts(
+  value: DataTableCardValue,
+  fieldId: string,
+  drafts: readonly DataTableSelectOptionDraft[],
+): DataTableCardValue {
+  const field = value.fields.find((item) => item.id === fieldId);
+  if (!field || field.type !== "select") return value;
+  // 空名 / 重名整批拒绝（浮层也会禁用保存；这里兜住直接调用，绝不落半份）。
+  const trimmedDrafts = drafts.map((draft) => ({ id: draft.id, name: draft.name.trim() }));
+  if (trimmedDrafts.some((draft) => !draft.name)) return value;
+  if (new Set(trimmedDrafts.map((draft) => draft.name)).size !== trimmedDrafts.length) return value;
+  const options = field.options ?? [];
+  const keptIds = new Set(
+    trimmedDrafts
+      .map((draft) => draft.id)
+      .filter((id): id is string => typeof id === "string" && id !== ""),
+  );
+
+  let next = value;
+  for (const option of options) {
+    if (keptIds.has(option.id)) continue;
+    next = deleteSelectOption(next, fieldId, option.id);
+  }
+
+  const currentNameOf = new Map<string, string>();
+  for (const option of options) {
+    if (keptIds.has(option.id)) currentNameOf.set(option.id, option.name);
+  }
+  const usedNames = new Set(currentNameOf.values());
+  const pending = trimmedDrafts
+    .filter((draft): draft is { id: string; name: string } => typeof draft.id === "string" && draft.id !== "")
+    .filter((draft) => currentNameOf.get(draft.id) !== draft.name);
+
+  let tempSeq = 0;
+  while (pending.length > 0) {
+    const index = pending.findIndex((draft) => !usedNames.has(draft.name));
+    if (index >= 0) {
+      const [draft] = pending.splice(index, 1);
+      const previousName = currentNameOf.get(draft.id) ?? "";
+      const renamed = renameSelectOption(next, fieldId, draft.id, draft.name);
+      if (renamed === next) return value;
+      next = renamed;
+      if (previousName) usedNames.delete(previousName);
+      usedNames.add(draft.name);
+      currentNameOf.set(draft.id, draft.name);
+      continue;
+    }
+    // 环：先给第一项一个临时唯一名，让循环继续。
+    const draft = pending[0];
+    const previousName = currentNameOf.get(draft.id) ?? "";
+    let temp = "__option_" + tempSeq;
+    tempSeq += 1;
+    while (usedNames.has(temp)) {
+      temp = "__option_" + tempSeq;
+      tempSeq += 1;
+    }
+    const renamed = renameSelectOption(next, fieldId, draft.id, temp);
+    if (renamed === next) return value;
+    next = renamed;
+    if (previousName) usedNames.delete(previousName);
+    usedNames.add(temp);
+    currentNameOf.set(draft.id, temp);
+  }
+
+  for (const draft of trimmedDrafts) {
+    if (draft.id) continue;
+    const added = addSelectOption(next, fieldId, draft.name);
+    if (added === next) return value;
+    next = added;
+  }
+  return next;
 }
 
 /** 单元格展示文本（复制 / 导出 / 画册标题用；附件只列展示名）。 */

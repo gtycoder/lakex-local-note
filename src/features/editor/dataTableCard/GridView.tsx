@@ -8,7 +8,8 @@ import { Plus, Trash2 } from "lucide-react";
 import type { BitableField, BitableFieldType, BitableRecord } from "../../../core/bitable/types.js";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
 import { EditableCell, ReadOnlyCell, type CellHandlers } from "./cells.js";
-import { DATA_TABLE_FIELD_TYPES, DATA_TABLE_FIELD_TYPE_LABEL } from "./model.js";
+import { FieldMenu } from "./FieldMenu.js";
+import { DATA_TABLE_FIELD_TYPES, DATA_TABLE_FIELD_TYPE_LABEL, type DataTableSelectOptionDraft } from "./model.js";
 
 export interface GridViewProps {
   value: DataTableCardValue;
@@ -25,6 +26,8 @@ export interface GridViewProps {
   onAddField?: (type: BitableFieldType) => void;
   onDeleteField?: (fieldId: string) => void;
   onRenameField?: (fieldId: string, name: string) => void;
+  onChangeFieldType?: (fieldId: string, type: BitableFieldType) => boolean;
+  onSaveFieldOptions?: (fieldId: string, options: DataTableSelectOptionDraft[]) => boolean;
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
@@ -77,9 +80,21 @@ export function GridView(props: GridViewProps) {
                           onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
                         />
                       )}
-                    <span className="lake-data-table__headtype" title="字段类型">
-                      {DATA_TABLE_FIELD_TYPE_LABEL[field.type as BitableFieldType] ?? field.type}
-                    </span>
+                    {readOnly || !props.onChangeFieldType
+                      ? (
+                        <span className="lake-data-table__headtype" title="字段类型">
+                          {DATA_TABLE_FIELD_TYPE_LABEL[field.type as BitableFieldType] ?? field.type}
+                        </span>
+                      )
+                      : (
+                        <FieldMenu
+                          value={value}
+                          field={field}
+                          isPrimary={field.id === primaryId}
+                          onChangeType={(type) => props.onChangeFieldType?.(field.id, type) ?? false}
+                          onSaveOptions={(options) => props.onSaveFieldOptions?.(field.id, options) ?? false}
+                        />
+                      )}
                     {!readOnly && field.id !== primaryId && props.onDeleteField && (
                       <button
                         type="button"
