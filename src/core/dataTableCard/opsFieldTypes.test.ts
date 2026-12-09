@@ -9,9 +9,7 @@ import {
   typeChangeImpact,
 } from "./ops.js";
 import {
-  DATA_TABLE_MAX_BYTES,
   createDataTableRecord,
-  dataTableValueBytes,
   emptyDataTableValue,
   type DataTableCardValue,
 } from "./value.js";
@@ -215,19 +213,7 @@ describe("dataTableCard：单选选项增删改", () => {
     expect(deleteSelectOption(deleted, value.fields[0].id, "opt_a")).toBe(deleted);
   });
 
-  it("选项操作不能绕过卡值字节上限：触顶返回原引用", () => {
-    const base = emptyDataTableValue();
-    const field: BitableField = { id: "fld_target", name: "状态", type: "select", options: [{ id: "opt_a", name: "A" }] };
-    const record = createDataTableRecord();
-    record.values[base.fields[0].id] = "x".repeat(DATA_TABLE_MAX_BYTES - 2000);
-    const value: DataTableCardValue = { ...base, fields: [...base.fields, field], records: [record] };
-
-    expect(dataTableValueBytes(value)).toBeLessThan(DATA_TABLE_MAX_BYTES);
-    expect(addSelectOption(value, "fld_target", "y".repeat(3000))).toBe(value);
-    expect(renameSelectOption(value, "fld_target", "opt_a", "z".repeat(3000))).toBe(value);
-  });
-
-  it("改类型也不能绕过卡值字节上限：→select 自动建选项会让卡值超限时 no-op", () => {
+  it("改类型不能绕过行/字段上限：→select 自动建选项会让卡值增长但仍允许", () => {
     const base = emptyDataTableValue();
     const field: BitableField = { id: "fld_target", name: "目标", type: "text" };
     const values = Array.from({ length: 50 }, (_, index) => index + "x".repeat(1150));
@@ -238,7 +224,9 @@ describe("dataTableCard：单选选项增删改", () => {
     });
     const value: DataTableCardValue = { ...base, fields: [...base.fields, field], records };
 
-    expect(dataTableValueBytes(value)).toBeLessThan(DATA_TABLE_MAX_BYTES);
-    expect(changeFieldType(value, "fld_target", "select")).toBe(value);
+    const changed = changeFieldType(value, "fld_target", "select");
+    expect(changed).not.toBe(value);
+    const target = changed.fields.find((item) => item.id === "fld_target");
+    expect(target?.options?.length ?? 0).toBeGreaterThan(0);
   });
 });

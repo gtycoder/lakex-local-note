@@ -121,15 +121,14 @@ describe("ConvertToBitableDialog", () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("卡值触顶时强调「转换后不再受卡值上限约束」", () => {
-    // 200 行 × 400 字 ≈ 80KB，超过 64KiB 硬限（decode 不会截断字节，caps 能命中 bytes）。
-    const records = Array.from({ length: 200 }, (_, index) => ({
-      id: "r" + index,
-      values: { "f-name": "x".repeat(400) },
-      createdAt: "2026-12-09T00:00:00.000Z",
-      updatedAt: "2026-12-09T00:00:00.000Z",
-    }));
-    renderDialog({ value: fixture({ records }) });
+  it("字段触顶时强调「转换后不再受卡值上限约束」", () => {
+    // 261209 只限行/字段：用 21 个字段触发 caps（字节不再触发）。
+    const value = fixture();
+    value.fields = [
+      ...value.fields,
+      ...Array.from({ length: 21 - value.fields.length }, (_, index) => ({ id: "f-extra-" + index, name: "额外" + index, type: "text" })),
+    ];
+    renderDialog({ value });
     expect(document.body.textContent).toContain("转换后不再受卡值上限约束");
   });
 

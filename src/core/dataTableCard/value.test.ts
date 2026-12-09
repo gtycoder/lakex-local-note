@@ -5,12 +5,9 @@ import {
   DATA_TABLE_CARD_VERSION,
   DATA_TABLE_DEFAULT_NAME,
   DATA_TABLE_DEFAULT_VIEW_NAME,
-  DATA_TABLE_MAX_BYTES,
-  DATA_TABLE_MAX_CELLS,
   DATA_TABLE_MAX_FIELDS,
   DATA_TABLE_MAX_RECORDS,
   DATA_TABLE_PRIMARY_FIELD_NAME,
-  DATA_TABLE_SOFT_BYTES,
   checkDataTableCaps,
   countDataTableNonEmptyCells,
   createDataTableRecord,
@@ -43,12 +40,10 @@ function expectEmptyTable(value: DataTableCardValue): void {
 describe("dataTableCard value", () => {
   it("starts as a valid one-column empty table", () => {
     expectEmptyTable(emptyDataTableValue());
-    expect(DATA_TABLE_CAPS).toEqual({ fields: 20, records: 200, cells: 2000, softBytes: 49152, bytes: 65536 });
-    expect(DATA_TABLE_MAX_BYTES).toBe(64 * 1024);
-    expect(DATA_TABLE_SOFT_BYTES).toBe(48 * 1024);
+    // 261209 用户裁决：卡值字节 / 非空单元格上限放宽，只限行数与字段数。
+    expect(DATA_TABLE_CAPS).toEqual({ fields: 20, records: 200 });
     expect(DATA_TABLE_MAX_FIELDS).toBe(20);
     expect(DATA_TABLE_MAX_RECORDS).toBe(200);
-    expect(DATA_TABLE_MAX_CELLS).toBe(2000);
   });
 
   it("roundtrips through encode/decode and ignores unknown top-level keys", () => {
@@ -152,7 +147,7 @@ describe("dataTableCard value", () => {
     expect(value.records).toHaveLength(DATA_TABLE_MAX_RECORDS);
   });
 
-  it("reports field / record / cell / byte caps at the exact boundaries", () => {
+  it("只报字段 / 行数上限；字节与非空单元格不再拦", () => {
     let atFields = emptyDataTableValue();
     for (let index = 1; index < DATA_TABLE_MAX_FIELDS; index += 1) atFields = addTextField(atFields);
     expect(atFields.fields).toHaveLength(DATA_TABLE_MAX_FIELDS);
@@ -177,7 +172,7 @@ describe("dataTableCard value", () => {
       actual: DATA_TABLE_MAX_RECORDS + 1,
     });
 
-    // 非空单元格：20 字段 × 100 行 = 2000 格。字段 id 用短串，保证字节仍在 64 KiB 内。
+    // 非空单元格 / 卡值字节都不再拦：2000+ 格、远超 64 KiB 仍 ok。
     const shortFields = Array.from({ length: DATA_TABLE_MAX_FIELDS }, (_, index) => ({
       id: "f" + index,
       name: "F" + index,
@@ -189,53 +184,21 @@ describe("dataTableCard value", () => {
     }));
     const cellBase = emptyDataTableValue();
     const atCells: DataTableCardValue = { ...cellBase, fields: shortFields, records: cellRecords };
-    expect(countDataTableNonEmptyCells(atCells)).toBe(DATA_TABLE_MAX_CELLS);
+    expect(countDataTableNonEmptyCells(atCells)).toBe(2000);
     expect(checkDataTableCaps(atCells)).toEqual({ ok: true });
     const overCells: DataTableCardValue = {
       ...atCells,
       records: [...atCells.records, { ...createDataTableRecord(), values: { [shortFields[0].id]: 2 } }],
     };
-    expect(checkDataTableCaps(overCells)).toEqual({
-      ok: false,
-      reason: "cells",
-      limit: DATA_TABLE_MAX_CELLS,
-      actual: DATA_TABLE_MAX_CELLS + 1,
-    });
+    expect(checkDataTableCaps(overCells)).toEqual({ ok: true });
 
     const base = addRecord(emptyDataTableValue());
     const recordId = base.records[0].id;
     const fieldId = base.fields[0].id;
     const emptyCell = updateCell(base, recordId, fieldId, "");
-    // 软限：48 KiB 以内可写；跨过软限只提示，不拦。
-    const softFill = "a".repeat(DATA_TABLE_SOFT_BYTES - dataTableValueBytes(emptyCell) + 1);
-    const overSoft = updateCell(emptyCell, recordId, fieldId, softFill);
-    expect(dataTableValueBytes(overSoft)).toBe(DATA_TABLE_SOFT_BYTES + 1);
-    expect(checkDataTableCaps(overSoft)).toEqual({
-      ok: true,
-      soft: true,
-      reason: "bytes",
-      limit: DATA_TABLE_SOFT_BYTES,
-      actual: DATA_TABLE_SOFT_BYTES + 1,
-    });
-
-    const fill = "a".repeat(DATA_TABLE_MAX_BYTES - dataTableValueBytes(emptyCell));
-    const atBytes = updateCell(emptyCell, recordId, fieldId, fill);
-    expect(dataTableValueBytes(atBytes)).toBe(DATA_TABLE_MAX_BYTES);
-    expect(checkDataTableCaps(atBytes)).toEqual({
-      ok: true,
-      soft: true,
-      reason: "bytes",
-      limit: DATA_TABLE_SOFT_BYTES,
-      actual: DATA_TABLE_MAX_BYTES,
-    });
-    const overBytes = updateCell(atBytes, recordId, fieldId, fill + "a");
-    expect(dataTableValueBytes(overBytes)).toBe(DATA_TABLE_MAX_BYTES + 1);
-    expect(checkDataTableCaps(overBytes)).toEqual({
-      ok: false,
-      reason: "bytes",
-      limit: DATA_TABLE_MAX_BYTES,
-      actual: DATA_TABLE_MAX_BYTES + 1,
-    });
+    const huge = updateCell(emptyCell, recordId, fieldId, "a".repeat(200 * 1024));
+    expect(dataTableValueBytes(huge)).toBeGreaterThan(64 * 1024);
+    expect(checkDataTableCaps(huge)).toEqual({ ok: true });
   });
 
   it("counts non-empty cells only (empty string / whitespace / empty attachment array are empty)", () => {

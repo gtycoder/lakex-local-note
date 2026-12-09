@@ -31,6 +31,8 @@ export interface GalleryViewProps {
   previewEnabled?: boolean;
   /** 筛选把记录全过滤掉时的空态文案（缺省 = 「还没有记录…」）。 */
   emptyNote?: string;
+  /** 编辑态：点卡片主体（非封面）打开该记录面板；阅读态不传 = 保持原预览行为。 */
+  onOpenRecord?: (recordId: string) => void;
 }
 
 function urlOf(ref: DataTableAttachmentRef): string {
@@ -64,9 +66,12 @@ function openCover(ref: DataTableAttachmentRef, record: BitableRecord, value: Da
   openAssetEntry(resolvePreviewAssetUrl(previewRefOf(src, ref), "original"), ref.name, ref.size, { kindFrom: ref.filename });
 }
 
-export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = true, emptyNote }: GalleryViewProps) {
+export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = true, emptyNote, onOpenRecord }: GalleryViewProps) {
   const view = activeViewOf(value);
   const coverInteractive = mode !== "view" || previewEnabled;
+  /** 编辑态 + 有回调才把卡片主体变成面板入口；只读态保持零入口。 */
+  const openable = mode === "edit" && typeof onOpenRecord === "function";
+  const openRecord = (record: BitableRecord) => onOpenRecord?.(record.id);
   if (value.records.length === 0) {
     return <p className="lake-data-table__empty-note">{emptyNote ?? "还没有记录；先在表格视图添加内容，画册会自动生成卡片。"}</p>;
   }
@@ -76,7 +81,22 @@ export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = tru
         const cover = galleryCoverRefOf(view, record, value.fields);
         const title = recordTitleOf(value, record);
         return (
-          <article key={record.id} className="lake-data-table__gallery-card" data-record-id={record.id}>
+          <article
+            key={record.id}
+            className={"lake-data-table__gallery-card" + (openable ? " is-openable" : "")}
+            data-record-id={record.id}
+            role={openable ? "button" : undefined}
+            tabIndex={openable ? 0 : undefined}
+            aria-label={openable ? "打开记录：" + (title || "未命名记录") : undefined}
+            onClick={openable ? () => openRecord(record) : undefined}
+            onKeyDown={openable
+              ? (event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                openRecord(record);
+              }
+              : undefined}
+          >
             {cover && isImageRef(cover)
               ? (
                 <img
@@ -87,8 +107,17 @@ export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = tru
                   loading="lazy"
                   decoding="async"
                   tabIndex={coverInteractive ? 0 : undefined}
-                  onClick={coverInteractive ? () => openCover(cover, record, value) : undefined}
-                  onKeyDown={coverInteractive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCover(cover, record, value); } } : undefined}
+                  onClick={coverInteractive
+                    ? (event) => { event.stopPropagation(); openCover(cover, record, value); }
+                    : undefined}
+                  onKeyDown={coverInteractive
+                    ? (event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      openCover(cover, record, value);
+                    }
+                    : undefined}
                 />
               )
               : (
@@ -98,8 +127,17 @@ export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = tru
                   tabIndex={cover && coverInteractive ? 0 : undefined}
                   aria-label={cover ? cover.name : "无封面"}
                   title={cover ? cover.name : undefined}
-                  onClick={cover && coverInteractive ? () => openCover(cover, record, value) : undefined}
-                  onKeyDown={cover && coverInteractive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCover(cover, record, value); } } : undefined}
+                  onClick={cover && coverInteractive
+                    ? (event) => { event.stopPropagation(); openCover(cover, record, value); }
+                    : undefined}
+                  onKeyDown={cover && coverInteractive
+                    ? (event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      openCover(cover, record, value);
+                    }
+                    : undefined}
                 >
                   {cover
                     ? <FileKindIcon name={cover.filename || cover.name} size={24} />

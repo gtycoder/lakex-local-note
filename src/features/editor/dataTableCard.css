@@ -769,6 +769,180 @@
   white-space: nowrap;
 }
 
+/* ---------- 记录面板（画册 / 看板；编辑态点卡片打开） ---------- */
+
+/* 桌面 = 右侧浮层：固定宽 360、上下留边，不遮整页（无遮罩）；字段编辑复用 cells 的控件。 */
+.lake-data-table__record-panel {
+  position: fixed;
+  top: calc(var(--topbar-height, 0px) + var(--lake-space-lg));
+  right: var(--lake-space-xxxl);
+  bottom: var(--lake-space-xxxl);
+  z-index: var(--lake-z-overlay-menu);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - var(--lake-space-xxxl) * 2));
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-card);
+  background: var(--lake-bg-raised);
+  box-shadow: var(--lake-shadow-popover);
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  outline: none;
+}
+
+.lake-data-table__record-panel:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
+.lake-data-table__record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-sm) var(--lake-space-lg);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+
+.lake-data-table__record-kicker {
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+}
+
+.lake-data-table__record-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-text-3);
+  cursor: pointer;
+}
+
+.lake-data-table__record-close:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-1);
+}
+
+.lake-data-table__record-close:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
+.lake-data-table__record-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-sm);
+  min-height: 0;
+  padding: var(--lake-space-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 记录标题 = 主字段：标题档字号，替换表格里 40 高的单元格输入视觉。 */
+.lake-data-table__record-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-xxs);
+  padding-bottom: var(--lake-space-sm);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+
+.lake-data-table__record-title .lake-data-table__input {
+  font-size: var(--lake-font-size-title);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+.lake-data-table__record-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 88px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--lake-space-sm);
+  min-height: var(--lake-data-table-row-h);
+}
+
+.lake-data-table__record-label {
+  overflow: hidden;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lake-data-table__record-control {
+  min-width: 0;
+}
+
+.lake-data-table__record-addfield {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lake-space-xs);
+  padding-top: var(--lake-space-xs);
+}
+
+.lake-data-table__record-addbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 var(--lake-space-sm);
+  border: 0.5px dashed var(--lake-border-2);
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  cursor: pointer;
+}
+
+.lake-data-table__record-addbtn:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-1);
+}
+
+.lake-data-table__record-addmenu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lake-space-xs);
+}
+
+.lake-data-table__record-addtype {
+  min-height: 28px;
+  padding: 0 var(--lake-space-sm);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-xs);
+  background: var(--lake-bg-raised);
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-small);
+  cursor: pointer;
+}
+
+.lake-data-table__record-addtype:hover {
+  background: var(--lake-bg-hover);
+}
+
+/* 画册 / 看板卡片主体在编辑态可点（封面是独立预览入口：stopPropagation，不打开面板）。 */
+.lake-data-table__gallery-card.is-openable,
+.lake-data-table__kanban-card.is-openable {
+  cursor: pointer;
+}
+
+.lake-data-table__gallery-card.is-openable:hover,
+.lake-data-table__kanban-card.is-openable:hover {
+  border-color: var(--lake-border-2);
+}
+
+.lake-data-table__gallery-card.is-openable:focus-visible,
+.lake-data-table__kanban-card.is-openable:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
 /* ---------- 字段菜单 / 选项管理浮层 ---------- */
 
 .lake-data-table__fieldmenu-title {
@@ -1298,6 +1472,88 @@ body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__gallery-co
 body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__gallery-placeholder.is-file,
 body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__kanban-cover {
   cursor: pointer;
+}
+
+/* ---------- 记录面板：移动端 = 底部 Sheet（字段编辑 + 44 触控；键盘跟随 = installMobileInputReveal） ---------- */
+
+body.lake-mobile .lake-data-table__record-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--mobile-z-sheet-mask);
+  background: var(--mobile-mask);
+}
+
+/* 面板是 portal 到 body 的，不在 .lake-data-table[data-mode="edit"] 子树里 ⇒ 这条规则独立于卡片。
+   Sheet 高度对齐移动端原语 .mb-sheet--tall（72dvh）；底部安全区由面板自己消费一次。 */
+body.lake-mobile .lake-data-table__record-panel {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--mobile-z-sheet);
+  width: 100%;
+  max-height: 72dvh;
+  padding-bottom: var(--mobile-bottom-safe-area);
+  border-width: 0.5px 0 0;
+  border-radius: var(--mb-radius-card) var(--mb-radius-card) 0 0;
+}
+
+body.lake-mobile .lake-data-table__record-head {
+  padding: var(--lake-space-sm) var(--mb-page-pad);
+}
+
+body.lake-mobile .lake-data-table__record-close {
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  border-radius: var(--mb-radius-sm);
+}
+
+body.lake-mobile .lake-data-table__record-body {
+  padding: var(--lake-space-md) var(--mb-page-pad) var(--lake-space-lg);
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__input,
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__select {
+  height: var(--mb-ctl-h);
+  min-height: var(--mb-ctl-h);
+  padding-inline: var(--lake-space-sm);
+  font-size: var(--lake-font-size-small);
+}
+
+/* 附件：缩略图 / 移除钮 / 添加钮都按 44 命中，和卡内表格编辑态同口径（面板不在表格子树里，需单列）。 */
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__attachments {
+  height: var(--mb-ctl-h);
+  gap: var(--lake-space-xs);
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__attachment {
+  gap: 4px;
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__thumb {
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__attach-remove {
+  position: static;
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  border-radius: var(--mb-radius-sm);
+  opacity: 1;
+  font-size: var(--lake-font-size-body);
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__attach-add {
+  min-height: var(--mb-ctl-h);
+  padding-inline: var(--lake-space-sm);
+  border-radius: var(--mb-radius);
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-addbtn,
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-addtype {
+  min-height: var(--mb-ctl-h);
 }
 
 /* ---------- 本卡浮层（字段菜单 / 改类型确认 / 选项管理）----------

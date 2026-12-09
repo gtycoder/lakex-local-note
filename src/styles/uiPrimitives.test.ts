@@ -36,6 +36,9 @@ const PORTAL_ALLOWLIST = [
   // 祖先（fixed 会以祖先为包含块）。移动端浮层原语是 MobileSheet（自带几何/手势/返回栈），不经 Overlay 转发；
   // portal 收成**单一原语**，业务代码不各写 createPortal。
   "mobile/ui/MobilePortal.tsx",
+  // 261209：数据表卡内的记录面板（画册/看板点卡片）——桌面贴右、移动底部 Sheet，两套几何 +
+  // 自带遮罩/焦点/输入跟随，且必须保留卡内 data-event-boundary；不是通用浮层，故单独收口在此文件。
+  "features/editor/dataTableCard/RecordPanel.tsx",
 ];
 
 describe("UI 原语门禁", () => {

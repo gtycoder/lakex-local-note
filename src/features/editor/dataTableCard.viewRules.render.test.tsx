@@ -312,20 +312,20 @@ describe("数据表卡：三视图 / 只读 / 移动端统一应用筛选", () =
   });
 });
 
-describe("数据表卡：筛选/排序触顶不写", () => {
-  it("卡值已超字节上限时保存筛选被拒：不写卡值、面板内提示", async () => {
+describe("数据表卡：旧字节上限放宽后仍可保存筛选", () => {
+  it("卡值超过旧的 64KiB 口径时保存筛选照常写值（261209 只限行/字段）", async () => {
     let value = createDataTableValue("grid");
     const text = value.fields[0];
     value = updateCell(value, value.records[0].id, text.id, "x".repeat(70 * 1024));
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    expect(el.textContent).toContain("上限");
+    expect(el.textContent).not.toContain("卡值已超上限");
 
     const panel = await openFilterPanelWithRule(el);
     typeInto(panel.querySelector<HTMLInputElement>(".bt-filter-input")!, "Alpha");
     click(panel.querySelector(".lake-data-table__rulepanel-save"));
-    expect(onUpdate).not.toHaveBeenCalled();
-    expect(panel.textContent).toContain("卡值已超上限，筛选没有保存");
-    expect(document.querySelector(".lake-data-table__rulepanel--filter")).not.toBeNull();
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const next = onUpdate.mock.calls[0][0] as DataTableCardValue;
+    expect(activeViewOfValue(next).filters).toHaveLength(1);
   });
 });

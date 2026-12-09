@@ -33,28 +33,12 @@ export interface ConvertToBitableDialogProps {
   onConfirm: () => void;
 }
 
-function formatKb(bytes: number): string {
-  const kb = bytes / 1024;
-  return (kb >= 10 ? kb.toFixed(0) : kb.toFixed(1)) + " KB";
-}
-
 function capNotice(caps: DataTableCapsResult): string {
-  if (caps.ok) {
-    return "soft" in caps && caps.soft
-      ? "当前卡值约 " + formatKb(caps.actual) + "，已超过 " + formatKb(caps.limit) + " 软限；转换后不再受卡值上限约束。"
-      : "";
+  if (caps.ok) return "";
+  if (caps.reason === "fields") {
+    return "字段数已达 " + caps.limit + " 个上限；转换后不再受卡值上限约束。";
   }
-  switch (caps.reason) {
-    case "fields":
-      return "字段数已达 " + caps.limit + " 个上限；转换后不再受卡值上限约束。";
-    case "records":
-      return "行数已达 " + caps.limit + " 行上限；转换后不再受卡值上限约束。";
-    case "cells":
-      return "非空单元格已达 " + caps.limit + " 个上限；转换后不再受卡值上限约束。";
-    case "bytes":
-    default:
-      return "当前卡值约 " + formatKb(caps.actual) + "，已达 " + formatKb(caps.limit) + " 上限；转换后不再受卡值上限约束。";
-  }
+  return "行数已达 " + caps.limit + " 行上限；转换后不再受卡值上限约束。";
 }
 
 export function ConvertToBitableDialog({

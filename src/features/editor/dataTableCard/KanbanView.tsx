@@ -31,6 +31,8 @@ export interface KanbanViewProps {
   onPatchView?: (patch: { kanbanGroupFieldId?: string }) => void;
   onCellChange?: (recordId: string, fieldId: string, cellValue: unknown) => void;
   onFlush?: () => void;
+  /** 编辑态：点卡片主体（非封面 / 非分组下拉）打开该记录面板；阅读态不传。 */
+  onOpenRecord?: (recordId: string) => void;
 }
 
 function previewRefOf(src: string, ref: DataTableAttachmentRef, noteId: string | undefined) {
@@ -55,9 +57,11 @@ function openCover(ref: DataTableAttachmentRef, record: BitableRecord, fields: r
   }), index);
 }
 
-export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatchView, onCellChange, onFlush }: KanbanViewProps) {
+export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatchView, onCellChange, onFlush, onOpenRecord }: KanbanViewProps) {
   const readOnly = mode === "view";
   const coverInteractive = !readOnly || previewEnabled;
+  /** 编辑态 + 有回调才把卡片主体变成面板入口；只读态保持零入口。 */
+  const openable = !readOnly && typeof onOpenRecord === "function";
   const view = activeViewOf(value);
   const grouped = kanbanColumnsOf(value, view);
   const groupField = grouped?.field ?? null;
@@ -121,7 +125,22 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
                     const cover = imageRefsOfRecord(record, value.fields)[0];
                     const raw = record.values[groupField.id];
                     return (
-                      <article key={record.id} className="lake-data-table__kanban-card" data-record-id={record.id}>
+                      <article
+                        key={record.id}
+                        className={"lake-data-table__kanban-card" + (openable ? " is-openable" : "")}
+                        data-record-id={record.id}
+                        role={openable ? "button" : undefined}
+                        tabIndex={openable ? 0 : undefined}
+                        aria-label={openable ? "打开记录：" + (recordTitleOf(value, record) || "未命名记录") : undefined}
+                        onClick={openable ? () => onOpenRecord?.(record.id) : undefined}
+                        onKeyDown={openable
+                          ? (event) => {
+                            if (event.key !== "Enter" && event.key !== " ") return;
+                            event.preventDefault();
+                            onOpenRecord?.(record.id);
+                          }
+                          : undefined}
+                      >
                         {cover && (
                           <img
                             className="lake-data-table__kanban-cover"
@@ -130,8 +149,17 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
                             loading="lazy"
                             decoding="async"
                             tabIndex={coverInteractive ? 0 : undefined}
-                            onClick={coverInteractive ? () => openCover(cover, record, value.fields, noteId) : undefined}
-                            onKeyDown={coverInteractive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCover(cover, record, value.fields, noteId); } } : undefined}
+                            onClick={coverInteractive
+                              ? (event) => { event.stopPropagation(); openCover(cover, record, value.fields, noteId); }
+                              : undefined}
+                            onKeyDown={coverInteractive
+                              ? (event) => {
+                                if (event.key !== "Enter" && event.key !== " ") return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                openCover(cover, record, value.fields, noteId);
+                              }
+                              : undefined}
                           />
                         )}
                         <div className="lake-data-table__kanban-body">
@@ -142,6 +170,8 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
                               aria-label={"设置 " + groupField.name}
                               title={"设置 " + groupField.name}
                               value={optionValueOf(groupField, raw)}
+                              onClick={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => event.stopPropagation()}
                               onChange={(event) => {
                                 onCellChange(record.id, groupField.id, event.target.value || undefined);
                                 onFlush?.();

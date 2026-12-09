@@ -16,10 +16,8 @@
  * 所以「64 KiB JSON（含 `$htmlStr`）」对应的 .lake 属性约 120 KB，是内联卡可接受的硬顶；
  * 48 KiB 是软限（仍可写，只提示用户尽快转独立多维表文档，避免继续增长到硬顶）。
  * **附件字节不计入**（文件在宿主 note-assets，单文件 25 MiB、每记录 ≤ 6 个另算）；
- * 但附件的引用元数据（filename/url/name/size/mime）在卡值里，所以附件单元格多到一定数量
- * 也会先撞字节上限 —— 这是预期行为，按字节上限拦即可。
- * 行/字段上限在 ops 里直接拦住；单元格数 / 字节上限由调用方用 checkDataTableCaps 在落盘前检查
- * （单次文字输入不应被静默丢掉，冲突由 UI 明确提示）。
+ * 261209 用户裁决：卡值字节 / 非空单元格上限放宽，**只限行数与字段数**。
+ * 行/字段上限在 ops 里直接拦住；checkDataTableCaps 只做这两项兜底（UI 明确提示）。
  */
 import type { BitableField, BitableRecord, BitableView, BitableViewType } from "../bitable/types.js";
 import { newBitableId, nowIso } from "../bitable/types.js";
@@ -34,20 +32,14 @@ export const DATA_TABLE_PRIMARY_FIELD_NAME = "字段 1";
 export const DATA_TABLE_MAX_FIELDS = 20;
 /** 记录数上限（含空行）。 */
 export const DATA_TABLE_MAX_RECORDS = 200;
-/** 非空单元格数上限（空串 / 空附件数组不算非空）。 */
-export const DATA_TABLE_MAX_CELLS = 2000;
-/** 卡值 JSON 的**硬**上限（64 KiB，含内核 `$htmlStr`，不含附件字节）。 */
-export const DATA_TABLE_MAX_BYTES = 64 * 1024;
-/** 卡值 JSON 的**软**上限（48 KiB）：仍可写，但 UI 提示尽快转为多维表文档。 */
-export const DATA_TABLE_SOFT_BYTES = 48 * 1024;
 
-/** 上限的单一来源（测试与 UI 文案都从这里取，不要各写一份数字）。 */
+/**
+ * 上限的单一来源：**只限行数与字段数**（261209 用户裁决：卡值字节 / 非空单元格上限放宽）。
+ * 卡值大小仍可由 `dataTableValueBytes` 读出用于展示，但不再参与写入门禁。
+ */
 export const DATA_TABLE_CAPS = {
   fields: DATA_TABLE_MAX_FIELDS,
   records: DATA_TABLE_MAX_RECORDS,
-  cells: DATA_TABLE_MAX_CELLS,
-  softBytes: DATA_TABLE_SOFT_BYTES,
-  bytes: DATA_TABLE_MAX_BYTES,
 } as const;
 
 /**
@@ -78,17 +70,16 @@ export interface DataTableAttachmentRef {
 }
 
 /** 超限原因：字段 / 行 / 非空单元格 / 卡值字节。 */
-export type DataTableCapReason = "fields" | "records" | "cells" | "bytes";
+/** 超限原因（261209：只剩行数 / 字段数）。 */
+export type DataTableCapReason = "fields" | "records";
 
 /**
  * 上限检查结果：
- * - `ok: true` 且没有 `soft` = 完全在限内；
- * - `ok: true` + `soft: true` = 超过软限（仍可写，UI 只提示）；
+ * - `ok: true` = 在限内；
  * - `ok: false` = 超过硬限，调用方应拒绝这次增长。
  */
 export type DataTableCapsResult =
-  | { ok: true; soft?: false }
-  | { ok: true; soft: true; reason: "bytes"; limit: number; actual: number }
+  | { ok: true }
   | { ok: false; reason: DataTableCapReason; limit: number; actual: number };
 
 /** 内部共享的小工具：只有普通对象才算结构化卡值。 */
@@ -199,26 +190,15 @@ export function dataTableValueBytes(value: DataTableCardValue, extraBytes = 0): 
 }
 
 /**
- * 上限检查：字段 → 记录 → 非空单元格 → 字节（先报结构性超限，再报体积；软限只提示不拦）。
- * 返回 reason 是稳定机器值，UI 自己映射文案；limit/actual 便于提示「还差多少」。
+ * 上限检查：只查字段 / 记录（261209 用户裁决：字节与非空单元格上限放宽）。
+ * `_extraBytes` 仅为兼容既有调用签名保留（内核 `$htmlStr` 差额），不再参与判定。
  */
-export function checkDataTableCaps(value: DataTableCardValue, extraBytes = 0): DataTableCapsResult {
+export function checkDataTableCaps(value: DataTableCardValue, _extraBytes = 0): DataTableCapsResult {
   if (value.fields.length > DATA_TABLE_MAX_FIELDS) {
     return { ok: false, reason: "fields", limit: DATA_TABLE_MAX_FIELDS, actual: value.fields.length };
   }
   if (value.records.length > DATA_TABLE_MAX_RECORDS) {
     return { ok: false, reason: "records", limit: DATA_TABLE_MAX_RECORDS, actual: value.records.length };
-  }
-  const cells = countDataTableNonEmptyCells(value);
-  if (cells > DATA_TABLE_MAX_CELLS) {
-    return { ok: false, reason: "cells", limit: DATA_TABLE_MAX_CELLS, actual: cells };
-  }
-  const bytes = dataTableValueBytes(value, extraBytes);
-  if (bytes > DATA_TABLE_MAX_BYTES) {
-    return { ok: false, reason: "bytes", limit: DATA_TABLE_MAX_BYTES, actual: bytes };
-  }
-  if (bytes > DATA_TABLE_SOFT_BYTES) {
-    return { ok: true, soft: true, reason: "bytes", limit: DATA_TABLE_SOFT_BYTES, actual: bytes };
   }
   return { ok: true };
 }

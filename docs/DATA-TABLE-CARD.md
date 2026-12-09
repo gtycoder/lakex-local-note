@@ -21,8 +21,8 @@ interface DataTableCardValue {
 ```
 
 - 内核会额外写 `$name` / `$htmlStr`；`$htmlStr` 约占卡值一半。
-- 上限（单一来源 `DATA_TABLE_CAPS`）：**200 行 / 20 字段 / 非空单元 2000 / JSON 软 48 KiB、硬 64 KiB**（含引用元数据与 `$htmlStr`，**不含附件字节**）。
-- 触顶只拒绝增长；缩减/清理放行；软限只提醒；硬限提示「转为多维表文档」（一键转换尚未实现）。
+- 上限（单一来源 `DATA_TABLE_CAPS`）：**200 行 / 20 字段**（261209 用户裁决：卡值字节与非空单元格上限放宽，不再限制；`dataTableValueBytes` 只用于展示）。
+- 触顶只拒绝增长；缩减/清理放行；触顶提示「转为多维表文档」（已支持一键转换）。
 - 每次 `updateCardValue` 整份传值（顶层浅合并）；300ms 防抖；IME 组合期不落盘；失焦立即落盘。
 
 ## 3. 资产（图片 / 附件）
@@ -44,6 +44,7 @@ interface DataTableCardValue {
 - 求值单一入口 `viewData.visibleRecordsOf()`，三视图共用；语义复用 `core/bitable`：`evaluateFilterNode`、`filterOperatorsFor`、`applyViewToRecords`（含单选 optionOrder 稳定序）、`bitableFieldValue`。
 - 卡内附件引用 `{filename,url}` 与多维表 `BitableAttachment` 形状不同：求值前只做 `file = filename` 投影，不写回卡值。
 - 编辑态入口在 ViewBar（筛选/排序 + 计数角标），面板按需加载（`ViewRulePanels` lazy，避免把 bitableCells 拉进移动端入口 preload）；保存一次 `applyDraft`、受 caps 约束。
+- 画册/看板编辑态点卡片打开**记录面板**（`RecordPanel`：文本/数字/单选/日期/附件；桌面贴右、移动底部 Sheet；不含每行正文）；阅读态仍只读/看图。
 - 只读/移动端：应用当前视图的筛选/排序，不渲染编辑入口、不写卡值。
 
 ## 5. 移动端
@@ -55,7 +56,7 @@ interface DataTableCardValue {
 
 ## 6. 尚未实现（待办）
 
-大卡虚拟化、跨重挂载的粘贴复制去重、卡 UI 按需加载（把移动端入口 modulepreload 收回 12）、平板/横屏设备验收。
+跨重挂载的粘贴复制去重、卡 UI 按需加载（把移动端入口 modulepreload 收回 12）、平板/横屏设备验收。
 
 ## 7. 关键文件
 

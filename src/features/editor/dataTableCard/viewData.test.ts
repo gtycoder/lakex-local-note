@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import type { BitableField, BitableRecord } from "../../../core/bitable/types.js";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
-import { DATA_TABLE_MAX_BYTES, emptyDataTableValue } from "../../../core/dataTableCard/value.js";
+import { emptyDataTableValue } from "../../../core/dataTableCard/value.js";
 import { dataTableCapsOf, dataTableCardJsonBytes, patchView } from "./model.js";
 import { sanitizeFilterNodes, sanitizeSortRules, viewConfigCountsOf, visibleRecordsOf } from "./viewData.js";
 
@@ -259,11 +259,12 @@ describe("dataTableCard viewData：配置归一 / 条数", () => {
     expect(dataTableCardJsonBytes(configured)).toBeGreaterThan(before);
     expect(dataTableCapsOf(configured).ok).toBe(true);
 
+    // 261209：卡值字节上限放宽后，超长筛选值不再触发 caps。
     const huge = patchView(value, view.id, {
-      filters: [{ fieldId: TEXT.id, operator: "contains", value: "x".repeat(DATA_TABLE_MAX_BYTES) }],
+      filters: [{ fieldId: TEXT.id, operator: "contains", value: "x".repeat(70 * 1024) }],
       filterOperator: "and",
     });
-    expect(dataTableCapsOf(huge)).toMatchObject({ ok: false, reason: "bytes" });
+    expect(dataTableCapsOf(huge).ok).toBe(true);
   });
 
   it("viewConfigCountsOf：筛选按规则数（分组不单独计），排序按条数", () => {

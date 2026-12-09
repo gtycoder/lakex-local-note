@@ -11,8 +11,8 @@
  * - 输入框内 ⌘Z 是内核死区：v1 明确「点卡外撤销」，卡内**不拦截** ⌘Z，也不做整卡 keydown 阻断。
  *
  * 数据层：卡值 = `DataTableCardValue`（core/dataTableCard/value），所有写操作走不可变 ops；
- * `next === prev` 视为 no-op / 触顶。提交前用 `checkDataTableCaps` 检查行 / 字段 / 非空单元格 / 字节
- * （字节含内核 `$htmlStr`，不含附件文件字节）；触顶只拒绝**继续增长**并提示转为多维表文档。
+ * `next === prev` 视为 no-op / 触顶。提交前用 `checkDataTableCaps` 检查行 / 字段
+ * （261209：卡值字节与非空单元格上限放宽）；触顶只拒绝**继续增长**并提示转为多维表文档。
  *
  * 插入面板三个入口（数据表 / 画册 / 看板）：同一套组件与数据模型，只是 initValue 的初始视图不同。
  * 内核的 initValue 是**共享对象** ⇒ 组件首帧发现卡值等于该入口的 initValue 时重新生成 field/record/view id，
@@ -24,11 +24,8 @@ import type { BitableFieldType, BitableView, BitableViewType } from "../../core/
 import { addAttachment, addRecord, addView, changeFieldType as changeFieldTypeOp, deleteField as deleteFieldOp, deleteRecord, removeAttachment, renameField as renameFieldOp, setActiveView, updateCell } from "../../core/dataTableCard/ops.js";
 import {
   DATA_TABLE_CARD_VERSION,
-  DATA_TABLE_MAX_BYTES,
-  DATA_TABLE_MAX_CELLS,
   DATA_TABLE_MAX_FIELDS,
   DATA_TABLE_MAX_RECORDS,
-  DATA_TABLE_SOFT_BYTES,
   decodeDataTableValue,
   type DataTableAttachmentRef,
   type DataTableCapsResult,
@@ -38,19 +35,18 @@ import { appendCustomCard, withCustomCardSlashItem, CUSTOM_CARD_SLASH_GROUP_TITL
 import { GridView } from "./dataTableCard/GridView.js";
 import { KanbanView } from "./dataTableCard/KanbanView.js";
 import { GalleryView } from "./dataTableCard/GalleryView.js";
+import { RecordPanel } from "./dataTableCard/RecordPanel.js";
 import { ViewBar } from "./dataTableCard/ViewBar.js";
 import { ConvertToBitableDialog } from "./dataTableCard/ConvertToBitableDialog.js";
 import { createDataTableConvertDeps, executeDataTableConversion } from "./dataTableCard/convertExecution.js";
 import { noteRefHost } from "./noteRef.js";
-import { activeViewOf } from "./dataTableCard/model.js";
+import { activeViewOf, renderKindOf } from "./dataTableCard/model.js";
 import { visibleRecordsOf } from "./dataTableCard/viewData.js";
 import {
-  DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES,
   DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD,
   addFieldOfType,
   applySelectOptionDrafts,
   attachmentCountOfRecord,
-  dataTableCardJsonBytes,
   dataTableCapsOf,
   dataTableWriteHtml,
   dataTableWriteText,
@@ -130,30 +126,13 @@ interface Notice {
 
 const jsonOf = (value: unknown): string => JSON.stringify(value ?? null);
 
-function formatKb(bytes: number): string {
-  const kb = bytes / 1024;
-  return (kb >= 10 ? kb.toFixed(0) : kb.toFixed(1)) + " KB";
-}
-
-/** 上限文案：卡值 / 行 / 字段 / 非空单元格统一提示「转为多维表文档」。 */
+/** 上限文案：只涉及行数 / 字段数（261209 用户裁决：卡值字节上限放宽）。 */
 function capMessage(caps: DataTableCapsResult): string {
-  if (caps.ok) {
-    if ("soft" in caps && caps.soft) {
-      return `卡值约 ${formatKb(caps.actual)}，已超过 ${formatKb(caps.limit)} 软限（附件引用元数据也计入）；仍可编辑，但建议尽快转为多维表文档`;
-    }
-    return "";
+  if (caps.ok) return "";
+  if (caps.reason === "fields") {
+    return `字段数已达 ${caps.limit} 个上限；卡内不再增加，建议转为多维表文档`;
   }
-  switch (caps.reason) {
-    case "fields":
-      return `字段数已达 ${caps.limit} 个上限；卡内不再增加，建议转为多维表文档`;
-    case "records":
-      return `行数已达 ${caps.limit} 行上限；卡内不再增加，建议转为多维表文档`;
-    case "cells":
-      return `非空单元格已达 ${caps.limit} 个上限；卡内不再增加，建议转为多维表文档`;
-    case "bytes":
-    default:
-      return `卡值约 ${formatKb(caps.actual)}，已达 ${formatKb(caps.limit)} 上限（含附件引用元数据，不含附件文件字节）；卡内不再增长，建议转为多维表文档`;
-  }
+  return `行数已达 ${caps.limit} 行上限；卡内不再增加，建议转为多维表文档`;
 }
 
 
@@ -269,6 +248,8 @@ interface ViewCallbacks {
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
   onPatchView?: (patch: Partial<BitableView>) => boolean;
+  /** 画册 / 看板编辑态：点卡片主体打开记录面板（表格视图不传 = 仍内联编辑）。 */
+  onOpenRecord?: (recordId: string) => void;
 }
 
 function ViewBody({
@@ -302,11 +283,21 @@ function ViewBody({
         onPatchView={callbacks?.onPatchView}
         onCellChange={callbacks?.onCellChange}
         onFlush={callbacks?.onFlush}
+        onOpenRecord={callbacks?.onOpenRecord}
       />
     );
   }
   if (kind === "gallery") {
-    return <GalleryView value={visibleValue} mode={mode} noteId={noteId} previewEnabled={previewEnabled} emptyNote={filteredEmptyNote} />;
+    return (
+      <GalleryView
+        value={visibleValue}
+        mode={mode}
+        noteId={noteId}
+        previewEnabled={previewEnabled}
+        emptyNote={filteredEmptyNote}
+        onOpenRecord={callbacks?.onOpenRecord}
+      />
+    );
   }
   return (
     <GridView
@@ -362,6 +353,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
   const [convertKept, setConvertKept] = useState<{ id: string; title: string } | null>(null);
+  /** 画册 / 看板记录面板：同一时刻只开一条记录（null = 关闭）。 */
+  const [openRecordId, setOpenRecordId] = useState<string | null>(null);
   const aliveRef = useRef(true);
   /** 最近一次**从模型节点读到**的卡值对象（引用比较，避免每次正文输入都 JSON.stringify 大卡值）。 */
   const lastModelValueRef = useRef<unknown>(null);
@@ -373,7 +366,6 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const timerRef = useRef<number | null>(null);
   /** IME 组合态：组合期间只更新草稿、不排落盘（否则内核 rerender 可能打断候选词）。 */
   const composingRef = useRef(false);
-  const softNoticeRef = useRef(false);
   /** 跨文档粘贴补全：已成功改写的源引用（key → 目标文档引用），重复渲染 / 撤销回旧值都不再调 IPC。 */
   const copiedAssetRef = useRef(new Map<string, DataTableAttachmentRef>());
   /** 复制失败的源引用（key → 失败项）：失败项已从卡值丢弃，再出现时只提示、不再调 IPC。 */
@@ -416,10 +408,6 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   useEffect(() => {
     const caps = dataTableCapsOf(initialDraft);
     if (!caps.ok) setNotice("cap", "error", capMessage(caps));
-    else if ("soft" in caps && caps.soft) {
-      softNoticeRef.current = true;
-      setNotice("soft", "warn", capMessage(caps));
-    }
     // initialDraft / setNotice 在组件生命周期内稳定。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -537,16 +525,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
         return false;
       }
     }
-    if (nextCaps.ok) {
-      if ("soft" in nextCaps && nextCaps.soft) {
-        softNoticeRef.current = true;
-        setNotice("soft", "warn", capMessage(nextCaps));
-      } else if (softNoticeRef.current) {
-        softNoticeRef.current = false;
-        setNotice("soft", null, null);
-      }
-      setNotice("cap", null, null);
-    }
+    if (nextCaps.ok) setNotice("cap", null, null);
     draftRef.current = next;
     setDraft(next);
     if (immediate) {
@@ -727,6 +706,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     const current = draftRef.current;
     const existing = current.views.find((view) => view.type === type);
     applyDraft(existing ? setActiveView(current, existing.id) : addView(current, type), true);
+    // 表格视图仍内联编辑，不保留记录面板入口；画册 ↔ 看板互相切换时同一条记录可以继续改。
+    if (type === "grid") setOpenRecordId(null);
   }, [applyDraft]);
 
   /** 视图配置（看板分组 / 筛选 / 排序）统一一次 applyDraft；返回 false = 卡值触顶没写。 */
@@ -749,12 +730,6 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     }
     const accepted = files.slice(0, remaining);
     const skipped = files.length - accepted.length;
-    // 字节上限预检：附件**文件**字节不算，但每个引用的元数据会占卡值；宁可先拒也不留孤儿附件。
-    const projected = dataTableCardJsonBytes(snapshot) + accepted.length * DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES;
-    if (projected > DATA_TABLE_MAX_BYTES) {
-      setNotice("attach", "error", `卡值将超过 ${formatKb(DATA_TABLE_MAX_BYTES)} 上限（附件引用元数据也计入，附件文件本身不计）；这批附件没有加入，建议转为多维表文档`);
-      return;
-    }
     setNotice("upload", "info", `正在上传 ${accepted.length} 个附件…`);
     void (async () => {
       // 宿主 id：data-note-id（桌面）→ 移动端标签存档（**现取**，避免用上一会话的旧键）→ 已解析状态。
@@ -811,6 +786,28 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const removeAttachmentRef = useCallback((recordId: string, fieldId: string, filename: string) => {
     applyDraft(removeAttachment(draftRef.current, recordId, fieldId, filename), true);
   }, [applyDraft]);
+
+  /**
+   * 打开 / 切换记录面板：先 flush 上一张记录防抖窗口内的输入，保证面板里看到的永远是已落盘草稿。
+   * （面板内不另存卡值；每次字段改动仍走 applyDraft。）
+   */
+  const openRecordPanel = useCallback((recordId: string) => {
+    flush();
+    setOpenRecordId(recordId);
+  }, [flush]);
+
+  /** 关闭面板：先 flush（面板自身也会在关闭前 flush 一次，双保险且无 pending 时是 no-op）。 */
+  const closeRecordPanel = useCallback(() => {
+    flush();
+    setOpenRecordId(null);
+  }, [flush]);
+
+  // 记录被删 / 外部撤销掉、或切回表格视图：面板自动收起（否则会挂在一个不存在的记录上）。
+  useEffect(() => {
+    if (!openRecordId) return;
+    const exists = draft.records.some((record) => record.id === openRecordId);
+    if (!exists || renderKindOf(activeViewOf(draft)) === "grid") setOpenRecordId(null);
+  }, [draft, openRecordId]);
 
   const dismissNotice = useCallback((key: string) => setNotice(key, null, null), [setNotice]);
 
@@ -895,7 +892,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     onPickFiles: pickFiles,
     onRemoveAttachment: removeAttachmentRef,
     onPatchView: patchActiveView,
-  }), [addField, addFiles, addRow, changeFieldType, changeCell, flush, onCompositionEnd, onCompositionStart, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
+    onOpenRecord: openRecordPanel,
+  }), [addField, addFiles, addRow, changeFieldType, changeCell, flush, onCompositionEnd, onCompositionStart, openRecordPanel, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
 
   return (
     <div
@@ -918,6 +916,16 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
         onConvertToBitable={mobile ? undefined : openConvert}
       />
       <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} />
+      {openRecordId && (
+        <RecordPanel
+          value={draft}
+          recordId={openRecordId}
+          noteId={noteId}
+          mobile={mobile}
+          callbacks={gridHandlers}
+          onClose={closeRecordPanel}
+        />
+      )}
       {convertOpen && (
         <ConvertToBitableDialog
           value={draft}
@@ -1115,11 +1123,8 @@ export function withDataTableSlashItem(groups: unknown[]): unknown[] {
 
 // 兼容旧 spike 的导入名（测试/未来迁移用；实现都在 core ops 或 model）。
 export {
-  DATA_TABLE_MAX_BYTES,
-  DATA_TABLE_MAX_CELLS,
   DATA_TABLE_MAX_FIELDS,
   DATA_TABLE_MAX_RECORDS,
-  DATA_TABLE_SOFT_BYTES,
   decodeDataTableValue,
 };
 export type { DataTableCardValue };
