@@ -39,6 +39,8 @@ import { GridView } from "./dataTableCard/GridView.js";
 import { KanbanView } from "./dataTableCard/KanbanView.js";
 import { GalleryView } from "./dataTableCard/GalleryView.js";
 import { ViewBar } from "./dataTableCard/ViewBar.js";
+import { activeViewOf } from "./dataTableCard/model.js";
+import { visibleRecordsOf } from "./dataTableCard/viewData.js";
 import {
   DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES,
   DATA_TABLE_CARD_NAME,
@@ -222,7 +224,7 @@ interface ViewCallbacks {
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
-  onPatchView?: (patch: { kanbanGroupFieldId?: string }) => void;
+  onPatchView?: (patch: Partial<BitableView>) => boolean;
 }
 
 function ViewBody({
@@ -239,12 +241,17 @@ function ViewBody({
   /** 移动端只读卡：图片/封面/文件 chip 只展示，不调桌面 preview（默认 true 保持桌面行为）。 */
   previewEnabled?: boolean;
 }) {
-  const view = value.views.find((item) => item.id === value.activeViewId) ?? value.views[0];
+  const view = activeViewOf(value);
   const kind = view?.type === "kanban" ? "kanban" : view?.type === "gallery" ? "gallery" : "grid";
+  /** 三视图统一走 core 的 applyViewToRecords（筛选 + 排序）；无配置时返回原 records 引用。 */
+  const records = visibleRecordsOf(value, view);
+  const visibleValue: DataTableCardValue = records === value.records ? value : { ...value, records };
+  /** 有筛选且把记录全过滤掉 ≠ 表里没有记录：空态文案要说清，否则像数据丢了。 */
+  const filteredEmptyNote = records.length === 0 && value.records.length > 0 ? "没有符合筛选条件的记录" : undefined;
   if (kind === "kanban") {
     return (
       <KanbanView
-        value={value}
+        value={visibleValue}
         mode={mode}
         noteId={noteId}
         previewEnabled={previewEnabled}
@@ -255,11 +262,12 @@ function ViewBody({
     );
   }
   if (kind === "gallery") {
-    return <GalleryView value={value} mode={mode} noteId={noteId} previewEnabled={previewEnabled} />;
+    return <GalleryView value={visibleValue} mode={mode} noteId={noteId} previewEnabled={previewEnabled} emptyNote={filteredEmptyNote} />;
   }
   return (
     <GridView
-      value={value}
+      value={visibleValue}
+      emptyNote={filteredEmptyNote}
       mode={mode}
       noteId={noteId}
       previewEnabled={previewEnabled}
@@ -657,9 +665,10 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     applyDraft(existing ? setActiveView(current, existing.id) : addView(current, type), true);
   }, [applyDraft]);
 
-  const patchActiveView = useCallback((patch: { kanbanGroupFieldId?: string }) => {
+  /** 视图配置（看板分组 / 筛选 / 排序）统一一次 applyDraft；返回 false = 卡值触顶没写。 */
+  const patchActiveView = useCallback((patch: Partial<BitableView>): boolean => {
     const current = draftRef.current;
-    applyDraft(patchView(current, current.activeViewId, patch), true);
+    return applyDraft(patchView(current, current.activeViewId, patch), true);
   }, [applyDraft]);
 
   const addFiles = useCallback((recordId: string, fieldId: string, files: File[]) => {
@@ -752,7 +761,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
 
   return (
     <div ref={rootRef} className="lake-data-table" data-mode="edit" data-event-boundary="card">
-      <ViewBar value={draft} mode="edit" onSwitchType={switchViewType} />
+      <ViewBar value={draft} mode="edit" onSwitchType={switchViewType} onPatchViewConfig={patchActiveView} />
       <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} />
       {notices.length > 0 && (
         <div className="lake-data-table__notices">

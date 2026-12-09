@@ -17,6 +17,8 @@ export interface GridViewProps {
   noteId?: string;
   /** 移动端只读：附件只展示，不调桌面 preview（默认 true = 桌面行为不变）。 */
   previewEnabled?: boolean;
+  /** 筛选把记录全过滤掉时的空态文案（缺省 = 「还没有记录」）。 */
+  emptyNote?: string;
   onCellChange?: (recordId: string, fieldId: string, cellValue: unknown) => void;
   onFlush?: () => void;
   onCompositionStart?: () => void;
@@ -114,7 +116,7 @@ export function GridView(props: GridViewProps) {
           <tbody>
             {value.records.length === 0 && (
               <tr>
-                <td className="lake-data-table__empty" colSpan={value.fields.length + 1}>还没有记录</td>
+                <td className="lake-data-table__empty" colSpan={value.fields.length + 1}>{props.emptyNote ?? "还没有记录"}</td>
               </tr>
             )}
             {value.records.map((record, rowIndex) => (

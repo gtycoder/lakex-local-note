@@ -69,6 +69,26 @@
   white-space: nowrap;
 }
 
+/* 筛选 / 排序入口 = kit .ln-btn--ghost 的版面补充（不覆盖原语）：按钮自身只占固定格，角标显示条数。 */
+.lake-data-table__viewtool {
+  flex: 0 0 auto;
+}
+
+.lake-data-table__viewtool-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--lake-radius-pill);
+  background: var(--lake-accent-tint);
+  color: var(--lake-accent-text);
+  font-size: var(--lake-font-size-micro);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 /* ---------- 表格 ---------- */
 
 .lake-data-table__gridblock {
@@ -771,6 +791,97 @@
   color: var(--lake-text-4);
   font-size: var(--lake-font-size-small);
   text-align: center;
+}
+
+/* ---------- 筛选 / 排序浮层内容 ---------- */
+
+.lake-data-table__rulepanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-sm);
+}
+
+.lake-data-table__rulepanel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lake-space-sm);
+  min-width: 0;
+}
+
+.lake-data-table__rulepanel-title {
+  margin: 0;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+.lake-data-table__rulepanel-note {
+  min-width: 0;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-micro);
+  text-align: right;
+}
+
+.lake-data-table__rulepanel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-xs);
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+}
+
+.lake-data-table__rulepanel--filter .lake-data-table__rulepanel-body {
+  max-height: min(58vh, 480px);
+}
+
+.lake-data-table__rulepanel-empty {
+  margin: 0;
+  padding: var(--lake-space-md) 0;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-small);
+  text-align: center;
+}
+
+.lake-data-table__rulepanel-error {
+  margin: 0;
+  color: var(--lake-status-error);
+  font-size: var(--lake-font-size-small);
+}
+
+.lake-data-table__rulepanel-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--lake-space-xs);
+  padding-top: var(--lake-space-sm);
+  border-top: 0.5px solid var(--lake-border-1);
+}
+
+.lake-data-table__rulepanel-add {
+  align-self: flex-start;
+}
+
+.lake-data-table__sortrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--lake-space-xs);
+  min-width: 0;
+}
+
+.lake-data-table__sortfield {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lake-data-table__sortfield--mode {
+  flex: 0 0 auto;
+}
+
+.lake-data-table__sortrow-del {
+  flex: 0 0 auto;
 }
 
 /* ---------- 卡内提示 ---------- */

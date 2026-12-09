@@ -29,6 +29,8 @@ export interface GalleryViewProps {
   noteId?: string;
   /** 移动端只读：封面/文件占位只展示，不打开桌面 Lightbox / 附件预览（默认 true = 桌面行为不变）。 */
   previewEnabled?: boolean;
+  /** 筛选把记录全过滤掉时的空态文案（缺省 = 「还没有记录…」）。 */
+  emptyNote?: string;
 }
 
 function urlOf(ref: DataTableAttachmentRef): string {
@@ -62,11 +64,11 @@ function openCover(ref: DataTableAttachmentRef, record: BitableRecord, value: Da
   openAssetEntry(resolvePreviewAssetUrl(previewRefOf(src, ref), "original"), ref.name, ref.size, { kindFrom: ref.filename });
 }
 
-export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = true }: GalleryViewProps) {
+export function GalleryView({ value, noteId: _noteId, mode, previewEnabled = true, emptyNote }: GalleryViewProps) {
   const view = activeViewOf(value);
   const coverInteractive = mode !== "view" || previewEnabled;
   if (value.records.length === 0) {
-    return <p className="lake-data-table__empty-note">还没有记录；先在表格视图添加内容，画册会自动生成卡片。</p>;
+    return <p className="lake-data-table__empty-note">{emptyNote ?? "还没有记录；先在表格视图添加内容，画册会自动生成卡片。"}</p>;
   }
   return (
     <div className="lake-data-table__gallery">

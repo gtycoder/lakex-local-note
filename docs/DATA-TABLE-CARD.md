@@ -38,6 +38,14 @@ interface DataTableCardValue {
 - 内核撤销只重置模型卡值、**不会**把新 `cardValue` 重推给卡组件 ⇒ 卡订阅 `contentchange`，按 `ne-card` id 从 `getNodeById(cardId).attrs.value` 回读。
 - 一次 300ms 提交 = 一个撤销事务；输入框内 ⌘Z 是内核死区，v1 口径 = 点卡外撤销。
 
+## 4.5 视图筛选 / 排序
+
+- 每个视图各自一套 `filters` / `filterOperator` / `sorts`（`BitableView` 字段），随卡值落盘；切视图互不影响。
+- 求值单一入口 `viewData.visibleRecordsOf()`，三视图共用；语义复用 `core/bitable`：`evaluateFilterNode`、`filterOperatorsFor`、`applyViewToRecords`（含单选 optionOrder 稳定序）、`bitableFieldValue`。
+- 卡内附件引用 `{filename,url}` 与多维表 `BitableAttachment` 形状不同：求值前只做 `file = filename` 投影，不写回卡值。
+- 编辑态入口在 ViewBar（筛选/排序 + 计数角标），面板按需加载（`ViewRulePanels` lazy，避免把 bitableCells 拉进移动端入口 preload）；保存一次 `applyDraft`、受 caps 约束。
+- 只读/移动端：应用当前视图的筛选/排序，不渲染编辑入口、不写卡值。
+
 ## 5. 移动端
 
 - `body.lake-mobile` ⇒ **强制只读**（不挂编辑 hooks、不写卡值、不调上传/复制）；ViewBar 可切视图，但只改组件本地 state。
@@ -46,7 +54,7 @@ interface DataTableCardValue {
 
 ## 6. 尚未实现（待办）
 
-筛选/排序、字段改类型、单选选项增删改、超限一键转独立多维表、大卡虚拟化、移动端编辑/插入、跨重挂载的粘贴复制去重。
+超限一键转独立多维表、大卡虚拟化、移动端编辑/插入、跨重挂载的粘贴复制去重、卡 UI 按需加载（把移动端入口 modulepreload 收回 12）。
 
 ## 7. 关键文件
 
