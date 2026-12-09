@@ -14,7 +14,7 @@ const PNG_1X1 = Buffer.from(
   "base64",
 );
 
-interface FetchOptions { timeoutMs: number; maxRedirects: number }
+interface FetchOptions { timeoutMs: number; maxRedirects: number; referer?: string }
 function makeRepo(fetcher: { fetch: (url: string, options: FetchOptions) => Promise<unknown> }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "lake-resource-limits-"));
   tempRoots.push(root);
@@ -95,6 +95,34 @@ describe("ResourceRepository.downloadRemote 预算（261114 粘贴图片收窄�
     await expect(repo.downloadRemote("https://cdn.example/g.png", "n1", { timeoutMs: 5000, maxAttempts: 3 }))
       .rejects.toThrow(/不再重试/);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("防盗链 CDN：默认带「站点根」Referer（261209 少数派 cdnfile.sspai.com 无 Referer 即 403）", async () => {
+    const fetch = makeFetch();
+    const { repo } = makeRepo({ fetch });
+    await repo.downloadRemote("https://cdnfile.sspai.com/2026/6/30/article/a.png?imageMogr2/format/webp", "n1", { timeoutMs: 5000, maxAttempts: 1 });
+    expect(fetch.mock.calls[0][1]).toMatchObject({ referer: "https://sspai.com/" });
+  });
+
+  it("带 Referer 仍 403 ⇒ 同一轮依次降级：站点根 → 图片域名 origin → 不带", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ status: 403, headers: {}, body: (async function* () { /* empty */ })(), abort: () => undefined })
+      .mockResolvedValueOnce({ status: 403, headers: {}, body: (async function* () { /* empty */ })(), abort: () => undefined })
+      .mockResolvedValueOnce(pngResponse());
+    const { repo } = makeRepo({ fetch });
+    const output = await repo.downloadRemote("https://cdnfile.sspai.com/2026/6/30/article/b.png", "n1", { timeoutMs: 5000, maxAttempts: 1 });
+    expect(output.mimeType).toBe("image/png");
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[0][1]).toMatchObject({ referer: "https://sspai.com/" });
+    expect(fetch.mock.calls[1][1]).toMatchObject({ referer: "https://cdnfile.sspai.com/" });
+    expect(fetch.mock.calls[2][1]?.referer).toBeUndefined();
+  });
+
+  it("IP / localhost 图片不带 Referer（没有站点根语义）", async () => {
+    const fetch = makeFetch();
+    const { repo } = makeRepo({ fetch });
+    await repo.downloadRemote("http://127.0.0.1:19876/n1/a.png", "n1", { timeoutMs: 5000, maxAttempts: 1 });
+    expect(fetch.mock.calls[0][1]?.referer).toBeUndefined();
   });
 
   it("超范围的 limits 会被夹回安全区间（最少 1s，最多 60s）", async () => {

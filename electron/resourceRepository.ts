@@ -13,6 +13,7 @@ import { MAX_ATTACHMENT_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS } from "../src/
 import { readImageDimensions, sniffImageFormat } from "../src/core/imageUtils.js";
 import { buildAssetFilename, mimeTypeForFilename } from "../src/core/assetNaming.js";
 import type { HttpFetcher } from "../src/core/httpFetcher.js";
+import { imageRefererCandidates } from "../src/core/imageReferer.js";
 import { createPinnedHttpFetcher } from "./httpFetcher.js";
 
 const DOWNLOAD_TIMEOUT_MS = 30_000;
@@ -66,52 +67,66 @@ export class ResourceRepository {
     }
 
     let lastError: unknown = null;
+    // 261209：少数派（cdnfile.sspai.com）等 CDN 的防盗链**只认有没有 Referer**，不带就 403；
+    // 实测带站点根（https://sspai.com/）即放行。候选顺序 = 站点根 → 图片域名 origin → 不带，
+    // 逐个在 403 时降级：既修好防盗链站点，也不改变能正常下载的站点（个别站点讨厌 Referer 时仍能退回）。
+    const refererCandidates = imageRefererCandidates(normalized);
+    let referer: string | null = refererCandidates.shift() ?? null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const response = await this.fetcher.fetch(normalized, {
-          timeoutMs,
-          maxRedirects: DOWNLOAD_MAX_REDIRECTS,
-          userAgent: DOWNLOAD_USER_AGENT,
-        });
-        try {
-          if (response.status < 200 || response.status >= 300) {
-            response.abort();
-            // 4xx 里只有 408/429 值得重试；其余（404/410/413…）是地址本身不可用，立刻给可读原因。
-            if (!isRetryableStatus(response.status)) {
-              throw new AppError("InvalidInput", `下载失败: HTTP ${response.status}（该地址不可用，不再重试）`);
+        for (;;) {
+          const response = await this.fetcher.fetch(normalized, {
+            timeoutMs,
+            maxRedirects: DOWNLOAD_MAX_REDIRECTS,
+            userAgent: DOWNLOAD_USER_AGENT,
+            ...(referer ? { referer } : {}),
+          });
+          try {
+            // 带 Referer 仍 403 ⇒ 立刻换下一个候选（站点根 → origin → 不带），不占 attempt 预算
+            if (response.status === 403 && referer) {
+              response.abort();
+              referer = refererCandidates.shift() ?? null;
+              continue;
             }
-            throw new AppError("Internal", `下载失败: HTTP ${response.status}`);
-          }
-          // 反盗链/登录墙会把图片地址重定向或直接返回一个网页：这不是可重试的网络抖动，
-          // 立刻给出可读原因，别把 HTML 当图片写盘（否则卡片显示坏图且资产被污染）。
-          const contentType = String(response.headers["content-type"] ?? "").toLowerCase();
-          if (contentType.includes("text/html")) {
-            response.abort();
-            throw new AppError("InvalidInput", "目标地址返回的是网页而不是图片（可能被防盗链拦截或需要登录）");
-          }
-          const declared = response.headers["content-length"];
-          const declaredLength = Number(Array.isArray(declared) ? declared[0] : declared || 0);
-          if (declaredLength > MAX_IMAGE_BYTES) {
-            response.abort();
-            throw new AppError("InvalidInput", "图片超过 25 MiB");
-          }
-          const chunks: Uint8Array[] = [];
-          let total = 0;
-          for await (const chunk of response.body) {
-            total += chunk.length;
-            if (total > MAX_IMAGE_BYTES) {
+            if (response.status < 200 || response.status >= 300) {
+              response.abort();
+              // 4xx 里只有 408/429 值得重试；其余（404/410/413…）是地址本身不可用，立刻给可读原因。
+              if (!isRetryableStatus(response.status)) {
+                throw new AppError("InvalidInput", `下载失败: HTTP ${response.status}（该地址不可用，不再重试）`);
+              }
+              throw new AppError("Internal", `下载失败: HTTP ${response.status}`);
+            }
+            // 反盗链/登录墙会把图片地址重定向或直接返回一个网页：这不是可重试的网络抖动，
+            // 立刻给出可读原因，别把 HTML 当图片写盘（否则卡片显示坏图且资产被污染）。
+            const contentType = String(response.headers["content-type"] ?? "").toLowerCase();
+            if (contentType.includes("text/html")) {
+              response.abort();
+              throw new AppError("InvalidInput", "目标地址返回的是网页而不是图片（可能被防盗链拦截或需要登录）");
+            }
+            const declared = response.headers["content-length"];
+            const declaredLength = Number(Array.isArray(declared) ? declared[0] : declared || 0);
+            if (declaredLength > MAX_IMAGE_BYTES) {
               response.abort();
               throw new AppError("InvalidInput", "图片超过 25 MiB");
             }
-            chunks.push(chunk);
+            const chunks: Uint8Array[] = [];
+            let total = 0;
+            for await (const chunk of response.body) {
+              total += chunk.length;
+              if (total > MAX_IMAGE_BYTES) {
+                response.abort();
+                throw new AppError("InvalidInput", "图片超过 25 MiB");
+              }
+              chunks.push(chunk);
+            }
+            const bytes = Buffer.concat(chunks as Buffer[]);
+            assertImageDimensions(bytes);
+            const output = imageOutput(bytes, path.basename(new URL(normalized).pathname) || "image", assetsDir, (filename) => this.deps.assetUrl(noteId, filename));
+            this.deps.registerOrphan(noteId, output.filename, output.size, output.mimeType);
+            return output;
+          } finally {
+            response.abort();
           }
-          const bytes = Buffer.concat(chunks as Buffer[]);
-          assertImageDimensions(bytes);
-          const output = imageOutput(bytes, path.basename(new URL(normalized).pathname) || "image", assetsDir, (filename) => this.deps.assetUrl(noteId, filename));
-          this.deps.registerOrphan(noteId, output.filename, output.size, output.mimeType);
-          return output;
-        } finally {
-          response.abort();
         }
       } catch (error) {
         if (error instanceof AppError && error.kind === "InvalidInput") throw error;

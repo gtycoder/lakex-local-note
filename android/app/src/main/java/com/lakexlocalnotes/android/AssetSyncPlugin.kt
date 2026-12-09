@@ -569,6 +569,10 @@ class AssetSyncPlugin : Plugin() {
 
     private fun fetchRemoteAssetToDisk(url: String, noteId: String, space: String, timeoutMs: Int): JSObject {
         var current = url
+        // 261209：少数派（cdnfile.sspai.com）等 CDN 的防盗链只认「有没有 Referer」，不带就 403。
+        // 这里用图片域名自身 origin 作 Referer（实测 cdnfile.sspai.com 放行）；仍 403 时退回不带，
+        // 保持改前能下载的站点行为不变。桌面端候选更多一档「站点根」（见 src/core/imageReferer.ts）。
+        var useReferer = true
         for (hop in 0..RemoteAssetRules.MAX_REDIRECTS) {
             val uri = try { URI(current) } catch (_: Exception) { throw PermanentFetchException("资源地址无效") }
             val scheme = uri.scheme?.lowercase()
@@ -584,7 +588,16 @@ class AssetSyncPlugin : Plugin() {
                 conn.setRequestProperty("User-Agent", REMOTE_DOWNLOAD_USER_AGENT)
                 conn.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
                 conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
+                if (useReferer) {
+                    val refererScheme = uri.scheme?.lowercase() ?: "https"
+                    conn.setRequestProperty("Referer", refererScheme + "://" + host + "/")
+                }
                 val status = conn.responseCode
+                // 带 Referer 仍 403 ⇒ 同一地址立刻退回不带 Referer（不额外占 attempt 预算）
+                if (status == 403 && useReferer) {
+                    useReferer = false
+                    continue
+                }
                 if (RemoteAssetRules.isRedirect(status)) {
                     val location = conn.getHeaderField("Location")
                     if (location.isNullOrEmpty()) throw PermanentFetchException("重定向缺少目标地址")
