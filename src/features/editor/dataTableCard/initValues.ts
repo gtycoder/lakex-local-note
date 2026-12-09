@@ -52,12 +52,19 @@ export function createDataTableValue(template: DataTableTemplate = "grid"): Data
   const rowCount = template === "grid" ? 2 : 3;
   value = { ...value, records: Array.from({ length: rowCount }, () => createDataTableRecord()) };
 
+  // 每个入口**只建自己的视图**（/table 只有表格、/gallery 只有画册、/kanban 只有看板）：
+  // emptyDataTableValue 自带一个 grid 视图，非表格入口必须把它丢掉，而不是在后面追加一个。
   if (template === "gallery") {
-    value = addTemplateView(value, "gallery", { galleryCoverFieldId: extra.id });
+    value = addTemplateView(withoutViews(value), "gallery", { galleryCoverFieldId: extra.id });
   } else if (template === "kanban") {
-    value = addTemplateView(value, "kanban", { kanbanGroupFieldId: extra.id });
+    value = addTemplateView(withoutViews(value), "kanban", { kanbanGroupFieldId: extra.id });
   }
   return value;
+}
+
+/** 丢掉 emptyDataTableValue 自带的 grid 视图（非表格入口只保留自己的那一个视图）。 */
+function withoutViews(value: DataTableCardValue): DataTableCardValue {
+  return { ...value, views: [], activeViewId: "" };
 }
 
 function addTemplateView(

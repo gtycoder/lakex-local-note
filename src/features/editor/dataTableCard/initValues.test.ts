@@ -3,7 +3,8 @@
  * 「数据表」轻 init 模块（261209 P1）：三个插入模板的 initValue 从卡 UI 抽到独立轻模块。
  *
  * 钉三件事：
- *  ① 模板形状与抽出前一致（三个入口各一份，互不共享对象）——数据表/画册/看板；
+ *  ① 三个入口各一份 initValue、互不共享对象，且**每个入口只有一个自己的视图**
+ *     （/table 表格、/gallery 画册、/kanban 看板；老卡的多视图不受影响，不迁移）；
  *  ② 插入卡值 = 内核 customCard 的正式形状（{ $name, $htmlStr, ...initValue }），且**不改写**共享常量；
  *  ③ 依赖面：light 模块只碰 core 纯卡值；卡注册 / 移动 dock 都从它取，不把卡 UI 拖进移动入口静态图。
  */
@@ -36,24 +37,29 @@ describe("数据表轻 init 模块：三个模板", () => {
     expect(DATA_TABLE_INITIAL_VALUE).not.toBe(DATA_TABLE_GALLERY_INITIAL_VALUE);
     expect(DATA_TABLE_INITIAL_VALUE).not.toBe(DATA_TABLE_KANBAN_INITIAL_VALUE);
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE).not.toBe(DATA_TABLE_KANBAN_INITIAL_VALUE);
-    // grid：2 列文本 × 2 行 + 表格视图
+    // grid：2 列文本 × 2 行 + **只有**表格视图
     expect(DATA_TABLE_INITIAL_VALUE.fields.map((f) => f.type)).toEqual(["text", "text"]);
     expect(DATA_TABLE_INITIAL_VALUE.records).toHaveLength(2);
     expect(DATA_TABLE_INITIAL_VALUE.views).toHaveLength(1);
     expect(DATA_TABLE_INITIAL_VALUE.views[0].type).toBe("grid");
-    // gallery：附件列 + 画册视图（封面 = 附件字段）
+    expect(DATA_TABLE_INITIAL_VALUE.activeViewId).toBe(DATA_TABLE_INITIAL_VALUE.views[0].id);
+    // gallery：附件列 + **只有**画册视图（封面 = 附件字段）
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE.records).toHaveLength(3);
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE.fields[1].type).toBe("attachment");
-    const galleryView = DATA_TABLE_GALLERY_INITIAL_VALUE.views.find((view) => view.id === DATA_TABLE_GALLERY_INITIAL_VALUE.activeViewId);
-    expect(galleryView?.type).toBe("gallery");
-    expect(galleryView?.galleryCoverFieldId).toBe(DATA_TABLE_GALLERY_INITIAL_VALUE.fields[1].id);
-    // kanban：单选列（3 个选项）+ 看板视图（分组 = 单选字段）
+    expect(DATA_TABLE_GALLERY_INITIAL_VALUE.views).toHaveLength(1);
+    const galleryView = DATA_TABLE_GALLERY_INITIAL_VALUE.views[0];
+    expect(galleryView.type).toBe("gallery");
+    expect(DATA_TABLE_GALLERY_INITIAL_VALUE.activeViewId).toBe(galleryView.id);
+    expect(galleryView.galleryCoverFieldId).toBe(DATA_TABLE_GALLERY_INITIAL_VALUE.fields[1].id);
+    // kanban：单选列（3 个选项）+ **只有**看板视图（分组 = 单选字段）
     expect(DATA_TABLE_KANBAN_INITIAL_VALUE.records).toHaveLength(3);
     expect(DATA_TABLE_KANBAN_INITIAL_VALUE.fields[1].type).toBe("select");
     expect(DATA_TABLE_KANBAN_INITIAL_VALUE.fields[1].options?.map((o) => o.name)).toEqual(["待办", "进行中", "已完成"]);
-    const kanbanView = DATA_TABLE_KANBAN_INITIAL_VALUE.views.find((view) => view.id === DATA_TABLE_KANBAN_INITIAL_VALUE.activeViewId);
-    expect(kanbanView?.type).toBe("kanban");
-    expect(kanbanView?.kanbanGroupFieldId).toBe(DATA_TABLE_KANBAN_INITIAL_VALUE.fields[1].id);
+    expect(DATA_TABLE_KANBAN_INITIAL_VALUE.views).toHaveLength(1);
+    const kanbanView = DATA_TABLE_KANBAN_INITIAL_VALUE.views[0];
+    expect(kanbanView.type).toBe("kanban");
+    expect(DATA_TABLE_KANBAN_INITIAL_VALUE.activeViewId).toBe(kanbanView.id);
+    expect(kanbanView.kanbanGroupFieldId).toBe(DATA_TABLE_KANBAN_INITIAL_VALUE.fields[1].id);
   });
 
   it("共享 initValue 可被识别；新建值（id 已重新生成）不再等于模板", () => {
