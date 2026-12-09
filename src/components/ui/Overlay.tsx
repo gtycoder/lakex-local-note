@@ -100,6 +100,9 @@ export function isInsideOverlaySurface(target: EventTarget | null): boolean {
 
 let overlaySeq = 0;
 
+/** 菜单/气泡退场兜底时限（ms）。与 src/styles/themes/base.css 的 --lake-motion-quick 同一档（150ms）。 */
+const SURFACE_EXIT_MS = 150;
+
 /* ── 261115 A09：模态对话框打开时让背景不可聚焦 ─────────────────────────────
  * `role="dialog" + aria-modal` 只是**声明**，不会像 `showModal()` 那样让背景失活：
  * 读屏仍能逛到后面的目录/正文，Tab 也能被自绘焦点圈闭"放出去"。
@@ -195,13 +198,48 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
   /** portal 宿主：只在挂载时解析一次（唯一例外见 pickPortalHost）。 */
   const portalHostRef = useRef<HTMLElement | null>(null);
   portalHostRef.current = pickPortalHost(container, portalHostRef.current, parent);
+  /** 最近一次挂上来的表面元素（卸载时 innerRef 会被清空，退场/关闭的收尾还要用到它）。 */
+  const surfaceNodeRef = useRef<HTMLElement | null>(null);
   // 把外部 ref（可拖拽面板）与内部 ref 都挂到同一个表面元素上
   const setSurface = useCallback((el: HTMLElement | null) => {
     innerRef.current = el;
+    if (el) surfaceNodeRef.current = el;
     if (el && topLayerMenu) el.setAttribute("popover", "manual");
     if (typeof surfaceRef === "function") surfaceRef(el);
     else if (surfaceRef) (surfaceRef as MutableRefObject<HTMLElement | null>).current = el;
   }, [surfaceRef, topLayerMenu]);
+
+  /* ── 261208 D1：菜单/气泡退场（对话框/抽屉不做，仍关闭即卸载）───────────────
+   * 调用方把 open 置 false 时，先把表面原地留一小段（--lake-motion-quick 150ms）播 ln-surface-out，
+   * 播完（animationend）或到兜底时限才真正卸载；期间 .is-leaving 落 pointer-events:none，
+   * 免得点到正在消失的菜单。
+   * 相位判据写在这里（渲染期）而不是 effect 里：effect 跑之前 React 已经把这棵 portal 树删掉了，
+   * 只有渲染期就能保证「观察到 open 落下的那一帧不卸载」。
+   * 覆盖的关闭路径：外点 / Esc / 选中项后调用方 setOpen(false)（都表现为 open 落下）；
+   * 父级整块卸载（`{open && <Menu/>}` 这种条件渲染）没有可留的 DOM ⇒ React 同步摘除，这里不参与、不卡住。 */
+  const surfaceExit = kind === "menu" || kind === "popover";
+  const [leaving, setLeaving] = useState(false);
+  /** 供 effect cleanup 读「当前是否还在退场相位」（cleanup 闭包拿到的是上一次渲染的值）。 */
+  const leavingRef = useRef(false);
+  leavingRef.current = leaving;
+  const prevOpenRef = useRef(open);
+  if (prevOpenRef.current !== open) {
+    prevOpenRef.current = open;
+    // open 落下 ⇒ 进入退场；open 回升（退场期间重开同一菜单）⇒ 立刻撤销，不闪。
+    if (surfaceExit) setLeaving(!open);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const el = innerRef.current;
+    let settled = false;
+    const finish = () => { if (settled) return; settled = true; setLeaving(false); };
+    // 以 animationend 为准（reduced-motion 下 a11y 层把时长压到 1ms ⇒ 几乎立即结束）；
+    // 150ms 是兜底：窗口不可见/动画被裁掉/内核不派发 animationend 时也要收尾。两端同一档 = --lake-motion-quick。
+    const onEnd = (event: Event) => { if (event.target === el) finish(); };
+    el?.addEventListener("animationend", onEnd);
+    const timer = window.setTimeout(finish, SURFACE_EXIT_MS);
+    return () => { window.clearTimeout(timer); el?.removeEventListener("animationend", onEnd); };
+  }, [leaving]);
 
   // 嵌套portal保留React父层关系；首次同时挂载时，子层effect先运行也不会把父层放到栈顶。
   useLayoutEffect(() => {
@@ -217,19 +255,35 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
   }, [open, overlayId, parent]);
 
   // 模态内菜单进 top layer（popover="manual" 已在 setSurface 里标好；这里只负责开/关）。
+  // 261208 D1：退场相位（open 已落下、.is-leaving 还在播）**不能** hidePopover —— UA 的
+  // `[popover]:not(:popover-open)` 是 display:none，一关就看不到退场了。收尾时机改两处：
+  // ① 退场结束（本 effect 下一次 cleanup，那时 leaving 已回到 false）② 组件卸载兜底（下一条 effect）。
   useEffect(() => {
     const el = innerRef.current;
-    if (!open || !topLayerMenu || !el) return;
+    if (!(open || leaving) || !topLayerMenu || !el) return;
     if (typeof el.showPopover !== "function") return;
     if (!el.matches(":popover-open")) {
       try { el.showPopover(); } catch { /* 未连接或已在别处打开：保持普通层，不阻断菜单 */ }
     }
     return () => {
+      if (leavingRef.current) return;
       // 卸载时 DOM 可能已被移除（passive effect cleanup 在移除之后跑）⇒ 不能以 isConnected 为条件，
       // 否则 popover 会留在 top layer 的"打开集合"里，下一次 showPopover 报 InvalidStateError。
       try { el.hidePopover(); } catch { /* 已失效/未打开：忽略 */ }
     };
-  }, [open, topLayerMenu]);
+  }, [open, leaving, topLayerMenu]);
+
+  // 卸载兜底：退场途中被父级整块卸载时，上面的 cleanup 会因还在退场相位而跳过 hidePopover，
+  // 这里补收一次（用 surfaceNodeRef：卸载时 innerRef 已被清空；也不能以 isConnected 为条件）。
+  // 已关掉的不再重复调 —— hidePopover 在未打开时会抛 InvalidStateError，正常路径也不该关两次。
+  useEffect(() => () => {
+    const el = surfaceNodeRef.current;
+    if (!topLayerMenu || !el) return;
+    let showing = false;
+    try { showing = el.matches(":popover-open"); } catch { showing = true; }
+    if (!showing) return;
+    try { el.hidePopover(); } catch { /* 已失效/未打开：忽略 */ }
+  }, [topLayerMenu]);
 
   // Esc 关闭（三型通用，capture 阶段，避免被下层快捷键抢先）
   useEffect(() => {
@@ -288,7 +342,8 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
     };
   }, [open, kind, initialFocus, overlayId]);
 
-  if (!open) return null;
+  // 对话框/抽屉：关闭即卸载（不参与退场；leaving 对它们恒为 false）。
+  if (!open && !leaving) return null;
 
   // Tab 圈闭（dialog）
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -351,7 +406,7 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
   return <OverlayScope.Provider value={scope}>{createPortal(
     <div
       ref={setSurface}
-      className={"ln-overlay-surface " + surfaceClass + (raised || parent.modal ? " ln-overlay-surface--raised" : "") + (className ? " " + className : "")}
+      className={"ln-overlay-surface " + surfaceClass + (raised || parent.modal ? " ln-overlay-surface--raised" : "") + (leaving ? " is-leaving" : "") + (className ? " " + className : "")}
       data-context-menu
       role={kind === "menu" ? "menu" : "dialog"}
       aria-label={label}

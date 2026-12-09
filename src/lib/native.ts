@@ -112,6 +112,35 @@ export interface QuickNoteStageInput {
   filename: string;
 }
 
+/** 跨文档资产复制请求（IPC copy_note_assets）：源/目标文档都必须是安全路径段。 */
+export interface CopyNoteAssetsRequest {
+  sourceNoteId: string;
+  targetNoteId: string;
+  /** 源文档 note-assets 下的**磁盘名**（{13位时间戳}_{8位hex}.{ext}）。 */
+  filenames: string[];
+}
+
+/** 复制成功的一条：filename/url 属于目标文档，sourceFilename 供调用方回填引用。 */
+export interface CopiedNoteAssetRef {
+  sourceFilename: string;
+  filename: string;
+  url: string;
+  size: number;
+  mime: string;
+}
+
+/** 单条复制失败（reason 已是可直接展示的中文）。 */
+export interface CopyNoteAssetsFailure {
+  filename: string;
+  reason: string;
+}
+
+/** 一批复制的聚合结果（refs 与 failures 互斥完备；重复文件名只出现一次）。 */
+export interface CopyNoteAssetsResult {
+  refs: CopiedNoteAssetRef[];
+  failures: CopyNoteAssetsFailure[];
+}
+
 export interface LakeNative {
   /** 本地资源服务器端口（可被 LAKE_ASSET_PORT 覆盖，多端同机双开用）。 */
   assetPort: number;
@@ -313,6 +342,11 @@ export interface LakeNative {
   previewNoteOrphan(noteId: string, filename: string): Promise<{ kind: "image" | "text"; data: string; size: number } | null>;
   cleanNoteOrphans(noteId: string, filenames?: string[]): Promise<{ count: number; freedBytes: number }>;
   uploadResource(input: ResourceUploadInput, noteId: string): Promise<ResourceUploadOutput>;
+  /**
+   * 跨文档复制资产（内联数据表卡粘贴，261209）：主进程把源文档 note-assets 里的文件复制进
+   * 目标文档目录、换新磁盘名并登记孤儿，返回目标文档的新引用。桌面专属（移动端无此通道）。
+   */
+  copyNoteAssets(request: CopyNoteAssetsRequest): Promise<CopyNoteAssetsResult>;
   /**
    * 远程图片「原生长下载」（仅移动端，261114 三批）：原生把 URL 直接落盘成资产，字节不过桥。
    * 桌面没有该方法（桌面走 downloadRemoteResource 主进程下载）；旧 APK 也没有 ⇒ 调用方先判
@@ -605,6 +639,7 @@ export const native = {
   previewNoteOrphan: (noteId: string, filename: string) => api().previewNoteOrphan(noteId, filename),
   cleanNoteOrphans: (noteId: string, filenames?: string[]) => api().cleanNoteOrphans(noteId, filenames),
   uploadResource: (input: ResourceUploadInput, noteId: string) => api().uploadResource(input, noteId),
+  copyNoteAssets: (request: CopyNoteAssetsRequest) => api().copyNoteAssets(request),
   downloadRemoteResource: (url: string, noteId: string, limits?: { timeoutMs?: number; maxAttempts?: number }) => api().downloadRemoteResource(url, noteId, limits),
   /** 移动端原生远程下载（旧 APK 没有 → 调用前先 canDownloadRemoteAsset）。 */
   downloadRemoteAsset: (url: string, noteId: string, limits?: { timeoutMs?: number; maxAttempts?: number }) => api().downloadRemoteAsset!(url, noteId, limits),

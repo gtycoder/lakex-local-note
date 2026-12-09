@@ -157,6 +157,8 @@ export const WEB_METHODS: Record<string, string> = {
   previewNoteOrphan: "preview_note_orphan",
   cleanNoteOrphans: "clean_note_orphans",
   uploadResource: "upload_resource",
+  // 261209 内联数据表卡跨文档粘贴：主进程复制资产并返回目标文档新引用（与桌面同 handler）。
+  copyNoteAssets: "copy_note_assets",
   downloadRemoteResource: "download_remote_resource",
   listOrphanAssets: "list_orphan_assets",
   cleanOrphanAssets: "clean_orphan_assets",

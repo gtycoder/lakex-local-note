@@ -7,6 +7,13 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261209 · 动效/工具/菜单 + 内联数据表卡 + 图片下载 Referer + 资产端口规范化（98 文件，提交见 git）**：
+  - **桌面动效**：Overlay 菜单/气泡 150ms 退场（`--lake-motion-quick` + `is-leaving` + top layer 生命周期）；Tooltip 原语 + 两批共 61 处迁移（密集单元格/长文本保留原生 title）；8 处菜单常驻化退场（顶栏两下拉/目录右键/行内＋/表头＋/页签浮层/标签右键/Select）。已知边界：退场期二级子菜单仍可点（≤150ms）、快速切换菜单有 ~150ms 重影。
+  - **移动手感**：Sheet 距离+速度双阈值、dismiss 吞 click、输入区不接管、scrim 跟手、视口稳定门控；图片查看器打开即到；toast 布局（X 不再换行）与可关闭判据；文档工作区**去掉柔光渐变与滚动渐隐**；M4 滚动收起顶栏**整段删除**（用户裁决顶栏常驻）。
+  - **数据表卡**：正文内联块卡（`/table` `/gallery` `/kanban`），grid/kanban/gallery、5 种单元格、附件（宿主 noteId）、跨文档粘贴资产复制、移动端只读、上限 200 行/20 字段/2000 单元/48KiB 软·64KiB 硬；契约 `docs/DATA-TABLE-CARD.md`。
+  - **图片下载**：桌面 referer 候选=站点根→图片 origin→无，403 逐级回退；Android `downloadRemoteAsset` 同款 + 403 回退（设备直调少数派图 73,264 B 验证）。
+  - **资产端口**：正文资产 URL 以规范 19876 落盘，载入映射当前实例端口（含 percent-encoded 卡值），保存写回 19876；dev 任意端口跨端不裂图（桌面 19905 → 手机 19876 实测）。
+  - **门禁**：tsc 0；全量 vitest **7486 例 0 failed**；ui-metrics / check-mobileui / diff-check 0；移动端已 `--sync --install`。
 - **261127 · Univer 升级 1.0.3 → 1.6.1（一次全升 16 个直连包）**：用户点单「和最新版差太多」。**为什么不追 1.6.2**：`@univerjs/sheets-sort-ui` 只发到 1.6.1，混版会出现两份 `@univerjs/core` ⇒ DI token 对不上。**做法**：16 个直连包统一 1.6.1（精确锁）+ 删除并重新生成 `patches/@univerjs+ui+1.6.1.patch`（补丁语义不变：body 挂载 + data 标记 + `.remove()`）+ 契约测试 3 处（icons/icons-svg 独立发版线；BUNDLE 递归扫 `lib/es`——1.6 把命令拆进 `plugin-*.js`，否则误报 4 个命令 id 丢失；patchFile 改名）+ 探针旧基线两处（默认尺寸写死 50→读 `USHEET_DEFAULT_ROWS/COLUMNS`（实为 35×16）；工作表「＋」固定 4s→轮询 12s）。**验证**：tsc 双 0；全量 vitest **1131 文件 / 7281 例 0 failed**；契约 5/5；运行时探针 10/12 + 2 条合成输入提示（无 OS 焦点偶发，非漂移）；桌面/移动 build + check:bundle/arch PASS（表格懒加载 chunk 7.07→7.21MB raw，+139KB；首屏 entry 203.2/307KB、mobile 44.9/46KB）。**已装包**：lake_mobile 模拟器（`android-build.sh --sync --install` 成功、启动后首页/列表正常、`window.lakeNative` 在位）；**未做**：表格逐项设备验收（§5 人工走查清单）与发版（未 bump/tag；升级单独一批，验收过再发 v1.6.8）。详见 `docs/USHEET-UPGRADE.md` §9。
 - **261127 · macOS 空白窗口 / 偶发多窗口修复（boot splash 全屏事故）**：用户报「正式桌面端在 mac 上全屏/最大化后总会出现一个纯白窗口，Dock 菜单里多一条同窗口条目、Dock 自动隐藏/窗口被 Dock 覆盖，偶发多窗口只能重启」。**根因（本机真机复现 + 2×2 对照实验）**：窗口状态恢复时 **boot splash 也执行了 `setFullScreen(true)` / `maximize()`** —— splash 是 frameless + resizable:false + 数百毫秒后就销毁的窗口，启动原生全屏过渡后立刻被 hide+destroy 打断 ⇒ 屏幕上残留一块纯白 **backing window**（无标题/无红绿灯；`screencapture -l` 实证纯白，AX/CGWindowList 里是第二个窗口），系统 Space/Dock 状态一起异常。实验（隔离 userData dev 实例 + `window-state.json` 带 `fullscreen:true`）：仅 splash 进全屏 = 必现第二个空白窗口；只去掉 splash 的全屏 = 恢复 1 个窗口（主窗口全屏恢复正常）。**修复**：① `window/bootSplash.ts` 不做任何原生窗口状态转换，几何改纯函数 `windowState.bootSplashBounds()`（最大化/全屏恢复 = 工作区矩形），窗口选项加 `fullscreenable:false`/`maximizable:false` 兜底；② `window/createMainWindow.ts` 开头先判主窗口单例（已有就不重建）；③ `main.ts` 的 `activate`/`second-instance` 统一走 `focusOrCreateMainWindow()`（按 `mainWindow` 判，不再按 `getAllWindows()` 条数；关窗后 Dock 重开 / 二次启动只补 1 个窗口）。**验证**（隔离实例 + System Events / CGWindowList / screencapture）：fullscreen / maximized / normal 三态启动均 **1 窗口**且内容正常；全屏退出→重启→全屏恢复仍 1 窗口；点红绿灯关窗→reopen 补建 1 个；快速连续 reopen + 第二实例启动仍 1 窗口。**门禁**：tsc 双 0；全量 vitest **1128 文件 / 7267 例 0 failed**（新增 5 例：splash 禁全屏护栏 / 主窗口单例判据 / bootSplashBounds）；check:bundle + check:arch PASS；git diff --check 0。**产物**：本机已出未签名验收包 `release/mac-arm64/LakexLocalNotes.app`（隔离 userData 打包版复验：fullscreen:true 启动 = 1 窗口、CU/CDP 内容正常；验收后可按需删 release/）。**发版**：v1.6.7（本批 + 移动同步气泡 + 加密卡视觉三批一起发；注解 tag 双推 Gitee+GitHub，GitHub tag 触发 Release workflow；发布说明 = `docs/RELEASE-NOTES.md`「v1.6.7」）→ tag 注解 ref **a5bca36d** 指向 release commit **2292eee8**；Release workflow run **45953588993** **全绿**（macOS/Android/Windows + Publish 全 success）；GitHub Release 8 资产（arm64/x64 dmg+zip、Windows Setup.exe、Android release apk 31.6MB、latest.json、release-body.md）；Gitee Release **1374972** 已镜像 Android APK。
 - **261127 · 移动端同步气泡收口（成功后自动关 + 同屏只一条）**：用户报「正在同步的气泡同步成功后不消失，还同屏叠一条不同状态的气泡」。根因 = 同步收尾两套出口各写各的：① 首页 `runSync` / 工作区 `useWorkspaceSync.runSync` 先弹粘性「正在同步…」（timeout 0）再**另起一条**结果 toast；② 进度 effect 在进度清空时往 `sync-bubble` 写结果；③ 零进度轮（无变更）不触发 ②，① 又不关粘性气泡 ⇒ 粘性气泡常驻 + 两条并存。**收口**：新增 `src/mobile/sync/syncBubble.ts` —— 唯一 id `SYNC_BUBBLE_ID`：`beginSyncBubble()` 粘性可手关 / `updateSyncBubbleProgress()` 同 id 覆盖 / `settleSyncBubble(fallback?)` 同 id 结果并**成功 6s、失败 10s 自动关**；文案单一来源 syncStatusStore（含跳过项摘要与上传/下载明细），只有**本轮**写下的状态算本轮结果（离线/导入中早退用 bridge 短句），无结果无短句直接收掉。首页与工作区两个手动同步入口都改走它（页面不得再自造同步 toast）。**验证**：新增 `syncBubble.test.ts` 7 例 + `syncBubbleWiring.test.ts` 源码护栏（`syncWarningWiring` 的「两处 toast」断言同步改为「气泡单一来源」）；**设备级（lake_mobile AVD + CDP）**：点云 → 同屏只有 1 条（「正在同步…」→ 同 id 覆盖为结果，maxCount=1）→ 6s 自动消失；连点两次 / 手动关 ✕ 均不复活。**门禁**：tsc 0；全量 vitest **1130 文件 / 7277 例 0 failed**（新增 10 例）；check:bundle+arch PASS（mobile entry 44,901/46,000B，+164B）；check:mobileui PASS；diff-check 0。**已装包**到 lake_mobile（`android-build.sh --sync --install`）。
@@ -955,6 +962,12 @@
 ## 3. 待办（唯一待办清单）
 
 > 规则：只有「真问题 / 不做有代价 / 收益大于复杂度」才进本节（AGENTS §3#17）；完成后**直接删行**，历史留 git。
+
+**261209 批待办**
+
+- **数据表卡 P1**：筛选/排序、字段改类型、单选选项增删改、超限一键转独立多维表、大卡虚拟化（200×20 全量渲染）、移动端编辑/插入入口。
+- **跨文档粘贴边界**：取消/中断时的孤儿回滚、卡卸载重挂后撤销会再复制一次、多源附件合并一次 IPC。
+- **实机验收**：Tooltip 定位（顶栏/状态栏/设置/贴边翻下）与退场子菜单；移动 Sheet 输入区不接管/吞 click/键盘视口门控；dev 桌面打字→保存→S3 正文端口 19876；移动端少数派图文粘贴端到端。
 
 **261124 批待办**
 

@@ -20,6 +20,7 @@ import type { DesktopWorkspace } from "./desktopTypes";
 import type { AppSettings } from "../lib/settings";
 import type { DraftJournalEntry, S3Settings, TreeNode } from "../lib/types";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
+import { useHeldValue } from "../hooks/useHeldValue";
 import type { NoteKind } from "../core/noteKind";
 
 /**
@@ -135,6 +136,10 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
     () => mergeSurfaceRef(moreMenuRef, moreMenuPos.surfaceRef),
     [moreMenuRef, moreMenuPos.surfaceRef],
   );
+  // 261208 D1：两个下拉改成「常驻组件 + 传 open」⇒ 关闭时靠 Overlay 的 150ms 退场再卸载。
+  // usePopoverPosition 在 open 落下时把 style 归零，退场相位里要用最后一次算好的坐标（否则表面会跳到文档流位置）。
+  const workspaceMenuStyle = useHeldValue(workspaceMenuPos.style);
+  const moreMenuStyle = useHeldValue(moreMenuPos.style);
 
   return (
     <>
@@ -143,44 +148,41 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
           onConfirm={() => { const id = confirmDelete.id; onCancelDelete(); onConfirmDelete(id); }}
           onCancel={onCancelDelete} />
       )}
-      {/* 顶栏下拉用 portal 渲染到 body 根部，避免被 app-shell 内部堆叠上下文/overflow 覆盖 */}
-      {workspaceMenuOpen && (
-        <Menu surfaceClassName="top-menu top-menu--workspace" label="工作空间" onDismiss={onCloseWorkspaceMenu} surfaceRef={workspaceSurfaceRef}
-          style={workspaceMenuPos.style ?? undefined}>
-          <DesktopWorkspaceMenuItems
-            desktopWorkspace={desktopWorkspace}
-            onSwitchWorkspace={onSwitchWorkspace}
-            onOpenSettings={() => onOpenSettingsFromMenu("editor")}
+      {/* 顶栏下拉用 portal 渲染到 body 根部，避免被 app-shell 内部堆叠上下文/overflow 覆盖。
+          261208 D1：常驻挂载（open 传参），关闭时先播 150ms 退场再卸载。 */}
+      <Menu open={workspaceMenuOpen} surfaceClassName="top-menu top-menu--workspace" label="工作空间" onDismiss={onCloseWorkspaceMenu} surfaceRef={workspaceSurfaceRef}
+        style={workspaceMenuStyle}>
+        <DesktopWorkspaceMenuItems
+          desktopWorkspace={desktopWorkspace}
+          onSwitchWorkspace={onSwitchWorkspace}
+          onOpenSettings={() => onOpenSettingsFromMenu("editor")}
+        />
+      </Menu>
+      <Menu open={topMenuOpen} surfaceClassName="top-menu top-menu--more" label="文档操作" onDismiss={onCloseTopMenu} surfaceRef={moreSurfaceRef}
+        style={moreMenuStyle}>
+        <button className="ln-menu__item" role="menuitem" onClick={onOpenAiAssistant}>
+          <Sparkles size={15} /><span>AI 助手<small>对话</small></span>
+        </button>
+        <button className="ln-menu__item" role="menuitem" aria-checked={focusMode} onClick={onToggleFocusMode}>
+          <Focus size={15} /><span>{focusMode ? "退出专注模式" : "进入专注模式"}<small>⌘⇧Enter</small></span>
+        </button>
+        {activeNoteId && (
+          <button className="ln-menu__item" role="menuitem" onClick={onToggleNoteLock}>
+            {lockedNoteIds.has(activeNoteId) ? <Lock size={15} /> : <LockOpen size={15} />}
+            <span>{lockedNoteIds.has(activeNoteId) ? "解锁当前文档" : "锁定当前文档（只读）"}</span>
+          </button>
+        )}
+        {/* 导出：与目录树右键「导出」子菜单同一套动作（作用于当前文档），按 activeKind 区分菜单，见 ExportSubmenuItem */}
+        {activeNoteId && (
+          <ExportSubmenuItem
+            kind={activeKind}
+            onExportAs={onExportAs}
+            onCopyMarkdown={onCopyMarkdown}
+            onCopyPaths={onCopyPaths}
+            onClose={onCloseTopMenu}
           />
-        </Menu>
-      )}
-      {topMenuOpen && (
-        <Menu surfaceClassName="top-menu top-menu--more" label="文档操作" onDismiss={onCloseTopMenu} surfaceRef={moreSurfaceRef}
-          style={moreMenuPos.style ?? undefined}>
-          <button className="ln-menu__item" role="menuitem" onClick={onOpenAiAssistant}>
-            <Sparkles size={15} /><span>AI 助手<small>对话</small></span>
-          </button>
-          <button className="ln-menu__item" role="menuitem" aria-checked={focusMode} onClick={onToggleFocusMode}>
-            <Focus size={15} /><span>{focusMode ? "退出专注模式" : "进入专注模式"}<small>⌘⇧Enter</small></span>
-          </button>
-          {activeNoteId && (
-            <button className="ln-menu__item" role="menuitem" onClick={onToggleNoteLock}>
-              {lockedNoteIds.has(activeNoteId) ? <Lock size={15} /> : <LockOpen size={15} />}
-              <span>{lockedNoteIds.has(activeNoteId) ? "解锁当前文档" : "锁定当前文档（只读）"}</span>
-            </button>
-          )}
-          {/* 导出：与目录树右键「导出」子菜单同一套动作（作用于当前文档），按 activeKind 区分菜单，见 ExportSubmenuItem */}
-          {activeNoteId && (
-            <ExportSubmenuItem
-              kind={activeKind}
-              onExportAs={onExportAs}
-              onCopyMarkdown={onCopyMarkdown}
-              onCopyPaths={onCopyPaths}
-              onClose={onCloseTopMenu}
-            />
-          )}
-        </Menu>
-      )}
+        )}
+      </Menu>
       <DraftRecoveryDialog entries={draftEntries} onRestore={onRestoreDraft} onDiscard={onDiscardDraft} onClose={onCloseDrafts} />
       <SearchPanel open={searchPanelOpen} initialQuery={searchPanelQuery} onOpenNote={onOpenNoteFromSearch} onOpenQuickNote={onOpenQuickNoteFromSearch} onClose={onCloseSearch} scopeNoteIds={searchScopeNoteIds} />
       {/* 弹窗形态：仅当非 embed 空间仍需浮层时；空间成页在 App 工作区渲染 */}

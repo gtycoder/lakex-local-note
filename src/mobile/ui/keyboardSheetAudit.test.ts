@@ -35,7 +35,9 @@ const KEYBOARD_REVEAL_FACES = [
 
 describe("弹窗键盘稳定审计（task-94）", () => {
   it("MobileSheet 原语统一挂 useKeyboardStableSheet（键盘不推动弹窗的唯一接线点）", () => {
-    expect(MOBILE_SHEET).toContain("useKeyboardStableSheet(sheetRef, open)");
+    // 261209：接线开关从 open 改为 active（= open && 视口稳定门控通过，见 sheetViewportGate.ts）——
+    // 门控未过时面板还没挂载、ref 为空，用 open 会让 hook 挂在空 ref 上永远不生效。
+    expect(MOBILE_SHEET).toContain("useKeyboardStableSheet(sheetRef, active)");
   });
 
   it("所有含输入的 Sheet 都经 MobileSheet 渲染（自动获得键盘稳定行为）", () => {

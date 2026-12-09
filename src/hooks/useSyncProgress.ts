@@ -30,6 +30,11 @@ export interface UseSyncProgressOptions {
   /** 打开 设置 → 同步（epoch 不一致时的「从云端恢复」引导入口）。 */
   openSyncSettings: () => void;
   quickNotesRef: MutableRefObject<QuickNotesWorkspaceHandle | null>;
+  /**
+   * 标签空间数据刷新（目录 + 文档标签关系 + 小记列表，唯一来源 = `useTagSpaceData().reload`）。
+   * 261208：同步 done 必须调它 —— 标签空间是 keep-alive，停在标签页时不会再有「进入即重读」的 effect。
+   */
+  reloadTagSpace?: () => void | Promise<void>;
   openTabsRef: MutableRefObject<OpenTab[]>;
 }
 
@@ -37,10 +42,16 @@ export interface UseSyncProgressOptions {
 export function useSyncProgress({
   setSync, setCloudEnabled, setNotes, setTreeNodes, setOpenTabs,
   setConflictSnapshotNotice, setHistoryNoteId, setHistoryOpen, setNotice, setTrashOpen,
-  showNoticeWithAction, showNotice, openSyncSettings, quickNotesRef, openTabsRef,
+  showNoticeWithAction, showNotice, openSyncSettings, quickNotesRef, reloadTagSpace, openTabsRef,
 }: UseSyncProgressOptions) {
   // 审计 F03：全库同步是一整轮任务，用它自己的 run id 取消——不再与"按文档 reload"共用一个 guard。
   const syncRunRef = useRef(createRequestVersion());
+  /**
+   * 订阅 effect 的 deps 只能是 `[]`（sync-progress 只订阅一次，见 useSyncController 注释：唯一 owner）。
+   * 但宿主每次渲染都可能传真一个新函数 ⇒ 用 ref 保持最新：既不重订阅，也不会拿到首帧的旧闭包。
+   */
+  const reloadTagSpaceRef = useRef(reloadTagSpace);
+  reloadTagSpaceRef.current = reloadTagSpace;
   useEffect(() => {
     if (!isDesktop()) return;
     // 首拉/大库的渐进展示（261026）：引擎按块把正文/行落库，列表也要跟着长出来，
@@ -83,6 +94,16 @@ export function useSyncProgress({
         void native.listNoteSummaries().then((items) => setNotes(items)).catch((error) => reportNativeActionError("同步后刷新", error));
         void native.listTreeNodes().then(setTreeNodes).catch((error) => reportNativeActionError("同步后刷新", error));
         void quickNotesRef.current?.refresh();
+        // 261208 用户报障：S3 同步收到新标签后，标签空间（标签页）不自动刷新 —— 目录/关系/小记分组
+        // 要切走再切回标签页才出现。原因：标签空间数据（useTagSpaceData）只在挂载时读一次，而它随
+        // App 常驻 keep-alive（停在标签页时不会触发「进入即重读」的 effect），且同步完成没有任何一处
+        // 调 `tagSpace.reload()`。
+        // 为什么放这里：sync-progress 的唯一 owner 是本 hook（261107 起不再临时订阅第二份），标签数据
+        // 只是同一轮 done 的第 N 个刷新面，与摘要/树/小记并列。
+        // 为什么不 gate 在「标签空间可见」：侧栏「按标签筛选」的 tagFilter.tags 吃同一份
+        // `tagSpace.tagOptions`，用户不在标签页时也必须随同步变新，否则筛选项会缺/多。
+        // SyncProgress 没有「标签变更」字段（也不为这个加协议字段）：done 且无错就无条件刷。
+        void reloadTagSpaceRef.current?.();
         // 同步下载会更新磁盘上的 .lake；已打开且无本地未保存修改的 tab 需要重载正文，
         // 否则用户看不到另一端的最新内容（P0：自动同步后打开文档不刷新）。
         // 若本地改动被远端覆盖（已存历史），即使 tab 是 dirty 也要强制重载为远端内容。

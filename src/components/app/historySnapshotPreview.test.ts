@@ -158,8 +158,9 @@ describe("历史面板：创建快照按钮（页签行右侧 / 垂直居中）"
   });
 
   it("按钮走 kit 次级原语 + Camera 图标 14；「未引用文件」页签下隐藏", () => {
-    expect(PANEL).toContain('<button className="ln-btn ln-btn--secondary ln-tabs__action" onClick={() => void createSnapshot()} title="手动创建快照">');
+    // 261209 D3：说明改由 Tooltip 承载（原生 title 摘除），按钮本体与 kit 原语不变。
+    expect(PANEL).toContain('<Tooltip label="手动创建快照"><button className="ln-btn ln-btn--secondary ln-tabs__action" onClick={() => void createSnapshot()}>');
     expect(PANEL).toContain('<Camera size={14} /> 创建快照');
-    expect(PANEL).toMatch(/\{tab === "history" && \(\s*<button className="ln-btn ln-btn--secondary ln-tabs__action"/);
+    expect(PANEL).toMatch(/\{tab === "history" && \(\s*<Tooltip label="手动创建快照"><button className="ln-btn ln-btn--secondary ln-tabs__action"/);
   });
 });

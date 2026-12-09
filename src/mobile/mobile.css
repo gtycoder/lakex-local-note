@@ -100,12 +100,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   backdrop-filter: none;
   box-shadow: none;
 }
-.mobile-topbar--home.is-scrolled::after { display: none; }
-/* 栏下 14px 渐隐：颜色由画布令牌派生（浅/深自动跟随，不写颜色字面量）。 */
-.mobile-topbar.is-scrolled::after {
-  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; pointer-events: none;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--mb-canvas-1) 55%, transparent), transparent);
-}
+/* 261209 用户点单：顶栏滚动后**不再**给栏下 14px 渐隐（文档页/首页都不出现渐变带）。 */
 /* 滚动后居中的当前页小标题（16/600）。默认不占位；DOM 由顶栏接线补，未接线时不显示。 */
 /* min-width:0（261124 实测）：flex 子项默认 min-width:auto ⇒ nowrap 长标题不肯收缩，把右侧动作钮（回收站预览「恢复」）推出屏外（实测 562 视口下标题撑到 1883px、恢复钮 x=1955）。 */
 .mobile-topbar-title { flex: 1; min-width: 0; text-align: center; font-size: var(--lake-font-size-title); line-height: 30px; font-weight: 400; color: var(--lake-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -590,13 +585,11 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-trash-empty { padding: 40px 24px; text-align: center; color: var(--lake-text-2, var(--lake-text-3)); font-size: var(--lake-font-size-tiny); }
 
 /* ===== 第二层工作区（精仿思源移动端：胶囊栏 + 左/右抽屉 + 全屏tab列表） ===== */
-/* v2：工作区铺外壳光场（与 .mobile-app 同一套）。路由层自身仍保持 --lake-bg-canvas 不透明底
-   （见下方转场注释与 useRouteTransition.test 的契约），光场由这层不透明地盖上去。 */
+/* 261209 用户点单：文档工作区**不要柔光/渐变**——顶栏后面那条灰绿渐变在文档页上多余且突兀。
+   工作区与正文纸面同色（--lake-bg-canvas），顶栏透明时自然连成一片；首页/设置页的光场不受影响。 */
 .mobile-workspace {
   display: flex; flex-direction: column; height: 100%; position: relative;
-  background:
-    radial-gradient(130% 64% at 18% -12%, var(--mb-canvas-glow), transparent 58%),
-    linear-gradient(180deg, var(--mb-canvas-1) 0%, var(--mb-canvas-2) 100%);
+  background: var(--lake-bg-canvas);
 }
 .doc-pane { display: none; flex: 1; min-height: 0; }
 .doc-pane.active { display: block; }

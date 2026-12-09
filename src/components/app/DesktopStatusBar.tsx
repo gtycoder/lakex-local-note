@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, CloudOff, History, LoaderCircle, Lock, Save, Upload, WifiOff } from "lucide-react";
 import type { DocumentStatusModel } from "../model/documentStatusModel";
 import { Popover } from "../ui/Overlay";
+import { Tooltip } from "../ui/Tooltip";
 import { NoticeToast, type StatusBarNotice } from "./NoticeToast";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import type { NoteKind } from "../../core/noteKind";
@@ -60,24 +61,27 @@ export function DesktopStatusBar({ showDocumentStats, docKind = "doc", wordCount
       >
         {/* 只有这一枚胶囊可点（pointer-events:auto）；「表格」「同步状态」保持不可点。 */}
         {locked && (onUnlock ? (
-          <button
-            type="button"
-            ref={lockRef}
-            className="ln-btn ln-btn--ghost ln-btn--compact document-statusbar-lock"
-            title="点击解锁"
-            aria-label="解锁当前文档"
-            aria-haspopup="dialog"
-            aria-expanded={unlockOpen}
-            onClick={() => setUnlockOpen((open) => !open)}
-          >
-            <Lock size={12} aria-hidden="true" />
-            <span>已锁定</span>
-          </button>
+          <Tooltip label="点击解锁">
+            <button
+              type="button"
+              ref={lockRef}
+              className="ln-btn ln-btn--ghost ln-btn--compact document-statusbar-lock"
+              aria-label="解锁当前文档"
+              aria-haspopup="dialog"
+              aria-expanded={unlockOpen}
+              onClick={() => setUnlockOpen((open) => !open)}
+            >
+              <Lock size={12} aria-hidden="true" />
+              <span>已锁定</span>
+            </button>
+          </Tooltip>
         ) : (
-          <span className="document-statusbar-lock" title={readonlyReasonCopy("locked").title} aria-label={readonlyReasonCopy("locked").title}>
-            <Lock size={12} aria-hidden="true" />
-            <span>已锁定</span>
-          </span>
+          <Tooltip label={readonlyReasonCopy("locked").title}>
+            <span className="document-statusbar-lock" aria-label={readonlyReasonCopy("locked").title}>
+              <Lock size={12} aria-hidden="true" />
+              <span>已锁定</span>
+            </span>
+          </Tooltip>
         ))}
         <div className="document-statusbar-message" aria-live="polite">
           {notice?.text || ""}
@@ -93,10 +97,12 @@ export function DesktopStatusBar({ showDocumentStats, docKind = "doc", wordCount
               <span>{docKind === "usheet" ? "表格" : docKind === "bitable" ? "多维表" : docKind === "board" ? "画板" : "手写板"}</span>
             )}
           </div>
-          <div className={`document-statusbar-state ${documentStatus.kind}`} title={documentStatus.label} aria-label={documentStatus.label}>
-            <span className="document-statusbar-status-icon" aria-hidden="true"><StatusIcon status={documentStatus} /></span>
-            <span>{documentStatus.label}</span>
-          </div>
+          <Tooltip label={documentStatus.label}>
+            <div className={`document-statusbar-state ${documentStatus.kind}`} aria-label={documentStatus.label}>
+              <span className="document-statusbar-status-icon" aria-hidden="true"><StatusIcon status={documentStatus} /></span>
+              <span>{documentStatus.label}</span>
+            </div>
+          </Tooltip>
         </div>
       </footer>
       {locked && onUnlock && unlockOpen && (

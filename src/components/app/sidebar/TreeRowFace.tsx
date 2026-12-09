@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { ChevronRight, Lock, MoreVertical, Plus } from "lucide-react";
+import { Tooltip } from "../../ui/Tooltip";
 import { prefetchEditorKernelNow } from "../../../features/editor/kernelPrefetch";
 import { nodeIcon } from "../treeIcons";
 import type { TreeRowFaceProps } from "./treeRowProps";
@@ -37,38 +38,40 @@ export const TreeRowFace = memo(function TreeRowFace(props: TreeRowFaceProps) {
       onContextMenu={(event) => props.onContextMenu(event, props.node)}
     >
       <button type="button" className={`tree-chevron ${props.open && props.expandable ? "open" : ""}`} disabled={!props.expandable} onClick={(event) => { event.stopPropagation(); if (props.expandable) props.onToggle(props.node.id); }} aria-label={props.open ? "收起" : "展开"}>{props.expandable ? <ChevronRight size={14} /> : null}</button>
-      <span className="tree-row-icon" title="设置图标" onClick={(event) => { event.stopPropagation(); props.onIconClick?.(props.node, event); }}>{icon}</span>
+      <Tooltip label="设置图标"><span className="tree-row-icon" onClick={(event) => { event.stopPropagation(); props.onIconClick?.(props.node, event); }}>{icon}</span></Tooltip>
       <span className="note-row-copy">
         <strong>{props.node.title}</strong>
       </span>
       {/* 锁标识格**每行都在**（未锁时为空）：否则 grid 的行内条目数与列数不一致时，"⋯"会掉到下一行（用户报的换行） */}
       {props.locked
-        ? <span className="tree-row-lock" title="已锁定（只读）" aria-label="已锁定"><Lock size={12} /></span>
+        ? <Tooltip label="已锁定（只读）"><span className="tree-row-lock" aria-label="已锁定"><Lock size={12} /></span></Tooltip>
         : <span className="tree-row-lock" aria-hidden="true" />}
       {/* 行内悬浮动作（对齐思源：⋯ = more-root 弹右键菜单，＋ = new 新建子文档）。
           悬浮才显形（选中态不常驻）；标题恒单行、列宽处直接裁切，不打省略号。 */}
       <span className="tree-row-actions">
         {/* ⋯ = 完整右键菜单；＋ = 新建子项（对齐思源 new-root）；用户 261006：＋ 放最右 */}
-        <button
-          type="button"
-          className="tree-row-action ln-iconbtn ln-iconbtn--compact"
-          aria-label="更多操作"
-          title="更多"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => { event.stopPropagation(); props.onContextMenu(event, props.node); }}
-        >
-          <MoreVertical size={15} />
-        </button>
-        <button
-          type="button"
-          className="tree-row-action ln-iconbtn ln-iconbtn--compact"
-          aria-label="新建子项"
-          title="新建"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => { event.stopPropagation(); props.onCreateMenu(event, props.node); }}
-        >
-          <Plus size={15} />
-        </button>
+        <Tooltip label="更多">
+          <button
+            type="button"
+            className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+            aria-label="更多操作"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); props.onContextMenu(event, props.node); }}
+          >
+            <MoreVertical size={15} />
+          </button>
+        </Tooltip>
+        <Tooltip label="新建">
+          <button
+            type="button"
+            className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+            aria-label="新建子项"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => { event.stopPropagation(); props.onCreateMenu(event, props.node); }}
+          >
+            <Plus size={15} />
+          </button>
+        </Tooltip>
       </span>
     </div>
   );

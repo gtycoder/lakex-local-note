@@ -26,6 +26,7 @@ import { fileKindOf, type AssetFileKind } from "../../core/assetNaming";
 import { formatYmd } from "../../core/dateFormat";
 import { FileKindIcon } from "../../features/bitable/FileKindIcon";
 import { NativeDialog } from "../ui/Overlay";
+import { Tooltip } from "../ui/Tooltip";
 import { SplitPane } from "../ui/SplitPane";
 import { AdaptiveSelect } from "../ui/AdaptiveSelect";
 
@@ -483,7 +484,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
             共 {missingQuickNotes.length} 条缺正文小记。小记没有历史快照：能云恢复的优先云恢复，否则只能用搜索缓存重建纯文本
           </span>
           <span className="ln-spacer" />
-          <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" title="重新检查小记文件" onClick={() => void loadMissingQuickNotes()}><RefreshCw size={14} /></button>
+          <Tooltip label="重新检查小记文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void loadMissingQuickNotes()}><RefreshCw size={14} /></button></Tooltip>
         </div>
       ) : status === "body" ? (
         <div className="asset-browser__toolbar">
@@ -491,7 +492,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
             共 {missingBodies.length} 篇缺正文文档。云恢复需联网（关闭云同步的库不会显示为可恢复）
           </span>
           <span className="ln-spacer" />
-          <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" title="重新检查正文文件" onClick={() => void loadMissingBodies()}><RefreshCw size={14} /></button>
+          <Tooltip label="重新检查正文文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void loadMissingBodies()}><RefreshCw size={14} /></button></Tooltip>
         </div>
       ) : (
         <div className="asset-browser__toolbar">
@@ -504,7 +505,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
             {selected.size > 0 && <strong>{selected.size} 个，{formatBytes(selectedBytes)}　</strong>}
             共 {items.length} 个，{formatBytes(totalBytes)}，{groupList.length} 篇文档
           </span>
-          <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" title="刷新" onClick={() => void refresh()}><RefreshCw size={14} /></button>
+          <Tooltip label="刷新"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void refresh()}><RefreshCw size={14} /></button></Tooltip>
           <button className="ln-btn ln-btn--secondary ln-btn--danger-text" disabled={busy || selected.size === 0} onClick={() => setPendingDelete(selectedItems)}>
             {busy ? "清理中…" : "清理选中" + (selected.size > 0 ? "（" + selected.size + "）" : "")}
           </button>
@@ -539,9 +540,9 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       <span className={"badge " + QUICK_RECOVERY_BADGE[doc.recovery]}>{QUICK_RECOVERY_LABEL[doc.recovery]}</span>
                       <span className="asset-browser__size">{doc.imageCount > 0 ? doc.imageCount + " 张图， " : ""}{doc.updatedAt ? formatYmd(new Date(doc.updatedAt)) : ""}</span>
                       <span className="ln-row__actions asset-browser__acts">
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" title={doc.recovery === "cloud" ? "从云端拉回这条小记（需联网）" : "没有可用的云端依据（未配置/未同步过）"} disabled={doc.recovery !== "cloud" || quickBusy === doc.id} onClick={() => void restoreQuickFromCloud(doc)}><CloudDownload size={13} /></button>
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="用缓存重建纯文本" title={doc.hasTextCache ? "用搜索缓存重建全文纯文本（图片/格式会丢）" : "没有搜索缓存"} disabled={!doc.hasTextCache || quickBusy === doc.id} onClick={() => void restoreQuickFromText(doc)}><FileText size={13} /></button>
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" title="彻底删除（写墓碑，云端下架且不会复活）" disabled={quickBusy === doc.id} onClick={() => setPendingPurgeQuick(doc)}><Trash size={13} /></button>
+                        <Tooltip label={doc.recovery === "cloud" ? "从云端拉回这条小记（需联网）" : "没有可用的云端依据（未配置/未同步过）"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" disabled={doc.recovery !== "cloud" || quickBusy === doc.id} onClick={() => void restoreQuickFromCloud(doc)}><CloudDownload size={13} /></button></Tooltip>
+                        <Tooltip label={doc.hasTextCache ? "用搜索缓存重建全文纯文本（图片/格式会丢）" : "没有搜索缓存"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="用缓存重建纯文本" disabled={!doc.hasTextCache || quickBusy === doc.id} onClick={() => void restoreQuickFromText(doc)}><FileText size={13} /></button></Tooltip>
+                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" disabled={quickBusy === doc.id} onClick={() => setPendingPurgeQuick(doc)}><Trash size={13} /></button></Tooltip>
                       </span>
                     </div>
                   ))}
@@ -574,9 +575,9 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       <span className={"badge " + BODY_RECOVERY_BADGE[doc.recovery]}>{BODY_RECOVERY_LABEL[doc.recovery]}{doc.historyCount > 0 ? "（历史 " + doc.historyCount + " 份）" : ""}</span>
                       <span className="asset-browser__size">{doc.updatedAt ? formatYmd(new Date(doc.updatedAt)) : ""}</span>
                       <span className="ln-row__actions asset-browser__acts">
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" title={doc.recovery === "cloud" ? "从云端拉回正文（需联网）" : "没有可用的云端依据（未配置/未同步过）"} disabled={doc.recovery !== "cloud" || bodyBusy === doc.id} onClick={() => void restoreBodyFromCloud(doc)}><CloudDownload size={13} /></button>
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="恢复最新历史" title={doc.historyCount > 0 ? "从最新历史版本恢复（" + doc.historyCount + " 个快照）" : "没有历史快照"} disabled={doc.historyCount === 0 || bodyBusy === doc.id} onClick={() => void restoreBodyLatestHistory(doc)}><History size={13} /></button>
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" title="彻底删除（写墓碑，云端下架且不会复活）" disabled={bodyBusy === doc.id} onClick={() => setPendingPurge(doc)}><Trash size={13} /></button>
+                        <Tooltip label={doc.recovery === "cloud" ? "从云端拉回正文（需联网）" : "没有可用的云端依据（未配置/未同步过）"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" disabled={doc.recovery !== "cloud" || bodyBusy === doc.id} onClick={() => void restoreBodyFromCloud(doc)}><CloudDownload size={13} /></button></Tooltip>
+                        <Tooltip label={doc.historyCount > 0 ? "从最新历史版本恢复（" + doc.historyCount + " 个快照）" : "没有历史快照"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="恢复最新历史" disabled={doc.historyCount === 0 || bodyBusy === doc.id} onClick={() => void restoreBodyLatestHistory(doc)}><History size={13} /></button></Tooltip>
+                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" disabled={bodyBusy === doc.id} onClick={() => setPendingPurge(doc)}><Trash size={13} /></button></Tooltip>
                       </span>
                     </div>
                   ))}
@@ -630,13 +631,13 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       {/* 分类标签不放了：三个页签已经把「可删 / 历史保护 / 缺失」分好类（用户 261006） */}
                       <span className="asset-browser__size">{formatBytes(item.size)}</span>
                       <span className="ln-row__actions asset-browser__acts">
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="复制路径" title="复制路径"
-                          onClick={(event) => { event.stopPropagation(); void copyPath(item); }}><Copy size={13} /></button>
-                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="在文件夹中显示" title="在文件夹中显示"
-                          onClick={(event) => { event.stopPropagation(); void openFolder(item); }}><FolderOpen size={13} /></button>
+                        <Tooltip label="复制路径"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="复制路径"
+                          onClick={(event) => { event.stopPropagation(); void copyPath(item); }}><Copy size={13} /></button></Tooltip>
+                        <Tooltip label="在文件夹中显示"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="在文件夹中显示"
+                          onClick={(event) => { event.stopPropagation(); void openFolder(item); }}><FolderOpen size={13} /></button></Tooltip>
                         {isOrphan && (
-                          <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="删除" title="删除（不可撤销）"
-                            onClick={(event) => { event.stopPropagation(); setPendingDelete([item]); }}><Trash size={13} /></button>
+                          <Tooltip label="删除（不可撤销）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="删除"
+                            onClick={(event) => { event.stopPropagation(); setPendingDelete([item]); }}><Trash size={13} /></button></Tooltip>
                         )}
                       </span>
                     </div>

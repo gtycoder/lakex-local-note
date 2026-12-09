@@ -158,9 +158,10 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
         expect(host.container.querySelectorAll("[data-sync-status-button]").length, "同步按钮份数：" + active).toBe(SLOTS.length);
         // 份顺序 = 空间视图顺序（共用同一元素不会串位/缺份），内容都等于活动空间。
         expect(SLOTS.map((slot) => slotOf(host.container, slot)?.querySelector(".toolbar__text")?.textContent)).toEqual(SLOTS.map(() => label));
-        // 图标/标题/aria 与改造前一致（不做视觉改版）。
+        // 261209 D3：空间切换钮的原生 title 改成自绘 Tooltip（必须摘掉 title，否则双提示）；
+        // 可访问名保持不变（Tooltip 不覆盖已有 aria-label）。
         const titles = [...host.container.querySelectorAll(".toolbar__workspace")].map((el) => el.getAttribute("title"));
-        expect(new Set(titles)).toEqual(new Set(["空间：" + label]));
+        expect(new Set(titles)).toEqual(new Set([null]));
         const labels = [...host.container.querySelectorAll(".toolbar__workspace")].map((el) => el.getAttribute("aria-label"));
         expect(new Set(labels)).toEqual(new Set(["切换空间"]));
       }
@@ -198,6 +199,8 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
       await act(async () => { host.refs.sync.current?.click(); });
       expect(document.body.textContent).toContain("数据仅保存在本机");
       await host.render("trash");
+      // 261209：菜单/气泡退场 150ms（Overlay 的 is-leaving 相位）后才卸载；等相位结束再断言
+      await act(async () => { await new Promise((r) => setTimeout(r, 220)); });
       expect(document.body.textContent).not.toContain("数据仅保存在本机");
       expect(host.container.querySelectorAll(".toolbar__menu-wrap").length).toBe(SLOTS.length);
     } finally {

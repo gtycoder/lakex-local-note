@@ -7,6 +7,7 @@
  */
 import { Settings, X, Search } from "lucide-react";
 import { Dialog } from "../ui/Overlay";
+import { Tooltip } from "../ui/Tooltip";
 import { DialogResizeHandles } from "../ui/DialogResizeHandles";
 import { S3ConfigImportDialog } from "./S3ConfigImportDialog";
 import { useSettingsPanelScope } from "./settings/useSettingsPanelScope";
@@ -29,7 +30,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         <header id="settings-panel-title" className="settings-header floating-dialog-header" onPointerDown={floating.startDrag}>
           <Settings size={16} />
           <span>偏好设置</span>
-          <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+          <Tooltip label="关闭设置"><button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button></Tooltip>
         </header>
         <div className="settings-layout">
           <nav className="settings-nav ln-list-panel ln-list-panel--background">
@@ -44,10 +45,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               <div className="settings-nav-hits">
                 <span className="settings-nav-hits__label">条目 {itemHits.length} 项</span>
                 {itemHits.map((hit) => (
-                  <button key={hit.id} className="ln-list-item settings-nav-hit" onClick={() => jumpToItem(hit)} title={hit.label}>
-                    <span className="ln-list-item__text ln-ellipsis">{hit.label}</span>
-                    <span className="ln-list-item__meta">{nav.find((item) => item.id === hit.category)?.label}</span>
-                  </button>
+                  <Tooltip key={hit.id} label={hit.label}>
+                    <button className="ln-list-item settings-nav-hit" onClick={() => jumpToItem(hit)}>
+                      <span className="ln-list-item__text ln-ellipsis">{hit.label}</span>
+                      <span className="ln-list-item__meta">{nav.find((item) => item.id === hit.category)?.label}</span>
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
             )}

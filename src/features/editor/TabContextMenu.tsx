@@ -10,8 +10,15 @@
 import { ArrowLeftRight, ChevronsLeft, ChevronsRight, Pin, X, XCircle, XSquare } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
+import { useHeldValue } from "../../hooks/useHeldValue";
 
 export interface TabContextMenuProps {
+  /**
+   * 常驻组件（261208 D1）：关闭时先由 Overlay 播 150ms 退场再卸载，所以不能靠调用方条件渲染。
+   * 缺省 true = 沿用「{tabCtx && <TabContextMenu/>}」的条件渲染调用方（App.tsx 的日记标签条仍是这样用的；
+   * 它不在本批可改文件范围内，迁移前保持旧行为）。
+   */
+  open?: boolean;
   x: number;
   y: number;
   /** 复合的分屏标签：只给分屏专属动作（取消分屏 / 左右互换），不混入单页的关闭/钉住语义。 */
@@ -29,19 +36,21 @@ export interface TabContextMenuProps {
   onClose: () => void;
 }
 
-export function TabContextMenu({ x, y, split, pinned, onTogglePin, onCloseTab, onCloseOthers, onCloseLeft, onCloseRight, onCloseAll, canCloseOthers, hasLeft, hasRight, onClose }: TabContextMenuProps) {
+export function TabContextMenu({ open = true, x, y, split, pinned, onTogglePin, onCloseTab, onCloseOthers, onCloseLeft, onCloseRight, onCloseAll, canCloseOthers, hasLeft, hasRight, onClose }: TabContextMenuProps) {
   // 坐标菜单统一走「先量尺寸、贴底翻上方」的共用定位（不再按 210/280 估算高度夹取）
-  const { surfaceRef, style } = usePopoverPosition({ open: true, at: { x, y } });
+  const { surfaceRef, style } = usePopoverPosition({ open, at: { x, y } });
+  // 常驻后关闭瞬间定位状态归零 ⇒ 退场相位继续用最后一次落点（否则 fixed 表面会跳到文档流位置）。
+  const menuStyle = useHeldValue(style);
   if (split) {
     return (
-      <Menu surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={style ?? undefined}>
+      <Menu open={open} surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={menuStyle ?? undefined}>
         <button className="ln-menu__item" role="menuitem" onClick={() => { split.onExit(); onClose(); }}><X size={15} /><span>取消分屏</span></button>
         <button className="ln-menu__item" role="menuitem" onClick={() => { split.onSwap(); onClose(); }}><ArrowLeftRight size={15} /><span>左右互换</span></button>
       </Menu>
     );
   }
   return (
-    <Menu surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={style ?? undefined}>
+    <Menu open={open} surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={menuStyle ?? undefined}>
       <button className="ln-menu__item" role="menuitem" onClick={() => { onCloseTab(); onClose(); }}><X size={15} /><span>关闭</span></button>
       {canCloseOthers && <button className="ln-menu__item" role="menuitem" onClick={() => { onCloseOthers(); onClose(); }}><XCircle size={15} /><span>关闭其他</span></button>}
       {canCloseOthers && <button className="ln-menu__item" role="menuitem" onClick={() => { onCloseAll(); onClose(); }}><XSquare size={15} /><span>关闭全部</span></button>}

@@ -36,6 +36,19 @@ describe("小记版式切换（列表 / 小记）", () => {
     expect(WORKSPACE_SRC).not.toMatch(/native\.saveSettings\([\s\S]{0,80}viewMode/);
   });
 
+  it("D3 提示迁移：工具栏/版式切换/行菜单走 Tooltip，索引行的正文预览保留原生 title", () => {
+    expect(WORKSPACE_SRC).toContain('import { Tooltip } from "../../components/ui/Tooltip"');
+    for (const label of ["新建小记", "搜索小记", "标签管理", "列表视图", "小记视图", "更多", "转为正式文档", "批量删除"]) {
+      expect(WORKSPACE_SRC).toContain(`<Tooltip label="${label}">`);
+    }
+    // 原生 title 已摘除（Tooltip 负责 aria-label；原有更准确的 aria-label 不被覆盖）
+    expect(WORKSPACE_SRC).not.toContain('title="新建小记"');
+    expect(WORKSPACE_SRC).not.toContain('title="搜索小记"');
+    expect(WORKSPACE_SRC).not.toContain('title="标签管理"');
+    // 索引行主区 title = 用户正文预览（长文本）⇒ 保留原生 title，不挂 300ms 定时器
+    expect(WORKSPACE_SRC).toContain('title={item.previewText?.trim() || "空小记"}');
+  });
+
   it("两种版式各自成体系：小记卡（写作卡+卡片流）与列表（索引 + 全尺寸编辑器）", () => {
     expect(WORKSPACE_SRC).toMatch(/quick-notes-split--list/);
     expect(WORKSPACE_SRC).toMatch(/quick-notes-index ln-list-panel ln-list-panel--background/);
@@ -296,8 +309,8 @@ describe("批量勾选框槽位（261021 回归）", () => {
 describe("列表视图三件套（261021，对齐语雀 list view）", () => {
   it("左侧头部 = 标签 ▾ / 搜索 / ⋯；N 条与排序只留在卡片视图", () => {
     expect(WORKSPACE_SRC).toContain("quick-notes-index-tools");
-    expect(WORKSPACE_SRC).toContain('title="搜索小记" aria-label="搜索小记"');
-    expect(WORKSPACE_SRC).toContain('title="更多" aria-label="更多"');
+    expect(WORKSPACE_SRC).toContain('<Tooltip label="搜索小记">');
+    expect(WORKSPACE_SRC).toContain('<Tooltip label="更多">');
     expect(WORKSPACE_SRC).toContain("quick-notes-more-menu");
     expect(WORKSPACE_SRC).toContain("quick-notes-menu-section");
     // 列表视图标题/版式切换/新建小记在左栏头；条数/类型筛选/排序只在卡片视图页头

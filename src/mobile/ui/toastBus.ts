@@ -11,6 +11,8 @@ export interface ToastItem {
   timeout: number;
   /** 261205 A 方案（用户点单）：摘要气泡的**明细**（悬停/长按展开；如 S3 上传/下载细分）。 */
   detail?: string;
+  /** 是否显示叉号。261208 用户口径：纯提示不给叉号（见 showToast 的默认判据）。 */
+  closable: boolean;
 }
 
 let seq = 0;
@@ -29,13 +31,18 @@ export function getToastSnapshot(): ToastItem[] {
   return cacheList;
 }
 
-export function showToast(text: string, opts: { type?: ToastType; timeout?: number; id?: string; detail?: string } = {}): string {
+export function showToast(text: string, opts: { type?: ToastType; timeout?: number; id?: string; detail?: string; closable?: boolean } = {}): string {
   // 261124：传 id = **同 id 覆盖**（可更新气泡，如同步进度）；timeout=0 = 不自动消失（由调用方收尾）。
   const id = opts.id ?? "t" + ++seq;
   const timeout = opts.timeout ?? 6000;
+  const type = opts.type ?? "info";
+  // 261208 用户口径（截图：「再按一次退出应用」也挂叉号）：**纯提示不做叉号**，属于提示而不是信息展示。
+  // 判据 = 只有「需要用户在场处理/可回看」的三类给叉号：常驻（timeout=0，否则关不掉）、带明细（悬停/长按
+  // 展开的长信息）、错误（用户常想立刻关掉长文案）；调用方可用 closable 显式覆盖。
+  const closable = opts.closable ?? (timeout === 0 || opts.detail !== undefined || type === "error");
   const prevTimer = timers.get(id);
   if (prevTimer != null) { window.clearTimeout(prevTimer); timers.delete(id); }
-  items.set(id, { id, text, type: opts.type ?? "info", timeout, ...(opts.detail !== undefined ? { detail: opts.detail } : {}) });
+  items.set(id, { id, text, type, timeout, closable, ...(opts.detail !== undefined ? { detail: opts.detail } : {}) });
   emit();
   if (timeout > 0) {
     timers.set(id, window.setTimeout(() => hideToast(id), timeout));

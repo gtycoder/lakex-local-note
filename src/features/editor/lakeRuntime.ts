@@ -25,6 +25,7 @@ import { pendingUploadsForNote, retryableUploadsForNote } from "./uploadJournal"
 import { registerNoteRefCard, withNoteRefSlashItem } from "./noteRefCard";
 import { registerLockedTextCard, withLockedTextSlashItem } from "./lockedTextCard";
 import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistantCard";
+import { registerDataTableCard, withDataTableSlashItem } from "./dataTableCard";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -374,22 +375,26 @@ export function createLakeDocument(
     slash: {
       cardSelect: {
         general: {
-          groups: withLockedTextSlashItem(
-            withAiAssistantSlashItem(
-              withNoteRefSlashItem(
-                (vendorSlash.slash?.cardSelect?.general?.groups || []).filter(
-                  (g) => g.name !== "third-party-services"
+          groups: withDataTableSlashItem(
+            withLockedTextSlashItem(
+              withAiAssistantSlashItem(
+                withNoteRefSlashItem(
+                  (vendorSlash.slash?.cardSelect?.general?.groups || []).filter(
+                    (g) => g.name !== "third-party-services"
+                  )
                 )
               )
             )
           ),
         },
         table: {
-          groups: withLockedTextSlashItem(
-            withAiAssistantSlashItem(
-              withNoteRefSlashItem(
-                (vendorSlash.slash?.cardSelect?.table?.groups || []).filter(
-                  (g) => g.name !== "third-party-services"
+          groups: withDataTableSlashItem(
+            withLockedTextSlashItem(
+              withAiAssistantSlashItem(
+                withNoteRefSlashItem(
+                  (vendorSlash.slash?.cardSelect?.table?.groups || []).filter(
+                    (g) => g.name !== "third-party-services"
+                  )
                 )
               )
             )
@@ -426,6 +431,9 @@ export function createLakeDocument(
   registerLockedTextCard(mergedOptions);
   // 「AI 写作助手」插入卡（261107）：复用顶栏 AI 的无上下文面板 + 光标锚点，只增加插入能力。
   registerAiAssistantCard(mergedOptions);
+  // 「数据表」块卡（261209 P1）：一次注册数据表 / 画册 / 看板三个入口（同一套组件，初始视图不同）；
+  // 卡值 = core/dataTableCard 的 DataTableCardValue，卡内可编辑 + 300ms 防抖落盘。
+  registerDataTableCard(mergedOptions);
 
   // 先收集图标：新 vendor 的 React `icon` 挂在 `{ config, icon }` 包装上，prepareCustomCards 解包后会丢。
   ensureCustomCardIcons(mergedOptions);

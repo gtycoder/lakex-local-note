@@ -33,6 +33,31 @@ describe("资源页「缺正文」分类（261023）", () => {
   });
 });
 
+describe("D3 提示迁移（261209）：动作按钮走 Tooltip，长文本预览保留原生 title", () => {
+  it("行内/工具栏动作按钮迁到 Tooltip：原生 title 摘除、aria-label 保留", () => {
+    expect(SRC).toContain('import { Tooltip } from "../ui/Tooltip"');
+    expect(SRC).toMatch(/<Tooltip label="重新检查小记文件">/);
+    expect(SRC).toMatch(/<Tooltip label="重新检查正文文件">/);
+    expect(SRC).toMatch(/<Tooltip label="刷新">/);
+    expect(SRC).toMatch(/<Tooltip label="复制路径">/);
+    expect(SRC).toMatch(/<Tooltip label="在文件夹中显示">/);
+    expect(SRC).toMatch(/<Tooltip label="删除（不可撤销）">/);
+    expect(SRC).not.toContain('title="复制路径"');
+    expect(SRC).not.toContain('title="在文件夹中显示"');
+    expect(SRC).not.toContain('title="刷新"');
+  });
+
+  it("截断/文件名/PDF 的说明性 title 保留（长文本 + 非交互 + iframe 无障碍名）", () => {
+    // 行标题被省略号截断 ⇒ hover 出全名，原生 title 更合适（不额外挂 300ms 定时器）
+    expect(SRC).toContain("title={doc.previewText}");
+    expect(SRC).toContain("title={doc.title}");
+    expect(SRC).toContain("title={group.title}");
+    expect(SRC).toContain("title={item.filename}");
+    // PDF 预览 iframe 的 title 是无障碍名，不是提示文本 ⇒ 绝不能被迁移走
+    expect(SRC).toContain('title={item.filename} onError={onBroken}');
+  });
+});
+
 describe("未引用资源浏览器", () => {
   it("类型分桶与预览类型：MIME 优先、扩展名兜底（同一份 fileKindOf）", () => {
     expect(assetKindBucket("image")).toBe("image");

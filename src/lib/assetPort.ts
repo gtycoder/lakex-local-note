@@ -40,42 +40,104 @@ export function assetToken(): string {
   return currentAssetToken();
 }
 
-/** Adds the runtime token to a direct local asset URL (quick-note thumbnails, previews). */
-export function withAssetAccessToken(url: string): string {
-  const token = currentAssetToken();
-  if (!token) return url;
+const LOCAL_ASSET_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * 把**任意端口**的本机资产 URL 归一到当前实例的资产 origin（261209）。
+ *
+ * 为什么要归一：正文/卡值里存的是绝对 URL；开发实例常用 LAKE_ASSET_PORT 换端口（正式端占着 19876），
+ * 文档同步到另一端后端口不一致 ⇒ 图片裂。归一发生在**渲染/预览**层，不改文档内容、不产生脏标记；
+ * 生产两端都是 19876 时是 no-op。非本机地址（http(s) 外链、data:、blob:）原样返回。
+ */
+export function normalizeLocalAssetUrl(url: string): string {
+  if (!url) return url;
   try {
     const parsed = new URL(url);
-    if (parsed.origin !== ASSET_ORIGIN) return url;
-    parsed.searchParams.set("token", token);
-    return parsed.toString();
+    if (!LOCAL_ASSET_HOSTS.has(parsed.hostname)) return url;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return url;
+    return ASSET_ORIGIN + parsed.pathname + parsed.search + parsed.hash;
   } catch {
     return url;
   }
 }
 
-const LOCAL_ASSET_URL_RE = /https?:\/\/127\.0\.0\.1:\d+\/[^\s"'<>)]*/g;
+/** Adds the runtime token to a direct local asset URL (quick-note thumbnails, previews). */
+export function withAssetAccessToken(url: string): string {
+  const token = currentAssetToken();
+  const normalized = normalizeLocalAssetUrl(url);
+  if (!token) return normalized;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.origin !== ASSET_ORIGIN) return normalized;
+    parsed.searchParams.set("token", token);
+    return parsed.toString();
+  } catch {
+    return normalized;
+  }
+}
 
-function mapLocalAssetUrls(content: string, map: (url: URL) => string): string {
-  return content.replace(LOCAL_ASSET_URL_RE, (raw) => {
+const LOCAL_ASSET_URL_RE = /https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/[^\s"'<>)]*/g;
+
+/** 本机资产文件名的磁盘形态（与 core/assetNaming 的 ASSET_NAME_RE 同口径，单独一份避免全局 regex lastIndex）。 */
+const ASSET_FILENAME_RE = /\d{13}_[0-9a-f]{8}\.[a-z0-9]{1,10}$/;
+
+/**
+ * 正文里的本机资产 URL → 统一端口。
+ *
+ * 只动「本机 origin + 末段是资产磁盘名」的 URL；用户正文里贴的其它本机链接（如 127.0.0.1:8080/foo）
+ * 一律不动，避免把普通链接改写坏。
+ */
+function mapOneAssetUrl(raw: string, map: (url: URL) => string): string {
+  try {
+    const url = new URL(raw);
+    if (!LOCAL_ASSET_HOSTS.has(url.hostname)) return raw;
+    const filename = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+    if (!ASSET_FILENAME_RE.test(filename)) return raw;
+    return map(url);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * 处理两类落点：
+ * ① 正文里裸写的本机资产 URL；
+ * ② 内核卡值 `value="data:<percent-encoded JSON>"` —— 内核图片/附件卡的 src 就在里面（URL 被编码，
+ *    裸 URL 正则匹配不到，这正是「普通图片卡跨端口裂图」的根因）。
+ * 编码值只在**确实命中**时才 decode→map→encode，避免无谓的内容改写。
+ */
+function mapLocalAssetUrls(content: string, map: (url: URL) => string, mapEncoded: (url: URL) => string = map): string {
+  const mapped = content.replace(LOCAL_ASSET_URL_RE, (raw) => mapOneAssetUrl(raw, map));
+  return mapped.replace(/value="data:([^"]+)"/g, (whole, encoded) => {
+    let decoded: string;
     try {
-      const url = new URL(raw);
-      if (url.origin !== ASSET_ORIGIN) return raw;
-      return map(url);
+      decoded = decodeURIComponent(encoded);
     } catch {
-      return raw;
+      return whole;
     }
+    const next = decoded.replace(LOCAL_ASSET_URL_RE, (raw) => mapOneAssetUrl(raw, mapEncoded));
+    if (next === decoded) return whole;
+    return 'value="data:' + encodeURIComponent(next) + '"';
   });
 }
 
-/** Adds the per-process token only to the in-memory editor document. */
+/** 规范资产 origin：打包桌面与 Android 都是 19876；正文一律以它落盘，读取时再映射到当前实例端口。 */
+export const CANONICAL_ASSET_ORIGIN = "http://127.0.0.1:19876";
+
+/**
+ * 载入正文时：本机资产 URL 归一到**当前实例**端口（dev 用 19877/自定义端口也能显示），并注入运行期 token。
+ * 只改编辑器内存中的内容；保存时由 stripAssetAccessToken 写回规范端口。
+ */
 export function addAssetAccessToken(content: string): string {
   const token = currentAssetToken();
-  if (!token) return content;
-  return mapLocalAssetUrls(content, (url) => {
-    url.searchParams.set("token", token);
-    return url.toString();
-  });
+  const toCurrent = (url: URL): string => new URL(ASSET_ORIGIN + url.pathname + url.search + url.hash).toString();
+  const toCurrentWithToken = (url: URL): string => {
+    const next = new URL(ASSET_ORIGIN + url.pathname + url.search + url.hash);
+    if (token) next.searchParams.set("token", token);
+    return next.toString();
+  };
+  // 卡值里的 URL **不注入 token**：卡值会被内核原样回写/导出，token 是运行期凭据，不该进卡值。
+  return mapLocalAssetUrls(content, toCurrentWithToken, toCurrent);
 }
 
 /** 可走资产服务缩略的图片后缀（与 Android AssetServer.isThumbResizable / 桌面 isThumbResizable 对齐；GIF/SVG 不缩）。 */
@@ -115,12 +177,15 @@ export function localAssetDisplaySrc(noteId: string, filename: string, width: nu
   return withAssetAccessToken(withAssetWidth(base, width));
 }
 
-/** Removes the transient token before a document is saved or cached. */
+/**
+ * 保存/缓存前：去掉运行期 token，并把本机资产 URL 写回**规范端口 19876**。
+ * 这样大纲/正文的 contentHash 在各端口实例之间一致（dev 写 19877 也不会把端口带进 S3）。
+ */
 export function stripAssetAccessToken(content: string): string {
-  const token = currentAssetToken();
-  if (!token) return content;
-  return mapLocalAssetUrls(content, (url) => {
-    url.searchParams.delete("token");
-    return url.toString();
-  });
+  const toCanonical = (url: URL): string => {
+    const next = new URL(CANONICAL_ASSET_ORIGIN + url.pathname + url.search + url.hash);
+    next.searchParams.delete("token");
+    return next.toString();
+  };
+  return mapLocalAssetUrls(content, toCanonical, toCanonical);
 }

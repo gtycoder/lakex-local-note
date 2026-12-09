@@ -583,6 +583,19 @@
 /* 261006 Phase 2.2：全局 title 拦截器的表面（见 components/ui/NativeTitleTips.tsx）。
    定位由 JS 实测后写 left/top，这里只锁「固定定位 + 不拦鼠标 + 顶层序」。 */
 .native-title-tip { position: fixed; pointer-events: none; }
+/* 261209 D3：组件级提示原语（components/ui/Tooltip.tsx）——表面仍复用 .ln-tip（不另造气泡）。
+   外层 .ln-tooltip-layer 只是 Overlay 的定位壳（不拦指针，视觉全在内层 .ln-tip）。
+   层序与入场由组件内联（overlay 层在 kit 之后，kit 层压不过 .ln-overlay-surface 的默认菜单动画）。 */
+.ln-tooltip-layer { pointer-events: none; }
+.ln-tip--tooltip {
+  pointer-events: none;
+  /* fallback 写 .15s 而不是裸毫秒值：kit 层一律走令牌（M-03）；等价时长，--lake-motion-quick 到位后自动让位。 */
+  animation: ln-tip-in var(--lake-motion-quick, .15s) var(--lake-ease-standard);
+}
+@keyframes ln-tip-in {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: none; }
+}
 
 /* ── 13 分段控件 ───────────────────────────────────────────── */
 .ln-segment {

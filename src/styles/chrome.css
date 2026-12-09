@@ -664,7 +664,17 @@
 }
 .tree-row.type-notebook { margin-top: 1px; }
 .note-row:hover { background: var(--lake-bg-hover); }
-.note-row:active { background: var(--lake-bg-press); filter: none; }
+/* 261208 用户报（261208-01「点击展开目录会有一点颜色加重的闪烁」）：按压底**只给文档行**。
+   笔记本/分组行的点击语义只有「开合」（按下压深、松开弹回，没有选中态承接），且 :active 会从
+   三角 .tree-chevron 冒泡命中整行 ⇒ 整行闪一下 --lake-bg-press 再弹回 hover，就是用户看到的「加重闪烁」。
+   文档行照旧（点开会落到 .active，按压底有后置状态承接）。
+   filter: none 必须留在**不限定的** .note-row:active 上：它压的是 legacy 层 app/shell.css 的
+   .tree-row:active { filter: brightness(.95) }（层序 shell > legacy），一起限定掉就会被 brightness
+   顶成同样的加深。 */
+.note-row:active { filter: none; }
+/* 特异性必须保持 (0,2,0)：用 :where() 承载 :not()，否则会压过后面的 .note-row.active /
+   .is-multi-selected（含 :hover 变体），给「已选中文档行按下」引入新的按压闪色。 */
+.note-row:active:where(:not(.type-notebook):not(.type-group)) { background: var(--lake-bg-press); }
 .note-row.active { color: var(--lake-fg-selected); background: var(--lake-bg-selected); }
 .note-row.active:hover { background: var(--lake-bg-selected-hover); }
 /* 目录树多选选中态（261106 task-81）：比单选 active 更轻（淡底 + 主色内描边），可与 active 共存 */

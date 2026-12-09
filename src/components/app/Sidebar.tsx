@@ -208,8 +208,10 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   /** 分区手动高度（px；null = 自适应、最高 1/3 目录栏）。拖分隔条改高度，双击复位。 */
   const [collapsedHeight, setCollapsedHeight] = useState<number | null>(() => readCollapsedHeight());
   const sidebarRef = useRef<HTMLElement | null>(null);
-  /** 目录行「＋」的快捷「新建」菜单（锚在该行按钮上） */
+  /** 目录行「＋」的快捷「新建」菜单（锚在该行按钮上）。
+   *  261208 D1：open 与目标分开存 —— 关闭时目标留着，菜单组件继续挂载，由 Overlay 播完 150ms 退场再卸载。 */
   const [createMenu, setCreateMenu] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [iconPicker, setIconPicker] = useState<{ node: TreeNode; anchor: HTMLElement } | null>(null);
   const [createMenuPosition, setCreateMenuPosition] = useState<CreateMenuPosition | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -304,10 +306,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   }, []);
 
   useLayoutEffect(() => {
-    if (!menuOpen) {
-      setCreateMenuPosition(null);
-      return;
-    }
+    // 261208 D1：关闭时**保留**上次算好的落点 —— 表头「＋」菜单常驻挂载，退场相位还要用这份坐标；
+    // 重新打开时这里会立刻重算（updateCreateMenuPosition），不会用旧值。
+    if (!menuOpen) return;
     updateCreateMenuPosition();
     const onViewportChange = () => updateCreateMenuPosition();
     window.addEventListener("resize", onViewportChange);
@@ -482,6 +483,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     event.preventDefault();
     event.stopPropagation();
     setCreateMenu({ node, anchor: event.currentTarget as HTMLElement });
+    setCreateMenuOpen(true);
   }, []);
 
   /** 置顶区行右键：始终走单条菜单（不因目录里存在多选而变成批量菜单）。 */
@@ -493,7 +495,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     setContextMenu({ id: node.id, x: event.clientX, y: event.clientY });
   }, []);
 
-  const contextNode = props.nodes.find((node) => node.id === contextMenu?.id) ?? null;
+  /**
+   * 261208 D1：右键菜单改成常驻（关闭时靠 Overlay 的 150ms 退场再卸载）⇒ 关闭瞬间 contextMenu 已是 null，
+   * 但表面还要再画一帧：目标/坐标取「最后一次打开」的快照。节点从树里消失（删除/筛选/父级卸载）时
+   * 快照解析不到节点 ⇒ 整块卸载，不留悬空菜单。
+   */
+  const lastContextMenuRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  if (contextMenu) lastContextMenuRef.current = contextMenu;
+  const shownContextMenu = contextMenu ?? lastContextMenuRef.current;
+  const contextNode = props.nodes.find((node) => node.id === shownContextMenu?.id) ?? null;
 
   // ===== 定位与滚动（reveal；只动目录自己的滚动容器）=====
   /** 把某一行滚进目录栏自己的可见区（已在视口内则不滚，只定位）。
@@ -595,7 +605,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     const parentId = node.id;
     setExpanded((current) => expandAncestors(current, props.nodes, parentId));
     setContextMenu(null);
-    setCreateMenu(null);
+    setCreateMenuOpen(false);
     openCreateDialog(kind, parentId);
   };
 
@@ -608,14 +618,14 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     const parentId = node.parentId;
     setExpanded((current) => expandAncestors(current, props.nodes, parentId));
     setContextMenu(null);
-    setCreateMenu(null);
+    setCreateMenuOpen(false);
     openCreateDialog(kind, parentId, position === "above" ? node.sortOrder - 1 : node.sortOrder);
   };
 
   // ---- Markdown 导入（261106 task-85）：状态机/动作在 hooks/useSidebarImport（D-04① 纯搬家）----
   const closeImportOverlays = useCallback(() => {
     setMenuOpen(false);
-    setCreateMenu(null);
+    setCreateMenuOpen(false);
     setContextMenu(null);
   }, []);
   const {
@@ -803,10 +813,11 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             if (menuOpen) setMenuOpen(false);
             else { updateCreateMenuPosition(); setMenuOpen(true); }
           }} title="新建" aria-label="新建" aria-pressed={menuOpen}><Plus size={14} /></button>
-          {menuOpen && createMenuPosition && (
+          {/* 261208 D1：常驻渲染（open 传参），关闭时先播 150ms 退场再卸载。 */}
+          {createMenuPosition && (
             /* 表面/条目规格与目录右键菜单**同款**（用户 261111）：context-menu 表面 + ln-menu__item + 15px 图标 + span；
                本菜单只保留「新建笔记本」（user 260918；文档/分组创建走选中节点的右键）。「导入」不属于这个位置（用户 261111 点单移除）。 */
-            <Menu surfaceClassName="context-menu" onDismiss={() => setMenuOpen(false)} surfaceRef={createMenuRef}
+            <Menu open={menuOpen} surfaceClassName="context-menu" onDismiss={() => setMenuOpen(false)} surfaceRef={createMenuRef}
               style={{ position: "fixed", top: createMenuPosition.top, left: createMenuPosition.left, width: createMenuPosition.width }}>
               <button className="ln-menu__item" role="menuitem" onClick={() => create("notebook")}><Book size={15} aria-hidden="true" /><span>新建笔记本</span></button>
             </Menu>
@@ -876,8 +887,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           onClose={() => setBatchMenu(null)}
         />
       )}
-      {contextMenu && contextNode && <ContextMenu node={contextNode} x={contextMenu.x} y={contextMenu.y} onRename={menuRename} onMove={() => { if (contextNode) openMoveForNode(contextNode); }} onDelete={menuDelete} onCopyMarkdown={() => props.onCopyMarkdown(contextNode)} onExportAs={(format) => props.onExportAs(contextNode, format)} onCopyPaths={() => props.onCopyPaths(contextNode)} onShowInfo={() => props.onShowInfo(contextNode)} onOpenHistory={() => props.onOpenHistory(contextNode)} locked={contextNode.noteFileId ? props.lockedNoteIds.has(contextNode.noteFileId) : false} onToggleLock={() => props.onToggleLockNote(contextNode)} onAddTags={() => setTagEditor({ noteId: contextNode.noteFileId ?? contextNode.id, title: contextNode.title })} onDuplicate={() => { if (contextNode) duplicateOne(contextNode); }} pinned={pinnedSet.has(contextNode.id)} onTogglePin={() => togglePinNode(contextNode)} collapsible={canCollapseNotebook(contextNode)} collapsed={collapsedIdSet.has(contextNode.id)} onToggleCollapse={() => toggleCollapseNode(contextNode)} onCreateSibling={(position, kind) => createSibling(contextNode, position, kind)} busy={batchBusy} onClose={() => setContextMenu(null)} />}
-      {createMenu && <CreateMenu anchor={createMenu.anchor} onNewChild={(kind) => createChild(createMenu.node, kind)} importTarget={containerAncestorOf(createMenu.node.id)} onImport={(targetId, kind) => void startImport(targetId, kind)} onClose={() => setCreateMenu(null)} />}
+      {contextNode && shownContextMenu && <ContextMenu open={contextMenu !== null} node={contextNode} x={shownContextMenu.x} y={shownContextMenu.y} onRename={menuRename} onMove={() => { if (contextNode) openMoveForNode(contextNode); }} onDelete={menuDelete} onCopyMarkdown={() => props.onCopyMarkdown(contextNode)} onExportAs={(format) => props.onExportAs(contextNode, format)} onCopyPaths={() => props.onCopyPaths(contextNode)} onShowInfo={() => props.onShowInfo(contextNode)} onOpenHistory={() => props.onOpenHistory(contextNode)} locked={contextNode.noteFileId ? props.lockedNoteIds.has(contextNode.noteFileId) : false} onToggleLock={() => props.onToggleLockNote(contextNode)} onAddTags={() => setTagEditor({ noteId: contextNode.noteFileId ?? contextNode.id, title: contextNode.title })} onDuplicate={() => { if (contextNode) duplicateOne(contextNode); }} pinned={pinnedSet.has(contextNode.id)} onTogglePin={() => togglePinNode(contextNode)} collapsible={canCollapseNotebook(contextNode)} collapsed={collapsedIdSet.has(contextNode.id)} onToggleCollapse={() => toggleCollapseNode(contextNode)} onCreateSibling={(position, kind) => createSibling(contextNode, position, kind)} busy={batchBusy} onClose={() => setContextMenu(null)} />}
+      {/* 261208 D1：常驻渲染（open 传参），关闭时先播 150ms 退场再卸载；目标留在 createMenu 里供退场帧使用。 */}
+      {createMenu && <CreateMenu anchor={createMenu.anchor} open={createMenuOpen} onNewChild={(kind) => createChild(createMenu.node, kind)} importTarget={containerAncestorOf(createMenu.node.id)} onImport={(targetId, kind) => void startImport(targetId, kind)} onClose={() => setCreateMenuOpen(false)} />}
       {editingId && <TreeRenameDialog key={editingId} initial={editingTitle} onCancel={cancelRename} onConfirm={submitRename} />}
       {createDialog && (() => {
         const preset = CREATE_DIALOG_PRESETS[createDialog.kind];

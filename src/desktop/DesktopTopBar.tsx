@@ -3,6 +3,7 @@
 import { Check, ChevronDown, Columns2, Feather, Files, NotebookPen, Paperclip, Search, Settings, Sparkles, Tag, Trash } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Menu } from "../components/ui/Overlay";
+import { Tooltip } from "../components/ui/Tooltip";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { SyncStatusPopover } from "../components/app/SyncStatusPopover";
 import { topBarLeadingSlotView, useDesktopWorkspaceSlot } from "./desktopWorkspaceSlot";
@@ -58,11 +59,12 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   return (
     <>
       <div className="toolbar__menu-wrap" data-top-menu-trigger="workspace" ref={sharedRefs ? (wsMenuWrapRef as Ref<HTMLDivElement> | undefined) : undefined}>
-        <button className="toolbar__item toolbar__workspace" onClick={onToggleWorkspaceMenu}
-          title={`空间：${space.label}`} aria-label="切换空间">
-          <span className="toolbar__space-ico" aria-hidden="true"><space.Icon size={12} /></span>
-          <span className="toolbar__text">{space.label}</span><ChevronDown size={13} />
-        </button>
+        <Tooltip label={`空间：${space.label}`}>
+          <button className="toolbar__item toolbar__workspace" onClick={onToggleWorkspaceMenu} aria-label="切换空间">
+            <span className="toolbar__space-ico" aria-hidden="true"><space.Icon size={12} /></span>
+            <span className="toolbar__text">{space.label}</span><ChevronDown size={13} />
+          </button>
+        </Tooltip>
       </div>
       <SyncStatusPopover
         buttonRef={sharedRefs ? syncBtnRef : undefined}
@@ -141,9 +143,11 @@ export interface DesktopTopBarSearchProps {
 export function DesktopTopBarSearch(props: DesktopTopBarSearchProps) {
   const { onOpenSearch } = props;
   return (
-    <button className="toolbar__item" onClick={onOpenSearch} title="全文搜索（⇧⌘F）" aria-label="全文搜索">
-      <Search size={15} />
-    </button>
+    <Tooltip label="全文搜索（⇧⌘F）">
+      <button className="toolbar__item" onClick={onOpenSearch} aria-label="全文搜索">
+        <Search size={15} />
+      </button>
+    </Tooltip>
   );
 }
 export interface DesktopSplitButtonProps {
@@ -182,36 +186,37 @@ export function DesktopSplitButton({ openTabs, activeNoteId, splitActive, onEnte
   const candidates = openTabs.filter((t) => t.noteId !== activeNoteId);
   return (
     <span className="split-entry" data-split-menu>
-      <button
-        ref={btnRef}
-        type="button"
-        className="toolbar__item"
-        disabled={!splitActive && candidates.length === 0}
-        onClick={() => {
-          if (splitActive) { setOpen(false); onExitSplit(); return; }
-          setOpen((o) => !o);
-        }}
-        title={splitActive ? "分屏选项（点击取消分屏）" : "分屏：从右侧选择一个已打开的标签"}
-        aria-label="分屏"
-        aria-haspopup="menu"
-        aria-expanded={open}
-      >
-        <Columns2 size={15} />
-      </button>
+      <Tooltip label={splitActive ? "分屏选项（点击取消分屏）" : "分屏：从右侧选择一个已打开的标签"}>
+        <button
+          ref={btnRef}
+          type="button"
+          className="toolbar__item"
+          disabled={!splitActive && candidates.length === 0}
+          onClick={() => {
+            if (splitActive) { setOpen(false); onExitSplit(); return; }
+            setOpen((o) => !o);
+          }}
+          aria-label="分屏"
+          aria-haspopup="menu"
+          aria-expanded={open}
+        >
+          <Columns2 size={15} />
+        </button>
+      </Tooltip>
       {open && (
         <Menu surfaceClassName="tab-switcher-menu" label="选择分屏标签" onDismiss={() => setOpen(false)} surfaceRef={setMenuRef} style={style ?? undefined}>
           <div className="tab-switcher-heading"><strong>选择右侧标签</strong><span>{candidates.length}</span></div>
           <div className="tab-switcher-list">
             {candidates.map((t) => (
-              <button
-                key={t.noteId}
-                type="button"
-                className="tab-switcher-select"
-                onClick={() => { onEnterSplit(t.noteId); setOpen(false); }}
-                title={t.title || "无标题"}
-              >
-                <span className="tab-switcher-title ln-ellipsis">{t.title || "无标题"}</span>
-              </button>
+              <Tooltip key={t.noteId} label={t.title || "无标题"}>
+                <button
+                  type="button"
+                  className="tab-switcher-select"
+                  onClick={() => { onEnterSplit(t.noteId); setOpen(false); }}
+                >
+                  <span className="tab-switcher-title ln-ellipsis">{t.title || "无标题"}</span>
+                </button>
+              </Tooltip>
             ))}
           </div>
         </Menu>

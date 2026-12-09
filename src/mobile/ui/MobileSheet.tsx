@@ -16,8 +16,11 @@
  *    硬 trap 会跟 WebView 软键盘/输入法抢焦点，且本仓没有设备门禁能验（AGENTS §7#17 口径）。
  *  · 滚动锁：打开期间锁住页面滚动（html/body 的 overflow），按**打开中的面板数**嵌套计数，
  *    叠层时先关掉的那一个不会把锁提前放开。
+ *  · 下滑关闭：判据 = `swipeDownDismiss.ts`、接线 = `useSwipeDownDismiss.ts`；拖动进度写在 scrim 与 sheet
+ *    的**共同祖先**的 `--mb-sheet-drag` 上（floating.css 的 scrim 用 opacity 跟手）。
+ *  · 打开前等视口稳定：键盘收起途中视口连发 resize ⇒ 先不挂载，稳定 32ms（超时 1s）再开（sheetViewportGate.ts）。
  */
-import { useCallback, useEffect, useRef, isValidElement, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, isValidElement, type ReactNode, type Ref } from "react";
 import { lockPageScroll } from "../../lib/pageScrollLock";
 import { restoreFocus } from "../../lib/focusRestore";
 import { X } from "lucide-react";
@@ -26,6 +29,60 @@ import { useKeyboardStableSheet } from "../hooks/useKeyboardStableSheet";
 import { dismissKeyboardOnPointerDown } from "./dismissKeyboard";
 import { useSheetResize } from "./useSheetResize";
 import { useSwipeDownDismiss } from "./useSwipeDownDismiss";
+import { SHEET_VIEWPORT_POLL_MS, gateSheetViewport, viewportIsFull } from "./sheetViewportGate";
+
+/** 此刻能不能直接开：无 visualViewport（桌面/测试）或视口已经是满高。 */
+function viewportGateReadyNow(): boolean {
+  if (typeof window === "undefined" || !window.visualViewport) return true;
+  return viewportIsFull(window.visualViewport.height, window.innerHeight);
+}
+
+/**
+ * 打开前等视口稳定（261209，思源 waitForSheetViewport 同口径）：键盘收起途中视口会连发多帧 resize，
+ * 这时挂 Sheet 会「先弹半屏再被顶走」。判据在 sheetViewportGate.ts；这里只做采样循环。
+ * 无 visualViewport（桌面/测试环境）= 立即打开，零副作用。
+ * 打开那一刻视口已是满高 = 没有正在收的键盘 ⇒ 立即打开（见 sheetViewportGate 头注释：调用方的
+ * 「open 同一次更新里聚焦/全选」副作用不能晚于内容挂载）。
+ */
+function useSheetViewportGate(open: boolean): boolean {
+  const gated = typeof window !== "undefined" && !!window.visualViewport;
+  const [state, setState] = useState(() => ({ open, ready: open ? viewportGateReadyNow() : false }));
+  // open 变化的那一帧**同步**给出初值（React 的「props 变化时调整 state」模式）：
+  // 满高 = 立即开，不空转一帧 —— 否则调用方「同一次更新里聚焦/全选输入框」的副作用会早于内容挂载。
+  if (state.open !== open) setState({ open, ready: open ? viewportGateReadyNow() : false });
+
+  useEffect(() => {
+    if (!open || !gated || state.ready) return;
+    if (!window.visualViewport) { setState({ open: true, ready: true }); return; }
+    const startedAt = Date.now();
+    let stableSince: number | null = null;
+    let timer = 0;
+    let stopped = false;
+    const step = (): void => {
+      if (stopped) return;
+      const viewport = window.visualViewport;
+      if (!viewport) { setState({ open: true, ready: true }); return; }
+      const result = gateSheetViewport({
+        height: viewport.height,
+        fullHeight: window.innerHeight,
+        now: Date.now(),
+        startedAt,
+        stableSince,
+      });
+      stableSince = result.stableSince;
+      if (result.decision === "open") { setState({ open: true, ready: true }); return; }
+      timer = window.setTimeout(step, SHEET_VIEWPORT_POLL_MS);
+    };
+    step();
+    return () => {
+      stopped = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [open, gated, state.ready]);
+
+  // state 还没跟上 open 的那一帧也返回正确答案（见上面的同步初值）。
+  return state.open === open ? state.ready : open ? viewportGateReadyNow() : false;
+}
 
 /** 模态移动浮层共用焦点收放与嵌套滚动锁；不规定头部/正文结构，不增加Tab陷阱。 */
 export function useSheetModalFocus(open: boolean, surfaceRef: import("react").RefObject<HTMLElement | null>): void {
@@ -134,6 +191,9 @@ export function MobileSheet({
 }: MobileSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
+  // 视口稳定门控：门控通过前不挂载（挂载才有 ref ⇒ 下面所有手势/焦点 hook 用 active 而不是 open）。
+  const viewportReady = useSheetViewportGate(open);
+  const active = open && viewportReady;
 
   const dismiss = useCallback(() => { if (dismissible) onClose(); }, [dismissible, onClose]);
 
@@ -143,23 +203,24 @@ export function MobileSheet({
     return pushBackHandler(() => { onClose(); return true; });
   }, [open, dismissible, onClose]);
 
-  // 右滑关闭（阈值沿用浮层默认 64px；data-prevent-swipe 让底层抽屉手势不重复响应）。
+  // 下滑关闭（data-prevent-swipe 让底层抽屉手势不重复响应）。
   // 261110 用户点单：底部 Sheet = 下滑关闭（手柄的本义）；内部滚动不在顶部时不启动，避免抢列表滚动。
+  // 261209：距离**或**速度判定、起手点在输入控件内不接管、拖动进度写 --mb-sheet-drag（遮罩跟手）。
   // resizable Sheet 的**头部**拖拽归 useSheetResize（调高度）⇒ 下滑关闭忽略头部起点。
   useSwipeDownDismiss(sheetRef, dismiss, {
-    enabled: open && dismissible,
+    enabled: active && dismissible,
     scrollSelector: ".mb-sheet__body",
     ignoreSelector: resizable ? ".mb-sheet__head" : undefined,
   });
   // 261117 用户点单：头部拖拽自主调整高度（自由停驻；到最小高度继续下拉松手 = 关闭）。
-  useSheetResize(headRef, sheetRef, { enabled: open && resizable, onDismiss: dismiss });
+  useSheetResize(headRef, sheetRef, { enabled: active && resizable, onDismiss: dismiss });
 
-  useSheetModalFocus(open, sheetRef);
+  useSheetModalFocus(active, sheetRef);
   // 261106 task-94：键盘弹起时**不推动弹窗**（top/height 钉在键盘前几何，键盘覆盖下方列表；输入框自动滚入可见区）。
   // 本原语覆盖全部含输入/无输入的底部 Sheet；无输入焦点时零副作用。
-  useKeyboardStableSheet(sheetRef, open);
+  useKeyboardStableSheet(sheetRef, active);
 
-  if (!open) return null;
+  if (!active) return null;
 
   const label = ariaLabel ?? (typeof title === "string" ? title : undefined);
   return (

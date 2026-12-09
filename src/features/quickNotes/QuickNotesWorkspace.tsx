@@ -33,6 +33,7 @@ import { useQuickNoteFilters, type QuickNotesView } from "./useQuickNoteFilters"
 import { useQuickNoteDraftSave } from "./useQuickNoteDraftSave";
 import { useConfirm } from "../../hooks/useConfirm";
 import { NativeDialog } from "../../components/ui/Overlay";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { QuickNoteComposer } from "../../components/app/QuickNoteComposer";
 import { QuickNoteCard } from "../../components/app/QuickNoteCard";
 import { isImeConfirming } from "../../core/ime";
@@ -463,9 +464,9 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
             <span>无标签</span><span className="ln-chip__count">({tagIndex.untaggedCount})</span>
           </button>
         )}
-        <button className="ln-chip" onClick={() => setTagManagerOpen(true)} title="管理标签">
+        <Tooltip label="管理标签"><button className="ln-chip" onClick={() => setTagManagerOpen(true)}>
           <Tags size={12} /><span>管理</span>
-        </button>
+        </button></Tooltip>
       </div>
     );
   }
@@ -476,23 +477,23 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       <h1>小记</h1>
       {/* 版式切换（对齐云端：标题右侧的分段控件；左侧=列表视图，右侧=小记卡视图） */}
       <div className="ln-segment quick-notes-view-switch" role="group" aria-label="小记版式">
-        <button
+        <Tooltip label="列表视图"><button
           className={"ln-segment__item quick-notes-view-segment" + (viewMode === "list" ? " is-active" : "")}
-          aria-pressed={viewMode === "list"} title="列表视图" aria-label="列表视图"
+          aria-pressed={viewMode === "list"} aria-label="列表视图"
           onClick={() => void switchView("list")}
-        ><LayoutList size={14} /></button>
-        <button
+        ><LayoutList size={14} /></button></Tooltip>
+        <Tooltip label="小记视图"><button
           className={"ln-segment__item quick-notes-view-segment" + (viewMode === "note" ? " is-active" : "")}
-          aria-pressed={viewMode === "note"} title="小记视图" aria-label="小记视图"
+          aria-pressed={viewMode === "note"} aria-label="小记视图"
           onClick={() => void switchView("note")}
-        ><StickyNote size={14} /></button>
+        ><StickyNote size={14} /></button></Tooltip>
       </div>
     </div>
   );
   const newNoteButton = (
-    <button className="ln-iconbtn quick-notes-new" title="新建小记" aria-label="新建小记" onClick={() => void handleNewNote()}>
+    <Tooltip label="新建小记"><button className="ln-iconbtn quick-notes-new" aria-label="新建小记" onClick={() => void handleNewNote()}>
       <span className="quick-notes-new__icon"><Feather size={14} /><Plus size={9} /></span>
-    </button>
+    </button></Tooltip>
   );
   const notices = <>
     {viewHint && <div className="quick-notes-hint" role="status">{viewHint}</div>}
@@ -515,12 +516,12 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         </>}
         <span className="quick-notes-tools-spacer" />
         <span className="quick-notes-count">{items.length} 条</span>
-        <button className={"ln-iconbtn quick-notes-tool-btn" + (searchOpen ? " is-selected" : "")} onClick={toggleSearch} title="搜索小记" aria-label="搜索小记"><Search size={16} /></button>
-        <button className={"ln-iconbtn quick-notes-tool-btn" + (typeFilter !== "all" || isQuickNoteTimeFilterActive(timeFilter) || tagFilter.kind === "selection" ? " is-selected" : "")} {...filterMenu.anchorProps()} title={"筛选：" + quickNoteTimeFilterLabel(timeFilter)} aria-label="筛选小记"><Filter size={16} /></button>
+        <Tooltip label="搜索小记"><button className={"ln-iconbtn quick-notes-tool-btn" + (searchOpen ? " is-selected" : "")} onClick={toggleSearch} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
+        <Tooltip label={"筛选：" + quickNoteTimeFilterLabel(timeFilter)}><button className={"ln-iconbtn quick-notes-tool-btn" + (typeFilter !== "all" || isQuickNoteTimeFilterActive(timeFilter) || tagFilter.kind === "selection" ? " is-selected" : "")} {...filterMenu.anchorProps()} aria-label="筛选小记"><Filter size={16} /></button></Tooltip>
         <div className="quick-notes-sort-wrap">
-          <button className="ln-iconbtn quick-notes-tool-btn" {...sortMenu.anchorProps()} title={"排序：" + sortLabel} aria-label="排序"><ArrowUpDown size={16} /></button>
+          <Tooltip label={"排序：" + sortLabel}><button className="ln-iconbtn quick-notes-tool-btn" {...sortMenu.anchorProps()} aria-label="排序"><ArrowUpDown size={16} /></button></Tooltip>
         </div>
-        <button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} title="标签管理" aria-label="标签管理"><Tags size={16} /></button>
+        <Tooltip label="标签管理"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} aria-label="标签管理"><Tags size={16} /></button></Tooltip>
       </div>
     </header>}
     {viewMode === "note" && notices}
@@ -536,18 +537,19 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <div className="quick-notes-index-tools">
           {searchOpen ? renderSearchInput() : <>
             {items.length > 0 && typeFilter === "all" && (
-              <button
-                className={"ln-btn ln-btn--ghost ln-btn--compact quick-notes-tag-filter-btn" + (tagFilter.kind !== "all" ? " is-selected" : "")}
-                {...tagMenu.anchorProps()}
-                title={"标签筛选" + (tagFilter.kind === "all" ? "" : "：" + (tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")))}
-                aria-label="标签筛选"
-              ><Tag size={14} /><span>{tagFilter.kind === "all" ? "标签" : tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")}</span><ChevronDown size={14} /></button>
+              <Tooltip label={"标签筛选" + (tagFilter.kind === "all" ? "" : "：" + (tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")))}>
+                <button
+                  className={"ln-btn ln-btn--ghost ln-btn--compact quick-notes-tag-filter-btn" + (tagFilter.kind !== "all" ? " is-selected" : "")}
+                  {...tagMenu.anchorProps()}
+                  aria-label="标签筛选"
+                ><Tag size={14} /><span>{tagFilter.kind === "all" ? "标签" : tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")}</span><ChevronDown size={14} /></button>
+              </Tooltip>
             )}
             <span className="quick-notes-tools-spacer" />
-            <button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} title="标签管理" aria-label="标签管理"><Tags size={16} /></button>
-            <button className="ln-iconbtn quick-notes-tool-btn" onClick={() => void openSearch()} title="搜索小记" aria-label="搜索小记"><Search size={16} /></button>
+            <Tooltip label="标签管理"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} aria-label="标签管理"><Tags size={16} /></button></Tooltip>
+            <Tooltip label="搜索小记"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => void openSearch()} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
           </>}
-          <button className="ln-iconbtn quick-notes-tool-btn" {...moreMenu.anchorProps()} title="更多" aria-label="更多"><MoreHorizontal size={16} /></button>
+          <Tooltip label="更多"><button className="ln-iconbtn quick-notes-tool-btn" {...moreMenu.anchorProps()} aria-label="更多"><MoreHorizontal size={16} /></button></Tooltip>
         </div>
         {/* 批量条（对齐云端图1）：勾选框 + N 篇 + 取消 + 动作 */}
         {selecting && <div className="quick-notes-batch">
@@ -560,8 +562,8 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
           <span className="quick-notes-tools-divider" />
           <button className="ln-btn ln-btn--ghost ln-btn--compact" onClick={exitSelecting}>取消</button>
           <span className="quick-notes-tools-spacer" />
-          <button className="ln-iconbtn quick-notes-tool-btn" title="转为正式文档" aria-label="转为正式文档" disabled={selected.size === 0 || saving} onClick={() => setConvertItems(items.filter((item) => selected.has(item.id)))}><FilePlus size={16} /></button>
-          <button className="ln-iconbtn quick-notes-tool-btn ln-iconbtn--danger" title="批量删除" aria-label="批量删除" disabled={selected.size === 0 || saving} onClick={() => void deleteSelected()}><Trash size={16} /></button>
+          <Tooltip label="转为正式文档"><button className="ln-iconbtn quick-notes-tool-btn" aria-label="转为正式文档" disabled={selected.size === 0 || saving} onClick={() => setConvertItems(items.filter((item) => selected.has(item.id)))}><FilePlus size={16} /></button></Tooltip>
+          <Tooltip label="批量删除"><button className="ln-iconbtn quick-notes-tool-btn ln-iconbtn--danger" aria-label="批量删除" disabled={selected.size === 0 || saving} onClick={() => void deleteSelected()}><Trash size={16} /></button></Tooltip>
         </div>}
         <QuickNotesVirtualList items={loading ? [] : listItems} mode="index" className="quick-notes-index ln-list-panel ln-list-panel--background" listRef={indexListRef}
           visible={visible} keepIds={[editingId, rowMenu.id, tagPickerFor?.noteId]} revealId={revealNoteId} onRevealed={clearReveal}
@@ -586,7 +588,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                     <span className="ln-list-item__meta">{indexStamp(quickNoteSortTime(item, sortBy))}</span>
                   </button>
                   <span className="quick-note-index-actions">
-                    <button className="ln-iconbtn quick-notes-tool-btn" title="更多" aria-label="更多" {...rowMenu.anchorProps(item.id, { stopPropagation: true })}><MoreHorizontal size={16} /></button>
+                    <Tooltip label="更多"><button className="ln-iconbtn quick-notes-tool-btn" aria-label="更多" {...rowMenu.anchorProps(item.id, { stopPropagation: true })}><MoreHorizontal size={16} /></button></Tooltip>
                   </span>
                 </div>}
         />

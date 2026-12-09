@@ -44,6 +44,12 @@ export interface DiaryEditorTabLike {
   noteId: string;
   title: string;
   content: string;
+  /**
+   * 外部刷新序号（同步覆盖 / 历史恢复）：`useSyncProgress` 只改 tab 的 `content` + 这个值，
+   * 重挂载判据在 key 上（与 `MultiTabEditor` 的 `key=noteId-reloadKey` 同口径；EditorTab 的
+   * 初始化 effect 不把 content 进 deps，只改 content 不会重读正文）。
+   */
+  reloadKey?: number;
   deleted?: boolean;
   bodyMissing?: boolean;
 }
@@ -342,7 +348,7 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
         {activeTab ? (
           <Suspense fallback={<p className="diary-main__loading">正在打开日记…</p>}>
             <EditorTab
-              key={activeTab.noteId}
+              key={`${activeTab.noteId}-${activeTab.reloadKey ?? 0}`}
               noteId={activeTab.noteId}
               content={activeTab.content}
               visible={active}

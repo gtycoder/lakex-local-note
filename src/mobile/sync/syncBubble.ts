@@ -63,12 +63,14 @@ export function settleSyncBubble(fallbackText?: string): boolean {
       id: SYNC_BUBBLE_ID,
       type: status.ok ? "info" : "error",
       timeout: status.ok ? RESULT_TIMEOUT_OK_MS : RESULT_TIMEOUT_ERROR_MS,
+      // 同步结果属于「信息展示」（可能有上传/下载明细、用户会回看）：叉号恒在，不因某轮没有 detail 而消失。
+      closable: true,
       ...(status.ok ? { detail: describeSyncBreakdown(status) ?? undefined } : {}),
     });
     return true;
   }
   if (fallbackText) {
-    showToast(fallbackText, { id: SYNC_BUBBLE_ID, timeout: RESULT_TIMEOUT_OK_MS });
+    showToast(fallbackText, { id: SYNC_BUBBLE_ID, timeout: RESULT_TIMEOUT_OK_MS, closable: true });
     return true;
   }
   hideToast(SYNC_BUBBLE_ID);

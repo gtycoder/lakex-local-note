@@ -6,6 +6,8 @@ import { CreateChildItems, type CreateChildKind } from "./CreateChildItems";
 import type { TreeNode } from "../../../lib/types";
 
 export interface ContextMenuProps {
+  /** 常驻组件（261208 D1）：关闭时先由 Overlay 播 150ms 退场再卸载，所以不能靠调用方条件渲染。 */
+  open: boolean;
   node: TreeNode;
   x: number;
   y: number;
@@ -41,7 +43,7 @@ export interface ContextMenuProps {
   onClose: () => void;
 }
 
-export const ContextMenu = ({ node, x, y, onRename, onMove, onDelete, onCopyMarkdown, onExportAs, onCopyPaths, onShowInfo, onOpenHistory, locked, onToggleLock, onAddTags, onDuplicate, pinned, onTogglePin, collapsible, collapsed, onToggleCollapse, onCreateSibling, busy, onClose }: ContextMenuProps) => {
+export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCopyMarkdown, onExportAs, onCopyPaths, onShowInfo, onOpenHistory, locked, onToggleLock, onAddTags, onDuplicate, pinned, onTogglePin, collapsible, collapsed, onToggleCollapse, onCreateSibling, busy, onClose }: ContextMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // 视口边缘翻转：按光标先挂载，量出菜单真实尺寸后再定位——下方放不下就向上展开，保证整张菜单可点。
@@ -65,7 +67,7 @@ export const ContextMenu = ({ node, x, y, onRename, onMove, onDelete, onCopyMark
   // Portal 到 body：侧边栏带 transform（含 translateX(0)）时，position: fixed 会退化为
   // 相对侧边栏定位，导致菜单偏离光标右下；挂到 body 后恢复真正的视口固定定位。
   return (
-    <Menu surfaceClassName="context-menu" onDismiss={onClose} surfaceRef={menuRef} style={pos ? { left: pos.left, top: pos.top } : { left: x, top: y, visibility: "hidden" }}>
+    <Menu open={open} surfaceClassName="context-menu" onDismiss={onClose} surfaceRef={menuRef} style={pos ? { left: pos.left, top: pos.top } : { left: x, top: y, visibility: "hidden" }}>
       {/* 261120 用户点单（**推翻 261106「右键菜单不再提供新建」**）：菜单最顶部 = 两个二级菜单
           「在上方新建 / 在下方新建」，子项就是我们自己的新建清单（CREATE_CHILD_ITEMS 单一来源，含
           文档/表格/多维表/画板/手写板/分组）；**不再有第三个「新建」**（用户 261120 明确去掉）。

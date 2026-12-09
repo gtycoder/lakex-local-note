@@ -91,6 +91,28 @@ describe("桌面目录树行几何（261119 行间隙微调）", () => {
     for (const sel of stateSelectors) expect(ruleBody(CHROME, sel)).not.toMatch(/transition|animation/);
   });
 
+  it("按压底只给文档行：笔记本/分组行点「开合」不压深（261208 用户报「展开目录颜色加重的闪烁」）", () => {
+    // 根因：:active 会从三角 .tree-chevron 冒泡命中整行，而笔记本/分组行的点击语义只有开合，
+    // 按下压深、松开弹回、没有选中态承接 ⇒ 整行闪一下 --lake-bg-press 就是用户看到的「加重闪烁」。
+    // 文档行照旧（点开会落到 .active，按压底有后置状态承接）。
+    // ① filter: none 必须留在**不限定的** .note-row:active 上（压 legacy 层 .tree-row:active 的 brightness(.95)）。
+    expect(ruleBody(CHROME, ".note-row:active")).toMatch(/filter:\s*none/);
+    // ② 按压底色规则存在，且值仍是 --lake-bg-press（令牌单一来源，不写字面色）。
+    const pressBody = ruleBody(CHROME, ".note-row:active:where(:not(.type-notebook):not(.type-group))");
+    expect(pressBody).toMatch(/background:\s*var\(--lake-bg-press\)/);
+    // ③ 笔记本 / 分组行不得压底：整份 chrome.css 里带 background: --lake-bg-press 的 :active 规则，
+    //    选择器中每一处 .type-* 都必须包在 :not(...) 里（作为命中目标就直接红）；也不许另开一条不限定行类型的按压底。
+    expect(ruleBody(CHROME, ".note-row:active")).not.toMatch(/background/);
+    const pressRule = CHROME.match(/\.note-row:active[^{]*\{[^}]*background:\s*var\(--lake-bg-press\)[^}]*\}/);
+    expect(pressRule, "找不到 :active 按压底规则").toBeTruthy();
+    const selector = pressRule![0].slice(0, pressRule![0].indexOf("{")).trim();
+    const hitTargets = selector.replace(/:not\([^)]*\)/g, "");
+    expect(hitTargets).not.toMatch(/\.type-notebook|\.type-group/);
+    // 特异性必须是 (0,2,0)：:not() 用 :where() 承载（否则压过 .note-row.active / .is-multi-selected，
+    // 给已选中文档行引入新的按压闪色）。这里钉住写法，防止后续「简化」把 :where 去掉。
+    expect(selector).toContain(":where(");
+  });
+
   it("render：行块是单元素，hover/选中/多选都打在同一个 .note-row 上（同盒 = 同几何）", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const { TreeRowFace } = await import("../components/app/sidebar/TreeRowFace");

@@ -80,6 +80,33 @@ const HOOK = readFileSync(new URL("../../hooks/usePopoverPosition.ts", import.me
 const CHROME = readFileSync(new URL("../../../src/styles/chrome.css", import.meta.url), "utf8");
 
 describe("多维表编辑器护栏", () => {
+  it("D3 提示迁移：工具栏/行头/列头/字段菜单迁到 Tooltip，密集单元格的数据提示保留原生 title", () => {
+    // 低频 chrome（工具栏、行头、列头、字段/排序/分组菜单）⇒ 统一 Tooltip 原语，原生 title 一律摘掉、
+    // 可访问名仍由原有 aria-label 提供（Tooltip 不覆盖更准确的 aria-label）。
+    expect(EDITOR).toContain('import { Tooltip } from "../../components/ui/Tooltip"');
+    for (const label of ["新建数据表", "收起数据表", "数据表操作", "展开数据表列表", "切换数据表", "更多", "列操作", "新增字段", "加进本组", "添加记录", "编辑字段", "删除排序", "删除分组"]) {
+      expect(EDITOR).toContain(`<Tooltip label="${label}">`);
+      expect(EDITOR).not.toContain(`title="${label}"`);
+    }
+    // 行头三件（选择记录 / 拖动排序 / 展开行）：逐行渲染但有界（行窗口），且都不是数据提示
+    expect(EDITOR).toMatch(/<Tooltip label="选择记录">/);
+    expect(EDITOR).toMatch(/<Tooltip label="拖动排序">/);
+    expect(EDITOR).toMatch(/<Tooltip label="展开行（Space）">/);
+    // 附件展开面板（一次只开一个）：同样迁到 Tooltip
+    expect(CARDS).toMatch(/<Tooltip label="关闭">/);
+    expect(CARDS).toMatch(/<Tooltip label="编辑名称">/);
+    expect(CARDS).toMatch(/<Tooltip label="下载">/);
+    // 密集单元格（每个文本/MD/附件/链接格都有一个按钮）⇒ **不** 挂 300ms 定时的 Tooltip 实例，
+    // 保留原生 title（全局 NativeTitleTips 仍会换成 .ln-tip 气泡）。数据型提示同理保留。
+    for (const kept of ['title="展开附件"', 'title="展开全部文本"', 'title="展开（编辑 / 预览）"', 'title="用系统浏览器打开"', 'title="未知字段类型（只读展示）"']) {
+      expect(CARDS).toContain(kept);
+    }
+    expect(EDITOR).toContain('title="点击选择整列"');
+    // 列头名字 = 用户数据（可能被省略号截断）⇒ 保留原生 title；列宽拖拽手柄（按住时不弹提示）同样保留
+    expect(EDITOR).toContain("title={field.name}");
+    expect(EDITOR).toContain('title="拖动调整列宽"');
+  });
+
   it("附件格的缩略图：格子取 ?w= 档位，放大预览仍走原图", () => {
     // 格子显示 26px 却会解码整张原图（手机照片 4000×3000 = 48MB 位图）
     expect(CARDS).toContain("bitableAssetUrl(noteId, file, ATTACHMENT_CHIP_PX)");
@@ -908,12 +935,14 @@ describe("多维表编辑器护栏", () => {
     // ⑨ 三个规则面板（筛选 / 排序 / 分组）的删除按钮**同一套**：行尾的 .bt-icon-btn + Trash2（用户 260929：
     //    「说了多少次了，样式保持一致」）——分组原先用的是行首的 ✕ + 「取消分组」，已改齐。
     //    三个规则面板的删除按钮都长这样（选项面板里那条「删除选项」是第四处，同款，一并计入）
-    expect(EDITOR.match(/className="bt-icon-btn" title="删除/g)?.length ?? 0).toBe(3);
+    // 261209 D3：删除排序 / 删除分组 已迁到 Tooltip（原生 title 摘除、aria-label 保留），
+    // 选项面板的「删除选项」不属于本批（仍在 FieldEditorModal）⇒ 只剩它一处原生 title。
+    expect(EDITOR.match(/className="bt-icon-btn" title="删除/g)?.length ?? 0).toBe(1);
     for (const label of ["删除排序", "删除分组"]) {
-      expect(EDITOR).toMatch(new RegExp(`className="bt-icon-btn" title="${label}" aria-label="${label}"`));
+      expect(EDITOR).toContain(`<Tooltip label="${label}">`);
     }
     expect(FILTER_EDITOR).toMatch(/删除规则/);
-    expect(EDITOR).toMatch(/title="删除分组" aria-label="删除分组"/);
+    expect(EDITOR).toMatch(/<Tooltip label="删除分组"><button type="button" className="bt-icon-btn" aria-label="删除分组"/);
     expect(EDITOR).not.toMatch(/title="取消分组"/);
     // ⑩ 链接格（260929 对齐云端）：**展示文本 + 右端 🔗 图标**（点它用本地浏览器打开），**不再常驻输入框**
     //    —— 常驻输入框会在选中时和单元格自己的 2px 选中环叠成「两层边框」（用户报的就是这个）；
@@ -1056,7 +1085,7 @@ describe("多维表编辑器护栏", () => {
   it("表头「新增字段」的 + 贴着左侧最后一列（不是被 th 默认居中甩到空白区中央）", () => {
     // 用户 260930（附图）：那一格是表尾自动宽度的单元格（吸收剩余宽度），th 浏览器默认 text-align:center
     // ⇒ 加号落在空白区正中、离最后一列很远。只把内容左对齐，列宽语义不变。
-    expect(EDITOR).toMatch(/<th className="bt-th-add">[\s\S]{0,220}?className="bt-add-round" title="新增字段"/);
+    expect(EDITOR).toMatch(/<th className="bt-th-add">[\s\S]{0,260}?<Tooltip label="新增字段"><button type="button" className="bt-add-round"/);
     // 必须带 `.bt-grid th.` 前缀：`.bt-grid th { padding: 0 }` 是 (0,1,1)，裸 `.bt-th-add` 是 (0,1,0) 压不过
     expect(VIEWCSS).toMatch(/\.bt-grid th\.bt-th-add \{ text-align: left; padding-left: 8px; \}/);
     // 不能把这一格变成固定宽度（那会把剩余宽度摊给数据列 ⇒ 列宽被撑开）；也不许居中

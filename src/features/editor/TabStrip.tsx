@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Columns2, File, Pin, X } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
+import { useHeldValue } from "../../hooks/useHeldValue";
 import { escapeId } from "../../lib/cssEscape";
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 import { TabContextMenu } from "./TabContextMenu";
@@ -97,6 +98,9 @@ export function TabStrip({
       maxHeight: `min(470px, calc(100vh - ${anchor.bottom + 8}px - 16px))`,
     };
   }, [tabMenuOpen, tabMenuWidth]);
+  // 261208 D1：菜单常驻（open 传参）⇒ 关闭瞬间 useMemo 归零，退场相位继续用最后一次落点
+  // （fixed 表面丢了 top/right 会掉回文档流位置）。重新打开时 useMemo 会按当时的锚点重算。
+  const heldTabMenuStyle = useHeldValue(tabMenuStyle);
 
   const tabMenuAnchor = useMemo(
     // 261125 审计 M-04：隐藏占位改 .a11y-visually-hidden 工具类（a11y 层单一来源），不内联 fixed/1px 脚手架。
@@ -104,6 +108,13 @@ export function TabStrip({
     []
   );
   const [tabCtx, setTabCtx] = useState<{ noteId: string; x: number; y: number; split?: boolean } | null>(null);
+  /**
+   * 261208 D1：标签右键菜单改成常驻（关闭时靠 Overlay 的 150ms 退场再卸载）⇒ 关闭瞬间 tabCtx 已是 null，
+   * 但表面还要再画一帧：坐标/目标取「最后一次打开」的快照（菜单内容与坐标都在退场期保持原样）。
+   */
+  const lastTabCtxRef = useRef<typeof tabCtx>(null);
+  if (tabCtx) lastTabCtxRef.current = tabCtx;
+  const tabCtxShown = tabCtx ?? lastTabCtxRef.current;
 
   // ---- 拖拽排序（pointer 事件，无外部依赖；状态机 + FLIP 在 hooks/useTabStripDrag）----
   const { tabItemsRef: stripRef, draggingId, suppressClickRef, beginTabDrag, moveTabDrag, endTabDrag, handleTabClose } = useTabStripDrag({
@@ -294,82 +305,82 @@ export function TabStrip({
             <ChevronDown size={15} />
             {tabMenuAnchor}
           </button>
-          {tabMenuOpen && (
-            <Menu surfaceClassName="tab-switcher-menu" label="打开的标签" onDismiss={() => setTabMenuOpen(false)} surfaceRef={tabMenuRef} style={tabMenuStyle}>
-              <div className="tab-switcher-resize" onPointerDown={startTabMenuResize} title="拖动调整宽度" />
-              <div className="tab-switcher-heading">
-                <strong>打开的标签</strong>
-                <span>{tabs.length}</span>
-              </div>
-              <div className="tab-switcher-list">
-                {tabs.map((tab) => (
-                  <div
-                    key={tab.noteId}
-                    className={`tab-switcher-item ${tab.noteId === activeNoteId ? "active" : ""}${tab.deleted ? " deleted" : ""}`}
-                    role="menuitem"
+          {/* 261208 D1：常驻渲染（open 传参），关闭时先播 150ms 退场再卸载。 */}
+          <Menu open={tabMenuOpen} surfaceClassName="tab-switcher-menu" label="打开的标签" onDismiss={() => setTabMenuOpen(false)} surfaceRef={tabMenuRef} style={heldTabMenuStyle}>
+            <div className="tab-switcher-resize" onPointerDown={startTabMenuResize} title="拖动调整宽度" />
+            <div className="tab-switcher-heading">
+              <strong>打开的标签</strong>
+              <span>{tabs.length}</span>
+            </div>
+            <div className="tab-switcher-list">
+              {tabs.map((tab) => (
+                <div
+                  key={tab.noteId}
+                  className={`tab-switcher-item ${tab.noteId === activeNoteId ? "active" : ""}${tab.deleted ? " deleted" : ""}`}
+                  role="menuitem"
+                >
+                  <button
+                    className="tab-switcher-select"
+                    onClick={() => selectTab(tab.noteId)}
+                    title={tab.title || "无标题"}
                   >
-                    <button
-                      className="tab-switcher-select"
-                      onClick={() => selectTab(tab.noteId)}
-                      title={tab.title || "无标题"}
-                    >
-                      <span className="tab-switcher-icon" aria-hidden="true">{tab.icon ? <NodeIconGlyph value={tab.icon} /> : <File size={15} />}</span>
-                      <span className="tab-switcher-status" aria-hidden="true">{tab.dirty ? "●" : ""}</span>
-                      <span className="tab-switcher-title ln-ellipsis">{tab.title || "无标题"}</span>
-                      {tab.deleted && <span className="tab-deleted-badge" title="文档在回收站中（本机或他端删除）：只读、编辑不会保存，恢复后才能继续写">已删除</span>}
-                    </button>
-                    <button
-                      className="tab-switcher-close"
-                      onClick={() => handleTabClose(tab.noteId)}
-                      aria-label={`关闭${tab.title || "无标题"}`}
-                      title={`关闭${tab.title || "无标题"}`}
-                    >
-                      <X size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </Menu>
-          )}
+                    <span className="tab-switcher-icon" aria-hidden="true">{tab.icon ? <NodeIconGlyph value={tab.icon} /> : <File size={15} />}</span>
+                    <span className="tab-switcher-status" aria-hidden="true">{tab.dirty ? "●" : ""}</span>
+                    <span className="tab-switcher-title ln-ellipsis">{tab.title || "无标题"}</span>
+                    {tab.deleted && <span className="tab-deleted-badge" title="文档在回收站中（本机或他端删除）：只读、编辑不会保存，恢复后才能继续写">已删除</span>}
+                  </button>
+                  <button
+                    className="tab-switcher-close"
+                    onClick={() => handleTabClose(tab.noteId)}
+                    aria-label={`关闭${tab.title || "无标题"}`}
+                    title={`关闭${tab.title || "无标题"}`}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Menu>
         </div>
       )}
       {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
     </div>
-    {tabCtx && (
+    {tabCtxShown && (
       <TabContextMenu
-        x={tabCtx.x}
-        y={tabCtx.y}
-        split={tabCtx.split ? { onExit: () => onExitSplit?.(), onSwap: () => onSwapSplit?.() } : undefined}
-        pinned={pinned.has(tabCtx.noteId)}
+        open={tabCtx !== null}
+        x={tabCtxShown.x}
+        y={tabCtxShown.y}
+        split={tabCtxShown.split ? { onExit: () => onExitSplit?.(), onSwap: () => onSwapSplit?.() } : undefined}
+        pinned={pinned.has(tabCtxShown.noteId)}
         canCloseOthers={tabs.length > 1}
-        hasLeft={tabs.findIndex((t) => t.noteId === tabCtx.noteId) > 0}
-        hasRight={tabs.findIndex((t) => t.noteId === tabCtx.noteId) < tabs.length - 1}
+        hasLeft={tabs.findIndex((t) => t.noteId === tabCtxShown.noteId) > 0}
+        hasRight={tabs.findIndex((t) => t.noteId === tabCtxShown.noteId) < tabs.length - 1}
         onTogglePin={() => {
           const next = new Set(pinned);
-          if (next.has(tabCtx.noteId)) next.delete(tabCtx.noteId);
-          else next.add(tabCtx.noteId);
+          if (next.has(tabCtxShown.noteId)) next.delete(tabCtxShown.noteId);
+          else next.add(tabCtxShown.noteId);
           // 钉住组始终排在最前（思源式固定页签），其余保持原相对顺序
           const ordered = [
             ...tabs.filter((t) => next.has(t.noteId)).map((t) => t.noteId),
             ...tabs.filter((t) => !next.has(t.noteId)).map((t) => t.noteId),
           ];
           onTabsReorder?.(ordered);
-          onTogglePin?.(tabCtx.noteId);
+          onTogglePin?.(tabCtxShown.noteId);
         }}
-        onCloseTab={() => handleTabClose(tabCtx.noteId)}
+        onCloseTab={() => handleTabClose(tabCtxShown.noteId)}
         onCloseOthers={() => {
           for (const t of tabs) {
-            if (t.noteId !== tabCtx.noteId && !pinned.has(t.noteId)) handleTabClose(t.noteId);
+            if (t.noteId !== tabCtxShown.noteId && !pinned.has(t.noteId)) handleTabClose(t.noteId);
           }
         }}
         onCloseLeft={() => {
-          const idx = tabs.findIndex((t) => t.noteId === tabCtx.noteId);
+          const idx = tabs.findIndex((t) => t.noteId === tabCtxShown.noteId);
           for (const t of tabs.slice(0, idx)) {
             if (!pinned.has(t.noteId)) handleTabClose(t.noteId);
           }
         }}
         onCloseRight={() => {
-          const idx = tabs.findIndex((t) => t.noteId === tabCtx.noteId);
+          const idx = tabs.findIndex((t) => t.noteId === tabCtxShown.noteId);
           for (const t of tabs.slice(idx + 1)) {
             if (!pinned.has(t.noteId)) handleTabClose(t.noteId);
           }

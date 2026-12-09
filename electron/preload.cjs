@@ -149,6 +149,8 @@ contextBridge.exposeInMainWorld("lakeNative", {
   previewNoteOrphan: (noteId, filename) => invoke("preview_note_orphan", noteId, filename),
   cleanNoteOrphans: (noteId, filenames) => invoke("clean_note_orphans", noteId, filenames),
   uploadResource: (input, noteId) => invoke("upload_resource", input, noteId),
+  /** 跨文档资产复制（内联数据表卡粘贴）：主进程复制字节 + 孤儿登记，回目标文档新引用。 */
+  copyNoteAssets: (request) => invoke("copy_note_assets", request),
   downloadRemoteResource: (url, noteId, limits) => invoke("download_remote_resource", url, noteId, limits),
   listOrphanAssets: () => invoke("list_orphan_assets"),
   cleanOrphanAssets: () => invoke("clean_orphan_assets"),

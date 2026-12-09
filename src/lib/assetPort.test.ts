@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAssetAccessToken, stripAssetAccessToken, assetThumbWidthForCss, withLocalImageThumb } from "./assetPort";
+import { addAssetAccessToken, stripAssetAccessToken, assetThumbWidthForCss, withLocalImageThumb, normalizeLocalAssetUrl } from "./assetPort";
 
 afterEach(() => {
   vi.resetModules();
@@ -14,7 +14,7 @@ describe("asset access token rewriting", () => {
     });
     vi.resetModules();
     const runtimeAssetPort = await import("./assetPort");
-    const content = '<p><img src="http://127.0.0.1:19876/note/image.webp?date=1"></p> and https://example.test/a.png';
+    const content = '<p><img src="http://127.0.0.1:19876/note/1796800419167_80dd9945.webp?date=1"></p> and https://example.test/a.png';
     const runtime = runtimeAssetPort.addAssetAccessToken(content);
 
     expect(runtime).toContain("token=runtime-secret");
@@ -39,6 +39,76 @@ describe("asset access token rewriting", () => {
     const externalUrl = "https://example.test/image.png";
     expect(runtimeAssetPort.withAssetAccessToken(url)).toContain("token=android-secret");
     expect(runtimeAssetPort.withAssetAccessToken(externalUrl)).toBe(externalUrl);
+  });
+});
+
+describe("资产端口规范化（载入当前端口 / 保存规范 19876）", () => {
+  const asset = "http://127.0.0.1:19905/n1/1796800419167_80dd9945.png";
+
+  it("载入：任意本机端口 → 当前 ASSET_PORT；保存：→ 规范 19876 且去 token", async () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { lakeNative: { assetPort: 19877, assetToken: "tok" } },
+    });
+    vi.resetModules();
+    const runtime = await import("./assetPort");
+    const loaded = runtime.addAssetAccessToken('<img src="' + asset + '">');
+    expect(loaded).toContain("http://127.0.0.1:19877/n1/1796800419167_80dd9945.png?token=tok");
+    const saved = runtime.stripAssetAccessToken(loaded);
+    expect(saved).toContain("http://127.0.0.1:19876/n1/1796800419167_80dd9945.png");
+    expect(saved).not.toContain("token=");
+  });
+
+  it("内核卡值（percent-encoded data: JSON）也归一：载入当前端口、保存 19876", async () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { lakeNative: { assetPort: 19877, assetToken: "tok" } },
+    });
+    vi.resetModules();
+    const runtime = await import("./assetPort");
+    const file = "1796800419167_80dd9945.png";
+    const value = { src: "http://127.0.0.1:19905/n1/" + file, name: file };
+    const card = '<card type="inline" name="image" value="data:' + encodeURIComponent(JSON.stringify(value)) + '"></card>';
+    const loaded = runtime.addAssetAccessToken(card);
+    const loadedMatch = loaded.match(/value="data:([^"]+)"/);
+    expect(loadedMatch).not.toBeNull();
+    const decodedLoaded = decodeURIComponent(loadedMatch![1]);
+    expect(decodedLoaded).toContain("http://127.0.0.1:19877/n1/" + file);
+    expect(decodedLoaded).not.toContain("token=");
+    const saved = runtime.stripAssetAccessToken(loaded);
+    const savedMatch = saved.match(/value="data:([^"]+)"/);
+    expect(savedMatch).not.toBeNull();
+    const decodedSaved = decodeURIComponent(savedMatch![1]);
+    expect(decodedSaved).toContain("http://127.0.0.1:19876/n1/" + file);
+  });
+
+  it("非资产的本机链接不动（避免改写用户贴的 localhost 链接）", () => {
+    const content = '<a href="http://127.0.0.1:8080/foo">x</a>';
+    expect(addAssetAccessToken(content)).toBe(content);
+    expect(stripAssetAccessToken(content)).toBe(content);
+  });
+});
+
+describe("normalizeLocalAssetUrl（跨端口同步不裂图）", () => {
+  it("任意本机端口 → 当前 ASSET_PORT（默认 19876），路径/查询保留", () => {
+    expect(normalizeLocalAssetUrl("http://127.0.0.1:19905/n1/a.png?w=1024")).toBe("http://127.0.0.1:19876/n1/a.png?w=1024");
+    expect(normalizeLocalAssetUrl("http://localhost:19877/n1/a.png")).toBe("http://127.0.0.1:19876/n1/a.png");
+  });
+
+  it("外链 / 非 http / 空值原样", () => {
+    expect(normalizeLocalAssetUrl("https://example.test/a.png")).toBe("https://example.test/a.png");
+    expect(normalizeLocalAssetUrl("data:image/png;base64,xx")).toBe("data:image/png;base64,xx");
+    expect(normalizeLocalAssetUrl("")).toBe("");
+  });
+
+  it("withAssetAccessToken 先归一再补 token", async () => {
+    vi.resetModules();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { lakeNative: { assetPort: 19876, assetToken: "t0k" } },
+    });
+    const runtime = await import("./assetPort");
+    expect(runtime.withAssetAccessToken("http://127.0.0.1:19905/n1/a.png")).toBe("http://127.0.0.1:19876/n1/a.png?token=t0k");
   });
 });
 

@@ -11,7 +11,7 @@
  */
 import { act, createElement, useEffect, type ButtonHTMLAttributes } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAnchoredMenu, type AnchoredMenu, type AnchoredMenuTriggerProps } from "./useAnchoredMenu";
 
 let host: HTMLDivElement;
@@ -42,10 +42,13 @@ function Harness() {
 
 const button = (id: string) => document.querySelector<HTMLButtonElement>(`#${id}`)!;
 const surface = (className: string) => document.querySelector<HTMLElement>(`.${className}`);
+/** 261208 D1：菜单关闭后还有 150ms 退场相位（.is-leaving）才卸载 ⇒ 断言"没了"之前先推完它。 */
+const flushExit = () => act(() => { vi.advanceTimersByTime(200); });
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   (globalThis as { ResizeObserver?: unknown }).ResizeObserver = ResizeObserverStub;
+  vi.useFakeTimers();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -58,6 +61,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   document.body.innerHTML = "";
+  vi.useRealTimers();
 });
 
 describe("useAnchoredMenu：普通菜单", () => {
@@ -76,6 +80,7 @@ describe("useAnchoredMenu：普通菜单", () => {
 
     act(() => button("trigger").click());
     expect(apiRef.current!.menu.open).toBe(false);
+    flushExit();
     expect(surface("test-menu-surface")).toBeNull();
     expect(button("trigger").getAttribute("aria-expanded")).toBe("false");
   });
@@ -95,6 +100,7 @@ describe("useAnchoredMenu：普通菜单", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
     expect(apiRef.current!.menu.open).toBe(false);
+    flushExit();
     expect(surface("test-menu-surface")).toBeNull();
   });
 });
@@ -118,6 +124,7 @@ describe("useAnchoredMenu：行内「⋯」菜单（同一个菜单服务多行�
     act(() => button("row-b").click());
     expect(apiRef.current!.rowMenu.open).toBe(false);
     expect(apiRef.current!.rowMenu.id).toBeNull();
+    flushExit();
     expect(surface("test-row-surface")).toBeNull();
   });
 

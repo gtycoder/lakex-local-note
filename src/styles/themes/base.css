@@ -68,13 +68,16 @@
   --lake-chat-avatar: 24px;           /* 助手首行圆形图标 */
   --lake-line-height-chat: 1.7;       /* 助手正文行高（DeepSeek 网页版观感） */
   /* 动效（261029 动效收敛）：状态切换一律**瞬时**，不再做 hover/颜色/背景/边框过渡；
-     只保留「浮层入场」与结构展开，全部统一 **ease-out 250ms**。
-     instant / press 两档只给按压物理反馈（必须跟手），不参与入场。 */
+     只保留「浮层入场/退场」与结构展开，曲线统一 **ease-out**。
+     instant / press 两档只给按压物理反馈（必须跟手），不参与入场。
+     261208 D2 时长分档：小浮层/提示（菜单、气泡）**150ms**，对话框/面板/大结构仍 **250ms**
+     —— 一个交互语义只有一档（见 docs/DESIGN.md Motion）。 */
   --lake-motion-instant: 80ms;
   --lake-motion-press: 90ms;   /* 按压 transform 微缩放（必须快于 fast，保跟手感）；260923 自 motion.css 并入 */
+  --lake-motion-quick: 150ms;  /* 小浮层/提示专档：菜单/气泡（.ln-overlay-surface）的入场 ln-surface-in 与退场 ln-surface-out */
   --lake-motion-fast: 250ms;
   --lake-motion-panel: 250ms;
-  --lake-motion-slow: 250ms;
+  --lake-motion-slow: 250ms;   /* 面板/对话框/抽屉/大结构；菜单/气泡不再借用这三档 */
   --lake-ease-standard: ease-out;
   --lake-ease-exit: ease-out;
   --lake-ease-emphasized: ease-out;

@@ -139,7 +139,7 @@ export const aiAssistantCardConfig = {
     icon: AI_ASSISTANT_ICON_ID,
     mainSearch: AI_ASSISTANT_MAIN_SEARCH,
     label: "AI 助手",
-    description: "写作助手：把文本变成表格、代码块等",
+    description: "写作助手",
     keywords: ["ai", "AI", "写作", "助手", "写作助手"],
   },
   initValue: {},

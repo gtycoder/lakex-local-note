@@ -1786,6 +1786,16 @@ export class Store {
     return this.noteAssetsDirFor(id);
   }
 
+  /** 资产 canonical URL（与 uploadResource 返回的 url 同源；跨文档资产复制重写引用用）。 */
+  assetUrlFor(noteId: string, filename: string): string {
+    return this.assetUrl(noteId, filename);
+  }
+
+  /** 写盘即登记孤儿（资产复制等「外部先落盘」路径用；与 uploadResource/孤儿 GC 同口径）。 */
+  registerAssetOrphan(noteId: string, filename: string, size: number, mimeType: string): void {
+    this.orphanLifecycle.registerOrphan(noteId, filename, size, mimeType);
+  }
+
   /** 渲染层刷新用：全部笔记摘要（含锁状态）。 */
   listNoteSummaries(): NoteSummary[] {
     return this.noteQueries.listNoteSummaries();

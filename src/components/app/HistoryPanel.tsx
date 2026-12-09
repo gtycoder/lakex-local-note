@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../ui/Overlay";
+import { Tooltip } from "../ui/Tooltip";
 import { Camera, Clock, File, History, RotateCcw, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { createRequestVersion } from "../../core/requestVersion";
@@ -323,9 +324,9 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
           {/* 261106 用户验收：动作回到页签行右侧（不是标题栏），与页签文字垂直居中；
               几何由 kit 原语 `.ln-tabs__action`（align-self:center + 次级按钮高度）统一。 */}
           {tab === "history" && (
-            <button className="ln-btn ln-btn--secondary ln-tabs__action" onClick={() => void createSnapshot()} title="手动创建快照">
+            <Tooltip label="手动创建快照"><button className="ln-btn ln-btn--secondary ln-tabs__action" onClick={() => void createSnapshot()}>
               <Camera size={14} /> 创建快照
-            </button>
+            </button></Tooltip>
           )}
         </div>
         <p className="history-hint">
@@ -367,10 +368,12 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
               return (
                 <div key={h.id} data-history-id={h.id} className={`ln-list-item ln-list-item--hide-action ln-row2${inline?.title === label ? " ln-list-item--focus" : ""}`}>
                   <span className="ln-list-item__graphic"><Clock size={14} /></span>
-                  <div className="ln-list-item__text ln-row2__main" onClick={() => void previewHistoryInline(h)} title="点击预览快照">
-                    <span className="ln-row2__title">{label}</span>
-                    <span className="ln-row2__meta">{(h.size / 1024).toFixed(1)} KB，{h.refCount} 个资源，{h.contentHash.slice(0, 8)}</span>
-                  </div>
+                  <Tooltip label="点击预览快照">
+                    <div className="ln-list-item__text ln-row2__main" aria-label={`预览快照：${label}`} onClick={() => void previewHistoryInline(h)}>
+                      <span className="ln-row2__title">{label}</span>
+                      <span className="ln-row2__meta">{(h.size / 1024).toFixed(1)} KB，{h.refCount} 个资源，{h.contentHash.slice(0, 8)}</span>
+                    </div>
+                  </Tooltip>
                   {h.id === currentSnapshotId && (
                     <span className="badge badge--accent" title="正文与当前已保存版本一致（同内容只标最新一条）">当前</span>
                   )}
@@ -380,20 +383,20 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
                     </span>
                   )}
                   <span className="ln-spacer" />
-                  <button className="ln-list-item__action" title="恢复此版本" aria-label="恢复此版本" onClick={() => void restore(h.id)}><RotateCcw size={14} /></button>
-                  <button className="ln-list-item__action ln-list-item__action--warning" title="删除快照" aria-label="删除快照" onClick={() => void removeHistory(h.id)}><Trash size={14} /></button>
+                  <Tooltip label="恢复此版本"><button className="ln-list-item__action" aria-label="恢复此版本" onClick={() => void restore(h.id)}><RotateCcw size={14} /></button></Tooltip>
+                  <Tooltip label="删除快照"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="删除快照" onClick={() => void removeHistory(h.id)}><Trash size={14} /></button></Tooltip>
                 </div>
               );
             })}
             {!loading && tab === "orphans" && orphans.map((o) => (
               <div key={o.filename} className={`ln-list-item ln-list-item--hide-action${orphanSel === o.filename ? " ln-list-item--focus" : ""}`}>
                 <span className="ln-list-item__graphic"><File size={14} /></span>
-                <span className="ln-list-item__text ln-ellipsis" onClick={() => void previewOrphanFile(o)} title="点击预览文件">{o.filename}</span>
+                <Tooltip label="点击预览文件"><span className="ln-list-item__text ln-ellipsis" aria-label={`预览文件 ${o.filename}`} onClick={() => void previewOrphanFile(o)}>{o.filename}</span></Tooltip>
                 {o.protectedByHistory && <span className="badge badge--warn">历史保护</span>}
                 <span className="ln-list-item__meta">{(o.size / 1024).toFixed(1)} KB</span>
                 <span className="ln-spacer" />
                 {!o.protectedByHistory && (
-                  <button className="ln-list-item__action ln-list-item__action--warning" title="清理该文件" aria-label="清理该文件" onClick={() => void cleanOrphan(o.filename)}><Trash size={14} /></button>
+                  <Tooltip label="清理该文件"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="清理该文件" onClick={() => void cleanOrphan(o.filename)}><Trash size={14} /></button></Tooltip>
                 )}
               </div>
             ))}

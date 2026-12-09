@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorHostProps } from "../editor/editorHost";
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 import { Menu, NativeDialog } from "../../components/ui/Overlay";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsRight, Copy, Download, Eye, EyeOff, FileUp, GripVertical, ListFilter, Lock, LockOpen, MoreHorizontal, PaintBucket, Pencil, Plus, Rows2, Rows3, Rows4, Search, Settings2, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
 import type { BitableAttachment, BitableField, BitableFieldType, BitableFilterJoin, BitableFilterNode, BitableGroupRule, BitableRecord, BitableSortMode, BitableStatType, BitableTable, BitableView } from "../../core/bitableDoc.js";
 import { BITABLE_OPTION_COLORS, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_ROW_HEIGHT_OPTIONS, BITABLE_STAT_LABEL, applySortMode, applyViewToRecords, bitableDisplayValue, bitableFieldText, bitableFieldValue, bitableFillBackgroundTokens, bitableFilterRuleCount, bitableRowHeightPx, bitableViewNeedsClock, buildBitableFillProjection, changeSortField, createBitableField, createRelationPair, defaultRecordValues, duplicateValues, groupRecords, isImplementedViewType, isKnownFieldType, isRelationFieldType, kanbanGroupField, newBitableId, orderedAllTableFields, orderedTableFields, sortModeLabel, sortModeOf, sortModesForField, statDisplayText, statForField, statsForField, unpairRelationFields } from "../../core/bitableDoc.js";
@@ -733,15 +734,15 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
       style={fillSide ? ({ "--bt-fill-side": fillSide } as CSSProperties) : undefined}
       onContextMenu={(event) => { if (readOnly) return; event.preventDefault(); setRowCtx({ recordId: record.id, x: event.clientX, y: event.clientY }); }}>
       <td className="bt-td-index">
-        <button type="button" className="bt-row-num" title="选择记录" disabled={readOnly}
-          onClick={() => setSelectedRecordIds((prev) => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}>{index + 1}</button>
+        <Tooltip label="选择记录"><button type="button" className="bt-row-num" aria-label={`第 ${index + 1} 行，选择记录`} disabled={readOnly}
+          onClick={() => setSelectedRecordIds((prev) => { const next = new Set(prev); if (next.has(record.id)) next.delete(record.id); else next.add(record.id); return next; })}>{index + 1}</button></Tooltip>
         <div className="bt-row-handle">
-          <button type="button" className="bt-row-grip ln-iconbtn ln-iconbtn--compact" aria-label="拖动排序" title="拖动排序" disabled={readOnly}
-            onPointerDown={(event) => startRowDrag(event, record.id)}><GripVertical size={13} /></button>
+          <Tooltip label="拖动排序"><button type="button" className="bt-row-grip ln-iconbtn ln-iconbtn--compact" aria-label="拖动排序" disabled={readOnly}
+            onPointerDown={(event) => startRowDrag(event, record.id)}><GripVertical size={13} /></button></Tooltip>
           <input type="checkbox" className="bt-row-check" aria-label="选择记录" checked={selectedRecordIds.has(record.id)}
             onChange={(event) => setSelectedRecordIds((prev) => { const next = new Set(prev); if (event.target.checked) next.add(record.id); else next.delete(record.id); return next; })} />
-          <button type="button" className="bt-row-expander ln-iconbtn ln-iconbtn--compact" aria-label="展开行" title="展开行（Space）"
-            onClick={() => openDrawer(record.id)}><RowExpandIcon /></button>
+          <Tooltip label="展开行（Space）"><button type="button" className="bt-row-expander ln-iconbtn ln-iconbtn--compact" aria-label="展开行"
+            onClick={() => openDrawer(record.id)}><RowExpandIcon /></button></Tooltip>
         </div>
       </td>
       {visibleFields.map(field => <BitableViewportCell
@@ -775,8 +776,8 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
         <header className="bt-tables-head">
           <span>数据表</span>
           <div className="bt-tables-head-actions">
-            <button type="button" className="bt-icon-btn" title="新建数据表" aria-label="新建数据表" disabled={readOnly} onClick={addTable}><Plus size={14} /></button>
-            <button type="button" className="bt-icon-btn" title="收起数据表" aria-label="收起数据表" onClick={() => setTablesCollapsed(true)}><ChevronLeft size={14} /></button>
+            <Tooltip label="新建数据表"><button type="button" className="bt-icon-btn" aria-label="新建数据表" disabled={readOnly} onClick={addTable}><Plus size={14} /></button></Tooltip>
+            <Tooltip label="收起数据表"><button type="button" className="bt-icon-btn" aria-label="收起数据表" onClick={() => setTablesCollapsed(true)}><ChevronLeft size={14} /></button></Tooltip>
           </div>
         </header>
         <div className="bt-tables-list">
@@ -799,8 +800,8 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                     onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event)) { renameTable(table.id, tableEditor.draft); setTableEditor(null); } if (event.key === "Escape") setTableEditor(null); }} />
                 : <span className="bt-table-name ln-ellipsis">{table.name}</span>}
               <span className="bt-table-count">{table.records.length}</span>
-              <button type="button" className="bt-icon-btn bt-table-more" title="数据表操作" aria-label="数据表操作" disabled={readOnly}
-                onClick={(event) => { event.stopPropagation(); setTableMenu({ id: table.id, anchor: event.currentTarget }); }}><MoreHorizontal size={13} /></button>
+              <Tooltip label="数据表操作"><button type="button" className="bt-icon-btn bt-table-more" aria-label="数据表操作" disabled={readOnly}
+                onClick={(event) => { event.stopPropagation(); setTableMenu({ id: table.id, anchor: event.currentTarget }); }}><MoreHorizontal size={13} /></button></Tooltip>
             </div>
           ))}
         </div>
@@ -842,10 +843,10 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
             readOnly={readOnly}
             leading={tablesCollapsed ? (
               <div className="bt-viewbar-leading">
-                <button type="button" className="bt-icon-btn" title="展开数据表列表" aria-label="展开数据表列表" onClick={() => setTablesCollapsed(false)}><ChevronsRight size={15} /></button>
-                <button type="button" className="bt-tables-switch" title="切换数据表" onClick={(event) => setTableSwitchAnchor(event.currentTarget)}>
+                <Tooltip label="展开数据表列表"><button type="button" className="bt-icon-btn" aria-label="展开数据表列表" onClick={() => setTablesCollapsed(false)}><ChevronsRight size={15} /></button></Tooltip>
+                <Tooltip label="切换数据表"><button type="button" className="bt-tables-switch" aria-label={`切换数据表：${activeTable.name}`} onClick={(event) => setTableSwitchAnchor(event.currentTarget)}>
                   <span className="bt-tables-switch-name ln-ellipsis">{activeTable.name}</span><ChevronDown size={13} />
-                </button>
+                </button></Tooltip>
               </div>
             ) : undefined}
             onSelect={setActiveView}
@@ -854,7 +855,7 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
             onAddView={addView}
             onReorder={reorderViews}
             trailing={(
-              <button type="button" className="bt-icon-btn" title="更多" aria-label="更多操作" onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={15} /></button>
+              <Tooltip label="更多"><button type="button" className="bt-icon-btn" aria-label="更多操作" onClick={(event) => setMoreAnchor(event.currentTarget)}><MoreHorizontal size={15} /></button></Tooltip>
             )}
           />
         )}
@@ -1023,19 +1024,19 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                         <FieldTypeIcon type={field.type} />
                         <span className="bt-th-name" title={field.name}>{field.name}</span>
                         {field.required && <em className="bt-required">*</em>}
-                        <button type="button" className="bt-th-more ln-iconbtn ln-iconbtn--compact" title="列操作" aria-label="列操作" disabled={readOnly}
+                        <Tooltip label="列操作"><button type="button" className="bt-th-more ln-iconbtn ln-iconbtn--compact" aria-label="列操作" disabled={readOnly}
                           onClick={(event) => {
                             event.stopPropagation();
                             const r = event.currentTarget.getBoundingClientRect();
                             openColumnMenu(field.id, r.left, r.bottom + 4, event.currentTarget.closest<HTMLElement>("th"));
-                          }}><ChevronDown size={12} /></button>
+                          }}><ChevronDown size={12} /></button></Tooltip>
                         <span className="bt-col-resize" onPointerDown={(event) => startColumnResize(event, field.id, field.width ?? DEFAULT_COL_WIDTH)} onClick={(event) => event.stopPropagation()} title="拖动调整列宽" />
                       </span>
                     </th>
                   ))}
                   <th className="bt-th-add">
-                    <button type="button" className="bt-add-round" title="新增字段" aria-label="新增字段" disabled={readOnly}
-                      onClick={(event) => setAddFieldAnchor(event.currentTarget)}><Plus size={14} /></button>
+                    <Tooltip label="新增字段"><button type="button" className="bt-add-round" aria-label="新增字段" disabled={readOnly}
+                      onClick={(event) => setAddFieldAnchor(event.currentTarget)}><Plus size={14} /></button></Tooltip>
                   </th>
                 </tr>
               </thead>
@@ -1088,8 +1089,8 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                       <tr key={"ga:" + item.key} className="bt-group-add-row">
                         {/* + 独占**编号列**那一格：与行号同一条竖线（用户 260929：「＋号居中，放在编号的正下方」） */}
                         <td className="bt-add-index">
-                          <button type="button" className="bt-add-round" title="加进本组" aria-label="加进本组" disabled={readOnly}
-                            onClick={() => addRecordInGroup(item.fieldId, item.value)}><Plus size={14} /></button>
+                          <Tooltip label="加进本组"><button type="button" className="bt-add-round" aria-label="加进本组" disabled={readOnly}
+                            onClick={() => addRecordInGroup(item.fieldId, item.value)}><Plus size={14} /></button></Tooltip>
                         </td>
                         <td colSpan={visibleFields.length + 1} />
                       </tr>
@@ -1104,7 +1105,7 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                   <tr className="bt-add-row">
                     {/* 同一条口径：表底这个 + 也落在编号列正下方 */}
                     <td className="bt-add-index">
-                      <button type="button" className="bt-add-round" title="添加记录" aria-label="添加记录" disabled={readOnly} onClick={() => addRecord()}><Plus size={14} /></button>
+                      <Tooltip label="添加记录"><button type="button" className="bt-add-round" aria-label="添加记录" disabled={readOnly} onClick={() => addRecord()}><Plus size={14} /></button></Tooltip>
                     </td>
                     <td colSpan={visibleFields.length + 1} />
                   </tr>
@@ -1148,8 +1149,8 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                 <GripVertical size={13} className="bt-grip" />
                 <FieldTypeIcon type={field.type} />
                 <span className="bt-field-name ln-ellipsis">{field.name}</span>
-                <button type="button" className="bt-icon-btn" title={hidden ? "显示字段" : "隐藏字段"} aria-label={hidden ? "显示字段" : "隐藏字段"} onClick={() => toggleFieldHidden(field.id)}>{hidden ? <EyeOff size={13} /> : <Eye size={13} />}</button>
-                <button type="button" className="bt-icon-btn" title="编辑字段" aria-label="编辑字段" disabled={readOnly} onClick={() => setFieldEditor({ fieldId: field.id })}><Pencil size={13} /></button>
+                <Tooltip label={hidden ? "显示字段" : "隐藏字段"}><button type="button" className="bt-icon-btn" aria-label={hidden ? "显示字段" : "隐藏字段"} onClick={() => toggleFieldHidden(field.id)}>{hidden ? <EyeOff size={13} /> : <Eye size={13} />}</button></Tooltip>
+                <Tooltip label="编辑字段"><button type="button" className="bt-icon-btn" aria-label="编辑字段" disabled={readOnly} onClick={() => setFieldEditor({ fieldId: field.id })}><Pencil size={13} /></button></Tooltip>
               </div>
             );
           })}
@@ -1195,7 +1196,7 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                     options={sortModesForField(field).map((mode) => ({ value: mode, label: sortModeLabel(field, mode) }))} />
                 );
               })()}
-              <button type="button" className="bt-icon-btn" title="删除排序" aria-label="删除排序" onClick={() => setSorts(sorts.filter((_, i) => i !== index))}><Trash2 size={13} /></button>
+              <Tooltip label="删除排序"><button type="button" className="bt-icon-btn" aria-label="删除排序" onClick={() => setSorts(sorts.filter((_, i) => i !== index))}><Trash2 size={13} /></button></Tooltip>
             </div>
           ))}
           <button type="button" className="bt-panel-add" disabled={readOnly || activeTable.fields.length === 0}
@@ -1216,8 +1217,8 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
                 options={[{ value: "asc", label: "升序" }, { value: "desc", label: "降序" }]} />
               {/* 删除按钮在**行尾**、Trash2 图标 —— 与「筛选 / 排序」的规则行同一套（用户 260929：
                   样式必须一致；原先是行首的 ✕，与另外两个面板不是一套）。 */}
-              <button type="button" className="bt-icon-btn" title="删除分组" aria-label="删除分组" disabled={readOnly}
-                onClick={() => { setGroup(null); setCollapsedGroups(new Set()); }}><Trash2 size={13} /></button>
+              <Tooltip label="删除分组"><button type="button" className="bt-icon-btn" aria-label="删除分组" disabled={readOnly}
+                onClick={() => { setGroup(null); setCollapsedGroups(new Set()); }}><Trash2 size={13} /></button></Tooltip>
             </div>
           ) : (
             <div className="bt-rule-row">

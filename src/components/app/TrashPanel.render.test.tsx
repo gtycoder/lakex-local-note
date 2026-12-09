@@ -175,6 +175,24 @@ describe("回收站预览（task-89）：整行可点 + 缺正文提示 + 标题
     expect(container.querySelector(".history-preview-inline-title")?.textContent).toBe("文档");
     expect(nativeMock.readNote).toHaveBeenCalledWith("n1");
   });
+
+  it("D3 提示迁移：行内动作按钮走 Tooltip（原生 title 摘除、aria-label 保留），状态徽标说明仍是原生 title", async () => {
+    await renderPanel([trashItem()]);
+    const restore = container.querySelector<HTMLButtonElement>('button[aria-label="恢复（含全部内容）"]')!;
+    expect(restore.hasAttribute("title")).toBe(false);
+    expect(restore.getAttribute("aria-label")).toBe("恢复（含全部内容）");
+    const purge = container.querySelector<HTMLButtonElement>('button[aria-label="彻底删除（含全部内容）"]')!;
+    expect(purge.hasAttribute("title")).toBe(false);
+
+    // 预览按键：迁移后仍保留更准确的原有 aria-label（Tooltip 不覆盖）
+    const text = container.querySelector<HTMLButtonElement>("button.trash-row-text")!;
+    expect(text.hasAttribute("title")).toBe(false);
+    expect(text.getAttribute("aria-label")).toContain("预览「会议纪要」");
+
+    // 状态徽标 = 长说明、非交互 ⇒ 保留原生 title（全局 NativeTitleTips 仍换气泡）
+    const badge = [...container.querySelectorAll<HTMLElement>(".badge")].find((el) => el.textContent?.includes("云端已删除（仅本地）"))!;
+    expect(badge.getAttribute("title")).toContain("云端已彻底删除");
+  });
 });
 
 /**

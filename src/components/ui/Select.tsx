@@ -4,6 +4,7 @@ import { useSettingField } from "./fieldAccessibility";
 import { Menu } from "./Overlay";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useScrollFade } from "../../hooks/useScrollFade";
+import { useHeldValue } from "../../hooks/useHeldValue";
 
 /**
  * 下拉原语（261006 Phase 2.2）。
@@ -50,6 +51,9 @@ export function Select({ value, options, onChange, label, className, disabled, m
     width: matchWidth && anchor ? anchor.offsetWidth : undefined,
     gap: 4,
   });
+  // 261208 D1：弹层改成常驻（open 传参）⇒ 关闭时靠 Overlay 播 150ms 退场；定位状态归零会跳位，
+  // 退场相位继续用最后一次算好的落点（重新打开时 usePopoverPosition 会立刻重排）。
+  const menuStyle = useHeldValue(style);
 
   const dismiss = useCallback(() => { setOpen(false); triggerRef.current?.focus(); }, []);
 
@@ -101,44 +105,43 @@ export function Select({ value, options, onChange, label, className, disabled, m
         <span className="ln-select__value">{current?.label ?? ""}</span>
         <ChevronDown size={14} className="ln-select__chevron" aria-hidden="true" />
       </button>
-      {open && (
-        <Menu
-          onDismiss={dismiss}
-          surfaceRef={surfaceRef}
-          style={style ?? { visibility: "hidden" }}
-          label={label}
+      <Menu
+        open={open}
+        onDismiss={dismiss}
+        surfaceRef={surfaceRef}
+        style={menuStyle ?? { visibility: "hidden" }}
+        label={label}
+      >
+        <div
+          ref={listRef}
+          className="ln-select__list"
+          role="listbox"
+          aria-label={label}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+            else if (e.key === "Tab") { e.preventDefault(); dismiss(); }
+          }}
         >
-          <div
-            ref={listRef}
-            className="ln-select__list"
-            role="listbox"
-            aria-label={label}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
-              else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
-              else if (e.key === "Tab") { e.preventDefault(); dismiss(); }
-            }}
-          >
-            {options.map((o) => {
-              const selected = o.value === value;
-              return (
-                <button
-                  key={o.value}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  disabled={o.disabled}
-                  className={"ln-menu__item ln-select__item" + (selected ? " is-selected" : "")}
-                  onClick={() => commit(o.value)}
-                >
-                  <span className="ln-menu__check" aria-hidden="true">{selected ? <Check size={14} /> : null}</span>
-                  <span className="ln-menu__label">{o.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </Menu>
-      )}
+          {options.map((o) => {
+            const selected = o.value === value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                disabled={o.disabled}
+                className={"ln-menu__item ln-select__item" + (selected ? " is-selected" : "")}
+                onClick={() => commit(o.value)}
+              >
+                <span className="ln-menu__check" aria-hidden="true">{selected ? <Check size={14} /> : null}</span>
+                <span className="ln-menu__label">{o.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Menu>
     </>
   );
 }

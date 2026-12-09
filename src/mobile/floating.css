@@ -16,10 +16,14 @@
  * 两种进场各一件（同一表面/同一层序，不是两套视觉）：
  *   .mb-scrim        = **挂载即淡入**（组件用 {open && …} 条件渲染：属性/搜索/新建/大纲/文档列表）
  *   .mb-scrim--state = 常挂载 + .is-open 切换（组件自带 presence 状态：菜单 Sheet / ActionSheet，
- *                      这样关闭时遮罩能跟着面板一起淡出） */
+ *                      这样关闭时遮罩能跟着面板一起淡出）
+ * 下滑跟手（261209）：拖动进度由 useSwipeDownDismiss 写到 scrim 与 sheet 的共同祖先
+ *   （--mb-sheet-drag，0..1）；scrim 透明度按它递减，松手清掉变量 ⇒ 回到完全展开。
+ *   入场动画（mb-fade-in）语义不变：动画期间动画值优先，播完才落到这条声明（默认 0 ⇒ 1）。 */
 .mb-scrim {
   position: fixed; inset: 0; z-index: var(--mobile-z-sheet-mask);
   background: var(--lake-scrim); animation: mb-fade-in var(--mobile-duration-panel) var(--mobile-ease-out);
+  opacity: calc(1 - var(--mb-sheet-drag, 0));
 }
 .mb-scrim--state {
   position: fixed; inset: 0; z-index: var(--mobile-z-sheet-mask);
@@ -154,7 +158,10 @@
   content: ""; flex: 0 0 auto; width: 6px; height: 6px; border-radius: var(--lake-radius-pill);
   background: var(--lake-status-error);
 }
-.mb-toast__text { flex: 1 1 auto; min-width: 0; }
+/* 261208 用户报障（长同步文案）：叉号被挤到第二行左侧。根因 = 文本 flex-basis 是 auto（= max-content），
+   长文案的假想主轴尺寸超过一行 ⇒ 自己独占第一行、关闭钮被 wrap 到下一行。basis 取 0 后文本只吃剩余宽度、
+   关闭钮恒在右上（与「信息多长都保持在最右侧」口径一致）；明细行仍是 flex:1 0 100% 独占第二行。 */
+.mb-toast__text { flex: 1 1 0; min-width: 0; }
 /* 261205 A 方案（用户点单）：摘要气泡悬停/长按展开明细 —— 明细独占第二行（flex-wrap 全宽），默认隐藏。 */
 .mb-toast__detail { flex: 1 0 100%; display: none; margin-top: 6px; padding-top: 6px; border-top: 0.5px solid var(--lake-border-1); color: var(--lake-text-2); font-size: var(--lake-font-size-tiny); line-height: 1.55; white-space: pre-line; }
 .mb-toast:hover .mb-toast__detail, .mb-toast.is-detail .mb-toast__detail { display: block; }

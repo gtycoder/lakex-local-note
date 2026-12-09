@@ -41,6 +41,7 @@ const insertPosition = (value: unknown): NoteInsertPosition => normalizeNoteInse
 const sortAnchor = (value: unknown): number | undefined => (Number.isInteger(value) ? (value as number) : undefined);
 import { ensureTrashNoteAssets } from "../syncEngineController.js";
 import { prepareAttachmentOpen } from "../attachmentOpen.js";
+import { copyNoteAssets } from "../dataTableAssetCopy.js";
 import { exportWorkspaceBackup, prepareCloudRestore, relaunchApp, restoreWorkspaceMirror, writeS3RestoreSeed } from "../workspaceBackup.js";
 import { isRememberedRestoreCandidate, rememberRestoreCandidate, restoreMainDatabaseFromBackup } from "../workspaceRestoreFromBackup.js";
 import { backupsDir } from "../autoBackup.js";
@@ -377,6 +378,16 @@ export function registerNotesIpc(
     return store.uploadResource({ ...input, bytes }, noteId);
   });
   ipc.handle("download_remote_resource", (url: string, noteId: string, limits?: { timeoutMs?: number; maxAttempts?: number }) => store.downloadRemoteResource(url, noteId, limits));
+  /**
+   * 261209 内联数据表卡跨文档粘贴：把源文档 note-assets 里的附件字节复制进目标文档目录，
+   * 换新磁盘名并登记孤儿，返回目标文档的新引用（重写卡值在渲染层 dataTableAssetCopy.ts）。
+   * 逐条聚合失败（不抛整体）；请求非法（id/形状）才抛 IpcInputError。见 electron/dataTableAssetCopy.ts。
+   */
+  ipc.handle("copy_note_assets", (request: unknown) => copyNoteAssets({
+    noteAssetsDirFor: (noteId) => store.noteAssetsPathFor(noteId),
+    assetUrl: (noteId, filename) => store.assetUrlFor(noteId, filename),
+    registerOrphan: (noteId, filename, size, mimeType) => store.registerAssetOrphan(noteId, filename, size, mimeType),
+  }, request));
   ipc.handle("list_orphan_assets", () => store.listOrphanAssets());
   ipc.handle("clean_orphan_assets", () => store.cleanOrphanAssets());
   ipc.handle("delete_orphan_asset", (id: number) => store.deleteOrphanAsset(Number(id)));

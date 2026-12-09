@@ -264,7 +264,7 @@ components:
 
 **The One Declaration Rule.** 一个面要么靠 0.5px 边，要么靠阴影，不要「细边 + 大软阴影」同时上（那是幽灵卡片）。
 
-**树展开高度动画例外（261123 用户点单：Finder 式丝滑展开）**：目录树 `.tree-children` 展开/收起允许动 `height` —— 唯一放开布局属性的语义面；时长/曲线走既有档（`--lake-motion-fast` 250ms / ease-out）；过渡只存在于 `.is-animating` 开合窗口内（稳态计算样式零过渡）；收起动画结束才卸载子树；reduced-motion 由 a11y 层兜底自动瞬时。**不推广**到其它列表/面板。
+**树展开高度动画（261123 立；261208 重建为 WAAPI，仿思源）**：目录树 `.tree-children` 开合允许动 `height` —— 唯一放开布局属性的语义面，时长/曲线走令牌（`--lake-motion-fast` 250ms / `--lake-ease-standard`）。实现 = **Web Animations API**（参照思源 `app/src/util/heightAnimation.ts` / `layout/dock/fileTreeAnimation.ts`）：`overflow: clip` + `fill: both`；收起结束**先卸载子树、动画不提前 cancel**，展开结束才 `cancel()` 交还 auto；chevron 同步 WAAPI 旋转（150–250ms 同曲线）。**不要再改回 CSS transition**：transition 版在收起收尾/动画中段会被 60fps 抓到一帧双重曝光（瞬时差异 ~4300px；WAAPI 版最大 359px、收尾 0）。reduced-motion 由组件显式读 `matchMedia` 瞬时（a11y 层剥不掉 WAAPI）。**不推广**到其它列表/面板。
 
 **输入卡例外（261116）**：AI 助手 / AI 写作的 composer 卡片允许 **0.5px 边 + `--lake-shadow-card`** 同时存在 —— 「可输入」需要可见的控件边，轻卡片阴影表达浮起；这是 composer 的登记例外（`.quick-note-composer` 同型），不推广到普通卡片/行。
 
@@ -273,20 +273,21 @@ components:
 **动效只表达状态变化，不做装饰。**（数值唯一来源 = `src/styles/themes/base.css` 的 `--lake-motion-*` / `--lake-ease-*`。）
 
 ### Duration Tokens
-入场只剩**一档 250ms**（三档同值是**有意**的：一个交互语义只有一档时长，档位名保留给未来分档，别改回不同值）。
+浮层动效只有**两档**（261208 D2 分档）：**菜单/气泡 150ms、对话框/面板 250ms**。一个交互语义仍然只有一档时长 —— 面板那三档同值是**有意**的（档位名保留给未来分档，别改回不同值）。
 - `--lake-motion-instant` **80ms**：按压回弹、焦点环显隐（必须跟手）。
 - `--lake-motion-press` **90ms**：按压 `transform` 微缩放（必须快于入场档，保跟手）。
-- `--lake-motion-fast` / `--lake-motion-panel` / `--lake-motion-slow` 全部 **250ms**：菜单/气泡/对话框/抽屉/大面板的**入场与结构展开**都走这一档。
+- `--lake-motion-quick` **150ms**：**小浮层/提示专档** —— 菜单与气泡（`.ln-overlay-surface`）的入场 `ln-surface-in` 与退场 `ln-surface-out`。
+- `--lake-motion-fast` / `--lake-motion-panel` / `--lake-motion-slow` 全部 **250ms**：**对话框 / 抽屉 / 大面板**的**入场与结构展开**走这一档（菜单/气泡不再借用它）。
 
 ### Curves
 **只有一条曲线**：`ease-out`（四个 `--lake-ease-*` 令牌的值全部 = `ease-out`）。
-- `--lake-ease-standard` / `--lake-ease-emphasized` / `--lake-ease-exit`：同一条曲线；入场用它，出场相位暂不做（要做出场，另立项改 Overlay 常驻）。
+- `--lake-ease-standard` / `--lake-ease-emphasized` / `--lake-ease-exit`：同一条曲线；入场用 `standard`/`emphasized`，**菜单/气泡退场**用 `--lake-ease-exit`（对话框/抽屉仍只做入场，它们的退场相位另立项）。
 - `--lake-ease-overshoot`：**名字保留只是历史兼容**；值 = `ease-out`，只给有实体的控件位移，不用于颜色。
 - **不要再自造 `cubic-bezier`**：新建曲线前先证明 `ease-out` 不够（本仓唯一一次例外就是已废止的那条 overshoot）。
 
 ### Rules
 1. **只有「入场 / 展开 / 位移」用 `transition` 或 `animation`**（浮层入场、抽屉、面板、结构展开）；**状态切换一律瞬时**（hover / 选中 / 颜色 / 背景 / 边框 / 阴影**不做过渡**）。只动 `opacity / transform`（颜色类属性只允许瞬时切换），**不动布局属性**（width/height/top/left/margin/padding）。
-2. **浮层入场只做 "in"**：菜单/气泡挂在 `.ln-overlay-surface` 原语上、挂载帧起播（定位 hook 的落位在首帧绘制前完成）；**不要用 rAF/相位门控**（隐藏窗口里 rAF 不触发会把菜单卡成不可见）。出场相位暂不做（要改 Overlay 常驻，另立项）。
+2. **浮层入场挂在原语上；退场只做「菜单/气泡」**：入场 = `.ln-overlay-surface` 挂载帧起播（定位 hook 的落位在首帧绘制前完成），**不要用 rAF/相位门控**（隐藏窗口里 rAF 不触发会把菜单卡成不可见）。退场（261208 D1）= `Overlay` 在 `open` 落下的那一帧给表面加 `.is-leaving`（`animation: ln-surface-out var(--lake-motion-quick)`，只动 opacity + `scale(.98)`），等 `animationend` 或 **150ms 兜底**再卸载，期间 `pointer-events: none`（不能点到正在消失的菜单）。**范围红线**：只有 menu/popover 有退场，**对话框/抽屉仍是"关闭即卸载"**，也不要把它做成「所有浮层常驻」；父级把浮层整块卸载（`{open && <Menu/>}` 这类条件渲染）时同步摘除，不补退场、不卡住。
 3. **按压反馈只放在 kit 原语上**（`.ln-btn` / `.ln-iconbtn` 的 `transform`），不在业务组件里另写一套。
 4. **一个交互语义只有一档时长**：同一类元素不只换曲线、不各写毫秒值；新动效先找既有令牌。
 5. **reduced-motion 由 a11y 层统一兜底**（`animation-duration: 1ms` + 位移过渡白名单），组件不写自己的 reduce 分支。
@@ -372,7 +373,7 @@ components:
 - **Shape:** 通用行/菜单高27px；**桌面目录行**上下2px内距、左右8px，**实测普通行27px / 笔记本行29px**（笔记本行有独立 `min-height` 下限）。行圆角8px、菜单项圆角4px（与菜单表面 10 − 内距 6 同心，见 Shapes）。
 - **桌面目录字号 = 14.5px 试档**（261120 用户点单第二轮：目录要「和正文一样」，但「16px 太大」⇒ 指定 14.5）。实现 = `font-size: calc((--lake-font-size-body + --lake-font-size-bodyMd) / 2)`（相邻两档令牌求均，**不写字号字面量、不加新档位令牌**）+ `line-height: --lake-line-height-tight`（14.5px 若沿用正文行高会把行盒撑到 29px，破 27/29 与 contain-intrinsic 23/25 ⇒ 用 tight 压在 21.6px，行高零变化）。正文侧仍是设置里的「正文字号」（默认16，内核挂 mount 根），**目录不跟随该设置**（跟随=16 用户否决）。历史：260923 13→14px；261015 试 15 / 14.5 判偏大回 14；261119 颜色+字重回正文同款。护栏 `treeRowGeometry.test`（字号单一来源 + 行高 27/29 不动）+ cssLayers（chrome.css 声明数）+ stylesnap `hover-row` 两态。
 - **桌面目录行 = 独立圆角块 + 行间空隙 1px**（261119 用户点单，思源式）：行块之间留 1px 底色缝，选中/hover 圆角块与相邻行一眼可辨；hover 与选中**同几何、只差色**（状态规则只换色，几何只在 `.note-row` 基座一条）。行高 27/29 档位与行内 2px 内距**不动**。1px 是令牌外微调（令牌最小档 2px），理由：用户「1–2px 级别起步、宁可偏小」+ 思源参照行 margin 1px/侧；下一档 = `--lake-space-xxs`（2px），**3px+ 禁止**。落点与旋钮见 `src/styles/chrome.css` 的 `.note-row` 行注释。
-- **States:** hover = `--lake-bg-hover`；active = `--lake-bg-press`；selected = `--lake-bg-selected` + `--lake-fg-selected` + 600（选中再 hover 用 `--lake-bg-selected-hover`）；disabled = `.45` 透明。
+- **States:** hover = `--lake-bg-hover`；active = `--lake-bg-press`（**只给文档行**：笔记本/分组行点击 = 开合，按下不压底，261208 用户报「展开目录颜色加重的闪烁」；`filter:none` 仍对全部行生效，压 legacy 的 brightness）；selected = `--lake-bg-selected` + `--lake-fg-selected` + 600（选中再 hover 用 `--lake-bg-selected-hover`）；disabled = `.45` 透明。
 - **「已收起」笔记本 = 置顶的反向（置底）**（261120 用户点单）：桌面在**目录底部**、移动端在**知识库主列表下方**，各一个可折叠分区；默认**收起**（只有标题行 + 数量），展开态按端记忆（设备本地，不进 S3、不随设置变）。桌面展开后行行为与目录**完全一致**（同一份 TreeRow：子树展开/右键/拖拽），区域高度 = 内容自适应、**最多 1/3 目录栏高度**（内部滚动），展开时顶部有**可上下拖拽的分隔条**（共享 `SplitHandle` 的 y 轴变体，非第二套手势）：拖拽范围 56px～目录栏 70%，双击复位成自适应，手动高度按端记忆（设备本地）；移动端展开为**页面内联**（书架/列表同款、非弹层）。收纳动作只放在笔记本行的菜单里（桌面与「重命名/删除」并列、移动端长按卡片菜单），**不做拖拽进分区**。分区内的子树**默认收起**（与主列表的展开记忆完全隔离：收起前在主列表展开过的层级，进分区后不自动摊开；分区内可手动逐级展开，操作不回写主列表）。回收站 /「未分类」兜底本 / 日记本**逻辑上不可收起**（core/notebookCollapse.canCollapseNotebook），本地表里的残留 id 会被静默清理。全部收起时主列表只给一句指向分区的话（不自动展开、不代用户改动）。
 - **目录行内 affordance = 指向态圆润 chip**（261120 用户点单，参照思源图1/图2）：展开三角 `.tree-chevron` 18×18 / 8px 圆角，行内动作钮 `.tree-row-action` 22×22 / 8px 圆角（尺寸受 27px 行高约束，不跟随 compact 26）。**chip 底色只在该按钮自身 hover 时出现**（`--lake-bg-press` + 字色升到 `--lake-text-1`）；行 hover 只负责让 ⋮/＋ 显形，**不点亮底色**——用户原话「强调不是一直存在，光标过去之后再强调，就标识选中了这个按钮」。两块 chip 之间 2px 间距。可展开三角的 chip 形状常驻、底色不常驻；无子级（disabled）永远透明。落点 `src/styles/chrome.css`；护栏 cssLayers（`chrome.css` 声明数）+ stylesnap `hover-row` 两态。
 - **面板两行密排档 `.ln-row2`（261112 登记，Q11B）**：回收站 / 历史 / 搜索 / 草稿恢复 4 处共用的「标题 + 元信息」两行条目。**不设固定行高**（高度由内容决定）；内外距 = `--lake-space-xs` / `--lake-space-sm`；内层 `.ln-row2__main` 为 `gap: 2px` + `padding: 3px 0` + `--lake-line-height-snug`；`__title` = `--lake-font-size-small`、`__meta` = `--lake-font-size-tiny` + `--lake-text-3`。定义在 `kit.css`，**是既有共享件而非新原语家族**：不要为某个面板另写一套密排行（消费者清单：`HistoryPanel` / `SearchPanel` / `TrashPanel` / `DraftRecoveryDialog`）。

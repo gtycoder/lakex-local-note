@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../ui/Overlay";
+import { Tooltip } from "../ui/Tooltip";
 import { ChevronRight, Folder, File, RotateCcw, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import type { QuickNoteTrashItem } from "../../lib/types";
@@ -117,17 +118,18 @@ function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, t
         </span>
         <span className="ln-list-item__graphic">{item.nodeType === "note" ? <File size={14} /> : <Folder size={14} />}</span>
         {/* 文本区 = 独立可点按键（原生 button ⇒ Enter/空格/读屏点击全走浏览器默认语义）。 */}
-        <button
-          type="button"
-          className="ln-list-item__text ln-row2__main ln-ellipsis trash-row-text"
-          aria-current={selectedId === item.id ? "true" : undefined}
-          aria-label={item.nodeType === "note" ? `预览「${title}」` : `「${title}」（目录，无正文预览）`}
-          title={item.nodeType === "note" ? "点击预览内容" : undefined}
-          onClick={(event) => { event.stopPropagation(); onSelect(item); }}
-        >
-          <span className="ln-row2__title">{title}</span>
-          {meta ? <span className="ln-row2__meta">{meta}</span> : null}
-        </button>
+        <Tooltip label={item.nodeType === "note" ? "点击预览内容" : ""}>
+          <button
+            type="button"
+            className="ln-list-item__text ln-row2__main ln-ellipsis trash-row-text"
+            aria-current={selectedId === item.id ? "true" : undefined}
+            aria-label={item.nodeType === "note" ? `预览「${title}」` : `「${title}」（目录，无正文预览）`}
+            onClick={(event) => { event.stopPropagation(); onSelect(item); }}
+          >
+            <span className="ln-row2__title">{title}</span>
+            {meta ? <span className="ln-row2__meta">{meta}</span> : null}
+          </button>
+        </Tooltip>
         {item.fromDiary && <span className="badge badge--muted" title="来源是日记本；原位置若已不在，恢复后回到日记空间">日记</span>}
         {item.purged && <span className="badge badge--warn" title="其他设备已彻底删除；本机仍保留可恢复副本，恢复后会重新上传">已被他端删除</span>}
         {item.cloudDeleted && <span className="badge badge--warn" title="云端已彻底删除，本机仅保留这份可恢复副本；恢复后会重新上传">云端已删除（仅本地）</span>}
@@ -139,16 +141,17 @@ function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, t
         {/* 261114 用户点单：动作浮在行右侧的覆盖层里，不占标题/时间的布局宽度。 */}
         <span className="trash-row-actions">
           {isRoot && (
-            <button className="ln-list-item__action" title="恢复（含全部内容）" aria-label="恢复（含全部内容）" onClick={(event) => { event.stopPropagation(); onRestore(item.id); }}><RotateCcw size={14} /></button>
+            <Tooltip label="恢复（含全部内容）"><button className="ln-list-item__action" aria-label="恢复（含全部内容）" onClick={(event) => { event.stopPropagation(); onRestore(item.id); }}><RotateCcw size={14} /></button></Tooltip>
           )}
-          <button
-            className="ln-list-item__action ln-list-item__action--warning"
-            title={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}
-            aria-label={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}
-            onClick={(event) => { event.stopPropagation(); onPurge(item.id); }}
-          >
-            <Trash size={14} />
-          </button>
+          <Tooltip label={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}>
+            <button
+              className="ln-list-item__action ln-list-item__action--warning"
+              aria-label={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}
+              onClick={(event) => { event.stopPropagation(); onPurge(item.id); }}
+            >
+              <Trash size={14} />
+            </button>
+          </Tooltip>
         </span>
       </div>
       {open && children.length > 0 && (
@@ -487,22 +490,23 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
                   >
                     <span className="ln-list-item__graphic"><File size={14} /></span>
                     {/* 文本区 = 独立原生按键（与文档行同语义：Enter/空格/读屏点击走浏览器默认路径）。 */}
-                    <button
-                      type="button"
-                      className="ln-list-item__text ln-row2__main ln-ellipsis trash-row-text"
-                      aria-current={selected?.id === item.id ? "true" : undefined}
-                      aria-label={`预览「${QUICK_TRASH_TITLE}」`}
-                      title="点击预览内容"
-                      onClick={(event) => { event.stopPropagation(); void previewQuick(item); }}
-                    >
-                      <span className="ln-row2__title">{QUICK_TRASH_TITLE}</span>
-                      {meta ? <span className="ln-row2__meta">{meta}</span> : null}
-                    </button>
+                    <Tooltip label="点击预览内容">
+                      <button
+                        type="button"
+                        className="ln-list-item__text ln-row2__main ln-ellipsis trash-row-text"
+                        aria-current={selected?.id === item.id ? "true" : undefined}
+                        aria-label={`预览「${QUICK_TRASH_TITLE}」`}
+                        onClick={(event) => { event.stopPropagation(); void previewQuick(item); }}
+                      >
+                        <span className="ln-row2__title">{QUICK_TRASH_TITLE}</span>
+                        {meta ? <span className="ln-row2__meta">{meta}</span> : null}
+                      </button>
+                    </Tooltip>
                     {item.cloudDeleted && <span className="badge badge--warn" title="云端已彻底删除，本机仅保留这份可恢复副本；恢复后会重新上传">云端已删除（仅本地）</span>}
                     <span className="ln-spacer" />
                     <span className="trash-row-actions">
-                      <button className="ln-list-item__action" title="恢复" aria-label="恢复" onClick={(event) => { event.stopPropagation(); void restoreQuick(item.id); }}><RotateCcw size={14} /></button>
-                      <button className="ln-list-item__action ln-list-item__action--warning" title="彻底删除" aria-label="彻底删除" onClick={(event) => { event.stopPropagation(); void purgeQuick(item.id); }}><Trash size={14} /></button>
+                      <Tooltip label="恢复"><button className="ln-list-item__action" aria-label="恢复" onClick={(event) => { event.stopPropagation(); void restoreQuick(item.id); }}><RotateCcw size={14} /></button></Tooltip>
+                      <Tooltip label="彻底删除"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="彻底删除" onClick={(event) => { event.stopPropagation(); void purgeQuick(item.id); }}><Trash size={14} /></button></Tooltip>
                     </span>
                   </div>
                 </div>

@@ -437,6 +437,9 @@ export function App() {
     setSync, setCloudEnabled, setNotes, setTreeNodes, setOpenTabs,
     setConflictSnapshotNotice, setHistoryNoteId, setHistoryOpen, setNotice, setTrashOpen,
     showNoticeWithAction, showNotice, quickNotesRef, openTabsRef,
+    // 261208：同步收到新标签后标签空间（目录/文档关系/小记分组）自动刷新。
+    // 侧栏「按标签筛选」共用同一份 tagSpace.tagOptions ⇒ 不在标签页时也要刷（hook 内因此不按可见性 gate）。
+    reloadTagSpace: () => { void tagSpace.reload(); },
     // 261028 P1：epoch 不一致时状态栏提示里的「打开同步设置」入口（最小新增 prop）。
     openSyncSettings: () => { setSettingsCategory("sync"); setSettingsOpen(true); },
   });

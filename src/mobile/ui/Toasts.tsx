@@ -38,8 +38,12 @@ function Snackbar({ item }: { item: ToastItem }) {
       {...(item.detail ? longPress : {})}>
       <div className="mb-toast__text">{item.text}</div>
       {item.detail && <div className="mb-toast__detail">{item.detail}</div>}
-      {/* 261119 B-8：关闭钮 28×28 < 44 ⇒ 挂 .mb-tap 补足命中区（视觉不变）；261205 起常驻（A 方案「可手动关闭」）。 */}
-      <button className="mb-toast__close mb-tap" aria-label="关闭" onClick={(e) => { e.stopPropagation(); hideToast(item.id); }}><X size={16} /></button>
+      {/* 261119 B-8：关闭钮 28×28 < 44 ⇒ 挂 .mb-tap 补足命中区（视觉不变）。
+          261208 用户口径：叉号只给「可操作 / 可回看」的信息（常驻、带明细、错误），纯提示（如「再按一次退出应用」）
+          不挂叉号 —— 判据单一来源 = toastBus.showToast 的 closable；纯提示仍可点一下整条关闭。 */}
+      {item.closable && (
+        <button className="mb-toast__close mb-tap" aria-label="关闭" onClick={(e) => { e.stopPropagation(); hideToast(item.id); }}><X size={16} /></button>
+      )}
     </div>
   );
 }

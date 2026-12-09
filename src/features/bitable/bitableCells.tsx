@@ -8,6 +8,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { Popover as OverlayPopover } from "../../components/ui/Overlay";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { Popover, isInsideDialog } from "../../components/ui/ColorPalette";
 import { CalendarPanel } from "../../components/ui/CalendarPanel";
 import { BitableRelationPicker } from "./BitableRelationPicker.js";
@@ -586,7 +587,7 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
     >
       <header className="bt-attach-expand-head" onPointerDown={startDrag}>
         <span>附件</span>
-        <button type="button" className="bt-icon-btn" aria-label="关闭" title="关闭" onPointerDown={(event) => event.stopPropagation()} onClick={onClose}><X size={14} /></button>
+        <Tooltip label="关闭"><button type="button" className="bt-icon-btn" aria-label="关闭" onPointerDown={(event) => event.stopPropagation()} onClick={onClose}><X size={14} /></button></Tooltip>
       </header>
       <div className="bt-attach-expand-body">
         {rejectNote && <div className="bt-cell-muted ln-ellipsis" role="status">{rejectNote}</div>}
@@ -665,8 +666,8 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
                           : <span className="bt-attach-card-ext">{(extOf(file) || "file").toUpperCase()}</span>)
                         : <span className="bt-attach-card-kind"><FileKindIcon name={name} size={46} /></span>}
                       {!readOnly && (
-                        <button type="button" className="bt-attach-card-remove ln-iconbtn ln-iconbtn--compact" aria-label={"移除 " + name} title="删除"
-                          onClick={(event) => { event.stopPropagation(); onRemove(file); }}><X size={13} /></button>
+                        <Tooltip label="删除"><button type="button" className="bt-attach-card-remove ln-iconbtn ln-iconbtn--compact" aria-label={"移除 " + name}
+                          onClick={(event) => { event.stopPropagation(); onRemove(file); }}><X size={13} /></button></Tooltip>
                       )}
                     </div>
                     {/* 下：名称（可编辑）+ 下载 */}
@@ -697,11 +698,11 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
                             onMouseLeave={tip.hide}>{name}</span>
                         )}
                       {!readOnly && renameFile !== file && (
-                        <button type="button" className="bt-attach-card-icon ln-iconbtn ln-iconbtn--compact" title="编辑名称" aria-label={"编辑名称 " + name}
-                          onClick={() => setRenameFile(file)}><Pencil size={14} /></button>
+                        <Tooltip label="编辑名称"><button type="button" className="bt-attach-card-icon ln-iconbtn ln-iconbtn--compact" aria-label={"编辑名称 " + name}
+                          onClick={() => setRenameFile(file)}><Pencil size={14} /></button></Tooltip>
                       )}
-                      <button type="button" className="bt-attach-card-icon ln-iconbtn ln-iconbtn--compact" title="下载" aria-label={"下载 " + name}
-                        onClick={() => { void native.saveAssetAs(noteId, file, name).catch((error) => reportNativeActionError("下载附件", error)); }}><Download size={14} /></button>
+                      <Tooltip label="下载"><button type="button" className="bt-attach-card-icon ln-iconbtn ln-iconbtn--compact" aria-label={"下载 " + name}
+                        onClick={() => { void native.saveAssetAs(noteId, file, name).catch((error) => reportNativeActionError("下载附件", error)); }}><Download size={14} /></button></Tooltip>
                     </div>
                   </div>
                 ))}
@@ -847,7 +848,7 @@ function ExpandPanel({ anchor, head, body, remember, onClose }: { anchor: HTMLEl
     <OverlayPopover className="bt-text-expand" raised={isInsideDialog(anchor)} onDismiss={onClose} surfaceRef={panelRef} ignoreOutside={(t) => anchor.contains(t)} style={{ left: pos.left, top: pos.top, width: size.w, height: size.h }}>
       <header className="bt-text-expand-head" onPointerDown={startDrag}>
         {head}
-        <button type="button" className="bt-icon-btn" aria-label="关闭" title="关闭" onPointerDown={(event) => event.stopPropagation()} onClick={onClose}><X size={14} /></button>
+        <Tooltip label="关闭"><button type="button" className="bt-icon-btn" aria-label="关闭" onPointerDown={(event) => event.stopPropagation()} onClick={onClose}><X size={14} /></button></Tooltip>
       </header>
       {body}
       <div className="bt-text-expand-resize" onPointerDown={startResize} title="拖动调整大小" />

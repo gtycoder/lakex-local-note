@@ -279,6 +279,8 @@ describe("AiComposer · 提示词库点卡片直接写入输入框", () => {
     expect(document.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0);
     await act(async () => { clickCard(AI_WRITING_PROMPT_CARDS[0].title); });
     await flush();
+    // 261208 D1：菜单关闭后有 150ms 退场相位（.is-leaving）才真正卸载 ⇒ 等它播完再断言"没了"。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 250)); });
     expect(document.querySelectorAll('[role="menuitem"]').length).toBe(0);
   });
 });

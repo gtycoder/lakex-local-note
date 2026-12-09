@@ -173,8 +173,9 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 195（261122：portable_import_pick_file + portable_import_run —— 便携包桌面导入，大统一迁移包）。
 // → 196（261123：s3_probe_target —— 「云端首次相遇」配置探测：保存变更时前缀列举 + pointer 标记判定）。
     // → 197（261124：read_quick_note_trash —— 回收站小记只读预览：墓碑 + 软删保留正文文件，不改状态）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(197);
-    expect(preloadChannels().size).toBe(197);
-    expect(Object.keys(WEB_METHODS).length).toBe(197);
+    // → 198（261209 内联数据表卡跨文档粘贴：copy_note_assets —— 主进程复制资产 + 孤儿登记，返回目标新引用）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(198);
+    expect(preloadChannels().size).toBe(198);
+    expect(Object.keys(WEB_METHODS).length).toBe(198);
   });
 });
