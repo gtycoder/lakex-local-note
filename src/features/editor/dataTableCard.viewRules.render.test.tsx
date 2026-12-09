@@ -273,21 +273,33 @@ describe("数据表卡：三视图 / 只读 / 移动端统一应用筛选", () =
     expect(onUpdate).not.toHaveBeenCalled();
   });
 
-  it("移动端只读：按当前视图配置筛选 + 排序，只保留三个视图切换按钮，不写卡值", () => {
+  it("移动端阅读态 viewer：按当前视图配置筛选 + 排序，零按钮/输入，不写卡值", () => {
     document.body.classList.add("lake-mobile");
     let value = filteredView(textValue());
     const mobileView = activeViewOfValue(value);
     // 文本降序：Alpha Y 在前、Alpha X 在后（筛选之外的排序也要生效）
     value = patchView(value, mobileView.id, { sorts: [{ fieldId: value.fields[0].id, desc: true }] });
     const onUpdate = vi.fn();
-    const editor = { on: vi.fn(), off: vi.fn(), kernel: { document: { getNodeById: vi.fn() } } };
-    const el = render(createElement(Editor, { editor, cardValue: value, updateCardValue: onUpdate }));
+    const el = render(createElement(Viewer, { cardValue: value, updateCardValue: onUpdate }));
     expect(rowIds(el)).toEqual([value.records[2].id, value.records[0].id]);
-    const buttons = [...el.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons).toHaveLength(3);
-    expect(buttons.every((button) => button.classList.contains("lake-data-table__viewtab"))).toBe(true);
+    expect(el.querySelectorAll("button")).toHaveLength(0);
     expect(el.querySelector(".lake-data-table__viewtool")).toBeNull();
     expect(el.querySelectorAll("input, select, textarea")).toHaveLength(0);
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("移动端编辑态：筛选/排序（桌面专属面板）不渲染，但筛选后的记录仍生效、单元格可编辑", () => {
+    document.body.classList.add("lake-mobile");
+    const value = filteredView(textValue());
+    const onUpdate = vi.fn();
+    const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
+    expect(rowIds(el)).toHaveLength(2);
+    // 移动端不提供筛选 / 排序 / 转为多维表入口（桌面 ln-* 面板在移动端样式层不存在）。
+    expect(el.querySelector(".lake-data-table__viewtool")).toBeNull();
+    expect(el.textContent).not.toContain("转为多维表");
+    // 仍可编辑：单元格 input + 加行/加字段按钮。
+    expect(el.querySelectorAll(".lake-data-table__input").length).toBeGreaterThan(0);
+    expect(el.querySelectorAll(".lake-data-table__actions > button")).toHaveLength(2);
     expect(onUpdate).not.toHaveBeenCalled();
   });
 

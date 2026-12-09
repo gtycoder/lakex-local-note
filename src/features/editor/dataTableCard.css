@@ -947,12 +947,19 @@
 }
 
 /* ==========================================================================
-   移动端只读 + 窄屏适配（261209；**全部规则只在 body.lake-mobile 下生效**，桌面零变化）
+   移动端窄屏适配（261209）+ 移动端编辑态（261209 P1）；**全部规则只在 body.lake-mobile 下生效**，桌面零变化
+   只读态：
    - 卡宽 100%、内距收紧、字号 13px（--lake-font-size-micro；移动端令牌档位）；
    - 表格：外层横向滚动 + 表头 sticky + 50vh 内纵向滚动 + 行高约 40px；
    - 看板：横向滚动、列宽约 240px、卡片紧凑；画册：2 列、封面 4:3；
    - ViewBar 紧凑且可横向滚动；只读态图片/封面/文件 chip 只展示（cursor 不暗示可点）；
    - 不给卡根加 touch-action（保留原生惯性滚动与手势）。
+   编辑态（[data-mode="edit"]）：
+   - 触控目标 ≥ 44（--mb-ctl-h）：输入/单选/日期、视图页签、表头改名/类型菜单/删字段、行内删除、附件增删；
+   - 桌面 hover-only 入口（行删除、附件移除）在触屏上常显；行号列整格 = 删除行入口；
+   - 字段菜单 / 确认框 / 选项管理：移动端不加载桌面 overlay.css + kit.css，
+     这里只给本卡自己的浮层（.lake-data-table__fieldmenu / __typeconfirm / __options-dialog）补表面；
+   - 无 !important、颜色/字号/间距/圆角全走令牌（移动端取值由 src/mobile/theme/** 提供）。
    ========================================================================== */
 
 body.lake-mobile .lake-data-table {
@@ -1095,4 +1102,299 @@ body.lake-mobile .lake-data-table__gallery-placeholder.is-file {
 
 body.lake-mobile .lake-data-table__gallery-placeholder.is-file:hover {
   background: var(--lake-bg-subtle);
+}
+
+
+/* ==========================================================================
+   移动端编辑态（261209 P1）：触控 44 命中 + 无 hover-only 入口 + 本卡浮层表面
+   ========================================================================== */
+
+/* 视图页签：44 命中；只读态不受影响（只读态没有页签按钮了，保留规则只作用于编辑态）。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__viewtab {
+  min-height: var(--mb-ctl-h);
+  padding-inline: var(--lake-space-sm);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__viewname {
+  font-size: var(--lake-font-size-small);
+}
+
+/* 表头：字段名输入 + 类型菜单 + 删字段都 ≥44；窄列自动换行，横向滚动仍由外层容器承担。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__head {
+  min-width: 152px;
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__head-inner {
+  flex-wrap: wrap;
+  gap: 2px;
+  padding-block: 2px;
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__headname {
+  flex: 1 1 88px;
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--lake-space-xs);
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__headtype-trigger {
+  flex: 0 0 auto;
+  min-height: var(--mb-ctl-h);
+  padding-inline: var(--lake-space-xs);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__head-del {
+  flex: 0 0 auto;
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  margin-left: auto;
+}
+
+/* 单元格：文本 / 数字 / 单选 / 日期都用 44 高的原生控件（select/date 走系统选择器）。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__input,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__select {
+  min-height: var(--mb-ctl-h);
+  padding-block: 0;
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__select--config,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__select--card {
+  max-width: 60vw;
+  padding-inline: var(--lake-space-xs);
+}
+
+/* 行号列整格 = 删除行入口（桌面 hover 显隐在触屏上等于没有）；行号文字让位给 44 命中。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__rownum-head,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__rownum {
+  width: var(--mb-ctl-h);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__rownum-text {
+  display: none;
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__row-del {
+  top: 0;
+  right: 0;
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  opacity: 1;
+  transform: none;
+}
+
+/* 附件：缩略图 + 移除钮并排（移除钮不压在图上抢点击），添加钮 44 高。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__attachments {
+  gap: var(--lake-space-xs);
+  padding: 2px var(--lake-space-xs);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__attachment {
+  gap: 4px;
+}
+
+/* 缩略图本身也是「点开预览」的触控目标（移除钮另占 44×44，不压在图上）。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__thumb {
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__attach-remove {
+  position: static;
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  border-radius: var(--mb-radius-sm);
+  opacity: 1;
+  font-size: var(--lake-font-size-body);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__attach-add {
+  min-height: var(--mb-ctl-h);
+  padding-inline: var(--lake-space-sm);
+  border-radius: var(--mb-radius);
+  font-size: var(--lake-font-size-small);
+}
+
+/* 加行 / 加字段 / 字段类型选择：桌面 kit 的 ln-btn 在移动端没有样式（移动端不加载桌面 kit.css）
+   ⇒ 只给本卡编辑态的动作按钮补移动端几何；不写 .ln-* 选择器（原语单一来源）。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__actions > button,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__addfield > button {
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--mb-page-pad);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--mb-radius);
+  background: var(--lake-bg-raised);
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__actions > button:active,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__addfield > button:active {
+  background: var(--lake-bg-hover);
+}
+
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__addfield {
+  gap: var(--lake-space-xs);
+}
+
+/* 编辑态的媒体可点（图片 Lightbox 两端共用）；只读态的 cursor: default 在上一段。 */
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__thumb,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__filechip,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__gallery-cover,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__gallery-placeholder.is-file,
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__kanban-cover {
+  cursor: pointer;
+}
+
+/* ---------- 本卡浮层（字段菜单 / 改类型确认 / 选项管理）----------
+   移动端不加载桌面 overlay.css + kit.css ⇒ Menu / NativeDialog 的表面与 .ln-* 控件几何在移动端为空；
+   这里只补本卡自己的浮层类，不改 .ln-* 原语，也不影响桌面。 */
+
+body.lake-mobile .lake-data-table__fieldmenu {
+  position: fixed;
+  z-index: var(--lake-z-overlay-menu);
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: calc(100vw - var(--mb-page-pad) - var(--mb-page-pad));
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: var(--lake-space-xs);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--mb-radius);
+  background: var(--lake-bg-raised);
+  box-shadow: var(--lake-shadow-popover);
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+}
+
+body.lake-mobile .lake-data-table__fieldmenu > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lake-space-xs);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--lake-space-sm);
+  border: 0;
+  border-radius: var(--mb-radius-sm);
+  background: transparent;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-small);
+  text-align: left;
+}
+
+body.lake-mobile .lake-data-table__fieldmenu > button:active {
+  background: var(--lake-bg-hover);
+}
+
+body.lake-mobile .lake-data-table__fieldmenu > button[aria-checked="true"] {
+  color: var(--lake-accent-text);
+}
+
+body.lake-mobile .lake-data-table__fieldmenu > button:disabled {
+  color: var(--lake-text-4);
+}
+
+body.lake-mobile .lake-data-table__fieldmenu-title {
+  margin: var(--lake-space-xs) var(--lake-space-xs) 2px;
+  padding: 0;
+}
+
+body.lake-mobile .lake-data-table__fieldmenu-sep {
+  height: 0;
+  margin: var(--lake-space-xs) 0;
+  border-top: 0.5px solid var(--lake-border-1);
+}
+
+/* 原生 <dialog>：用 UA 的模态/背板能力，只补表面与 44 控件；不改全局 dialog。 */
+body.lake-mobile .lake-data-table__typeconfirm,
+body.lake-mobile .lake-data-table__options-dialog {
+  box-sizing: border-box;
+  width: calc(100vw - var(--mb-page-pad) - var(--mb-page-pad));
+  max-width: 520px;
+  max-height: calc(100vh - var(--mb-page-pad) - var(--mb-page-pad));
+  margin: auto;
+  padding: var(--mb-page-pad);
+  overflow-y: auto;
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--mb-radius-card);
+  background: var(--lake-bg-raised);
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+}
+
+body.lake-mobile .lake-data-table__typeconfirm::backdrop,
+body.lake-mobile .lake-data-table__options-dialog::backdrop {
+  background: var(--mobile-mask);
+}
+
+body.lake-mobile .lake-data-table__dlg-head {
+  margin-bottom: var(--lake-space-sm);
+}
+
+body.lake-mobile .lake-data-table__dlg-title {
+  font-size: var(--lake-font-size-bodyMd);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+body.lake-mobile .lake-data-table__dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--lake-space-sm);
+  margin-top: var(--lake-space-md);
+}
+
+body.lake-mobile .lake-data-table__dlg-actions > button {
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--mb-page-pad);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--mb-radius);
+  background: transparent;
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table__dlg-actions > button.lake-data-table__dlg-primary {
+  border-color: var(--lake-accent);
+  background: var(--lake-accent);
+  color: var(--lake-text-on-accent);
+}
+
+body.lake-mobile .lake-data-table__dlg-actions > button:disabled {
+  opacity: 0.5;
+}
+
+/* 选项管理：输入与删除钮也按 44 命中（桌面 ln-input / ln-iconbtn 在移动端无样式）。 */
+body.lake-mobile .lake-data-table__option-input input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--lake-space-sm);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--mb-radius-sm);
+  background: var(--lake-bg-subtle);
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-small);
+}
+
+body.lake-mobile .lake-data-table__option-row > button {
+  flex: 0 0 auto;
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--mb-radius-sm);
+  background: transparent;
+  color: var(--lake-text-3);
+}
+
+body.lake-mobile .lake-data-table__option-add {
+  min-height: var(--mb-ctl-h);
+  padding: 0 var(--mb-page-pad);
+  border: 0.5px dashed var(--lake-border-2);
+  border-radius: var(--mb-radius);
+  background: transparent;
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-small);
 }

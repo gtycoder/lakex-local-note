@@ -75,18 +75,18 @@ function TypeChangeConfirm({
       label={"改字段类型：" + field.name}
       className="confirm-dialog lake-data-table__typeconfirm"
     >
-      <div className="ln-dialog__head">
-        <span className="ln-dialog__title">把「{field.name}」改为{typeLabelOf(targetType)}？</span>
+      <div className="ln-dialog__head lake-data-table__dlg-head">
+        <span className="ln-dialog__title lake-data-table__dlg-title">把「{field.name}」改为{typeLabelOf(targetType)}？</span>
       </div>
-      <div className="ln-dialog__body">
+      <div className="ln-dialog__body lake-data-table__dlg-body">
         <p className="lake-data-table__dialog-note">{lines.join(" ")}</p>
         {error && <p className="lake-data-table__dialog-error" role="alert">{error}</p>}
       </div>
-      <div className="ln-dialog__actions">
+      <div className="ln-dialog__actions lake-data-table__dlg-actions">
         <button type="button" className="ln-btn ln-btn--ghost" onClick={onCancel}>取消</button>
         <button
           type="button"
-          className="ln-btn ln-btn--primary lake-data-table__typeconfirm-ok"
+          className="ln-btn ln-btn--primary lake-data-table__typeconfirm-ok lake-data-table__dlg-primary"
           onClick={() => { if (!onConfirm()) setError("转换没有应用（可能已达上限）；卡值未改动"); }}
         >
           转换
@@ -150,10 +150,10 @@ function SelectOptionsDialog({
       label={"管理单选选项：" + field.name}
       className="lake-data-table__options-dialog"
     >
-      <div className="ln-dialog__head">
-        <span className="ln-dialog__title">「{field.name}」的选项</span>
+      <div className="ln-dialog__head lake-data-table__dlg-head">
+        <span className="ln-dialog__title lake-data-table__dlg-title">「{field.name}」的选项</span>
       </div>
-      <div className="ln-dialog__body">
+      <div className="ln-dialog__body lake-data-table__dlg-body">
         <p className="lake-data-table__dialog-note">删除选项会清空引用它的单元格；选项名不能为空或重复。</p>
         <div className="lake-data-table__option-list">
           {rows.map((row, index) => (
@@ -199,11 +199,11 @@ function SelectOptionsDialog({
         {invalidReason && <p className="lake-data-table__dialog-error" role="alert">{invalidReason}</p>}
         {error && <p className="lake-data-table__dialog-error" role="alert">{error}</p>}
       </div>
-      <div className="ln-dialog__actions">
+      <div className="ln-dialog__actions lake-data-table__dlg-actions">
         <button type="button" className="ln-btn ln-btn--ghost" onClick={onDismiss}>取消</button>
         <button
           type="button"
-          className="ln-btn ln-btn--primary lake-data-table__option-save"
+          className="ln-btn ln-btn--primary lake-data-table__option-save lake-data-table__dlg-primary"
           disabled={Boolean(invalidReason)}
           onClick={save}
         >
@@ -283,7 +283,7 @@ export function FieldMenu({ value, field, isPrimary, onChangeType, onSaveOptions
           })}
           {field.type === "select" && (
             <>
-              <div className="ln-menu__sep" role="separator" />
+              <div className="ln-menu__sep lake-data-table__fieldmenu-sep" role="separator" />
               <button type="button" role="menuitem" className="ln-menu__item lake-data-table__fieldmenu-options" onClick={openOptions}>
                 <span className="ln-menu__label">选项…</span>
               </button>

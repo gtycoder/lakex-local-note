@@ -63,12 +63,14 @@ import {
   dataTableWriteText,
   isTemplateValueOf,
   patchView,
-  renderKindOf,
   type DataTableSelectOptionDraft,
   type DataTableTemplate,
 } from "./dataTableCard/model.js";
 import { uploadDataTableFiles, pickDataTableFiles } from "./dataTableAssets";
 import { copyDataTableAssetsToDocument, type DataTableAssetCopyFailure } from "./dataTableAssetCopy";
+import { installMobileInputReveal } from "./dataTableCard/mobileInputReveal.js";
+import { resolveMobileHostNoteId } from "./dataTableCard/mobileHostNoteId.js";
+import { native } from "../../lib/native";
 import {
   applyAttachmentCopyOutcome,
   collectCrossDocumentAssetRefs,
@@ -194,6 +196,22 @@ interface KernelCardEditor {
   };
 }
 
+/** 移动端工作区顶栏的当前文档标题（多候选时唯一匹配用；桌面没有这个输入 ⇒ undefined）。 */
+function currentMobileDocTitle(): string | undefined {
+  const value = document.querySelector<HTMLInputElement>(".toolbar__title")?.value?.trim();
+  return value || undefined;
+}
+
+/** 移动端：读候选文档标题（只是给「多候选唯一匹配」用；失败一律当作读不到）。 */
+async function readMobileNoteTitle(id: string): Promise<string | undefined> {
+  try {
+    const note = await native.readNote(id);
+    return note?.title;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 宿主文档 id：优先从编辑器实例，其次从最近的 `[data-note-id]` 宿主（EditorTab 打的那一层）。 */
 function hostNoteIdOf(root: HTMLElement | null, editor: unknown): string | undefined {
   if (root) {
@@ -297,6 +315,11 @@ function ViewBody({
  * 失焦 / 加行 / 加字段 / 切视图 / 附件增删立即落盘；卸载时补写最后一个防抖窗口。
  */
 function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "grid" }: DataTableCardProps) {
+  /**
+   * 移动端编辑态：内核在**编辑**文档时挂的就是本组件（见文件尾「模式来源」），
+   * 这里只额外补移动端输入跟随 / 触屏几何 / 隐藏桌面专属面板。
+   */
+  const [mobile] = useState(isMobileHost);
   const incoming = useMemo(() => decodeDataTableValue(cardValue), [cardValue]);
   /** 首次渲染的草稿：共享 initValue ⇒ 重新生成 id（首帧不写文档）。 */
   const initialRef = useRef<DataTableCardValue | null>(null);
@@ -340,8 +363,18 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   useEffect(() => {
     aliveRef.current = true;
     setNoteId(hostNoteIdOf(rootRef.current, editor));
+    // 移动端没有 data-note-id、内核也不带 noteId ⇒ 挂载时**不猜**（标签存档可能是上一会话留下的旧键）；
+    // 真正的宿主 id 在附件上传那一刻现取（见 addFiles），成功后再回填给跨文档附件补全用。
     return () => { aliveRef.current = false; };
   }, [editor]);
+
+  // 移动端：聚焦卡内输入后把它滚进可视区（键盘 / 底部 dock 不遮挡当前输入）；桌面不装。
+  useEffect(() => {
+    if (!mobile) return;
+    const root = rootRef.current;
+    if (!root) return;
+    return installMobileInputReveal(root);
+  }, [mobile]);
 
   // 宿主文档变了（同一组件实例被换文档复用）：旧的「已复制/已失败」缓存属于旧宿主，清掉重扫。
   useEffect(() => {
@@ -693,11 +726,6 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     }
     const accepted = files.slice(0, remaining);
     const skipped = files.length - accepted.length;
-    const note = hostNoteIdOf(rootRef.current, editor);
-    if (!note) {
-      setNotice("attach", "error", "找不到宿主文档 id，附件没有上传（不会写进别的文档）");
-      return;
-    }
     // 字节上限预检：附件**文件**字节不算，但每个引用的元数据会占卡值；宁可先拒也不留孤儿附件。
     const projected = dataTableCardJsonBytes(snapshot) + accepted.length * DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES;
     if (projected > DATA_TABLE_MAX_BYTES) {
@@ -706,6 +734,20 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     }
     setNotice("upload", "info", `正在上传 ${accepted.length} 个附件…`);
     void (async () => {
+      // 宿主 id：data-note-id（桌面）→ 移动端标签存档（**现取**，避免用上一会话的旧键）→ 已解析状态。
+      const direct = hostNoteIdOf(rootRef.current, editor);
+      const note = direct
+        ?? (mobile
+          ? await resolveMobileHostNoteId({ currentTitle: currentMobileDocTitle(), readTitle: readMobileNoteTitle })
+          : noteId);
+      if (!note) {
+        if (!aliveRef.current) return;
+        setNotice("upload", null, null);
+        setNotice("attach", "error", "找不到宿主文档 id，附件没有上传（不会写进别的文档）");
+        return;
+      }
+      // 解析成功 = 宿主确定；回填状态让跨文档附件补全（依赖 noteId）在移动端也能跑。
+      if (note !== noteId) setNoteId(note);
       let result: Awaited<ReturnType<typeof uploadDataTableFiles>>;
       try {
         result = await uploadDataTableFiles(accepted, note);
@@ -735,7 +777,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       if (usable.length > 0 && !applied) failures.push("卡值已超上限，附件引用没有加入（文件已存入本文档资产）");
       setNotice("attach", failures.length > 0 ? "error" : null, failures.length > 0 ? failures.join("；") : null);
     })();
-  }, [applyDraft, editor, setNotice]);
+  }, [applyDraft, editor, mobile, noteId, setNotice]);
 
   const pickFiles = useCallback((recordId: string, fieldId: string) => {
     void pickDataTableFiles().then((files) => {
@@ -833,8 +875,25 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   }), [addField, addFiles, addRow, changeFieldType, changeCell, flush, onCompositionEnd, onCompositionStart, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
 
   return (
-    <div ref={rootRef} className="lake-data-table" data-mode="edit" data-event-boundary="card">
-      <ViewBar value={draft} mode="edit" onSwitchType={switchViewType} onPatchViewConfig={patchActiveView} onConvertToBitable={openConvert} />
+    <div
+      ref={rootRef}
+      className="lake-data-table"
+      data-mode="edit"
+      data-mobile-edit={mobile ? "true" : undefined}
+      data-event-boundary="card"
+    >
+      {/*
+        移动端编辑态保留：视图切换（写 activeViewId）、加行/加字段、字段改名/改类型/选项、附件增删、单元格编辑。
+        移动端**不提供**：筛选 / 排序 /「转为多维表」—— 它们是桌面 `ln-*` + 多维表筛选编辑器的组合面，
+        移动端样式层不含这些原语（见 dataTableCard.css 的移动端编辑段落）；只读态本来就没有它们。
+      */}
+      <ViewBar
+        value={draft}
+        mode="edit"
+        onSwitchType={switchViewType}
+        onPatchViewConfig={mobile ? undefined : patchActiveView}
+        onConvertToBitable={mobile ? undefined : openConvert}
+      />
       <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} />
       {convertOpen && (
         <ConvertToBitableDialog
@@ -878,49 +937,20 @@ function isMobileHost(): boolean {
   return typeof document !== "undefined" && document.body.classList.contains("lake-mobile");
 }
 
-type ViewKind = "grid" | "kanban" | "gallery";
-
-const VIEW_KIND_LABEL: Record<ViewKind, string> = { grid: "表格", kanban: "看板", gallery: "画册" };
-
 /**
- * 只读态的「本机视图选择」：只派生一份**渲染用**卡值（不改卡值、不写文档）。
- * 默认跟随 `activeViewId`；本地切到某类型时优先复用该类型已有视图（保留其分组/封面配置），
- * 没有就造一个临时视图（看板自动挑第一个单选字段、画册自动挑第一个附件字段）。
+ * 只读卡（桌面阅读态 + 移动端阅读态共用）：
+ * - **零编辑面**：无 input / textarea / select、无 button、无编辑事件、无计时器、绝不调 updateCardValue；
+ *   移动端阅读态的「本地切视图」入口随「阅读态零按钮」口径移除（要看别的视图先切编辑态，编辑态切换会写 activeViewId）；
+ * - `previewEnabled=false` 时图片/封面/文件 chip 只展示，不调桌面 preview/openAssetEntry（移动端阅读态）。
  */
-function readOnlyValueOf(value: DataTableCardValue, kind: ViewKind | null): DataTableCardValue {
-  if (!kind) return value;
-  const existing = value.views.find((view) => renderKindOf(view) === kind);
-  if (existing) {
-    return existing.id === value.activeViewId ? value : { ...value, activeViewId: existing.id };
-  }
-  const local: BitableView = { id: "lake-data-table-local-" + kind, name: VIEW_KIND_LABEL[kind], type: kind };
-  if (kind === "kanban") {
-    const group = value.fields.find((field) => field.type === "select");
-    if (group) local.kanbanGroupFieldId = group.id;
-  } else if (kind === "gallery") {
-    const cover = value.fields.find((field) => field.type === "attachment" || field.type === "image");
-    if (cover) local.galleryCoverFieldId = cover.id;
-  }
-  return { ...value, views: [...value.views, local], activeViewId: local.id };
-}
-
-/**
- * 只读卡（阅读态 + 移动端强制只读共用）：
- * - **零编辑面**：无 input / textarea / select、无编辑事件、无计时器、绝不调 updateCardValue；
- * - `allowViewSwitch` 时 ViewBar 保留「表格/看板/画册」切换，但只改组件本地 state（不写卡值）；
- * - `previewEnabled=false` 时图片/封面/文件 chip 只展示，不调桌面 preview/openAssetEntry。
- */
-function DataTableCardReadOnly({ cardValue, allowViewSwitch = false, previewEnabled = true }: {
+function DataTableCardReadOnly({ cardValue, previewEnabled = true }: {
   cardValue: unknown;
-  allowViewSwitch?: boolean;
   previewEnabled?: boolean;
 }) {
   const value = useMemo(() => decodeDataTableValue(cardValue), [cardValue]);
   const rootRef = useRef<HTMLDivElement>(null);
   const [noteId, setNoteId] = useState<string | undefined>(undefined);
-  const [localKind, setLocalKind] = useState<ViewKind | null>(null);
   useEffect(() => { setNoteId(hostNoteIdOf(rootRef.current, undefined)); }, []);
-  const rendered = useMemo(() => readOnlyValueOf(value, localKind), [localKind, value]);
   /** 只读态**不复制、不写盘**：跨文档引用按现状显示，给一条静态提示（可能裂图）。 */
   const crossDocumentCount = useMemo(
     () => (noteId ? collectCrossDocumentAssetRefs(value, noteId).length : 0),
@@ -928,12 +958,8 @@ function DataTableCardReadOnly({ cardValue, allowViewSwitch = false, previewEnab
   );
   return (
     <div ref={rootRef} className="lake-data-table lake-data-table--view" data-mode="view" data-event-boundary="card">
-      <ViewBar
-        value={rendered}
-        mode="view"
-        onSwitchType={allowViewSwitch ? (type) => setLocalKind(type === "kanban" ? "kanban" : type === "gallery" ? "gallery" : "grid") : undefined}
-      />
-      <ViewBody value={rendered} mode="view" noteId={noteId} previewEnabled={previewEnabled} />
+      <ViewBar value={value} mode="view" />
+      <ViewBody value={value} mode="view" noteId={noteId} previewEnabled={previewEnabled} />
       {crossDocumentCount > 0 && (
         <div className="lake-data-table__notices">
           <p className="lake-data-table__notice is-warn" role="status">
@@ -945,16 +971,22 @@ function DataTableCardReadOnly({ cardValue, allowViewSwitch = false, previewEnab
   );
 }
 
-/** 阅读态：桌面 = 原有静态视图（不能切视图）；移动端 = 允许本机切视图（仍只读）。 */
+/** 阅读态：桌面 / 移动端同一份静态只读（移动端额外关掉桌面图片预览）。 */
 function DataTableCardViewer({ cardValue }: DataTableCardProps) {
   const [mobile] = useState(isMobileHost);
-  return <DataTableCardReadOnly cardValue={cardValue} allowViewSwitch={mobile} previewEnabled={!mobile} />;
+  return <DataTableCardReadOnly cardValue={cardValue} previewEnabled={!mobile} />;
 }
 
-/** 内核编辑入口：移动端**一律走只读**（即使内核处于编辑态），桌面保持原编辑组件。 */
+/**
+ * 内核编辑入口（模式来源，P1 移动端编辑态）：
+ * 内核给自定义块卡挂了**两个组件**——编辑态 `editorComponent`（vendor custom-card editor/e-block-node.ts 的 init）
+ * 与阅读态 `viewerComponent`（viewer/v-block-node.ts 的 init），内核按文档 mode 二选一挂载。
+ * ⇒ 本组件（editorComponent 入口）**只会在「文档编辑态」被挂载**：桌面与移动端编辑态都能直接编辑；
+ *   阅读态走 `<DataTableCardViewer>`（viewerComponent 入口），保持零编辑面。
+ * 锁定 / 已删除文档：移动端外壳强制 `editing=false`（NotePaneHost 的 `editing && !editLocked`、gone 覆盖）
+ * ⇒ 内核本来就是 viewer，仍严格只读；卡内不需要再判一次锁。
+ */
 function DataTableCard(props: DataTableCardProps) {
-  const [mobile] = useState(isMobileHost);
-  if (mobile) return <DataTableCardReadOnly cardValue={props.cardValue} allowViewSwitch previewEnabled={false} />;
   return <DataTableCardEditor {...props} />;
 }
 
