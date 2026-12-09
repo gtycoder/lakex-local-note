@@ -303,5 +303,10 @@ export function ReadOnlyCell({ field, record, noteId, previewEnabled = true }: {
     );
   }
   const text = raw == null ? "" : String(raw);
-  return <span className="lake-data-table__celltext">{text}</span>;
+  // 行高固定（大卡虚拟化）⇒ 只读文本单行显示，完整值放 title；否则多行内容会把行撑高、spacer 失准。
+  return (
+    <span className="lake-data-table__celltext" title={text || undefined}>
+      <span className="lake-data-table__cellvalue">{text}</span>
+    </span>
+  );
 }

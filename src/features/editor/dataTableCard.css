@@ -99,8 +99,12 @@
 }
 
 .lake-data-table__tablewrap {
+  /* 大卡虚拟化的滚动容器：桌面 60vh / 移动端 50vh（移动端规则在后面覆盖）。
+     行高固定（--lake-data-table-row-h）是 spacer 精确撑高的前提，见 gridWindow.ts。 */
+  --lake-data-table-row-h: 40px;
   min-width: 0;
-  overflow-x: auto;
+  max-height: 60vh;
+  overflow: auto;
   border: 0.5px solid var(--lake-border-1);
   border-radius: var(--lake-radius-sm);
 }
@@ -110,6 +114,37 @@
   min-width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+}
+
+/* 表头在卡内滚动容器里 sticky（桌面 + 移动端同一结构；移动端另有同义规则）。 */
+.lake-data-table__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* 行高固定：窗口用「行数 × 行高」算 spacer，任何一行被内容撑高都会让滚动位置跳。
+   超出一行的内容由 .celltext / .attachments 裁切或横滚（见各自规则）。 */
+.lake-data-table__table tbody tr[data-row-index] {
+  height: var(--lake-data-table-row-h);
+}
+
+.lake-data-table__table tbody tr[data-row-index] > .lake-data-table__rownum,
+.lake-data-table__table tbody tr[data-row-index] > .lake-data-table__cell {
+  height: var(--lake-data-table-row-h);
+}
+
+/* 虚拟窗口的上下 spacer（高度由组件按行数 × 行高写入；只负责占位，不参与视觉）。 */
+.lake-data-table__grid-spacer,
+.lake-data-table__grid-spacer > td {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* 占位高度由 GridSpacer 以 CSS 变量写入（组件里不写内联 style 字面量）。 */
+.lake-data-table__grid-spacer > td {
+  height: var(--lake-data-table-gap-h, 0);
 }
 
 .lake-data-table__rownum-head,
@@ -297,19 +332,31 @@
 }
 
 .lake-data-table__celltext {
-  display: block;
-  min-height: 1.5em;
-  padding: var(--lake-space-xs) var(--lake-space-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--lake-data-table-row-h);
+  min-height: 0;
+  padding: 0 var(--lake-space-sm);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* 固定行高 ⇒ 只读文本单行省略；完整值在 title（ReadOnlyCell 写入）。 */
+.lake-data-table__cellvalue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lake-data-table__input {
   display: block;
   width: 100%;
   box-sizing: border-box;
+  height: var(--lake-data-table-row-h);
   margin: 0;
-  padding: var(--lake-space-xs) var(--lake-space-sm);
+  padding: 0 var(--lake-space-sm);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -334,8 +381,9 @@
   display: block;
   width: 100%;
   box-sizing: border-box;
+  height: var(--lake-data-table-row-h);
   margin: 0;
-  padding: var(--lake-space-xs) var(--lake-space-sm);
+  padding: 0 var(--lake-space-sm);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -386,11 +434,15 @@
 .lake-data-table__attachments {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
-  min-height: 30px;
-  padding: 3px var(--lake-space-xs);
+  box-sizing: border-box;
+  height: var(--lake-data-table-row-h);
+  min-height: 0;
+  padding: 0 var(--lake-space-xs);
   border-radius: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .lake-data-table__attachments.is-drop-active {
@@ -453,8 +505,8 @@
 
 .lake-data-table__attach-remove {
   position: absolute;
-  top: -5px;
-  right: -5px;
+  top: 1px;
+  right: 1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1023,6 +1075,8 @@ body.lake-mobile .lake-data-table__viewname {
 /* ---------- 表格：横向滚动 + sticky 表头 + 50vh 纵向窗口 ---------- */
 
 body.lake-mobile .lake-data-table__tablewrap {
+  /* 移动端沿用 50vh 卡内滚动；行高 44 与触控控件同档（--mb-ctl-h）。 */
+  --lake-data-table-row-h: 44px;
   max-height: 50vh;
   overflow-x: auto;
   overflow-y: auto;
