@@ -9,7 +9,7 @@
  * 筛选/排序仍由 ViewBody 统一应用（纯展示）。
  */
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowUpDown, Columns3, LayoutGrid, ListFilter, Table2 } from "lucide-react";
+import { ArrowUpDown, Columns3, LayoutGrid, ListFilter, Table2, TableProperties } from "lucide-react";
 import type {
   BitableField,
   BitableFilterJoin,
@@ -34,6 +34,8 @@ export interface ViewBarProps {
   onSwitchType?: (type: BitableViewType) => void;
   /** 编辑态：把筛选/排序写回**当前视图**（父层一次 applyDraft）；返回 false = 卡值触顶未写。 */
   onPatchViewConfig?: (patch: { filters?: BitableFilterNode[]; filterOperator?: BitableFilterJoin; sorts?: BitableSortRule[] }) => boolean;
+  /** 编辑态：「转为多维表文档」入口（父层负责确认框与执行）；只读态不传 = 不渲染。 */
+  onConvertToBitable?: () => void;
 }
 
 const VIEW_TABS: ReadonlyArray<{ type: BitableViewType; label: string; Icon: typeof Table2 }> = [
@@ -44,7 +46,7 @@ const VIEW_TABS: ReadonlyArray<{ type: BitableViewType; label: string; Icon: typ
 
 type PanelKind = "filter" | "sort";
 
-export function ViewBar({ value, mode, onSwitchType, onPatchViewConfig }: ViewBarProps) {
+export function ViewBar({ value, mode, onSwitchType, onPatchViewConfig, onConvertToBitable }: ViewBarProps) {
   const view = activeViewOf(value);
   const activeKind = renderKindOf(view);
   const viewName = view?.name || "表格";
@@ -52,6 +54,7 @@ export function ViewBar({ value, mode, onSwitchType, onPatchViewConfig }: ViewBa
   /** 只读态没有回调 = 纯静态展示（桌面阅读态）；有回调 = 移动端只读导航。 */
   const canSwitch = !readOnly || typeof onSwitchType === "function";
   const canEditRules = !readOnly && typeof onPatchViewConfig === "function";
+  const canConvert = !readOnly && typeof onConvertToBitable === "function";
 
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const filterAnchor = useRef<HTMLButtonElement | null>(null);
@@ -138,6 +141,18 @@ export function ViewBar({ value, mode, onSwitchType, onPatchViewConfig }: ViewBa
             {counts.sorts > 0 && <span className="lake-data-table__viewtool-count" aria-hidden="true">{counts.sorts}</span>}
           </button>
         </>
+      )}
+
+      {canConvert && (
+        <button
+          type="button"
+          className="ln-btn ln-btn--ghost ln-btn--compact"
+          title="转为多维表文档（独立文档，不再受卡值上限约束）"
+          onClick={() => onConvertToBitable?.()}
+        >
+          <TableProperties size={14} aria-hidden="true" />
+          <span>转为多维表</span>
+        </button>
       )}
 
       {canEditRules && panel === "filter" && view && (

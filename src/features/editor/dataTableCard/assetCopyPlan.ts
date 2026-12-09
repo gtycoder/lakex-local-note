@@ -42,8 +42,11 @@ function isAttachmentField(field: BitableField): boolean {
   return field.type === "attachment" || field.type === "image";
 }
 
-/** 宽容读取单个单元格项（数组 / 单个对象 / 旧 `file` 字段 / 纯 url 字符串都认）。 */
-function refOfItem(item: unknown): DataTableAttachmentRef | null {
+/**
+ * 宽容读取单个附件单元格项（数组 / 单个对象 / 旧 `file` 字段 / 纯 url 字符串都认）。
+ * 跨文档粘贴与「转为多维表文档」共用这一份归一，避免两处对旧数据的解释分叉。
+ */
+export function normalizeDataTableAttachmentRef(item: unknown): DataTableAttachmentRef | null {
   if (typeof item === "string") {
     const url = item.trim();
     if (!url) return null;
@@ -88,7 +91,7 @@ export function collectCrossDocumentAssetRefs(
     if (!isAttachmentField(field)) continue;
     for (const record of value.records) {
       for (const item of itemsOfCell(record.values[field.id])) {
-        const ref = refOfItem(item);
+        const ref = normalizeDataTableAttachmentRef(item);
         if (!ref) continue;
         const local = parseLocalAssetUrl(ref.url);
         if (!local || local.space !== "note") continue;
@@ -145,7 +148,7 @@ function rewriteCell(
   let changed = false;
   const next: unknown[] = [];
   for (const item of items) {
-    const ref = refOfItem(item);
+    const ref = normalizeDataTableAttachmentRef(item);
     if (!ref) {
       next.push(item);
       continue;

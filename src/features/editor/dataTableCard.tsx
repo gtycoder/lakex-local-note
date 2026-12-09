@@ -39,6 +39,9 @@ import { GridView } from "./dataTableCard/GridView.js";
 import { KanbanView } from "./dataTableCard/KanbanView.js";
 import { GalleryView } from "./dataTableCard/GalleryView.js";
 import { ViewBar } from "./dataTableCard/ViewBar.js";
+import { ConvertToBitableDialog } from "./dataTableCard/ConvertToBitableDialog.js";
+import { createDataTableConvertDeps, executeDataTableConversion } from "./dataTableCard/convertExecution.js";
+import { noteRefHost } from "./noteRef.js";
 import { activeViewOf } from "./dataTableCard/model.js";
 import { visibleRecordsOf } from "./dataTableCard/viewData.js";
 import {
@@ -308,6 +311,11 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const rootRef = useRef<HTMLDivElement>(null);
   const [noteId, setNoteId] = useState<string | undefined>(undefined);
   const [notices, setNotices] = useState<Notice[]>([]);
+  /** 「转为多维表文档」确认框 / 执行状态（失败信息留在框内，原卡不动）。 */
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertBusy, setConvertBusy] = useState(false);
+  const [convertError, setConvertError] = useState<string | null>(null);
+  const [convertKept, setConvertKept] = useState<{ id: string; title: string } | null>(null);
   const aliveRef = useRef(true);
   /** 最近一次**从模型节点读到**的卡值对象（引用比较，避免每次正文输入都 JSON.stringify 大卡值）。 */
   const lastModelValueRef = useRef<unknown>(null);
@@ -741,6 +749,71 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
 
   const dismissNotice = useCallback((key: string) => setNotice(key, null, null), [setNotice]);
 
+  /** 打开发送前的确认框；每次重开都清掉上一轮错误/已保留文档标记。 */
+  const openConvert = useCallback(() => {
+    setConvertError(null);
+    setConvertKept(null);
+    setConvertOpen(true);
+  }, []);
+
+  const closeConvert = useCallback(() => {
+    if (convertBusy) return;
+    setConvertOpen(false);
+    setConvertError(null);
+  }, [convertBusy]);
+
+  /**
+   * 执行转换。失败时**原卡不动**：错误显示在确认框里，重新转换/取消都仍可用。
+   * replace 阶段失败会保留已写入的新文档（避免丢数据），此时禁用确认防止重复创建。
+   */
+  const confirmConvert = useCallback(() => {
+    if (convertBusy) return;
+    const hostId = noteId ?? hostNoteIdOf(rootRef.current, editor);
+    const cardEl = rootRef.current?.closest("ne-card") as HTMLElement | null;
+    if (!hostId) {
+      setConvertError("找不到宿主文档 id，无法把新文档建在同一目录（原卡未改动）");
+      return;
+    }
+    if (!cardEl?.id) {
+      setConvertError("找不到这张卡的节点 id，无法替换卡片（原卡未改动）");
+      return;
+    }
+    const summary = noteRefHost()?.listNotes().find((note) => note.id === hostId);
+    if (!summary) {
+      // 不把「找不到宿主目录」静默回落成默认笔记本：那会把新文档建到别的笔记本里。
+      setConvertError("找不到宿主文档的目录位置，无法保证建在同一笔记本（原卡未改动）");
+      return;
+    }
+    setConvertBusy(true);
+    setConvertError(null);
+    void (async () => {
+      try {
+        const result = await executeDataTableConversion({
+          value: draftRef.current,
+          hostNoteId: hostId,
+          hostTitle: summary.title,
+          parentId: summary.parentId ?? null,
+          editor,
+          cardElement: cardEl,
+        }, createDataTableConvertDeps());
+        if (!aliveRef.current) return;
+        if (result.ok) {
+          setConvertOpen(false);
+          return;
+        }
+        setConvertError(result.error);
+        if (result.keptDocument && result.noteId) {
+          setConvertKept({ id: result.noteId, title: result.title || "多维表文档" });
+        }
+      } catch (error) {
+        if (!aliveRef.current) return;
+        setConvertError(error instanceof Error && error.message ? error.message : "转换失败（原卡未改动）");
+      } finally {
+        if (aliveRef.current) setConvertBusy(false);
+      }
+    })();
+  }, [convertBusy, editor, noteId]);
+
   const gridHandlers = useMemo<ViewCallbacks>(() => ({
     onCellChange: changeCell,
     onFlush: flush,
@@ -761,8 +834,20 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
 
   return (
     <div ref={rootRef} className="lake-data-table" data-mode="edit" data-event-boundary="card">
-      <ViewBar value={draft} mode="edit" onSwitchType={switchViewType} onPatchViewConfig={patchActiveView} />
+      <ViewBar value={draft} mode="edit" onSwitchType={switchViewType} onPatchViewConfig={patchActiveView} onConvertToBitable={openConvert} />
       <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} />
+      {convertOpen && (
+        <ConvertToBitableDialog
+          value={draft}
+          hostTitle={noteId ? noteRefHost()?.listNotes().find((note) => note.id === noteId)?.title : undefined}
+          busy={convertBusy}
+          error={convertError}
+          keptNoteId={convertKept?.id ?? null}
+          keptTitle={convertKept?.title ?? null}
+          onCancel={closeConvert}
+          onConfirm={confirmConvert}
+        />
+      )}
       {notices.length > 0 && (
         <div className="lake-data-table__notices">
           {notices.map((notice) => (
