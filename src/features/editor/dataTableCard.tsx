@@ -46,26 +46,29 @@ import { activeViewOf } from "./dataTableCard/model.js";
 import { visibleRecordsOf } from "./dataTableCard/viewData.js";
 import {
   DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES,
+  DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD,
+  addFieldOfType,
+  applySelectOptionDrafts,
+  attachmentCountOfRecord,
+  dataTableCardJsonBytes,
+  dataTableCapsOf,
+  dataTableWriteHtml,
+  dataTableWriteText,
+  patchView,
+  type DataTableSelectOptionDraft,
+} from "./dataTableCard/model.js";
+// 261209 P1：三个插入模板的 initValue / 注册名从**轻模块**取（model.ts 只 re-export）。
+import {
   DATA_TABLE_CARD_NAME,
   DATA_TABLE_GALLERY_CARD_NAME,
   DATA_TABLE_GALLERY_INITIAL_VALUE,
   DATA_TABLE_INITIAL_VALUE,
   DATA_TABLE_KANBAN_CARD_NAME,
   DATA_TABLE_KANBAN_INITIAL_VALUE,
-  DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD,
-  addFieldOfType,
-  applySelectOptionDrafts,
-  attachmentCountOfRecord,
   createDataTableValue,
-  dataTableCardJsonBytes,
-  dataTableCapsOf,
-  dataTableWriteHtml,
-  dataTableWriteText,
   isTemplateValueOf,
-  patchView,
-  type DataTableSelectOptionDraft,
   type DataTableTemplate,
-} from "./dataTableCard/model.js";
+} from "./dataTableCard/initValues.js";
 import { uploadDataTableFiles, pickDataTableFiles } from "./dataTableAssets";
 import { copyDataTableAssetsToDocument, type DataTableAssetCopyFailure } from "./dataTableAssetCopy";
 import { installMobileInputReveal } from "./dataTableCard/mobileInputReveal.js";

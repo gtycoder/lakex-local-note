@@ -14,7 +14,6 @@ import type {
   BitableFieldType,
   BitableRecord,
   BitableView,
-  BitableViewType,
 } from "../../../core/bitable/types.js";
 import { BITABLE_FIELD_TYPE_LABEL } from "../../../core/bitable/types.js";
 import {
@@ -24,11 +23,7 @@ import {
 } from "../../../core/bitableDoc.js";
 import {
   DATA_TABLE_MAX_FIELDS,
-  createDataTableRecord,
-  createDataTableView,
   decodeDataTableValue,
-  emptyDataTableValue,
-  encodeDataTableValue,
   dataTableValueBytes,
   checkDataTableCaps,
   type DataTableAttachmentRef,
@@ -45,21 +40,18 @@ import {
   renameSelectOption,
 } from "../../../core/dataTableCard/ops.js";
 import { isDataTableImageRef } from "../dataTableAssets.js";
+// 261209 P1：注册名 / 模板 initValue 搬进**轻模块** initValues.ts（移动端 dock 只引它，不引卡 UI）。
+// 这里 re-export 保持对外 API 不变；本地仍要名字才能拼 $name。
+import { DATA_TABLE_CARD_NAME } from "./initValues.js";
 
-/** 卡片注册名（写进卡值 `$name`；改它旧正文会渲染成 fallback）。 */
-export const DATA_TABLE_CARD_NAME = "lake-data-table";
-export const DATA_TABLE_GALLERY_CARD_NAME = "lake-data-table-gallery";
-export const DATA_TABLE_KANBAN_CARD_NAME = "lake-data-table-kanban";
-
-/** 三个插入入口（同一张卡的三种初始视图）。 */
-export type DataTableTemplate = "grid" | "gallery" | "kanban";
-export const DATA_TABLE_TEMPLATES: readonly DataTableTemplate[] = ["grid", "gallery", "kanban"];
-
-export const DATA_TABLE_TEMPLATE_CARD_NAME: Record<DataTableTemplate, string> = {
-  grid: DATA_TABLE_CARD_NAME,
-  gallery: DATA_TABLE_GALLERY_CARD_NAME,
-  kanban: DATA_TABLE_KANBAN_CARD_NAME,
-};
+export {
+  DATA_TABLE_CARD_NAME,
+  DATA_TABLE_GALLERY_CARD_NAME,
+  DATA_TABLE_KANBAN_CARD_NAME,
+  DATA_TABLE_TEMPLATES,
+  DATA_TABLE_TEMPLATE_CARD_NAME,
+  type DataTableTemplate,
+} from "./initValues.js";
 
 /** P1 支持的 5 种字段类型（其余类型从旧数据读到时按文本展示，不清空）。 */
 export const DATA_TABLE_FIELD_TYPES: readonly BitableFieldType[] = ["text", "number", "select", "date", "attachment"];
@@ -423,58 +415,18 @@ export function dataTableCapsOf(value: DataTableCardValue): DataTableCapsResult 
 // ---------------------------------------------------------------------------
 // 模板（插入面板三个入口）
 // ---------------------------------------------------------------------------
-
-/** initValue 用的初始值（每种入口一份；**内核复用同一对象** ⇒ 组件首帧必须重新生成 id）。 */
-export function createDataTableValue(template: DataTableTemplate = "grid"): DataTableCardValue {
-  let value = emptyDataTableValue();
-  // 主字段之外的初始列：表格 = 第 2 个文本列；画册 = 图片/附件；看板 = 单选分组。
-  const extra = template === "gallery"
-    ? createBitableField("attachment", "图片")
-    : template === "kanban"
-      ? createBitableField("select", "分组")
-      : createBitableField("text", "字段 2");
-  if (extra.type === "select") extra.options = createBitableFieldOptions(["待办", "进行中", "已完成"]);
-  value = { ...value, fields: [...value.fields, extra] };
-
-  const rowCount = template === "grid" ? 2 : 3;
-  value = { ...value, records: Array.from({ length: rowCount }, () => createDataTableRecord()) };
-
-  if (template === "gallery") {
-    value = addTemplateView(value, "gallery", { galleryCoverFieldId: extra.id });
-  } else if (template === "kanban") {
-    value = addTemplateView(value, "kanban", { kanbanGroupFieldId: extra.id });
-  }
-  return value;
-}
-
-function addTemplateView(
-  value: DataTableCardValue,
-  type: BitableViewType,
-  patch: Partial<BitableView>,
-): DataTableCardValue {
-  const view: BitableView = { ...createDataTableView(type), ...patch };
-  return { ...value, views: [...value.views, view], activeViewId: view.id };
-}
-
-export const DATA_TABLE_INITIAL_VALUE = createDataTableValue("grid");
-export const DATA_TABLE_GALLERY_INITIAL_VALUE = createDataTableValue("gallery");
-export const DATA_TABLE_KANBAN_INITIAL_VALUE = createDataTableValue("kanban");
-
-export const DATA_TABLE_TEMPLATE_VALUE: Record<DataTableTemplate, DataTableCardValue> = {
-  grid: DATA_TABLE_INITIAL_VALUE,
-  gallery: DATA_TABLE_GALLERY_INITIAL_VALUE,
-  kanban: DATA_TABLE_KANBAN_INITIAL_VALUE,
-};
-
-/** 已解码的卡值是否**恰好等于**某入口的共享 initValue。 */
-export function isTemplateValueOf(value: DataTableCardValue, template: DataTableTemplate): boolean {
-  return encodeDataTableValue(value) === encodeDataTableValue(DATA_TABLE_TEMPLATE_VALUE[template]);
-}
-
-/** 原始卡值（未知形状）是否等于某入口的共享 initValue（内核插入时复用同一对象）。 */
-export function isTemplateValue(raw: unknown, template: DataTableTemplate): boolean {
-  return isTemplateValueOf(decodeDataTableValue(raw), template);
-}
+// 261209 P1：模板 initValue / createDataTableValue / isTemplateValue* 全部搬进**轻模块**
+// ./initValues.ts（只依赖 core 的纯卡值，移动端 dock 静态引入它不背卡 UI）。这里只 re-export，
+// 保证 model.ts 既有导出面不变（卡组件 / 测试仍可从这里取）。
+export {
+  createDataTableValue,
+  DATA_TABLE_GALLERY_INITIAL_VALUE,
+  DATA_TABLE_INITIAL_VALUE,
+  DATA_TABLE_KANBAN_INITIAL_VALUE,
+  DATA_TABLE_TEMPLATE_VALUE,
+  isTemplateValue,
+  isTemplateValueOf,
+} from "./initValues.js";
 
 // ---------------------------------------------------------------------------
 // 复制 / 导出

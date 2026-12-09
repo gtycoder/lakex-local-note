@@ -71,7 +71,8 @@ function classTokens(file: string): string[] {
 /** 移动端 import 到的 UI 组件（相对路径解析到真实文件）。 */
 function mobileImportedUi(): string[] {
   const out = new Set<string>();
-  const files = walk(path.join(SRC, "mobile"), [".ts", ".tsx"]).filter((f) => !f.endsWith(".test.ts"));
+  // 测试文件不是运行时移动代码；.test.tsx 也要排除（内部可能用字符串断言 import 路径，会被误当成真实 import）。
+  const files = walk(path.join(SRC, "mobile"), [".ts", ".tsx"]).filter((f) => !f.endsWith(".test.ts") && !f.endsWith(".test.tsx"));
   for (const f of files) {
     // 静态 import 与 **动态 import** 都算「移动端在用」：入口瘦身后共享浮层/页面改走
     // `lazy(() => import("..."))`，只认 `from "..."` 会把它们误判成僵尸清单。

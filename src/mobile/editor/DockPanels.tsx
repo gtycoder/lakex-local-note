@@ -6,7 +6,7 @@
  * 护栏：mobileBoardInsert / dockFontSizeStepper / dockColorRows / dockInsertChoosers（源码级，随拆分迁到本文件）。
  */
 import type { ReactNode } from "react";
-import { Bold, Italic, Underline, Strikethrough, Code, Quote, List, ListOrdered, ListTodo, Minus, Undo, Redo, Eraser, Camera, Image as ImageIcon, Paperclip, Music, Video, Smile, Tag, CalendarDays, Table2, SquareCode, Highlighter, Columns2, FoldVertical, Link2, FileSymlink, Lock, Calendar, Sigma, Superscript, Subscript, Paintbrush, ArrowRightFromLine, IndentIncrease, IndentDecrease, Pilcrow, AlignLeft, AlignCenter, AlignRight, AlignJustify } from "lucide-react";
+import { Bold, Italic, Underline, Strikethrough, Code, Quote, List, ListOrdered, ListTodo, Minus, Undo, Redo, Eraser, Camera, Image as ImageIcon, Paperclip, Music, Video, Smile, Tag, CalendarDays, Table2, TableProperties, SquareCode, Highlighter, Columns2, FoldVertical, Link2, FileSymlink, Lock, Calendar, Sigma, Superscript, Subscript, Paintbrush, ArrowRightFromLine, IndentIncrease, IndentDecrease, Pilcrow, AlignLeft, AlignCenter, AlignRight, AlignJustify } from "lucide-react";
 import type { LakeEditorInstance } from "../../features/editor/lakeRuntime";
 import { beginFormatPainter, formatPaintService } from "./formatPainter";
 import { showToast } from "../ui/toastBus";
@@ -27,6 +27,11 @@ import { FontSizeStepper } from "../ui/FontSizeStepper";
 import { LineHeightStepper } from "../ui/LineHeightStepper";
 import type { PanelMode } from "./useEditSurface";
 import { lineHeightValue, readCommandValue, type SelectionValues } from "./dockCommandState";
+// 261209 P1：数据表卡插入。卡值只从**轻模块** initValues 取（core 纯卡值；卡 UI / 多维表编辑器不进移动入口静态图）。
+import { dataTableInsertValue } from "../../features/editor/dataTableCard/initValues";
+// 插入命令的内核执行 + 卡片保护区（与 EditorDockHost 的 insertFiles/table 同一判据：非折叠选区会顶掉整卡）。
+import { editorCommandFailureMessage, execEditorCommandResult } from "./execCommand";
+import { notifyInsertBlocked, selectionTouchesCard } from "../../features/editor/insertGuard";
 
 /** dock 面板条目的动作；`anchor` = 触发按钮（表情选择器要锚定它）。 */
 type DockAction = (anchor?: HTMLElement | null) => void;
@@ -172,9 +177,11 @@ export function DockPanels({
       { label: "状态", Icon: Tag, run: () => runPanel("insertCard", "label") },
       { label: "日期", Icon: CalendarDays, run: () => runPanel("insertCard", "dateCard", { date: Date.now() }, false) },
     ] },
-    // ② 剩下的（表格 · 引用 · 分割线 · 代码块 · 高亮块 · 分栏 · 折叠块 · 链接 · 文档引用）
+    // ② 剩下的（表格 · 数据表 · 引用 · 分割线 · 代码块 · 高亮块 · 分栏 · 折叠块 · 链接 · 文档引用 · 加密文本 · 日历）
     { key: "block", items: [
       { label: "表格", Icon: Table2, run: () => onInsertTable?.() },
+      // 261209 P1：内联「数据表」卡（lake-data-table）——移动端此前只能打开桌面建好的卡，这是插入入口。
+      { label: "数据表", Icon: TableProperties, run: () => insertDataTableCard() },
       { label: "引用", Icon: Quote, run: () => runPanel("quote") },
       { label: "分割线", Icon: Minus, run: () => runPanel("hr") },
       { label: "代码块", Icon: SquareCode, run: () => runPanel("insertCard", "codeblock") },
@@ -195,6 +202,33 @@ export function DockPanels({
       { label: "日历", Icon: Calendar, run: () => runPanel("insertCard", "calendar", { currentDate: dateStamp(), colorIndex: 0, schedules: {}, __spacing: "both" }, true) },
     ] },
   ];
+  /**
+   * 内联数据表卡插入（261209 P1 移动端入口）。与桌面插入面板**同一个内核命令**：
+   * `insertCard("customBlock", { $name, $htmlStr, ...initValue }, true)`（vendor customCard 的 getInitCardValue
+   * 就是这么拼卡值的；第四参 true = 选区落到新卡内 ⇒ 插完直接进卡内编辑态，不伪造 DOM）。
+   * - 卡值 / 注册名只从**轻模块** dataTableCard/initValues 取：卡 UI、多维表编辑器都不进移动 dock 的静态图；
+   * - 失败**不吞也不假装成功**：命令不可用 / 抛错 / 返回非卡 id ⇒ 可读提示 + 面板保持打开可重试，正文不动；
+   * - 卡片保护区与其它插入项同一判据（insertGuard）：选区触卡时拦下并给同一提示（内核语义 = 非折叠选区被替换）；
+   * - 成功后 hide 档收面板（不拉起输入法），卡就落在光标处。
+   */
+  const insertDataTableCard = () => {
+    restoreSelection();
+    if (selectionTouchesCard()) { notifyInsertBlocked(); return; }
+    const result = execEditorCommandResult(editor, "insertCard", "customBlock", dataTableInsertValue("grid"), true);
+    if (!result.ok) {
+      showToast(editorCommandFailureMessage("insertCard", result), { type: "error" });
+      return;
+    }
+    if (typeof result.value !== "string" || !result.value) {
+      // 内核 insertCard 在「选区不可插 / 多段选区」时返回 false（不抛错）⇒ 同样必须明确告知。
+      showToast("数据表插入失败，正文未改动", { type: "error" });
+      return;
+    }
+    snapshotSelection();
+    refreshActive();
+    closePanel("hide");
+  };
+
   /** 文档内画板族插入：内核 insertCard 的返回值就是新卡 id；随后用官方的 focusCard 把选区落到卡上。
    *  先 restoreSelection 保证在当前光标处插入；面板走 hide 档（收起但不放回输入法），否则画板一插入就会拉起键盘。 */
   const insertBoardCard = (cardName: string, preset: BoardPreset) => {
