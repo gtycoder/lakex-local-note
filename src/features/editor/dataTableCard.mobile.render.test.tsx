@@ -94,9 +94,14 @@ const clickButtonIn = (el: ParentNode, selector: string, label: string): void =>
   click(button);
 };
 
-const clickViewTab = (el: HTMLElement, label: string): void => {
-  const tab = [...el.querySelectorAll<HTMLButtonElement>(".lake-data-table__viewtab")].find((node) => node.textContent?.includes(label));
-  click(tab ?? null);
+/** 261210 起新增视图 = 「＋」菜单里显式选类型（页签只列已有视图）。 */
+const createViewVia = (el: HTMLElement, label: string): void => {
+  click(el.querySelector<HTMLButtonElement>(".lake-data-table__viewadd"));
+  const menu = document.querySelector<HTMLElement>(".lake-data-table__viewadd-menu");
+  if (!menu) throw new Error("未打开「＋ 新增视图」菜单");
+  const item = [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes(label));
+  if (!item) throw new Error("菜单里没有：" + label);
+  click(item);
 };
 
 /** 原生 setter 绕过 React 的 value tracker，再派发 input（React onChange 的真实路径）。 */
@@ -185,7 +190,8 @@ describe("移动端文档编辑态：卡可编辑（editorComponent 只在编辑
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect(lastUpdate(onUpdate).records).toHaveLength(3);
 
-    clickViewTab(el, "看板");
+    // 261210：新视图只能从「＋」菜单显式新建（页签只列已有视图）
+    createViewVia(el, "看板");
     expect(onUpdate).toHaveBeenCalledTimes(2);
     const next = lastUpdate(onUpdate);
     const kanban = next.views.find((view) => view.type === "kanban");
@@ -199,7 +205,8 @@ describe("移动端文档编辑态：卡可编辑（editorComponent 只在编辑
     const gallery = render(createElement(GalleryEditor, { cardValue: DATA_TABLE_GALLERY_INITIAL_VALUE }));
     expect(gallery.querySelector(".lake-data-table")?.getAttribute("data-mode")).toBe("edit");
     expect(gallery.querySelector(".lake-data-table__gallery")).not.toBeNull();
-    expect(gallery.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(3);
+    expect(gallery.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(1);
+    expect(gallery.querySelector(".lake-data-table__viewadd")).toBeTruthy();
 
     const kanban = render(createElement(KanbanEditor, { cardValue: DATA_TABLE_KANBAN_INITIAL_VALUE }));
     expect(kanban.querySelector(".lake-data-table")?.getAttribute("data-mode")).toBe("edit");
@@ -445,9 +452,9 @@ describe("桌面零变化（无 lake-mobile）", () => {
     expect(el.querySelectorAll(".lake-data-table__select").length).toBeGreaterThan(0);
     expect(el.querySelector(".lake-data-table")?.getAttribute("data-mode")).toBe("edit");
     expect(el.querySelector(".lake-data-table")?.getAttribute("data-mobile-edit")).toBeNull();
-    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(3);
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(1);
 
-    clickViewTab(el, "看板");
+    createViewVia(el, "看板");
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect((onUpdate.mock.calls[0][0] as DataTableCardValue).views.some((view) => view.type === "kanban")).toBe(true);
   });

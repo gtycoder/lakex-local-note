@@ -349,11 +349,6 @@ export function imageRefsOfRecord(record: BitableRecord, fields: readonly Bitabl
   return attachmentRefsOfRecord(record, fields).filter(isImageRef);
 }
 
-/** 一条记录的附件总数（**每记录 ≤ 6** 的上限判据；跨附件字段合计）。 */
-export function attachmentCountOfRecord(record: BitableRecord, fields: readonly BitableField[]): number {
-  return attachmentRefsOfRecord(record, fields).length;
-}
-
 /** 画册封面（url 字符串，走 core 的 galleryCoverOf；配置失效时返回 null）。 */
 export function galleryCoverUrl(
   view: BitableView | undefined,
@@ -373,9 +368,6 @@ export function galleryCoverRefOf(
   if (!url) return null;
   return attachmentRefsOfRecord(record as BitableRecord, fields).find((ref) => ref.url === url) ?? { filename: url, url, name: "封面", size: 0 };
 }
-
-/** 附件数量是否已达「每记录 6 个」。 */
-export const DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD = 6;
 
 /** 附件引用元数据的保守估计（字节上限预检用；实际上传后再按真实 ref 精算）。 */
 export const DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES = 256;

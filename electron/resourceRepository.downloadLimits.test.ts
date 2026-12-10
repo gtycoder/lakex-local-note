@@ -51,6 +51,16 @@ describe("ResourceRepository.downloadRemote 预算（261114 粘贴图片收窄�
     expect(output.mimeType).toBe("image/png");
   });
 
+  it("微信文章图（qpic.cn）：首选文章页 Referer（qpic.cn 站点根会给 140×140 占位图）", async () => {
+    const fetch = makeFetch();
+    const { repo } = makeRepo({ fetch });
+    await repo.downloadRemote("https://mmbiz.qpic.cn/sz_mmbiz_jpg/abc/640?wx_fmt=jpeg&watermark=1&tp=webp", "n1", { timeoutMs: 5000, maxAttempts: 1 });
+    expect(fetch.mock.calls[0][1]).toMatchObject({ referer: "https://mp.weixin.qq.com/" });
+    // 微信图片一律 https（思源同口径）：http 输入会被升级后再发请求。
+    await repo.downloadRemote("http://mmbiz.qpic.cn/sz_mmbiz_jpg/abc/640?wx_fmt=jpeg", "n1", { timeoutMs: 5000, maxAttempts: 1 });
+    expect(fetch.mock.calls[1][0]).toBe("https://mmbiz.qpic.cn/sz_mmbiz_jpg/abc/640?wx_fmt=jpeg");
+  });
+
   it("不传 limits：保持默认预算（30s），调用方不会意外缩短别的下载路径", async () => {
     const fetch = makeFetch();
     const { repo } = makeRepo({ fetch });

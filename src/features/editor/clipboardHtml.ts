@@ -341,17 +341,23 @@ function assetUrlToDataUrlSync(url: string): string | null {
 
 
 /**
- * 粘贴预处理：修复"复制时图片未加载"产生的空 SVG 占位。
- * 知乎等站点的懒加载图片在未加载完成时，img.src 是空白 SVG data URL，
- * 真实地址在 data-src / data-actualsrc / srcset 等属性里。
- * 这里在粘贴时把 src 替换为真实 URL，让 Lake 走正常下载管线（主进程带 Referer）。
+ * 粘贴预处理：修复"复制时图片未加载"产生的**懒加载占位**。
+ *
+ * 站点在图片真正进入视口前，img.src 是占位（知乎是空白 SVG data URL，直播吧等是
+ * `.../qqimages/loading.gif` 这种真实 URL），真实地址在 data-src / data-original /
+ * data-actualsrc / data-lazy-src / srcset 里。直接粘会让 Lake 下载占位图（实测直播吧：
+ * 43 字节 1×1 GIF，存进正文后整篇都是"空图"）。这里在粘贴时把占位 src 换成真实 URL，
+ * 让 Lake 走正常下载管线（主进程带 Referer）；**src 已是真实图的不动**（避免误换响应式图）。
  * 找不到真实 URL 的占位图保留原样（避免内容丢失）。
  */
 export function upgradePastedHtml(html: string): string {
   // 语雀剪贴板：先把 INode 载荷里的行内链接卡改写成内核能识别的 yuqueInline（见下方注释）。
   const yuqueNormalized = normalizeYuqueClipboardCards(html);
   html = yuqueNormalized;
-  if (!html.includes("data:image/svg+xml")) return html;
+  // 没有图片、或没有任何懒加载候选属性 ⇒ 跳过 DOM 解析（整页粘贴热路径）。
+  if (!/<img/i.test(html)) return html;
+  const hasLazyAttrs = /(data-(src|original|actualsrc|lazy-src)|srcset)\s*=/i.test(html);
+  if (!hasLazyAttrs && !html.includes("data:image/svg+xml")) return html;
   let parsed: Document;
   try {
     parsed = new DOMParser().parseFromString(html, "text/html");
@@ -362,12 +368,15 @@ export function upgradePastedHtml(html: string): string {
   const images = parsed.querySelectorAll("img");
   for (const img of Array.from(images)) {
     const src = img.getAttribute("src") || "";
-    if (!isBlankSvgPlaceholder(src)) continue;
+    // 微信复制整页：懒加载占位会带 js_img_placeholder / wx_img_placeholder（微信自己标的），
+    // 即使占位 SVG 不是"空白"（常见是 1×1 白底 <rect>）也必须换 data-src。
+    const className = img.getAttribute("class") || "";
+    const markedPlaceholder = /(?:^|\s)(?:js|wx)_img_placeholder(?:\s|$)/.test(className);
+    if (!markedPlaceholder && !isLazyPlaceholderSrc(src)) continue;
     const real = findRealImageUrl(img);
-    if (real) {
-      img.setAttribute("src", real);
-      changed = true;
-    }
+    if (!real || real === src) continue;
+    img.setAttribute("src", real);
+    changed = true;
   }
   return changed ? parsed.body.innerHTML : html;
 }
@@ -413,10 +422,35 @@ export function normalizeYuqueClipboardCards(html: string): string {
   return match[1] + match[2] + encoded + match[4] + match[5];
 }
 
+/**
+ * 懒加载占位 src（复制时图片还没进视口）：空 / about:blank / 空白 SVG / 1×1 透明位图 /
+ * 文件名带 loading|lazy|placeholder|blank|spacer|transparent|pixel|1x1 的图。
+ * 只在这类占位值上替换 src；真实图片一律不动。
+ */
+function isLazyPlaceholderSrc(src: string): boolean {
+  const value = src.trim();
+  if (!value || value === "about:blank") return true;
+  if (value.startsWith("data:image/svg+xml")) return isBlankSvgPlaceholder(value);
+  if (value.startsWith("data:")) {
+    return /^data:image\/(gif|png);base64,(R0lGOD|iVBOR)/i.test(value) && value.length < 500;
+  }
+  if (value.startsWith("blob:") || value.startsWith("javascript:")) return true;
+  try {
+    const url = new URL(value, "https://placeholder.invalid/");
+    const name = (url.pathname.split("/").pop() || "").toLowerCase();
+    return /(^|[-_.])(loading|lazy|placeholder|blank|spacer|transparent|pixel|1x1)([-_.]|$)/.test(name);
+  } catch {
+    return false;
+  }
+}
+
 function isBlankSvgPlaceholder(src: string): boolean {
   if (!src.startsWith("data:image/svg+xml")) return false;
   try {
     const decoded = decodeURIComponent(src.replace(/^data:image\/svg\+xml;utf8,?/, ""));
+    // 1×1 SVG 无论画出什么都是占位（微信实测：1px×1px + 白色 <rect>，曾被"有绘制元素"误判成真图）。
+    if (/\bwidth=['"]1(?:px)?['"]/i.test(decoded) && /\bheight=['"]1(?:px)?['"]/i.test(decoded)) return true;
+    if (/viewBox=['"]0\s+0\s+1\s+1['"]/i.test(decoded)) return true;
     // 空白 SVG：<svg ...></svg> 内无实际内容（无 path/circle/rect 等绘制元素）
     return /<svg[^>]*>\s*<\/svg>/.test(decoded) || !/<(path|circle|rect|line|polygon|polyline|ellipse|text|image|g)[\s>]/i.test(decoded);
   } catch {
@@ -424,15 +458,28 @@ function isBlankSvgPlaceholder(src: string): boolean {
   }
 }
 
+/** 站点常见协议相对地址（`//host/x.gif`）与相对路径（相对当前占位 src 的源）。 */
+function absoluteImageUrl(value: string, base: string | null): string | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("//")) return "https:" + raw;
+  if (raw.startsWith("data:")) return raw;
+  if (!base) return null;
+  try { return new URL(raw, base).toString(); } catch { return null; }
+}
+
 function findRealImageUrl(img: Element): string | null {
-  for (const attr of ["data-src", "data-actualsrc", "data-original", "data-lazy-src"]) {
-    const value = img.getAttribute(attr);
-    if (value && /^https?:\/\//i.test(value)) return value;
-  }
+  const src = img.getAttribute("src") || "";
+  const base = /^https?:\/\//i.test(src) ? src : src.startsWith("//") ? "https:" + src : null;
+  const candidates: Array<string | null> = ["data-src", "data-actualsrc", "data-original", "data-lazy-src"]
+    .map((attr) => img.getAttribute(attr));
   const srcset = img.getAttribute("srcset");
-  if (srcset) {
-    const first = srcset.split(",")[0]?.trim().split(/\s+/)[0];
-    if (first && /^https?:\/\//i.test(first)) return first;
+  if (srcset) candidates.push(srcset.split(",")[0]?.trim().split(/\s+/)[0] ?? null);
+  for (const value of candidates) {
+    if (!value) continue;
+    const absolute = absoluteImageUrl(value, base);
+    if (absolute) return absolute;
   }
   return null;
 }

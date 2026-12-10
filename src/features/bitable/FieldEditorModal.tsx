@@ -12,6 +12,23 @@ import { OPTION_COLOR_BOARD_GROUPS } from "../../core/colorPalette.js";
 import { fieldHasData } from "../../core/bitableMutations.js";
 import { ColorPalette, DatePicker, FieldTypeIcon, FieldTypeSelect, Popover, SelectMenu } from "./bitableCells.js";
 import { moveItem } from "./bitableEditorModel";
+/** 新增字段时提交的完整补丁（多维表 / 内联卡的适配层都按这个接）。 */
+export interface FieldEditorAddPatch {
+  name: string;
+  type: string;
+  required?: boolean;
+  options?: BitableField["options"];
+  defaultValue?: unknown;
+  dateAutoFill?: boolean;
+  progressColor?: string;
+  relation?: BitableRelation;
+  ai?: BitableAiConfig;
+  format?: string;
+}
+
+/** 编辑字段时提交的补丁（不含 options；选项单独回传）。 */
+export type FieldEditorSavePatch = Omit<FieldEditorAddPatch, "options">;
+
 interface FieldEditorModalProps {
   field: BitableField | null;
   readOnly: boolean;
@@ -19,13 +36,19 @@ interface FieldEditorModalProps {
   tables: BitableTable[];
   /** 当前数据表 id（关联不允许指向自己，故从候选里排除）。 */
   tableId: string;
+  /** 只开放这些字段类型（内联数据表卡 = 5 种；缺省 = 全部 17 种）。 */
+  allowedTypes?: readonly string[];
+  /** 精简模式（内联数据表卡）：只留「名称 / 类型 / 选项」，隐藏必填、默认值、格式、关联/AI 配置。 */
+  compact?: boolean;
+  /** 是否显示「删除字段」（主字段/F 列等调用方决定不能删时传 false）。 */
+  canDelete?: boolean;
   onClose: () => void;
-  onSave: (patch: Partial<BitableField>, options?: BitableField["options"]) => void;
+  onSave: (patch: FieldEditorSavePatch, options?: BitableField["options"]) => void;
   onDelete: () => void;
-  onAddField: (patch: { name: string; type: string; required?: boolean; options?: BitableField["options"]; defaultValue?: unknown; dateAutoFill?: boolean; progressColor?: string; relation?: BitableRelation; ai?: BitableAiConfig; format?: string }) => void;
+  onAddField: (patch: FieldEditorAddPatch) => void;
 }
 
-export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, onSave, onDelete, onAddField }: FieldEditorModalProps) {
+export function FieldEditorModal({ field, readOnly, tables, tableId, allowedTypes, compact = false, canDelete = true, onClose, onSave, onDelete, onAddField }: FieldEditorModalProps) {
   const isNew = field === null;
   /** 有数据 ⇒ 不允许改字段类型（用户 261030：有数据不能互转；没数据才能转）。 */
   const dataTable = tables.find((table) => table.id === tableId);
@@ -155,7 +178,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, on
           <input className="bt-input" autoFocus value={name} readOnly={readOnly} onChange={(event) => setName(event.target.value)} />
         </label>
         <div className="bt-field-label"><span>字段类型</span>
-          <FieldTypeSelect value={type} disabled={readOnly || hasData} onPick={(next) => {
+          <FieldTypeSelect value={type} disabled={readOnly || hasData} types={allowedTypes} onPick={(next) => {
             if (next === type) return;
             setType(next);
             // 换类型按新类型重建：旧类型的默认值/选项/颜色/格式不能带过去（261030 review）。
@@ -167,15 +190,17 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, on
           }} />
         </div>
         {hasData && <div className="bt-field-note">该字段已有数据，不能修改类型（清空该列的值后才能转）。</div>}
-        <label className="bt-field-check"><input type="checkbox" checked={required} disabled={readOnly} onChange={(event) => setRequired(event.target.checked)} />必填</label>
-        {(knownType === "date" || knownType === "number") && (
+        {!compact && (
+          <label className="bt-field-check"><input type="checkbox" checked={required} disabled={readOnly} onChange={(event) => setRequired(event.target.checked)} />必填</label>
+        )}
+        {!compact && (knownType === "date" || knownType === "number") && (
           <label className="bt-field-label"><span>显示格式</span>
             <SelectMenu value={format} disabled={readOnly} placeholder="原样"
               onChange={setFormat}
               options={(knownType === "date" ? BITABLE_DATE_FORMAT_OPTIONS : BITABLE_NUMBER_FORMAT_OPTIONS).map((option) => ({ value: option.value, label: option.label }))} />
           </label>
         )}
-        {(knownType === "text" || knownType === "number" || knownType === "date" || knownType === "select" || knownType === "link" || knownType === "boolean" || knownType === "rating" || knownType === "progress") && (
+        {!compact && (knownType === "text" || knownType === "number" || knownType === "date" || knownType === "select" || knownType === "link" || knownType === "boolean" || knownType === "rating" || knownType === "progress") && (
           <label className="bt-field-label"><span>默认值（新建记录时预填）</span>
             {knownType === "select" ? (
               <SelectMenu value={defaultValue} disabled={readOnly} onChange={setDefaultValue}
@@ -217,7 +242,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, on
             )}
           </label>
         )}
-        {isRelation && (
+        {!compact && isRelation && (
           <>
             <div className="bt-field-label"><span>关联数据表</span>
               {/* 已配对的双向字段不允许改目标表（改表会让对侧反向字段失去意义） */}
@@ -241,7 +266,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, on
               onChange={(event) => setRelationAllowMultiple(event.target.checked)} />允许添加多个记录</label>
           </>
         )}
-        {isAi && (
+        {!compact && isAi && (
           <div className="bt-ai-config">
             <div className="bt-field-label"><span>命令（AI 按它生成内容；字段变量插在命令里）</span></div>
             <textarea ref={aiPromptRef} className="bt-input bt-ai-prompt" rows={4} value={aiPrompt} readOnly={readOnly}
@@ -326,7 +351,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, onClose, on
         )}
       </div>
       <div className="ln-dialog__actions">
-        {!isNew && <button type="button" className="bt-danger" disabled={readOnly} onClick={onDelete}><Trash2 size={13} />删除字段</button>}
+        {!isNew && canDelete && <button type="button" className="bt-danger" disabled={readOnly} onClick={onDelete}><Trash2 size={13} />删除字段</button>}
         <span className="bt-toolbar-spacer" />
         <button type="button" className="bt-secondary" onClick={onClose}>取消</button>
         <button type="button" className="bt-primary" disabled={readOnly} onClick={save}>确定</button>

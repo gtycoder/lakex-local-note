@@ -77,6 +77,28 @@ describe("ImageUploadTask（内核 createUploadTask 契约）", () => {
     expect(getUploadEntry("u2")?.error).toBe("下载超时（15s）");
   });
 
+  // 261210 微信文章实测：121 张 40×40「默认头像」是内联 SVG。此前被当本地文件上传 ⇒ 格式校验
+  // 直接拒绝并反复重试，既刷日志又占满内核上传槽位（真正的远程图排在后面）。
+  it("内联 SVG（微信默认头像）：不上传、直接 success", async () => {
+    const perform = vi.fn(async () => pngOutput);
+    const data = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiPjwvc3ZnPg==";
+    const task = createImageUploadTask({
+      taskId: "u-svg",
+      noteId: "n1",
+      type: "base64",
+      data,
+      perform,
+      journal: true,
+    });
+    const result = await task.run();
+    expect(perform).not.toHaveBeenCalled();
+    expect(task.getStatus()).toBe("success");
+    expect(task.isSuccess()).toBe(true);
+    expect(result).toMatchObject({ url: data, mimeType: "image/svg+xml" });
+    expect(task.getResourceURL()).toBe(data);
+    expect(getUploadEntry("u-svg")).toBeUndefined();
+  });
+
   it("完成后再注册 success 监听也会补发（内核重建后新卡片能接到结果）", async () => {
     const task = createImageUploadTask({
       taskId: "u3",

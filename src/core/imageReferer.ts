@@ -46,15 +46,37 @@ function withPort(url: URL, host: string): string {
   return url.protocol + "//" + host + (url.port ? ":" + url.port : "") + "/";
 }
 
+/**
+ * 站点专属 Referer 覆盖（host 后缀 → 首选 Referer）。
+ *
+ * 微信公众号图片（261210 现场）：图片在 qpic.cn 上，但「站点根」qpic.cn 会被判成盗链，
+ * 服务端返回 **HTTP 200 + 140×140「此图片来自微信公众平台，未经允许不可引用」占位图**
+ * （不是 403，所以普通的 403 降级救不了）；带文章页 Referer https://mp.weixin.qq.com/ 才给真图。
+ */
+const REFERER_OVERRIDES: ReadonlyArray<{ suffix: RegExp; referer: string }> = [
+  { suffix: /(^|\.)qpic\.cn$/i, referer: "https://mp.weixin.qq.com/" },
+];
+
+function overrideRefererOf(host: string): string | null {
+  const match = REFERER_OVERRIDES.find((entry) => entry.suffix.test(host));
+  return match ? match.referer : null;
+}
+
 /** 按优先级返回 Referer 候选（去重；空数组 = 没有可推断的站点根，调用方直接不带 Referer）。 */
 export function imageRefererCandidates(raw: string): string[] {
   const parsed = parseImageUrl(raw);
   if (!parsed) return [];
   const site = siteRootOf(parsed.host);
   const candidates: string[] = [];
+  const override = overrideRefererOf(parsed.host);
+  if (override) {
+    // 站点专属覆盖命中时**只给这一档**：qpic.cn 的站点根/图片 origin 都会触发微信「占位图」，
+    // 而「不带 Referer」实测能拿真图（思源同口径：无 originalURL 时不发 Referer）。
+    return [override];
+  }
   if (site && site !== parsed.host) candidates.push(withPort(parsed.url, site));
   candidates.push(withPort(parsed.url, parsed.host));
-  return candidates;
+  return [...new Set(candidates)];
 }
 
 /** 兼容入口：首选候选（站点根），没有则 null。 */

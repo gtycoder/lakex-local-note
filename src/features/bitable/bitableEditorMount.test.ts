@@ -36,6 +36,10 @@ const DOC = ["types", "values", "filter", "fill", "sortGroup", "views", "relatio
   .join("\n");
 const MUTATIONS = readFileSync(new URL("../../core/bitableMutations.ts", import.meta.url), "utf8");
 const CARDS = readFileSync(new URL("./bitableCells.tsx", import.meta.url), "utf8");
+/** 字段类型图标映射单独成文件（记录详情/数据表卡共用；bitableCells 只 re-export）。 */
+const FIELD_ICONS = readFileSync(new URL("./fieldTypeIcon.tsx", import.meta.url), "utf8");
+/** 排序规则行已抽成共享组件（多维表 + 内联卡共用，261210 P1）。 */
+const SORT_RULE = readFileSync(new URL("./SortRuleList.tsx", import.meta.url), "utf8");
 // 261008：统一选色盘（组件 + 样式）移到了共用位置，逐条断言跟着改指向
 const SHARED_PALETTE = readFileSync(new URL("../../components/ui/ColorPalette.tsx", import.meta.url), "utf8");
 const PALETTE_CSS = readFileSync(new URL("../../components/ui/colorPalette.css", import.meta.url), "utf8");
@@ -84,10 +88,12 @@ describe("多维表编辑器护栏", () => {
     // 低频 chrome（工具栏、行头、列头、字段/排序/分组菜单）⇒ 统一 Tooltip 原语，原生 title 一律摘掉、
     // 可访问名仍由原有 aria-label 提供（Tooltip 不覆盖更准确的 aria-label）。
     expect(EDITOR).toContain('import { Tooltip } from "../../components/ui/Tooltip"');
-    for (const label of ["新建数据表", "收起数据表", "数据表操作", "展开数据表列表", "切换数据表", "更多", "列操作", "新增字段", "加进本组", "添加记录", "编辑字段", "删除排序", "删除分组"]) {
+    for (const label of ["新建数据表", "收起数据表", "数据表操作", "展开数据表列表", "切换数据表", "更多", "列操作", "新增字段", "加进本组", "添加记录", "编辑字段", "删除分组"]) {
       expect(EDITOR).toContain(`<Tooltip label="${label}">`);
       expect(EDITOR).not.toContain(`title="${label}"`);
     }
+    expect(SORT_RULE).toContain('<Tooltip label="删除排序">');
+    expect(SORT_RULE).not.toContain('title="删除排序"');
     // 行头三件（选择记录 / 拖动排序 / 展开行）：逐行渲染但有界（行窗口），且都不是数据提示
     expect(EDITOR).toMatch(/<Tooltip label="选择记录">/);
     expect(EDITOR).toMatch(/<Tooltip label="拖动排序">/);
@@ -562,8 +568,8 @@ describe("多维表编辑器护栏", () => {
     expect(DOC).toMatch(/export function unpairRelationFields/);
     expect(DOC).toMatch(/relationOneWay/);
     expect(DOC).toMatch(/relationTwoWay/);
-    expect(CARDS).toMatch(/case "relationOneWay": return <Link2/);
-    expect(CARDS).toMatch(/case "relationTwoWay": return <ArrowLeftRight/);
+    expect(FIELD_ICONS).toMatch(/case "relationOneWay": return <Link2/);
+    expect(FIELD_ICONS).toMatch(/case "relationTwoWay": return <ArrowLeftRight/);
     expect(EDITOR).toMatch(/patch\.type === "relationTwoWay"/);
     expect(EDITOR).toMatch(/createRelationPair\(prev\.tables/);
     expect(EDITOR).toMatch(/unpairRelationFields\(prev\.tables/);
@@ -642,9 +648,9 @@ describe("多维表编辑器护栏", () => {
 
   it("附件展示文档类型图标（用户 260930）：单元格小图标 + hover 名称气泡、展开面板大图标", () => {
     // 单元格：附件字段 → 类型图标（不再是文件名 chip / 缩略图）；图片字段（imageOnly）保持缩略图
-    expect(CARDS).toMatch(/className=\{"bt-attachment-chip" \+ \(imageOnly \? "" : " is-icon"\)\}/);
+    expect(CARDS).toMatch(/className=\{"bt-attachment-chip" \+ \(asImage \? "" : " is-icon"\)\}/);
     expect(CARDS).toMatch(/<FileKindIcon name=\{name\} \/>/);
-    expect(CARDS).toMatch(/imageOnly\s*\n?\s*\? <img src=\{chipUrlOf\(file\)\} alt=\{name\} loading="lazy"/);
+    expect(CARDS).toMatch(/asImage\s*\n?\s*\? <img src=\{chipUrlOf\(file\)\} alt=\{name\} loading="lazy"/);
     // 缩略图**不再带原生 title**（否则和下面的自定义气泡同时冒出来）
     expect(CARDS).not.toMatch(/<img src=\{chipUrlOf\(file\)\} alt=\{name\} loading="lazy" title=\{name\}/);
     // hover 名称气泡：**一处实现**（useNameTip），单元格 chip 与展开面板文件名共用
@@ -782,7 +788,7 @@ describe("多维表编辑器护栏", () => {
     expect(DOC).toMatch(/"attachment" \| "image"/);
     expect(DOC).toMatch(/image: "图片"/);
     expect(DOC).toMatch(/export function isAttachmentLikeField/);
-    expect(CARDS).toMatch(/case "image": return <ImageIcon/);
+    expect(FIELD_ICONS).toMatch(/case "image": return <ImageIcon/);
     expect(CARDS).toMatch(/function splitImageFiles/);
     expect(CARDS).toMatch(/accept=\{imageOnly \? "image\/\*" : undefined\}/);
     expect(CARDS).toMatch(/case "attachment":\s*\n\s*case "image":/);
@@ -938,9 +944,10 @@ describe("多维表编辑器护栏", () => {
     // 261209 D3：删除排序 / 删除分组 已迁到 Tooltip（原生 title 摘除、aria-label 保留），
     // 选项面板的「删除选项」不属于本批（仍在 FieldEditorModal）⇒ 只剩它一处原生 title。
     expect(EDITOR.match(/className="bt-icon-btn" title="删除/g)?.length ?? 0).toBe(1);
-    for (const label of ["删除排序", "删除分组"]) {
+    for (const label of ["删除分组"]) {
       expect(EDITOR).toContain(`<Tooltip label="${label}">`);
     }
+    expect(SORT_RULE).toContain('<Tooltip label="删除排序">');
     expect(FILTER_EDITOR).toMatch(/删除规则/);
     expect(EDITOR).toMatch(/<Tooltip label="删除分组"><button type="button" className="bt-icon-btn" aria-label="删除分组"/);
     expect(EDITOR).not.toMatch(/title="取消分组"/);
@@ -1066,7 +1073,7 @@ describe("多维表编辑器护栏", () => {
     // 260930 起渲染**统一到表格那套** AttachmentChipList（见下一条护栏），这里只锁「真的渲染出来」+ 资产 URL 来源
     expect(PICKER).toMatch(/<AttachmentChipList noteId=\{noteId\} attachments=\{files\}/);
     expect(CARDS).toMatch(/<FileKindIcon name=\{name\} \/>/);
-    expect(CARDS).toMatch(/imageOnly\s*\n?\s*\? <img src=\{chipUrlOf\(file\)\} alt=\{name\}/);
+    expect(CARDS).toMatch(/asImage\s*\n?\s*\? <img src=\{chipUrlOf\(file\)\} alt=\{name\}/);
     // 资产 URL 单一来源：单元格 / 看板 / 画册 / 选择器都走 bitableAssetUrl
     expect(ASSET_URL).toMatch(/export function bitableAssetUrl/);
     expect(CARDS).toMatch(/bitableAssetUrl\(noteId, file, ATTACHMENT_CHIP_PX\)/);
@@ -1100,7 +1107,7 @@ describe("AI 字段护栏（261003 · 单一类型 / 命令在字段里 / 手动
     expect(DOC).toMatch(/if \(type === "ai"\) field\.ai = \{ prompt: "" \};/);
     expect(DOC).toContain("export function buildAiFieldMessages");
     expect(DOC).toContain("export function aiPromptFieldNames");
-    expect(CARDS).toContain('case "ai": return <Sparkles size={size} />;');
+    expect(FIELD_ICONS).toContain('case "ai": return <Sparkles size={size} />;');
     expect(CARDS).toMatch(/case "ai":\s*\n\s*return <AiFieldCell/);
   });
 
@@ -1204,7 +1211,7 @@ describe("Markdown 字段与展开浮窗护栏（261004）", () => {
   it("字段类型注册 + 单元格分派 + 图标", () => {
     expect(DOC).toContain('| "ai" | "markdown"');
     expect(DOC).toContain('markdown: "Markdown"');
-    expect(CARDS).toContain('case "markdown": return <TextQuote size={size} />;');
+    expect(FIELD_ICONS).toContain('case "markdown": return <TextQuote size={size} />;');
     expect(CARDS).toMatch(/case "markdown":\s*\n\s*return <MarkdownCell/);
     // 文本口径：筛选操作符/值类型都按文本（markdown 与 ai 同组）
     expect(DOC).toMatch(/field\.type === "markdown"\) \{/);

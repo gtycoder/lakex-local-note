@@ -29,6 +29,7 @@ import {
   DATA_TABLE_KANBAN_MAIN_SEARCH,
   DATA_TABLE_KANBAN_SLASH_ITEM,
   DATA_TABLE_MAIN_SEARCH,
+  DATA_TABLE_SLASH_GROUP_TITLE,
   DATA_TABLE_SLASH_ITEM,
   DATA_TABLE_SLASH_ITEMS,
   DataTableIconSymbol,
@@ -41,7 +42,7 @@ import {
   dataTableWriteHtml,
   dataTableWriteText,
   registerDataTableCard,
-  withDataTableSlashItem,
+  withDataTableSlashGroup,
 } from "./dataTableCard";
 import { dataTableCapsOf, DATA_TABLE_FIELD_TYPE_LABEL, patchView } from "./dataTableCard/model";
 import { addRecord, deleteRecord, updateCell } from "../../core/dataTableCard/ops";
@@ -215,26 +216,37 @@ describe("数据表卡：注册形状与接线", () => {
     expect(config.customCard.cards).toHaveLength(3);
   });
 
-  it("斜杠项注入「小工具」分组；三个入口都进、幂等且不动其它组", () => {
+  it("三个入口自成「数据视图」独立分组（排在最后）；幂等且不动其它组", () => {
     const groups = [
+      { title: "基础", name: "group-base", type: "column", items: ["image", "table"] },
       { title: "小工具", name: "tool", items: ["custom-lake-note-ref"] },
       { title: "其它", name: "other", items: ["x"] },
     ];
-    const once = withDataTableSlashItem(groups);
-    for (const item of DATA_TABLE_SLASH_ITEMS) {
-      expect((once[0] as { items: string[] }).items).toContain(item);
-    }
-    expect((once[1] as { items: string[] }).items).toEqual(["x"]);
-    const twice = withDataTableSlashItem(once);
-    expect((twice[0] as { items: string[] }).items.filter((item) => item.startsWith("custom-lake-data-table"))).toHaveLength(3);
+    const once = withDataTableSlashGroup(groups) as Array<{ title: string; name: string; type: string; items: string[] }>;
+    // 位置：面板最末（261210 用户点单）；「小工具」原样不动（别再往里堆）
+    expect(once.map((group) => group.title)).toEqual(["基础", "小工具", "其它", DATA_TABLE_SLASH_GROUP_TITLE]);
+    const added = once[3];
+    expect(added.name).toBe("group-datatable");
+    expect(added.type).toBe("normal");
+    expect(added.items).toEqual([...DATA_TABLE_SLASH_ITEMS]);
+    expect(once[1].items).toEqual(["custom-lake-note-ref"]);
+    expect(once[2].items).toEqual(["x"]);
+    // 幂等：第二次原数组返回（不重复建组、不重复加项）
+    expect(withDataTableSlashGroup(once)).toBe(once);
+    // 已有同名组（重复应用配置）也只补缺项，不另起一组
+    const patched = withDataTableSlashGroup([
+      { title: DATA_TABLE_SLASH_GROUP_TITLE, name: "group-datatable", items: [DATA_TABLE_SLASH_ITEM] },
+    ]) as Array<{ items: string[] }>;
+    expect(patched).toHaveLength(1);
+    expect(patched[0].items).toEqual([...DATA_TABLE_SLASH_ITEMS]);
   });
 
-  it("接线护栏：lakeRuntime 在 prepareCustomCards 前注册，并把斜杠项加进 general + table 两个面板", () => {
+  it("接线护栏：lakeRuntime 在 prepareCustomCards 前注册，并把「数据视图」分组加进 general + table 两个面板", () => {
     const runtime = read("./lakeRuntime.ts");
     expect(runtime).toMatch(/registerDataTableCard\(mergedOptions\)/);
-    expect((runtime.match(/withDataTableSlashItem\(/g) || [])).toHaveLength(2);
-    expect(runtime).toMatch(/cardSelect:\s*\{[\s\S]*general:[\s\S]*withDataTableSlashItem\(/);
-    expect(runtime).toMatch(/table:[\s\S]*withDataTableSlashItem\(/);
+    expect((runtime.match(/withDataTableSlashGroup\(/g) || [])).toHaveLength(2);
+    expect(runtime).toMatch(/cardSelect:\s*\{[\s\S]*general:[\s\S]*withDataTableSlashGroup\(/);
+    expect(runtime).toMatch(/table:[\s\S]*withDataTableSlashGroup\(/);
     const registerAt = runtime.indexOf("registerDataTableCard(mergedOptions)");
     const prepareAt = runtime.indexOf("prepareCustomCards(mergedOptions)");
     expect(registerAt).toBeGreaterThan(0);

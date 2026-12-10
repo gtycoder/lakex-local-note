@@ -6,7 +6,7 @@
  *  ① 300ms 防抖 / 失焦落盘 / IME 组合期不落盘（沿用 spike 机制）；
  *  ② 撤销补丁：contentchange 后从模型节点读回卡值；
  *  ③ 五种单元格、三视图、视图切换、加/删行列、字段改名；
- *  ④ 附件增删（mock assets 层）、失败提示、每记录 6 个上限；
+ *  ④ 附件增删（mock assets 层）、失败提示、每记录附件个数不设上限（261210）；
  *  ⑤ viewer 只读（零 input / button / select）；三个插入入口共用组件、初始视图不同；
  *  ⑥ 共享 initValue ⇒ 首帧重新生成 id；触顶拒绝增长并提示。
  */
@@ -24,6 +24,8 @@ import {
   dataTableKanbanCardConfig,
 } from "./dataTableCard";
 import { addFieldOfType } from "./dataTableCard/model";
+// 预热字段编辑器（懒加载）：测试里静态引入，让 Suspense 在微任务内就拿到组件。
+import "./dataTableCard/FieldEditorDialog";
 import { DATA_TABLE_MAX_FIELDS, type DataTableCardValue } from "../../core/dataTableCard/value";
 import { updateCell } from "../../core/dataTableCard/ops";
 
@@ -90,6 +92,43 @@ const clickButtonIn = (el: HTMLElement, selector: string, label: string): void =
   act(() => { button.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
 };
 
+/** 261210 起新增视图 = 「＋」菜单里显式选类型（菜单 portal 到 body）。 */
+/** 打开字段编辑器（桌面 P0：FieldEditorModal 懒加载）。 */
+const openFieldEditor = async (el: HTMLElement, fieldIndex: number | null): Promise<HTMLDialogElement> => {
+  if (fieldIndex === null) clickButtonIn(el, ".lake-data-table__actions button", "字段");
+  else {
+    const trigger = el.querySelectorAll<HTMLButtonElement>(".lake-data-table__headtype-trigger")[fieldIndex];
+    act(() => { trigger.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  }
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.bt-dialog");
+    if (dialog) return dialog;
+    await act(async () => { await Promise.resolve(); });
+  }
+  throw new Error("字段编辑器没有打开");
+};
+
+const fieldNameInput = (dialog: HTMLDialogElement): HTMLInputElement => dialog.querySelector<HTMLInputElement>(".bt-field-label input.bt-input")!;
+const saveFieldEditor = (dialog: HTMLDialogElement): void => {
+  act(() => { dialog.querySelector<HTMLButtonElement>(".ln-dialog__actions .bt-primary")!.click(); });
+};
+const pickFieldType = (dialog: HTMLDialogElement, label: string): void => {
+  act(() => { dialog.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
+  const option = [...document.querySelectorAll<HTMLButtonElement>(".bt-type-grid [role=option]")]
+    .find((node) => node.textContent?.trim() === label);
+  if (!option) throw new Error("没有字段类型：" + label);
+  act(() => { option.click(); });
+};
+
+const createViewVia = (el: HTMLElement, label: string): void => {
+  act(() => { el.querySelector<HTMLButtonElement>(".lake-data-table__viewadd")!.click(); });
+  const menu = document.querySelector<HTMLElement>(".lake-data-table__viewadd-menu");
+  if (!menu) throw new Error("未打开「＋ 新增视图」菜单");
+  const item = [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes(label));
+  if (!item) throw new Error("菜单里没有：" + label);
+  act(() => { item.click(); });
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -114,14 +153,18 @@ afterEach(() => {
 });
 
 describe("数据表卡：编辑态渲染", () => {
-  it("ViewBar 三个类型 + 当前视图名；2×2 表格 + 行号 + 动作；挂载本身不写卡值", () => {
+  it("ViewBar 只列已有视图（1 个页签）+「＋」新增入口；2×2 表格 + 行号 + 动作；挂载本身不写卡值", () => {
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: createDataTableValue("grid"), updateCardValue: onUpdate }));
-    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(3);
+    // 261210：页签 = 真实视图（grid 模板只有 1 个），不再常驻三个类型按钮
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(1);
     expect(el.textContent).toContain("表格");
-    expect(el.textContent).toContain("看板");
-    expect(el.textContent).toContain("画册");
-    expect(el.textContent).toContain("表格");
+    expect(el.textContent).not.toContain("看板");
+    expect(el.textContent).not.toContain("画册");
+    expect(el.querySelector(".lake-data-table__viewadd")).toBeTruthy();
+    // 261210：筛选/排序/转为多维表收进右侧工具组
+    expect(el.querySelector(".lake-data-table__viewtools")?.textContent).toContain("筛选");
+    expect(el.querySelector(".lake-data-table__viewtools")?.textContent).toContain("转为多维表");
     expect(el.querySelectorAll(".lake-data-table__rownum")).toHaveLength(2);
     expect(inputs(el)).toHaveLength(4);
     expect(el.querySelector(".lake-data-table")?.getAttribute("data-event-boundary")).toBe("card");
@@ -223,7 +266,7 @@ describe("数据表卡：300ms 防抖落盘", () => {
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it("加行 / 加字段 / 删行 / 删字段是离散动作：立即写一次，且保留未提交的单元格文本", () => {
+  it("加行 / 加字段 / 删行 / 删字段是离散动作：立即写一次，且保留未提交的单元格文本", async () => {
     const value = createDataTableValue("grid");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
@@ -234,8 +277,9 @@ describe("数据表卡：300ms 防抖落盘", () => {
     expect(next.records).toHaveLength(3);
     expect(next.records[0].values[value.fields[0].id]).toBe("保留我");
 
-    clickButtonIn(el, ".lake-data-table__actions button", "字段");
-    clickButtonIn(el, ".lake-data-table__addfield button", "数字");
+    const dialog = await openFieldEditor(el, null);
+    pickFieldType(dialog, "数字");
+    saveFieldEditor(dialog);
     expect(onUpdate).toHaveBeenCalledTimes(2);
     next = onUpdate.mock.calls[1][0] as DataTableCardValue;
     expect(next.fields).toHaveLength(3);
@@ -271,21 +315,31 @@ describe("数据表卡：300ms 防抖落盘", () => {
 });
 
 describe("数据表卡：视图切换 / 看板 / 画册", () => {
-  it("点「看板」新建看板视图并切 activeViewId；再点「画册」新建画册视图", () => {
+  it("「＋」菜单显式新建看板 / 画册视图；点已存在的类型置灰、不重复建", () => {
     const value = createDataTableValue("grid");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    clickButtonIn(el, ".lake-data-table__viewtab", "看板");
+    createViewVia(el, "看板");
     expect(onUpdate).toHaveBeenCalledTimes(1);
     let next = onUpdate.mock.calls[0][0] as DataTableCardValue;
     expect(next.views.some((view) => view.type === "kanban")).toBe(true);
     expect(next.views.find((view) => view.id === next.activeViewId)?.type).toBe("kanban");
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(2);
 
-    clickButtonIn(el, ".lake-data-table__viewtab", "画册");
+    createViewVia(el, "画册");
     expect(onUpdate).toHaveBeenCalledTimes(2);
     next = onUpdate.mock.calls[1][0] as DataTableCardValue;
     expect(next.views.some((view) => view.type === "gallery")).toBe(true);
     expect(next.views.find((view) => view.id === next.activeViewId)?.type).toBe("gallery");
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(3);
+
+    // 三个类型都已有：菜单里三项全部置灰，点了也不写卡值
+    act(() => { el.querySelector<HTMLButtonElement>(".lake-data-table__viewadd")!.click(); });
+    const menu = document.querySelector<HTMLElement>(".lake-data-table__viewadd-menu")!;
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+    expect(items.map((item) => item.disabled)).toEqual([true, true, true]);
+    act(() => { items[0].click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(2);
   });
 
   it("看板入口：列头显示选项与计数，卡片显示主字段 + 分组下拉（切换分组写单元格）", () => {
@@ -329,6 +383,9 @@ describe("数据表卡：视图切换 / 看板 / 画册", () => {
     expect(img).not.toBeNull();
     expect(img!.getAttribute("src")).toContain("?w=1024");
     expect(el.querySelectorAll(".lake-data-table__gallery-placeholder")).toHaveLength(2);
+    // 261210：画册模板预填卡片名（可改）
+    expect(el.textContent).toContain("卡片 1");
+    expect(el.textContent).toContain("卡片 2");
   });
 
   it("画册封面是非图片附件时给文件类型占位（不把 PDF 塞进 <img>）", () => {
@@ -381,10 +438,13 @@ describe("数据表卡：附件（mock assets）", () => {
     expect(afterRemove.records[0].values[attachmentField.id]).toEqual([]);
   });
 
-  it("每记录最多 6 个附件：超出部分不加入并给卡内提示", async () => {
+  it("每条记录的附件个数不再设上限（已有 6 个仍能继续加）", async () => {
     vi.useRealTimers();
     vi.mocked(pickDataTableFiles).mockResolvedValue([new File(["x"], "extra.png")]);
-    vi.mocked(uploadDataTableFiles).mockResolvedValue({ refs: [], failures: [] });
+    vi.mocked(uploadDataTableFiles).mockResolvedValue({
+      refs: [{ filename: "1700000000009_extra.png", url: "http://127.0.0.1:19876/note-1/1700000000009_extra.png", name: "extra.png", size: 1 }],
+      failures: [],
+    });
     let value = attachmentGridValue();
     const attachmentField = value.fields[2];
     const refs = Array.from({ length: 6 }, (_, index) => ({
@@ -396,16 +456,16 @@ describe("数据表卡：附件（mock assets）", () => {
     value = updateCell(value, value.records[0].id, attachmentField.id, refs);
     const onUpdate = vi.fn();
     const el = renderInNote(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    // 第 6 个附件已满：点 + 添加 会在上传前直接拒绝
     const add = el.querySelector<HTMLButtonElement>(".lake-data-table__attach-add")!;
     await act(async () => {
       add.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(pickDataTableFiles).toHaveBeenCalledTimes(1);
-    expect(uploadDataTableFiles).not.toHaveBeenCalled();
-    expect(el.textContent).toContain("每条记录最多 6 个附件");
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(uploadDataTableFiles).toHaveBeenCalledTimes(1);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const next = onUpdate.mock.calls[0][0] as DataTableCardValue;
+    expect(next.records[0].values[attachmentField.id]).toHaveLength(7);
+    expect(el.textContent).not.toContain("每条记录最多");
   });
 
   it("上传失败在卡内提示（与卡值上限文案分开）", async () => {
@@ -470,15 +530,15 @@ describe("数据表卡：只读态", () => {
 });
 
 describe("数据表卡：触顶拒绝增长", () => {
-  it("字段满 20 时再加字段：不写卡值，卡内提示「转为多维表文档」", () => {
+  it("字段满上限（10）时再加字段：不写卡值，卡内提示「转为多维表文档」", async () => {
     let value = createDataTableValue("grid");
     while (value.fields.length < DATA_TABLE_MAX_FIELDS) value = addFieldOfType(value, "text");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    clickButtonIn(el, ".lake-data-table__actions button", "字段");
-    clickButtonIn(el, ".lake-data-table__addfield button", "数字");
+    const dialog = await openFieldEditor(el, null);
+    saveFieldEditor(dialog);
     expect(onUpdate).not.toHaveBeenCalled();
-    expect(el.textContent).toContain("字段数已达 20 个上限");
+    expect(el.textContent).toContain("字段数已达 " + DATA_TABLE_MAX_FIELDS + " 个上限");
     expect(el.textContent).toContain("转为多维表文档");
   });
 
@@ -556,73 +616,73 @@ describe("数据表卡：外部变化跟随（撤销/重做/他端）", () => {
   });
 });
 
-describe("数据表卡：字段菜单 / 改类型 / 选项管理", () => {
-  const clickNode = (node: Element | null): void => {
-    if (!node) throw new Error("未找到可点元素");
-    act(() => { node.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-  };
-
-  const openFieldMenu = (el: HTMLElement, fieldIndex: number): HTMLElement => {
-    const trigger = el.querySelectorAll<HTMLButtonElement>(".lake-data-table__headtype-trigger")[fieldIndex];
-    expect(trigger).not.toBeUndefined();
-    clickNode(trigger);
-    const menu = document.querySelector<HTMLElement>(".lake-data-table__fieldmenu");
-    expect(menu).not.toBeNull();
-    return menu as HTMLElement;
-  };
-
-  const menuItem = (label: string): HTMLButtonElement => {
-    const button = [...document.querySelectorAll<HTMLButtonElement>(".lake-data-table__fieldmenu .ln-menu__item")]
-      .find((node) => node.textContent?.trim() === label);
-    if (!button) throw new Error("未找到菜单项：" + label);
-    return button;
-  };
-
-  it("表头类型胶囊打开字段菜单：5 种类型；主字段非 text 禁用；非 select 没有「选项…」", () => {
+describe("数据表卡：字段编辑（复用多维表 FieldEditorModal）", () => {
+  it("表头类型按钮打开字段编辑器：名称预填、类型只 5 种、主字段无删除", async () => {
     const value = createDataTableValue("grid");
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: vi.fn() }));
+    const primary = await openFieldEditor(el, 0);
+    expect(fieldNameInput(primary).value).toBe("字段 1");
+    // 主字段不能删、类型锁文本（编辑器里没有删除按钮，类型列表只有文本）
+    expect(primary.querySelector(".bt-danger")).toBeNull();
+    act(() => { primary.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
+    const primaryTypes = [...document.querySelectorAll<HTMLButtonElement>(".bt-type-grid [role=option]")]
+      .map((node) => node.textContent?.trim());
+    expect(primaryTypes).toEqual(["文本"]);
+    act(() => { primary.querySelector<HTMLButtonElement>(".bt-secondary")!.click(); });
 
-    const menu = openFieldMenu(el, 0);
-    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    expect(items.map((item) => item.textContent?.trim())).toEqual(["文本", "数字", "单选", "日期", "图片/附件"]);
-    expect(items.find((item) => item.textContent?.trim() === "文本")?.disabled).toBe(false);
-    expect(items.filter((item) => item.textContent?.trim() !== "文本").every((item) => item.disabled)).toBe(true);
-    expect(menu.querySelector(".lake-data-table__fieldmenu-options")).toBeNull();
-
-    // 锚点按钮不参与「外点关闭」：再点一次仍是同一个开关（关掉）。
-    clickNode(el.querySelectorAll<HTMLButtonElement>(".lake-data-table__headtype-trigger")[0]);
-    expect(document.querySelector(".lake-data-table__fieldmenu")).toBeNull();
+    const dialog = await openFieldEditor(el, 1);
+    expect(dialog.querySelector(".bt-danger")).not.toBeNull();
+    act(() => { dialog.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
+    const types = [...document.querySelectorAll<HTMLButtonElement>(".bt-type-grid [role=option]")]
+      .map((node) => node.textContent?.trim());
+    expect(types).toEqual(["文本", "数字", "单选", "日期", "附件"]);
   });
 
-  it("改类型先确认并给出清空格数 / 行数；确认后写一次卡值", () => {
-    let value = createDataTableValue("grid");
-    const textField = value.fields[1];
-    value = updateCell(value, value.records[0].id, textField.id, "12");
-    value = updateCell(value, value.records[1].id, textField.id, "abc");
+  it("新增字段：名称 + 类型一次写入（不再先选类型再用默认名）", async () => {
+    const value = createDataTableValue("grid");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-
-    const menu = openFieldMenu(el, 1);
-    expect(menu.querySelector(".lake-data-table__fieldmenu-options")).toBeNull();
-    clickNode(menuItem("数字"));
-
-    const dialog = document.querySelector<HTMLElement>(".lake-data-table__typeconfirm");
-    expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("会清空 1 个单元格");
-    expect(dialog?.textContent).toContain("涉及 1 行");
-    expect(dialog?.textContent).toContain("共 2 行");
-    expect(dialog?.textContent).toContain("作为一次撤销事务");
-
-    clickNode(dialog!.querySelector(".lake-data-table__typeconfirm-ok"));
+    const dialog = await openFieldEditor(el, null);
+    typeInto(fieldNameInput(dialog), "评分");
+    pickFieldType(dialog, "数字");
+    saveFieldEditor(dialog);
     expect(onUpdate).toHaveBeenCalledTimes(1);
     const next = onUpdate.mock.calls[0][0] as DataTableCardValue;
-    expect(next.fields[1].type).toBe("number");
-    expect(next.records[0].values[textField.id]).toBe(12);
-    expect(next.records[1].values[textField.id]).toBeUndefined();
-    expect(document.querySelector(".lake-data-table__typeconfirm")).toBeNull();
+    expect(next.fields).toHaveLength(3);
+    expect(next.fields[2]).toMatchObject({ name: "评分", type: "number" });
+    expect(document.querySelector("dialog.bt-dialog")).toBeNull();
   });
 
-  it("单选字段：选项浮层列出 / 改名 / 新增 / 删除，保存一次写入；删除选项清掉引用单元格", () => {
+  it("改名字段：确定后写一次卡值", async () => {
+    const value = createDataTableValue("grid");
+    const onUpdate = vi.fn();
+    const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
+    const dialog = await openFieldEditor(el, 1);
+    typeInto(fieldNameInput(dialog), "工时");
+    saveFieldEditor(dialog);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect((onUpdate.mock.calls[0][0] as DataTableCardValue).fields[1].name).toBe("工时");
+  });
+
+  it("改类型：有数据时类型选择禁用；空字段可改并清空原值", async () => {
+    let filled = createDataTableValue("grid");
+    filled = updateCell(filled, filled.records[0].id, filled.fields[1].id, "12");
+    const el = render(createElement(Editor, { cardValue: filled, updateCardValue: vi.fn() }));
+    const withData = await openFieldEditor(el, 1);
+    expect(withData.querySelector<HTMLButtonElement>(".bt-select-trigger")?.disabled).toBe(true);
+    act(() => { withData.querySelector<HTMLButtonElement>(".bt-secondary")!.click(); }); // 取消
+
+    const empty = createDataTableValue("grid");
+    const onUpdate = vi.fn();
+    const el2 = render(createElement(Editor, { cardValue: empty, updateCardValue: onUpdate }));
+    const dialog = await openFieldEditor(el2, 1);
+    pickFieldType(dialog, "数字");
+    saveFieldEditor(dialog);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect((onUpdate.mock.calls[0][0] as DataTableCardValue).fields[1].type).toBe("number");
+  });
+
+  it("选项管理：改名 / 删除 / 新增一次保存；删除选项清空引用单元格", async () => {
     let value = createDataTableValue("grid");
     value = addFieldOfType(value, "select");
     const selectField = value.fields[2];
@@ -631,58 +691,25 @@ describe("数据表卡：字段菜单 / 改类型 / 选项管理", () => {
     value = updateCell(value, value.records[1].id, selectField.id, optionIds[1]);
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-
-    const menu = openFieldMenu(el, 2);
-    clickNode(menu.querySelector(".lake-data-table__fieldmenu-options"));
-
-    const dialog = document.querySelector<HTMLElement>(".lake-data-table__options-dialog");
-    expect(dialog).not.toBeNull();
-    const optionInputs = () => [...dialog!.querySelectorAll<HTMLInputElement>(".lake-data-table__option-input input")];
+    const dialog = await openFieldEditor(el, 2);
+    const optionInputs = (): HTMLInputElement[] => [...dialog.querySelectorAll<HTMLInputElement>(".bt-options-editor .bt-option-edit-row input.bt-input")];
     expect(optionInputs().map((input) => input.value)).toEqual(["选项 1", "选项 2", "选项 3"]);
-
     typeInto(optionInputs()[0], "待办");
-    clickNode(dialog!.querySelector(".lake-data-table__option-add"));
-    expect(optionInputs()).toHaveLength(4);
-    typeInto(optionInputs()[3], "新选项");
-    clickNode([...dialog!.querySelectorAll<HTMLButtonElement>(".lake-data-table__option-del")][1]);
-
-    const save = dialog!.querySelector<HTMLButtonElement>(".lake-data-table__option-save");
-    expect(save?.disabled).toBe(false);
-    clickNode(save);
+    // 删除第二个选项
+    act(() => { dialog.querySelectorAll<HTMLButtonElement>('.bt-option-edit-row button[aria-label="删除选项"]')[1].click(); });
+    // 新增一个选项
+    act(() => { dialog.querySelector<HTMLButtonElement>(".bt-options-editor .bt-panel-add")!.click(); });
+    typeInto(optionInputs()[2], "新选项");
+    expect(optionInputs().map((input) => input.value)).toEqual(["待办", "选项 3", "新选项"]);
+    saveFieldEditor(dialog);
     expect(onUpdate).toHaveBeenCalledTimes(1);
     const next = onUpdate.mock.calls[0][0] as DataTableCardValue;
     expect(next.fields[2].options?.map((option) => option.name)).toEqual(["待办", "选项 3", "新选项"]);
     expect(next.records[0].values[selectField.id]).toBe(optionIds[0]);
     expect(next.records[1].values[selectField.id]).toBeUndefined();
-    expect(document.querySelector(".lake-data-table__options-dialog")).toBeNull();
   });
 
-  it("选项浮层：空名 / 重名禁用保存并给出原因", () => {
-    let value = createDataTableValue("grid");
-    value = addFieldOfType(value, "select");
-    const onUpdate = vi.fn();
-    const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    const menu = openFieldMenu(el, 2);
-    clickNode(menu.querySelector(".lake-data-table__fieldmenu-options"));
-
-    const dialog = document.querySelector<HTMLElement>(".lake-data-table__options-dialog")!;
-    const optionInputs = () => [...dialog.querySelectorAll<HTMLInputElement>(".lake-data-table__option-input input")];
-    const save = () => dialog.querySelector<HTMLButtonElement>(".lake-data-table__option-save")!;
-
-    typeInto(optionInputs()[0], "");
-    expect(save().disabled).toBe(true);
-    expect(dialog.textContent).toContain("选项名不能为空");
-
-    typeInto(optionInputs()[0], "选项 2");
-    expect(save().disabled).toBe(true);
-    expect(dialog.textContent).toContain("选项名不能重复");
-
-    typeInto(optionInputs()[0], "选项 1");
-    expect(save().disabled).toBe(false);
-    expect(onUpdate).not.toHaveBeenCalled();
-  });
-
-  it("只读态不渲染字段菜单按钮（静态类型文本仍在）", () => {
+  it("只读态不渲染字段按钮（静态类型文本仍在）", () => {
     const el = render(createElement(Viewer, { cardValue: createDataTableValue("grid") }));
     expect(el.querySelectorAll(".lake-data-table__headtype-trigger")).toHaveLength(0);
     expect(el.querySelectorAll(".lake-data-table__headtype")).toHaveLength(2);

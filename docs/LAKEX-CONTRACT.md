@@ -1369,6 +1369,7 @@ PY
   卡片以 **`{ config, icon? }` 包装**进 `customCard.cards`（新 vendor 形状）：`lakeRuntime.prepareCustomCards` 把 `label/description` 的函数形态归一化成字符串，`ensureCustomCardIcons` 把包装上的 `icon` 组件渲成 sprite。
 - **只配 `slash` 不会出现在面板里**：斜杠项名必须是 `custom-${name}`，**还必须把它加进 `slash.cardSelect.<组>.groups[].items`**。我们的落地 = `lakeRuntime` 的 `customOptions.slash.cardSelect.{general,table}.groups` 里追加（那是"拷默认分组再过滤 `third-party-services`"的地方）。
   ⚠️ **「小工具」组的 `name` 与「程序员」组重名**（都是 `group-files`，`configs/slash.ts` 默认如此）⇒ **只能按 `title` 找**（我们固定 `GetDefaultEditorConfig("zh-cn")`）。
+  - **多个入口可自成一组（261209 实测）**：同一套卡有多个插入入口时，别一项一项往「小工具」里堆（组会挤成一坨，且面板靠内滚动才够得着）；用 `customCardUtils` 的 `withCustomCardSlashGroup` 建独立组（幂等、按 title 定位、追加到面板末尾）。内联数据表三项 = 「数据视图」组（`name: 'group-datatable'`）；实测面板组序 **基础 → 布局和样式 → 画板 → 程序员 → 小工具 → 数据视图**，且「小工具」里不再出现这三项。
 - **面板触发**：`/` 键入在本构建**不可靠**（keydown 与 insertText 两种注入实测都没触发；且光标须落在可触发块内）；**可靠入口 = 工具栏 `.ne-ui-toolbar-card-select-button`**（同一份 `cardSelect.general` 配置）。
   面板 DOM：`.ne-ui-toolbar-card-select`（`.ne-ui-search-card-menu`）、`.ne-menu-item-group`、**`.ne-menu-item-container`（整行可点，内含 `…-title` / `…-content`）**。
   ⚠️ 面板内容**内部滚动**：靠后的分组（如「小工具」）渲染在可视区之外（实测 rect y=1249，面板可视 [161,691]）⇒ CDP 点击前必须 `scrollIntoView` 再重新量 rect，否则会点到文档上并顺手关掉面板。

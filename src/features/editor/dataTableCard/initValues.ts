@@ -52,6 +52,19 @@ export function createDataTableValue(template: DataTableTemplate = "grid"): Data
   const rowCount = template === "grid" ? 2 : 3;
   value = { ...value, records: Array.from({ length: rowCount }, () => createDataTableRecord()) };
 
+  // 画册 = 卡片墙：三张卡默认带名字「卡片 1/2/3」（261210 用户点单：不要一进来全是「未命名记录」；
+  // 名字写在主字段（文本列）里，跟其它字段一样可随时改）。表格 / 看板模板仍留空表结构。
+  if (template === "gallery") {
+    const nameFieldId = value.fields[0].id;
+    value = {
+      ...value,
+      records: value.records.map((record, index) => ({
+        ...record,
+        values: { ...record.values, [nameFieldId]: "卡片 " + (index + 1) },
+      })),
+    };
+  }
+
   // 每个入口**只建自己的视图**（/table 只有表格、/gallery 只有画册、/kanban 只有看板）：
   // emptyDataTableValue 自带一个 grid 视图，非表格入口必须把它丢掉，而不是在后面追加一个。
   if (template === "gallery") {

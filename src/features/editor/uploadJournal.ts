@@ -56,7 +56,9 @@ export function uploadRetryDelayMs(attempts: number): number {
 }
 
 const STORAGE_KEY = "lakex-local-notes.image-upload-journal.v1";
-const MAX_ENTRIES = 200;
+// 261210：整页粘贴的图片可达 200 张（直播吧现场 195 张）⇒ 200 条会把最老的 pending/error 挤掉，
+// 关闭重开后这些卡就失去可自愈的原 URL。提到 500（≈100KB localStorage，仍远小于配额）。
+const MAX_ENTRIES = 500;
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 let cache: UploadJournalEntry[] | null = null;

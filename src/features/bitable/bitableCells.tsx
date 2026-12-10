@@ -12,7 +12,7 @@ import { Tooltip } from "../../components/ui/Tooltip";
 import { Popover, isInsideDialog } from "../../components/ui/ColorPalette";
 import { CalendarPanel } from "../../components/ui/CalendarPanel";
 import { BitableRelationPicker } from "./BitableRelationPicker.js";
-import { ArrowLeftRight, Calendar, CalendarClock, Check, ChevronDown, CircleDot, Clock, Download, Gauge, Hash, HelpCircle, Image as ImageIcon, Link, Link2, Maximize2, Paperclip, Pencil, Plus, Search, Sparkles, SquareCheck, Star, Tags, TextQuote, Type, X } from "lucide-react";
+import { Calendar, Check, ChevronDown, Download, Link2, Maximize2, Pencil, Plus, Search, Sparkles, Star, X } from "lucide-react";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { placePopoverPosition } from "../../hooks/topMenuPosition";
 import { extOf, isImageExtension } from "../../core/assetNaming.js";
@@ -40,36 +40,17 @@ function splitImageFiles(files: File[], imageOnly: boolean): { accepted: File[];
 
 const IMAGE_ONLY_HINT = "只接受图片文件";
 
-/** 字段类型图标（未知类型给 HelpCircle）。 */
-export function FieldTypeIcon({ type, size = 14 }: { type: string; size?: number }) {
-  switch (type) {
-    case "text": return <Type size={size} />;
-    case "number": return <Hash size={size} />;
-    case "select": return <CircleDot size={size} />;
-    case "multiSelect": return <Tags size={size} />;
-    case "date": return <Calendar size={size} />;
-    case "attachment": return <Paperclip size={size} />;
-    case "image": return <ImageIcon size={size} />;
-    case "boolean": return <SquareCheck size={size} />;
-    case "link": return <Link size={size} />;
-    case "rating": return <Star size={size} />;
-    case "progress": return <Gauge size={size} />;
-    case "createdTime": return <CalendarClock size={size} />;
-    case "updatedTime": return <Clock size={size} />;
-    case "relationOneWay": return <Link2 size={size} />;
-    case "relationTwoWay": return <ArrowLeftRight size={size} />;
-    case "ai": return <Sparkles size={size} />;
-    case "markdown": return <TextQuote size={size} />;
-    default: return <HelpCircle size={size} />;
-  }
-}
+/** 字段类型图标（映射单一来源 = ./fieldTypeIcon；这里 re-export 保持既有导入面）。 */
+import { FieldTypeIcon } from "./fieldTypeIcon.js";
+export { FieldTypeIcon };
 
 /**
  * 字段类型选择：**2 列网格**（对齐云端版式，用户 260928），**不分「基础 / 高级」组**。
  * 新增字段面板与字段编辑弹窗共用；传 `value` 时给当前类型打勾（未知类型也会占一格，保证不丢）。
  */
-export function FieldTypeGrid({ value, disabled, onPick }: { value?: string; disabled?: boolean; onPick: (type: string) => void }) {
+export function FieldTypeGrid({ value, disabled, onPick, types }: { value?: string; disabled?: boolean; onPick: (type: string) => void; types?: readonly string[] }) {
   const unknown = value && !isKnownFieldType(value) ? value : null;
+  const available = types ?? BITABLE_FIELD_TYPES;
   return (
     <div className="bt-type-grid" role="listbox" aria-label="字段类型">
       {unknown && (
@@ -77,10 +58,10 @@ export function FieldTypeGrid({ value, disabled, onPick }: { value?: string; dis
           <FieldTypeIcon type={unknown} /><span className="bt-menu-label ln-ellipsis bt-type-ellipsis">{unknown}（未知）</span><Check size={14} />
         </button>
       )}
-      {BITABLE_FIELD_TYPES.map((type) => (
+      {available.map((type) => (
         <button key={type} type="button" role="option" aria-selected={type === value}
           className={"bt-menu-item ln-menu__item" + (type === value ? " is-selected" : "")} disabled={disabled} onClick={() => onPick(type)}>
-          <FieldTypeIcon type={type} /><span className="bt-menu-label ln-ellipsis">{BITABLE_FIELD_TYPE_LABEL[type]}</span>
+          <FieldTypeIcon type={type} /><span className="bt-menu-label ln-ellipsis">{(BITABLE_FIELD_TYPE_LABEL as Record<string, string>)[type] ?? type}</span>
           {type === value && <Check size={14} />}
         </button>
       ))}
@@ -92,7 +73,7 @@ export function FieldTypeGrid({ value, disabled, onPick }: { value?: string; dis
  * 字段类型**弹出选择器**（编辑字段弹窗用）：触发器只占一行（当前类型图标 + 名称 + ▾），点开才出 2 列网格。
  * 与「新增字段」快捷面板共用同一个 {@link FieldTypeGrid}（单一来源），只是收进浮层、不再在弹窗里撑开一大块版面。
  */
-export function FieldTypeSelect({ value, disabled, onPick }: { value: string; disabled?: boolean; onPick: (type: string) => void }) {
+export function FieldTypeSelect({ value, disabled, onPick, types }: { value: string; disabled?: boolean; onPick: (type: string) => void; types?: readonly string[] }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const label = isKnownFieldType(value) ? BITABLE_FIELD_TYPE_LABEL[value] : value + "（未知）";
@@ -105,7 +86,7 @@ export function FieldTypeSelect({ value, disabled, onPick }: { value: string; di
         <ChevronDown size={14} />
       </button>
       <Popover open={open} anchor={anchorRef.current} onClose={() => setOpen(false)} width={300} align="start">
-        <FieldTypeGrid value={value} disabled={disabled} onPick={(picked) => { onPick(picked); setOpen(false); }} />
+        <FieldTypeGrid value={value} disabled={disabled} types={types} onPick={(picked) => { onPick(picked); setOpen(false); }} />
       </Popover>
     </div>
   );
@@ -276,7 +257,7 @@ function useNameTip() {
  * 「这两处不是同一套代码吗？能做成一套吗？」⇒ 选择器不再自己养一套「📎 文件名」chip）。
  * **没有删除按钮**：行内格子太窄，删除只在展开面板的卡片上做（点单元格 = 选中并出现「+」）。
  */
-export function AttachmentChipList({ noteId, attachments, onOpen, onOpenImages, imageOnly = false }: {
+export function AttachmentChipList({ noteId, attachments, onOpen, onOpenImages, imageOnly = false, mixedMedia = false, urlOf }: {
   noteId: string;
   attachments: BitableAttachment[];
   onOpen: (attachment: BitableAttachment) => void;
@@ -287,10 +268,14 @@ export function AttachmentChipList({ noteId, attachments, onOpen, onOpenImages, 
    * 「附件不展示名称和预览了，直接展示文档类型」）。两种字段共用本组件，靠这个开关分叉。
    */
   imageOnly?: boolean;
+  /** 混合字段（数据表卡的「图片/附件」）：逐条判断 —— 图片给缩略图、其它给类型图标。 */
+  mixedMedia?: boolean;
+  /** 自定义资源 URL（数据表卡的引用自带 canonical URL）；缺省 = 按 noteId + 磁盘名拼（多维表口径）。 */
+  urlOf?: (file: string, cssPx?: number) => string;
 }) {
   /** hover 名称气泡：图标上没有文字，名称只能这样看（图 2）。一个 chip 列表共用一个表面。 */
   const tip = useNameTip();
-  const chipUrlOf = (file: string) => bitableAssetUrl(noteId, file, ATTACHMENT_CHIP_PX);
+  const chipUrlOf = (file: string) => (urlOf ? urlOf(file, ATTACHMENT_CHIP_PX) : bitableAssetUrl(noteId, file, ATTACHMENT_CHIP_PX));
   /** 预览范围 = 本单元格内的图片（顺序 = 单元格内顺序）；非图片仍走系统打开。 */
   const openByFile = (file: string) => {
     const item = attachments.find((a) => a.file === file);
@@ -304,12 +289,14 @@ export function AttachmentChipList({ noteId, attachments, onOpen, onOpenImages, 
     <>
       {/* hover 名称气泡两种字段**共用**（用户 260930：「图片有一个改动，鼠标放上去展示名称可以和附件一样」）：
           图片格是缩略图、附件格是类型图标，但「鼠标停上去看名称」是同一个交互 ⇒ 同一套实现。 */}
-      {attachments.map(({ file, name }) => (
-        <div key={file} className={"bt-attachment-chip" + (imageOnly ? "" : " is-icon")}
+      {attachments.map(({ file, name }) => {
+        const asImage = imageOnly || (mixedMedia && isImageExtension(extOf(file)));
+        return (
+        <div key={file} className={"bt-attachment-chip" + (asImage ? "" : " is-icon")}
           /* 名字不常驻（用户 260930：卡片也只出图标/缩略图）⇒ 气泡是唯一能看到名字的地方，永远弹 */
           onMouseEnter={(event) => tip.show(name, event.currentTarget)}
           onMouseLeave={tip.hide}>
-          {imageOnly
+          {asImage
             ? <img src={chipUrlOf(file)} alt={name} loading="lazy" decoding="async" onClick={() => openByFile(file)} />
             : (
               /* 名称不是丢了、而是挪到 hover 气泡里（`aria-label` 保可读；不再是常驻文字） */
@@ -318,7 +305,8 @@ export function AttachmentChipList({ noteId, attachments, onOpen, onOpenImages, 
               </button>
             )}
         </div>
-      ))}
+        );
+      })}
       {tip.surface}
     </>
   );
@@ -341,8 +329,14 @@ export interface AttachmentCellProps {
   alwaysActive?: boolean;
   /** 图片字段：只接受图片（选文件 / 拖拽 / 粘贴三条路都拦）。 */
   imageOnly?: boolean;
+  /** 混合字段（数据表卡的「图片/附件」）：逐条判断 —— 图片给缩略图、其它给类型图标；文件全收。 */
+  mixedMedia?: boolean;
+  /** 展开面板表面的附加类名（数据表卡用它套本卡风格；多维表不传 = 原样）。 */
+  popoverClassName?: string;
   /** 点图片预览：入参 = **本单元格内**的图片 + 下标（不含其它列）。 */
   onOpenImages?: (images: BitableAttachment[], index: number) => void;
+  /** 自定义资源 URL（数据表卡引用自带 canonical URL；多维表不传 = noteId + 磁盘名）。 */
+  urlOf?: (file: string, cssPx?: number) => string;
 }
 
 /** 「图片和附件」单元格：值是 `{ file, name }[]`（磁盘名 + 展示名，走现有资产管线）。
@@ -350,7 +344,7 @@ export interface AttachmentCellProps {
  *  编辑态 = **独立「+」按钮**（选文件）+ **独立提示文案**（点它/空白聚焦本区，可直接 Cmd+V 粘贴）+ 附件；
  *  整个区域是粘贴 / 拖拽投放目标。缩略图按 `ATTACHMENT_CHIP_PX` 取 `?w=` 档位，放大预览走原图。
  *  右侧「⤢」= 展开面板（行单元格太窄放不下附件列表时用）。 */
-export function AttachmentCell({ noteId, value, readOnly, onUpload, onRemove, onOpen, onReorder, onRename, alwaysActive = false, imageOnly = false, onOpenImages }: AttachmentCellProps) {
+export function AttachmentCell({ noteId, value, readOnly, onUpload, onRemove, onOpen, onReorder, onRename, alwaysActive = false, imageOnly = false, mixedMedia = false, popoverClassName, onOpenImages, urlOf }: AttachmentCellProps) {
   const attachments = bitableAttachments(value);
   const inputRef = useRef<HTMLInputElement>(null);
   const cellRef = useRef<HTMLDivElement>(null);
@@ -366,7 +360,7 @@ export function AttachmentCell({ noteId, value, readOnly, onUpload, onRemove, on
     setRejectNote(rejected > 0 ? IMAGE_ONLY_HINT + "，已忽略 " + rejected + " 个" : null);
     if (accepted.length > 0) onUpload(accepted);
   };
-  const chips = <AttachmentChipList noteId={noteId} attachments={attachments} onOpen={onOpen} onOpenImages={onOpenImages} imageOnly={imageOnly} />;
+  const chips = <AttachmentChipList noteId={noteId} attachments={attachments} onOpen={onOpen} onOpenImages={onOpenImages} imageOnly={imageOnly} mixedMedia={mixedMedia} urlOf={urlOf} />;
   // 表格里点外部收起编辑态；抽屉常驻态不收起
   useEffect(() => {
     if (!active || alwaysActive) return;
@@ -442,12 +436,15 @@ export function AttachmentCell({ noteId, value, readOnly, onUpload, onRemove, on
           attachments={attachments}
           readOnly={readOnly}
           imageOnly={imageOnly}
+          mixedMedia={mixedMedia}
           onOpenImages={onOpenImages}
           onUpload={onUpload}
           onRemove={onRemove}
           onOpen={onOpen}
           onReorder={onReorder}
           onRename={onRename}
+          urlOf={urlOf}
+          className={popoverClassName}
           onClose={() => setExpandAnchor(null)}
         />
       )}
@@ -462,6 +459,8 @@ interface AttachmentExpandPopoverProps {
   readOnly: boolean;
   /** 图片字段：展开面板的入口同样只收图片。 */
   imageOnly?: boolean;
+  /** 混合字段（数据表卡）：图片给缩略图、其它给类型图标。 */
+  mixedMedia?: boolean;
   /** 展开面板里点图片：同样只预览本单元格内的图片。 */
   onOpenImages?: (images: BitableAttachment[], index: number) => void;
   onUpload: (files: File[]) => void;
@@ -469,6 +468,10 @@ interface AttachmentExpandPopoverProps {
   onOpen: (attachment: BitableAttachment) => void;
   onReorder: (files: string[]) => void;
   onRename: (file: string, name: string) => void;
+  /** 自定义资源 URL（数据表卡引用自带 canonical URL）；缺省 = noteId + 磁盘名。 */
+  urlOf?: (file: string, cssPx?: number) => string;
+  /** 表面附加类名（数据表卡换成本卡风格；多维表不传）。 */
+  className?: string;
   onClose: () => void;
 }
 
@@ -482,7 +485,7 @@ interface AttachmentExpandPopoverProps {
  *
  *  打开即聚焦投放区：面板是 portal，焦点不在 `.bt-attachment-cell` 里，
  *  表格的全局 Cmd+V 处理器会 `preventDefault` 掉原生 paste（"拖拽行、粘贴不行"的真因）。 */
-function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageOnly = false, onOpenImages, onUpload, onRemove, onOpen, onReorder, onRename, onClose }: AttachmentExpandPopoverProps) {
+function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageOnly = false, mixedMedia = false, onOpenImages, onUpload, onRemove, onOpen, onReorder, onRename, urlOf, className, onClose }: AttachmentExpandPopoverProps) {
   /** 图片字段收到非图片时的可见提示（与单元格同一口径）。 */
   const [rejectNote, setRejectNote] = useState<string | null>(null);
   /** 文件名的 hover 全名气泡（与单元格 chip 同一套实现；名字被省略号截掉时才有意义）。 */
@@ -553,7 +556,7 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
     setRejectNote(rejected > 0 ? IMAGE_ONLY_HINT + "，已忽略 " + rejected + " 个" : null);
     if (accepted.length > 0) onUpload(accepted);
   };
-  const thumbOf = (file: string) => bitableAssetUrl(noteId, file, ATTACHMENT_CARD_PX);
+  const thumbOf = (file: string) => (urlOf ? urlOf(file, ATTACHMENT_CARD_PX) : bitableAssetUrl(noteId, file, ATTACHMENT_CARD_PX));
   /** 展开面板里点图片：预览范围同样限定在本单元格的图片（不跨列）。 */
   const openByFile = (file: string) => {
     const item = attachments.find((a) => a.file === file);
@@ -577,7 +580,7 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
   if (!pos) return null;
   return (
     <OverlayPopover
-      className="bt-attach-expand"
+      className={"bt-attach-expand" + (className ? " " + className : "")}
       raised={isInsideDialog(anchor)}
       // 预览开着时不关面板（否则每看一次附件都要重新展开）；Esc 也先留给预览层
       onDismiss={() => { if (!previewLayerOpen()) onClose(); }}
@@ -659,8 +662,9 @@ function AttachmentExpandPopover({ anchor, noteId, attachments, readOnly, imageO
                   >
                     {/* 上：附件区 —— 点击预览，按住拖动排序（原生 draggable，不移动就仍是点击） */}
                     <div className="bt-attach-card-file" title="点击预览，按住拖动排序" onClick={() => openByFile(file)}>
-                      {/* 附件字段 = 大号**类型图标**（用户 260930）；图片字段仍是缩略图（那个字段就是看图）。 */}
-                      {imageOnly
+                      {/* 附件字段 = 大号**类型图标**（用户 260930）；图片字段仍是缩略图（那个字段就是看图）。
+                          混合字段（数据表卡的图片/附件）= 逐条判断：图片缩略图、其它类型图标。 */}
+                      {imageOnly || (mixedMedia && isImageExtension(extOf(file)))
                         ? (isImageExtension(extOf(file))
                           ? <img className="ln-imgfill" src={thumbOf(file)} alt={name} loading="lazy" decoding="async" draggable={false} />
                           : <span className="bt-attach-card-ext">{(extOf(file) || "file").toUpperCase()}</span>)

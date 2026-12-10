@@ -10,19 +10,13 @@
  * 保存失败（卡值触顶）= 不写、面板内报错；无改动 = 直接关闭、不产生一次撤销事务。
  */
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
 import { BitableFilterEditor } from "../../bitable/BitableFilterEditor";
-import { Select } from "../../../components/ui/Select";
+import { SortRuleList } from "../../bitable/SortRuleList";
+import "../../bitable/bitableEditor.css";
 import {
-  applySortMode,
-  changeSortField,
-  sortModeLabel,
-  sortModeOf,
-  sortModesForField,
   type BitableField,
   type BitableFilterJoin,
   type BitableFilterNode,
-  type BitableSortMode,
   type BitableSortRule,
 } from "../../../core/bitableDoc.js";
 import { sanitizeFilterNodes, sanitizeSortRules } from "./viewData.js";
@@ -90,11 +84,6 @@ export interface SortPanelProps {
 export function SortPanel({ fields, saved, onSave, onClose }: SortPanelProps) {
   const [rules, setRules] = useState<BitableSortRule[]>(() => sanitizeSortRules(saved));
   const [error, setError] = useState("");
-  const firstFieldId = fields[0]?.id ?? "";
-
-  const update = (index: number, next: BitableSortRule) => {
-    setRules((prev) => prev.map((rule, i) => (i === index ? next : rule)));
-  };
 
   const save = () => {
     if (!onSave(sanitizeSortRules(rules))) {
@@ -111,50 +100,8 @@ export function SortPanel({ fields, saved, onSave, onClose }: SortPanelProps) {
         <span className="lake-data-table__rulepanel-note">按顺序比较；只影响当前视图</span>
       </div>
       <div className="lake-data-table__rulepanel-body">
-        {rules.length === 0 && <p className="lake-data-table__rulepanel-empty">还没有排序规则</p>}
-        {rules.map((rule, index) => {
-          const field = fields.find((item) => item.id === rule.fieldId) ?? fields[0];
-          return (
-            <div key={index} className="lake-data-table__sortrow">
-              <div className="lake-data-table__sortfield">
-                <Select
-                  label={"排序字段 " + (index + 1)}
-                  value={rule.fieldId}
-                  options={fields.map((item) => ({ value: item.id, label: item.name }))}
-                  onChange={(fieldId) => update(index, changeSortField(fields, rule, fieldId))}
-                />
-              </div>
-              <div className="lake-data-table__sortfield lake-data-table__sortfield--mode">
-                <Select
-                  label={"排序方式 " + (index + 1)}
-                  value={field ? sortModeOf(rule) : "asc"}
-                  options={(field ? sortModesForField(field) : ["asc", "desc"] as BitableSortMode[]).map((mode) => ({
-                    value: mode,
-                    label: field ? sortModeLabel(field, mode) : mode === "desc" ? "降序" : "升序",
-                  }))}
-                  onChange={(mode) => update(index, applySortMode(rule, mode as BitableSortMode))}
-                />
-              </div>
-              <button
-                type="button"
-                className="ln-iconbtn ln-iconbtn--compact lake-data-table__sortrow-del"
-                aria-label={"删除排序 " + (index + 1)}
-                title="删除排序"
-                onClick={() => setRules((prev) => prev.filter((_, i) => i !== index))}
-              >
-                <Trash2 size={14} aria-hidden="true" />
-              </button>
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          className="ln-btn ln-btn--ghost ln-btn--compact lake-data-table__rulepanel-add"
-          disabled={!firstFieldId}
-          onClick={() => setRules((prev) => [...prev, { fieldId: firstFieldId, desc: false }])}
-        >
-          <Plus size={14} aria-hidden="true" /> 添加排序
-        </button>
+        {/* 规则行 = 与多维表文档同一个组件（P1 收口）；这里只保留卡的「草稿 + 保存」外壳。 */}
+        <SortRuleList fields={fields} sorts={rules} showTitle={false} onChange={setRules} />
       </div>
       {error && <p className="lake-data-table__rulepanel-error" role="alert">{error}</p>}
       <div className="lake-data-table__rulepanel-actions">

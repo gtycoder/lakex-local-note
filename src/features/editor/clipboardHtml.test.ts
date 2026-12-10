@@ -259,6 +259,21 @@ describe("upgradePastedHtml（知乎懒加载空 SVG → 真实 URL）", () => {
     expect(out).toContain('src="https://cdn.example.com/b.jpg"');
   });
 
+  // 261210 微信实测：首图懒加载占位是 1×1 白底 SVG（含 <rect>），曾被"有绘制元素"误判成真图，
+  // 结果整张文章首图变成 3×7px 空白卡。微信还会给占位 <img> 打 js_img_placeholder 类。
+  it("微信 1×1 白底 SVG 占位（width/height=1px）+ data-src → 替换", () => {
+    const svg = "<svg width='1px' height='1px' viewBox='0 0 1 1' xmlns='http://www.w3.org/2000/svg'><g fill='#FFFFFF'><rect x='249' y='126' width='1' height='1'></rect></g></svg>";
+    const html = `<img src="data:image/svg+xml,${encodeURIComponent(svg)}" data-src="https://mmbiz.qpic.cn/a/640?wx_fmt=jpeg#imgIndex=0">`;
+    const out = upgradePastedHtml(html);
+    expect(out).toContain('src="https://mmbiz.qpic.cn/a/640?wx_fmt=jpeg#imgIndex=0"');
+  });
+
+  it("微信 js_img_placeholder 类（非 1×1 SVG）也换 data-src", () => {
+    const svg = "<svg width='80' height='80'><rect width='80' height='80' fill='#eee'/></svg>";
+    const html = `<img class="rich_pages wxw-img js_img_placeholder wx_img_placeholder" src="data:image/svg+xml,${encodeURIComponent(svg)}" data-src="https://mmbiz.qpic.cn/b/640?wx_fmt=png">`;
+    expect(upgradePastedHtml(html)).toContain('src="https://mmbiz.qpic.cn/b/640?wx_fmt=png"');
+  });
+
   it("srcset 兜底提取首张图", () => {
     const html = '<img src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" srcset="https://cdn.example.com/c.jpg 1x">';
     const out = upgradePastedHtml(html);
@@ -276,6 +291,35 @@ describe("upgradePastedHtml（知乎懒加载空 SVG → 真实 URL）", () => {
   it("无空 SVG 占位时原样返回", () => {
     const html = '<img src="https://cdn.example.com/e.jpg">';
     expect(upgradePastedHtml(html)).toBe(html);
+  });
+
+  // 261210 直播吧实测：src 是真实的 loading.gif 占位（43 字节 1×1），真实地址在 data-original。
+  it("loading.gif 占位 + data-original → 替换为真实图", () => {
+    const html = '<img src="https://imgcdn.zhibo8.cc/qqimages/loading.gif" data-original="https://tu.duoduocdn.com/a.gif">';
+    const out = upgradePastedHtml(html);
+    expect(out).toContain('src="https://tu.duoduocdn.com/a.gif"');
+    expect(out).not.toContain("loading.gif");
+  });
+
+  it("协议相对 / 站点相对的懒加载地址也换成绝对 URL", () => {
+    const protocolRelative = '<img src="//imgcdn.zhibo8.cc/qqimages/loading.gif" data-original="//tu.duoduocdn.com/a.gif">';
+    expect(upgradePastedHtml(protocolRelative)).toContain('src="https://tu.duoduocdn.com/a.gif"');
+    const siteRelative = '<img src="https://cdn.example.com/loading.gif" data-original="/img/b.gif">';
+    expect(upgradePastedHtml(siteRelative)).toContain('src="https://cdn.example.com/img/b.gif"');
+  });
+
+  it("空 src / 1×1 透明 GIF 占位 + data-src → 替换", () => {
+    const empty = '<img src="" data-src="https://cdn.example.com/f.jpg">';
+    expect(upgradePastedHtml(empty)).toContain('src="https://cdn.example.com/f.jpg"');
+    const pixel = '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" data-src="https://cdn.example.com/g.jpg">';
+    expect(upgradePastedHtml(pixel)).toContain('src="https://cdn.example.com/g.jpg"');
+  });
+
+  it("src 已是真实图时不换（避免误伤响应式图）", () => {
+    const html = '<img src="https://cdn.example.com/real.jpg" data-src="https://cdn.example.com/other.jpg">';
+    const out = upgradePastedHtml(html);
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    expect(doc.querySelector("img")?.getAttribute("src")).toBe("https://cdn.example.com/real.jpg");
   });
 });
 describe("buildClipboardPayload（⌘C 与块菜单「复制」共用同一份）", () => {

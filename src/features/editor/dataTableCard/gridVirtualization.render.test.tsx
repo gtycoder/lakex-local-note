@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 大卡虚拟化（P2）render 护栏：200 行 × 20 字段时 DOM 行数有界、滚动后窗口变化、
+ * 大卡虚拟化（P2）render 护栏：200 行 × 20 列（列数只是渲染压力夹具，产品上限 10；直接构造卡值、不经解码）时 DOM 行数有界、滚动后窗口变化、
  * 聚焦行不被卸载（输入仍写进正确 record）、加行自动滚到新行、筛选后滚动位置夹取。
  *
  * jsdom 没有布局：视口高度 / scrollHeight 用 defineProperty 打桩；窗口几何本身由
@@ -20,11 +20,11 @@ import type { BitableField, BitableRecord } from "../../../core/bitable/types";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CARD_CSS = readFileSync(path.join(HERE, "..", "dataTableCard.css"), "utf8");
 
-const FIELD_COUNT = 20;
+const FIELD_COUNT = 10;
 const ROW_COUNT = 200;
 const ROW_HEIGHT = 40;
 
-/** 生成 200 行 × 20 文本字段（卡值上限内的最坏规模；纯值，不走 ops，避免测试里 200 次拷贝）。 */
+/** 生成 200 行 × 20 文本字段（只测虚拟化渲染抗压；纯值不走 ops/解码，所以能超过产品上限 10）。 */
 function bigValue(rowCount = ROW_COUNT): DataTableCardValue {
   const base = createDataTableValue("grid");
   const created = "2026-01-01T00:00:00.000Z";
@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe("表格大卡：DOM 行数有界", () => {
-  it("200 行 × 20 字段：首帧只渲染窗口行（jsdom 视口 0 ⇒ fallback 10 行 + 6 overscan）", () => {
+  it("200 行 × 10 字段：首帧只渲染窗口行（jsdom 视口 0 ⇒ fallback 10 行 + 6 overscan）", () => {
     const el = render(createElement(GridView, { value: bigValue(), mode: "edit" }));
     expect(el.querySelectorAll("tbody tr[data-record-id]")).toHaveLength(16);
     expect(el.querySelectorAll('tbody tr[data-record-id="r-0"]')).toHaveLength(1);

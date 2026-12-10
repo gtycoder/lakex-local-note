@@ -41,8 +41,8 @@ describe("dataTableCard value", () => {
   it("starts as a valid one-column empty table", () => {
     expectEmptyTable(emptyDataTableValue());
     // 261209 用户裁决：卡值字节 / 非空单元格上限放宽，只限行数与字段数。
-    expect(DATA_TABLE_CAPS).toEqual({ fields: 20, records: 200 });
-    expect(DATA_TABLE_MAX_FIELDS).toBe(20);
+    expect(DATA_TABLE_CAPS).toEqual({ fields: 10, records: 200 });
+    expect(DATA_TABLE_MAX_FIELDS).toBe(10);
     expect(DATA_TABLE_MAX_RECORDS).toBe(200);
   });
 
@@ -130,7 +130,7 @@ describe("dataTableCard value", () => {
     expect(repaired.fields[1].id).toBe("fld_n");
   });
 
-  it("truncates over-limit fields / records while decoding", () => {
+  it("解码时把超限字段 / 行数截到上限（无历史数据，不做旧解码兼容）", () => {
     const fields = Array.from({ length: DATA_TABLE_MAX_FIELDS + 1 }, (_, index) => ({
       id: `fld_${index}`,
       name: `字段 ${index}`,
@@ -172,7 +172,7 @@ describe("dataTableCard value", () => {
       actual: DATA_TABLE_MAX_RECORDS + 1,
     });
 
-    // 非空单元格 / 卡值字节都不再拦：2000+ 格、远超 64 KiB 仍 ok。
+    // 非空单元格 / 卡值字节都不再拦：1000 格（100 行 × 10 列）、远超 64 KiB 仍 ok。
     const shortFields = Array.from({ length: DATA_TABLE_MAX_FIELDS }, (_, index) => ({
       id: "f" + index,
       name: "F" + index,
@@ -184,7 +184,7 @@ describe("dataTableCard value", () => {
     }));
     const cellBase = emptyDataTableValue();
     const atCells: DataTableCardValue = { ...cellBase, fields: shortFields, records: cellRecords };
-    expect(countDataTableNonEmptyCells(atCells)).toBe(2000);
+    expect(countDataTableNonEmptyCells(atCells)).toBe(1000);
     expect(checkDataTableCaps(atCells)).toEqual({ ok: true });
     const overCells: DataTableCardValue = {
       ...atCells,

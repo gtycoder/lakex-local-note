@@ -6,7 +6,7 @@
  * 卡值随 Lake 正文同步，所以这里的所有函数都必须是纯函数、可 JSON 序列化。
  *
  * 上限（产品硬约束，UI 与写入路径共用同一套）：
- * - 20 字段（含主字段）；
+ * - 10 字段（含主字段；261210 用户裁决：从 20 压缩到 10）；
  * - 200 行（含空行）；
  * - 2000 个**非空单元格**（空串 / 空附件数组不算；一行里填了几格都计入）；
  * - 卡值 JSON 软 48 KiB / 硬 64 KiB。
@@ -15,7 +15,7 @@
  * 168 KB encoded。即 encoded 体积约是 JSON 的 1.8–1.9 倍、`$htmlStr` 又占 JSON 的一半左右，
  * 所以「64 KiB JSON（含 `$htmlStr`）」对应的 .lake 属性约 120 KB，是内联卡可接受的硬顶；
  * 48 KiB 是软限（仍可写，只提示用户尽快转独立多维表文档，避免继续增长到硬顶）。
- * **附件字节不计入**（文件在宿主 note-assets，单文件 25 MiB、每记录 ≤ 6 个另算）；
+ * **附件字节不计入**（文件在宿主 note-assets，单文件 25 MiB；261210 用户裁决：**取消每记录附件个数上限**）；
  * 261209 用户裁决：卡值字节 / 非空单元格上限放宽，**只限行数与字段数**。
  * 行/字段上限在 ops 里直接拦住；checkDataTableCaps 只做这两项兜底（UI 明确提示）。
  */
@@ -28,8 +28,8 @@ export const DATA_TABLE_DEFAULT_NAME = "数据表";
 export const DATA_TABLE_DEFAULT_VIEW_NAME = "表格";
 export const DATA_TABLE_PRIMARY_FIELD_NAME = "字段 1";
 
-/** 字段数上限（含主字段）。 */
-export const DATA_TABLE_MAX_FIELDS = 20;
+/** 字段数上限（含主字段；261210 用户裁决：20 → 10）。 */
+export const DATA_TABLE_MAX_FIELDS = 10;
 /** 记录数上限（含空行）。 */
 export const DATA_TABLE_MAX_RECORDS = 200;
 

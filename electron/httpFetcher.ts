@@ -127,13 +127,18 @@ export function createPinnedHttpFetcher(deps: HttpFetcherDeps = {}): HttpFetcher
     return records;
   }
 
-  /** 单个地址的一次尝试：attemptMs 内没拿到响应头就放弃（换下一个地址）；拿到响应头后 body 仍受 bodyBudgetMs 截止。 */
+  /**
+   * 单个地址的一次尝试：attemptMs 内没拿到响应头就放弃（换下一个地址）；
+   * 拿到响应头后 body 有两个约束：**停滞**（bodyIdleMs 无新字节）与**硬上限**（bodyBudgetMs）。
+   * 大图在慢速链路上只要还在持续出数据就允许跑完（10MB GIF 实测需要几十秒）。
+   */
   function requestHop(
     current: string,
     parsed: URL,
     pinned: dns.LookupAddress,
     attemptMs: number,
     bodyBudgetMs: number,
+    bodyIdleMs: number,
     userAgent: string,
     referer?: string,
   ): Promise<HopOutcome> {
@@ -186,10 +191,29 @@ export function createPinnedHttpFetcher(deps: HttpFetcherDeps = {}): HttpFetcher
         }
         const stream = response as AsyncIterable<Uint8Array>;
         // 审计 F11：收到响应头**不**清 deadline —— body 停滞（头快 body 慢/挂起）也必须被整体超时截止。
-        const bodyTimer = setTimeout(() => request.destroy(abortError()), Math.max(1, bodyBudgetMs));
+        // 261210：停滞判定细化成「两个计时器」——每个 chunk 重置 idle 计时；总时长另有硬上限。
+        const bodyStartedAt = Date.now();
+        const hardBodyMs = Math.max(1, bodyBudgetMs);
+        const idleBodyMs = Math.max(1, bodyIdleMs);
+        let idleTimer: ReturnType<typeof setTimeout> | null = null;
+        const armIdleTimer = () => {
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => request.destroy(abortError()), idleBodyMs);
+        };
         const body = (async function* () {
-          try { for await (const chunk of stream) yield chunk; }
-          finally { clearTimeout(bodyTimer); }
+          armIdleTimer();
+          try {
+            for await (const chunk of stream) {
+              if (Date.now() - bodyStartedAt > hardBodyMs) {
+                request.destroy(abortError());
+                throw abortError();
+              }
+              armIdleTimer();
+              yield chunk;
+            }
+          } finally {
+            if (idleTimer) clearTimeout(idleTimer);
+          }
         })();
         settle(() => resolve({
           kind: "response",
@@ -228,7 +252,9 @@ export function createPinnedHttpFetcher(deps: HttpFetcherDeps = {}): HttpFetcher
           if (remaining <= 0) break;
           const attemptMs = Math.min(remaining, ADDRESS_ATTEMPT_MS);
           try {
-            const outcome = await requestHop(current, parsed, address, attemptMs, hopDeadline - Date.now(), options.userAgent || FETCH_USER_AGENT, options.referer);
+            const bodyBudgetMs = Math.max(1, options.bodyTimeoutMs ?? (hopDeadline - Date.now()));
+            const bodyIdleMs = Math.max(1, options.bodyIdleTimeoutMs ?? options.timeoutMs);
+            const outcome = await requestHop(current, parsed, address, attemptMs, bodyBudgetMs, bodyIdleMs, options.userAgent || FETCH_USER_AGENT, options.referer);
             if (outcome.kind === "redirect") {
               // 重定向跳不做地址失败转移：交给外层 hop 重新解析 + 校验目标域名
               redirectTo = outcome.location;

@@ -216,4 +216,57 @@ describe("createPinnedHttpFetcher TOCTOU 修复（连接层钉死已校验地址
     try { for await (const _chunk of response.body as AsyncIterable<Uint8Array>) { /* drain */ } } catch (e) { error = e; }
     expect((error as Error | null)?.name).toBe("AbortError");
   });
+
+  it("body 持续有字节时不受单次 timeoutMs 截止（大动图慢速下载，261210）", async () => {
+    const lookup = vi.fn(async () => [{ address: PUBLIC_IP, family: 4 }]);
+    const request = vi.fn(() => {
+      const fake = makeFakeRequest();
+      const response = {
+        statusCode: 200,
+        headers: {},
+        async *[Symbol.asyncIterator]() {
+          for (let index = 0; index < 5; index += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            yield new Uint8Array([index]);
+          }
+        },
+      };
+      setTimeout(() => fake.emitResponse(response), 0);
+      return fake;
+    });
+    const fetcher = createPinnedHttpFetcher({ lookup: lookup as unknown as HttpFetcherDeps["lookup"], request: request as unknown as HttpFetcherDeps["request"] });
+    // 总时长 ~50ms > timeoutMs(25ms)，但每个 chunk 间隔 10ms < idle(60ms) ⇒ 应下完。
+    const response = await fetcher.fetch("http://safe.test/big.gif", {
+      timeoutMs: 25, maxRedirects: 5, userAgent: "test", bodyIdleTimeoutMs: 60, bodyTimeoutMs: 1_000,
+    });
+    let total = 0;
+    for await (const chunk of response.body as AsyncIterable<Uint8Array>) total += chunk.length;
+    expect(total).toBe(5);
+  });
+
+  it("body 总时长超过硬上限仍会被截止（防半死连接无限拖）", async () => {
+    const lookup = vi.fn(async () => [{ address: PUBLIC_IP, family: 4 }]);
+    let failBody: ((err: Error) => void) | null = null;
+    const request = vi.fn(() => {
+      const fake = makeFakeRequest();
+      const response: Record<string, unknown> = {
+        statusCode: 200,
+        headers: {},
+        async *[Symbol.asyncIterator]() {
+          await new Promise((_res, rej) => { failBody = rej; });
+          yield new Uint8Array();
+        },
+      };
+      fake.destroy = (err?: Error) => { failBody?.(err ?? new Error("destroyed")); };
+      setTimeout(() => fake.emitResponse(response), 0);
+      return fake;
+    });
+    const fetcher = createPinnedHttpFetcher({ lookup: lookup as unknown as HttpFetcherDeps["lookup"], request: request as unknown as HttpFetcherDeps["request"] });
+    const response = await fetcher.fetch("http://safe.test/hung.gif", {
+      timeoutMs: 1_000, maxRedirects: 5, userAgent: "test", bodyIdleTimeoutMs: 1_000, bodyTimeoutMs: 30,
+    });
+    let error: unknown = null;
+    try { for await (const _chunk of response.body as AsyncIterable<Uint8Array>) { /* drain */ } } catch (e) { error = e; }
+    expect((error as Error | null)?.name).toBe("AbortError");
+  });
 });

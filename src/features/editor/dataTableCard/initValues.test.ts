@@ -43,9 +43,13 @@ describe("数据表轻 init 模块：三个模板", () => {
     expect(DATA_TABLE_INITIAL_VALUE.views).toHaveLength(1);
     expect(DATA_TABLE_INITIAL_VALUE.views[0].type).toBe("grid");
     expect(DATA_TABLE_INITIAL_VALUE.activeViewId).toBe(DATA_TABLE_INITIAL_VALUE.views[0].id);
-    // gallery：附件列 + **只有**画册视图（封面 = 附件字段）
+    // gallery：文本列 + 附件列（2 列）+ **只有**画册视图（封面 = 附件字段）
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE.records).toHaveLength(3);
+    expect(DATA_TABLE_GALLERY_INITIAL_VALUE.fields[0].type).toBe("text");
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE.fields[1].type).toBe("attachment");
+    // 261210：卡片默认带名字（主字段 = 卡片 1/2/3），可随时改
+    expect(DATA_TABLE_GALLERY_INITIAL_VALUE.records.map((record) => record.values[DATA_TABLE_GALLERY_INITIAL_VALUE.fields[0].id]))
+      .toEqual(["卡片 1", "卡片 2", "卡片 3"]);
     expect(DATA_TABLE_GALLERY_INITIAL_VALUE.views).toHaveLength(1);
     const galleryView = DATA_TABLE_GALLERY_INITIAL_VALUE.views[0];
     expect(galleryView.type).toBe("gallery");

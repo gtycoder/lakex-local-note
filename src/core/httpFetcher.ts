@@ -15,10 +15,22 @@ export interface HttpResponse {
 }
 
 export interface HttpFetchOptions {
+  /** 连接 / 响应头的单次尝试预算（多地址故障转移在每个地址内部受它约束）。 */
   timeoutMs: number;
   maxRedirects: number;
   userAgent: string;
   referer?: string;
+  /**
+   * 响应体「无新字节」的最大间隔（默认 = timeoutMs）。
+   * 大文件（如 10MB 动图）在慢速 CDN 上持续有数据时不该被总时长砍掉；
+   * 真正的挂起（body 停滞）仍按这个间隔中止。
+   */
+  bodyIdleTimeoutMs?: number;
+  /**
+   * 响应体的**硬上限**（默认 = timeoutMs，保持旧语义）。调用方对大文件可放宽到分钟级；
+   * 不设上限会让半死连接把下载拖到无限长。
+   */
+  bodyTimeoutMs?: number;
 }
 
 export interface HttpFetcher {

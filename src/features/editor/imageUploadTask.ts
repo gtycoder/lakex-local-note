@@ -15,6 +15,7 @@
  * `destroy()`（manager 在完成后 10s 调用）/ `getResourceURL()` / `abort()`。
  */
 import type { ResourceUploadOutput } from "../../lib/types";
+import { rlog } from "../../lib/log";
 import { createConcurrencyQueue } from "../../core/concurrency";
 import {
   recordUploadDone,
@@ -54,10 +55,33 @@ const prefetchQueue = createConcurrencyQueue(PREFETCH_CONCURRENCY);
 /** 同一篇文档里重复出现的同一张远程图只下载一次（键含 noteId：资产落在各自文档目录）。 */
 const inflightByKey = new Map<string, Promise<ResourceUploadOutput>>();
 
+/** 日志里只留 host（完整 URL 太长，且失败原因 + host 足够定位）。 */
+function hostOfUrl(url: string): string {
+  try { return new URL(url).host; } catch { return ""; }
+}
+
+/** 慢/大图日志阈值：正常小图不刷日志，只留值得排查的。 */
+const SLOW_IMAGE_MS = 4_000;
+const LARGE_IMAGE_BYTES = 3 * 1024 * 1024;
+
 function newTaskId(): string {
   const cryptoObject = globalThis.crypto as { randomUUID?: () => string } | undefined;
   if (typeof cryptoObject?.randomUUID === "function") return "u" + cryptoObject.randomUUID();
   return "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+/** 内联 SVG（微信默认头像 / 图标）直接当成功结果：内核能渲染 data URL，上传反而必被格式校验拒绝。 */
+function inlineSvgOutputOf(data: unknown): ResourceUploadOutput | null {
+  if (typeof data !== "string" || !/^data:image\/svg\+xml[;,]/i.test(data)) return null;
+  const comma = data.indexOf(",");
+  if (comma < 0) return null;
+  const header = data.slice(0, comma);
+  const payload = data.slice(comma + 1);
+  const size = /;base64/i.test(header)
+    ? Math.floor(payload.replace(/=+$/, "").length * 3 / 4)
+    : payload.length;
+  // resourceRef 留空：内联 SVG 没有落盘资产，不要把整段 data URL 再塞进卡片字段。
+  return { url: data, resourceRef: "", filename: "inline.svg", size, mimeType: "image/svg+xml" };
 }
 
 export class ImageUploadTask {
@@ -67,6 +91,8 @@ export class ImageUploadTask {
   private readonly data: unknown;
   private readonly perform: ImageUploadPerform;
   private readonly journalEnabled: boolean;
+  /** 内联 SVG（微信默认头像等 data URL）：内核能直接渲染，**不要上传**（否则被格式校验拒绝并反复重试）。 */
+  private readonly inlineOutput: ResourceUploadOutput | null;
   private readonly onOutput?: (output: ResourceUploadOutput) => void;
   private statusValue: UploadTaskStatus = "pending";
   private result: ResourceUploadOutput | null = null;
@@ -74,6 +100,8 @@ export class ImageUploadTask {
   private job: Promise<ResourceUploadOutput | { error: Error }> | null = null;
   /** 构造时即启动的下载（仅文档编辑器的 URL 图）；run() 复用它，不再重复下载。 */
   private networkJob: Promise<ResourceUploadOutput> | null = null;
+  /** 构造时间（含预取排队）：慢图日志用。 */
+  private readonly createdAt = Date.now();
   private readonly listeners = new Map<string, Set<Listener>>();
   private objectUrl: string | null = null;
 
@@ -85,6 +113,7 @@ export class ImageUploadTask {
     this.perform = options.perform;
     this.onOutput = options.onOutput;
     this.journalEnabled = options.journal === true && options.type === "url" && typeof options.data === "string";
+    this.inlineOutput = inlineSvgOutputOf(options.data);
     if (this.journalEnabled) {
       recordUploadPending({
         taskId: this.id,
@@ -123,6 +152,8 @@ export class ImageUploadTask {
   }
 
   getResourceURL(): string {
+    // 仅内联 SVG 直接返回 data URL（不上传）；base64 位图仍走原来的空串 → 上传完成后用资产 URL。
+    if (this.inlineOutput) return this.inlineOutput.url;
     if (this.type === "url" && typeof this.data === "string") return this.data;
     if (this.type === "file" && this.data && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
       this.objectUrl ??= URL.createObjectURL(this.data as Blob);
@@ -156,6 +187,15 @@ export class ImageUploadTask {
 
     this.statusValue = "running";
     this.emit("start");
+    if (this.inlineOutput) {
+      const output = this.inlineOutput;
+      this.result = output;
+      this.statusValue = "success";
+      try { this.onOutput?.(output); } catch { /* 旁路钩子失败不影响结果 */ }
+      this.emit("success", output);
+      this.job = Promise.resolve(output);
+      return this.job;
+    }
     this.job = (this.networkJob ?? this.startNetwork()).then(
       (output) => {
         this.result = output;
@@ -169,6 +209,18 @@ export class ImageUploadTask {
           });
         }
         try { this.onOutput?.(output); } catch { /* 旁路钩子失败不影响上传结果 */ }
+        // 慢图 / 大图留一行日志（失败排查时能对上「哪张、多久、多大」）。
+        if (this.journalEnabled) {
+          const elapsed = Date.now() - this.createdAt;
+          if (elapsed >= SLOW_IMAGE_MS || output.size >= LARGE_IMAGE_BYTES) {
+            rlog.info("image.download", "完成", {
+              host: hostOfUrl(typeof this.data === "string" ? this.data : ""),
+              ms: elapsed,
+              size: output.size,
+              mime: output.mimeType,
+            });
+          }
+        }
         this.emit("success", output);
         return output;
       },
@@ -176,7 +228,17 @@ export class ImageUploadTask {
         const error = reason instanceof Error ? reason : new Error(String(reason));
         this.failure = error;
         this.statusValue = "error";
-        if (this.journalEnabled) recordUploadError(this.id, error.message || "图片下载失败");
+        if (this.journalEnabled) {
+          recordUploadError(this.id, error.message || "图片下载失败");
+          rlog.warn("image.download", "失败", {
+            host: hostOfUrl(typeof this.data === "string" ? this.data : ""),
+            url: typeof this.data === "string" ? this.data : undefined,
+            noteId: this.noteId,
+            taskId: this.id,
+            ms: Date.now() - this.createdAt,
+            error: error.message || String(reason),
+          });
+        }
         this.emit("error", error);
         // 与内核 ef6 任务同语义：错误通过 status/event 表达，run() 不 reject（否则 manager 静默卡住）。
         return { error };

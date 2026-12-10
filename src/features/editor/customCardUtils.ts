@@ -33,3 +33,32 @@ export function withCustomCardSlashItem(groups: unknown[], slashItem: string, gr
     return g.items.includes(slashItem) ? group : { ...g, items: [...g.items, slashItem] };
   });
 }
+
+/** 独立分组的插入参数。 */
+export interface CustomCardSlashGroupSpec {
+  /** 组标题（内核按 title 渲染；本项目固定 zh-cn 配置，所以 title 可作定位键）。 */
+  title: string;
+  /** 组名（内核对 `group-datatable` 一类语义有过滤，取同名；同标题重名只能按 title 找）。 */
+  name: string;
+  items: readonly string[];
+}
+
+/**
+ * 把一组斜杠项放进**独立分组**（幂等：同标题的组已存在就只补缺项，其它组一字不动）。
+ * 与 `withCustomCardSlashItem` 的分工：前者是"往已有组（小工具）里加一项"、适合单张卡；
+ * 同一套卡有多个入口时堆在同一个组里会挤成一坨，用本函数自成一组。
+ */
+export function withCustomCardSlashGroup(groups: unknown[], spec: CustomCardSlashGroupSpec): unknown[] {
+  const existingAt = groups.findIndex((group) => (group as { title?: string })?.title === spec.title);
+  if (existingAt >= 0) {
+    const existing = groups[existingAt] as { items?: unknown[] };
+    const current = Array.isArray(existing.items) ? existing.items : [];
+    const missing = spec.items.filter((item) => !current.includes(item));
+    if (missing.length === 0) return groups;
+    return groups.map((group, index) => (index === existingAt
+      ? { ...(group as { items: unknown[] }), items: [...current, ...missing] }
+      : group));
+  }
+  // 位置 = 面板末尾（第三方服务组已在调用方裁掉；261210 用户点单「放到最后边」）。
+  return [...groups, { title: spec.title, name: spec.name, type: "normal", items: [...spec.items] }];
+}

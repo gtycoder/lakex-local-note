@@ -52,6 +52,16 @@ const clickButtonIn = (container: ParentNode, selector: string, label: string): 
   click(button);
 };
 
+/** 261210：新增视图从「＋」菜单显式选类型（页签只列已有视图）。 */
+const createViewVia = (el: HTMLElement, label: string): void => {
+  click(el.querySelector<HTMLButtonElement>(".lake-data-table__viewadd"));
+  const menu = document.querySelector<HTMLElement>(".lake-data-table__viewadd-menu");
+  if (!menu) throw new Error("未打开「＋ 新增视图」菜单");
+  const item = [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes(label));
+  if (!item) throw new Error("菜单里没有：" + label);
+  click(item);
+};
+
 const typeInto = (input: HTMLInputElement, text: string): void => {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
@@ -164,7 +174,7 @@ describe("数据表卡：编辑态筛选", () => {
     const value = createDataTableValue("grid");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
-    clickButtonIn(el, ".lake-data-table__viewtab", "看板"); // 新建并切到看板视图
+    createViewVia(el, "看板"); // 从「＋」菜单新建并切到看板视图
     const withKanban = onUpdate.mock.calls[0][0] as DataTableCardValue;
     const kanbanViewId = withKanban.activeViewId;
 
@@ -196,16 +206,15 @@ describe("数据表卡：编辑态排序", () => {
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
     clickButtonIn(el, ".lake-data-table__viewtool", "排序");
     const panel = await waitForPanel(".lake-data-table__rulepanel--sort");
-    click(panel.querySelector(".lake-data-table__rulepanel-add"));
+    click(panel.querySelector(".bt-panel-add"));
 
-    // 字段下拉：选数量列；排序方式：降序
-    const selects = panel.querySelectorAll<HTMLElement>(".ln-select");
+    // 字段下拉：选数量列；排序方式：降序（规则行 = 多维表共享 SortRuleList）
+    const selects = panel.querySelectorAll<HTMLElement>(".bt-select-trigger");
     expect(selects).toHaveLength(2);
     click(selects[0]);
-    click([...document.querySelectorAll<HTMLButtonElement>(".ln-select__item")].find((node) => node.textContent?.includes(number.name)) ?? null);
-    const modeSelect = panel.querySelectorAll<HTMLElement>(".ln-select")[1];
-    click(modeSelect);
-    click([...document.querySelectorAll<HTMLButtonElement>(".ln-select__item")].find((node) => node.textContent?.includes("降序")) ?? null);
+    click([...document.querySelectorAll<HTMLButtonElement>(".bt-menu-item")].find((node) => node.textContent?.includes(number.name)) ?? null);
+    click(panel.querySelectorAll<HTMLElement>(".bt-select-trigger")[1]);
+    click([...document.querySelectorAll<HTMLButtonElement>(".bt-menu-item")].find((node) => node.textContent?.includes("降序")) ?? null);
 
     click(panel.querySelector(".lake-data-table__rulepanel-save"));
     expect(onUpdate).toHaveBeenCalledTimes(1);

@@ -25,7 +25,7 @@ import { pendingUploadsForNote, retryableUploadsForNote } from "./uploadJournal"
 import { registerNoteRefCard, withNoteRefSlashItem } from "./noteRefCard";
 import { registerLockedTextCard, withLockedTextSlashItem } from "./lockedTextCard";
 import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistantCard";
-import { registerDataTableCard, withDataTableSlashItem } from "./dataTableCard";
+import { registerDataTableCard, withDataTableSlashGroup } from "./dataTableCard";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -375,7 +375,7 @@ export function createLakeDocument(
     slash: {
       cardSelect: {
         general: {
-          groups: withDataTableSlashItem(
+          groups: withDataTableSlashGroup(
             withLockedTextSlashItem(
               withAiAssistantSlashItem(
                 withNoteRefSlashItem(
@@ -388,7 +388,7 @@ export function createLakeDocument(
           ),
         },
         table: {
-          groups: withDataTableSlashItem(
+          groups: withDataTableSlashGroup(
             withLockedTextSlashItem(
               withAiAssistantSlashItem(
                 withNoteRefSlashItem(

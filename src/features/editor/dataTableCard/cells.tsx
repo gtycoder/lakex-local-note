@@ -36,7 +36,7 @@ export interface CellHandlers {
 }
 
 /** 附件引用 → 可直接给 <img> / openAssetEntry 的 URL（本机端口归一到当前实例，跨端口同步不裂图）。 */
-function sourceUrlOf(ref: DataTableAttachmentRef, noteId: string | undefined): string {
+export function attachmentSourceUrl(ref: DataTableAttachmentRef, noteId: string | undefined): string {
   const raw = ref.url || (noteId && ref.filename ? localAssetHttpUrl(noteId, ref.filename) : "");
   return raw ? normalizeLocalAssetUrl(raw) : "";
 }
@@ -45,22 +45,24 @@ function previewRefOf(src: string, ref: DataTableAttachmentRef, noteId: string |
   return { src, noteId: noteId ?? "", filename: ref.filename };
 }
 
-function displayUrlOf(ref: DataTableAttachmentRef, noteId: string | undefined): string {
-  const src = sourceUrlOf(ref, noteId);
+/** 显示用（缩略）URL：图片统一走 preview 层的 `?w=` 档位。 */
+export function attachmentDisplayUrl(ref: DataTableAttachmentRef, noteId: string | undefined): string {
+  const src = attachmentSourceUrl(ref, noteId);
   return src ? resolvePreviewAssetUrl(previewRefOf(src, ref, noteId), "display") : "";
 }
 
-function openRef(ref: DataTableAttachmentRef, siblings: readonly DataTableAttachmentRef[], noteId: string | undefined): void {
-  const src = sourceUrlOf(ref, noteId);
+/** 打开一条引用：图片 → 内置 Lightbox（范围 = 同单元格内的图片）；其它 → openAssetEntry（系统应用）。 */
+export function openAttachmentRef(ref: DataTableAttachmentRef, siblings: readonly DataTableAttachmentRef[], noteId: string | undefined): void {
+  const src = attachmentSourceUrl(ref, noteId);
   if (!src) return;
   const original = resolvePreviewAssetUrl(previewRefOf(src, ref, noteId), "original");
   if (isImageRef(ref)) {
     const images = siblings.filter(isImageRef);
     const index = Math.max(0, images.indexOf(ref));
     openImagePreview(images.map((item) => {
-      const itemSrc = sourceUrlOf(item, noteId);
+      const itemSrc = attachmentSourceUrl(item, noteId);
       return {
-        src: displayUrlOf(item, noteId),
+        src: attachmentDisplayUrl(item, noteId),
         originalSrc: itemSrc ? resolvePreviewAssetUrl(previewRefOf(itemSrc, item, noteId), "original") : "",
       };
     }), index);
@@ -125,7 +127,7 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
     >
       {refs.map((ref, index) => {
         const name = fileNameOfRef(ref);
-        const open = canPreview ? () => openRef(ref, refs, noteId) : undefined;
+        const open = canPreview ? () => openAttachmentRef(ref, refs, noteId) : undefined;
         const image = isImageRef(ref);
         return (
           <span key={ref.filename + ":" + index} className="lake-data-table__attachment">
@@ -133,7 +135,7 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
               ? (
                 <img
                   className="lake-data-table__thumb"
-                  src={displayUrlOf(ref, noteId)}
+                  src={attachmentDisplayUrl(ref, noteId)}
                   alt={name}
                   title={name}
                   loading="lazy"

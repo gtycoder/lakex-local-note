@@ -18,8 +18,8 @@ import { writeLocalStorage } from "../../lib/localStorageSafe";
 import { Menu, NativeDialog } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsRight, Copy, Download, Eye, EyeOff, FileUp, GripVertical, ListFilter, Lock, LockOpen, MoreHorizontal, PaintBucket, Pencil, Plus, Rows2, Rows3, Rows4, Search, Settings2, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
-import type { BitableAttachment, BitableField, BitableFieldType, BitableFilterJoin, BitableFilterNode, BitableGroupRule, BitableRecord, BitableSortMode, BitableStatType, BitableTable, BitableView } from "../../core/bitableDoc.js";
-import { BITABLE_OPTION_COLORS, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_ROW_HEIGHT_OPTIONS, BITABLE_STAT_LABEL, applySortMode, applyViewToRecords, bitableDisplayValue, bitableFieldText, bitableFieldValue, bitableFillBackgroundTokens, bitableFilterRuleCount, bitableRowHeightPx, bitableViewNeedsClock, buildBitableFillProjection, changeSortField, createBitableField, createRelationPair, defaultRecordValues, duplicateValues, groupRecords, isImplementedViewType, isKnownFieldType, isRelationFieldType, kanbanGroupField, newBitableId, orderedAllTableFields, orderedTableFields, sortModeLabel, sortModeOf, sortModesForField, statDisplayText, statForField, statsForField, unpairRelationFields } from "../../core/bitableDoc.js";
+import type { BitableAttachment, BitableField, BitableFieldType, BitableFilterJoin, BitableFilterNode, BitableGroupRule, BitableRecord, BitableStatType, BitableTable, BitableView } from "../../core/bitableDoc.js";
+import { BITABLE_OPTION_COLORS, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_ROW_HEIGHT_OPTIONS, BITABLE_STAT_LABEL, applyViewToRecords, bitableDisplayValue, bitableFieldText, bitableFieldValue, bitableFillBackgroundTokens, bitableFilterRuleCount, bitableRowHeightPx, bitableViewNeedsClock, buildBitableFillProjection, createBitableField, createRelationPair, defaultRecordValues, duplicateValues, groupRecords, isImplementedViewType, isKnownFieldType, isRelationFieldType, kanbanGroupField, newBitableId, orderedAllTableFields, orderedTableFields, statDisplayText, statForField, statsForField, unpairRelationFields } from "../../core/bitableDoc.js";
 import { checkDocBody } from "../../core/docBodySafety.js";
 import { fillSurfaceColor } from "../../core/colorPalette.js";
 import { addBitableRecordWithValues, appendBitableAttachments, convertBitableFieldType, pruneBitableOptionValues, setBitableCellValue, setBitableRecordValues } from "../../core/bitableMutations.js";
@@ -42,6 +42,7 @@ import { BitableFillEditor } from "./BitableFillEditor.js";
 import { BitableFilterEditor } from "./BitableFilterEditor.js";
 import { useBitableSession } from "./useBitableSession";
 import { BitableViewFallback, ViewTypeIcon } from "./bitableViews.js";
+import { SortRuleList } from "./SortRuleList.js";
 import type { AiGenerateMode } from "./BitableAiGenerateDialog.js";
 import { BitableAiGenerateDialog, isAiCellEmpty } from "./BitableAiGenerateDialog.js";
 import { aiCellKey, useAiFieldGeneration } from "./useAiFieldGeneration.js";
@@ -1183,25 +1184,7 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
       </Popover>
 
       <Popover open={panel === "sort"} anchor={menuAnchor} onClose={() => setPanel(null)} width={360}>
-        <div className="bt-panel">
-          <h4>排序</h4>
-          {sorts.map((rule, index) => (
-            <div key={index} className="bt-rule-row">
-              <SelectMenu value={rule.fieldId} onChange={(value) => setSorts(sorts.map((r, i) => (i === index ? changeSortField(activeTable.fields, r, value) : r)))}
-                options={activeTable.fields.map((f) => ({ value: f.id, label: f.name }))} />
-              {(() => {
-                const field = activeTable.fields.find((f) => f.id === rule.fieldId) ?? activeTable.fields[0];
-                return (
-                  <SelectMenu value={sortModeOf(rule)} onChange={(value) => setSorts(sorts.map((r, i) => (i === index ? applySortMode(r, value as BitableSortMode) : r)))}
-                    options={sortModesForField(field).map((mode) => ({ value: mode, label: sortModeLabel(field, mode) }))} />
-                );
-              })()}
-              <Tooltip label="删除排序"><button type="button" className="bt-icon-btn" aria-label="删除排序" onClick={() => setSorts(sorts.filter((_, i) => i !== index))}><Trash2 size={13} /></button></Tooltip>
-            </div>
-          ))}
-          <button type="button" className="bt-panel-add" disabled={readOnly || activeTable.fields.length === 0}
-            onClick={() => setSorts([...sorts, { fieldId: activeTable.fields[0].id, desc: false }])}><Plus size={14} />添加排序</button>
-        </div>
+        <SortRuleList fields={activeTable.fields} sorts={sorts} readOnly={readOnly} onChange={setSorts} />
       </Popover>
 
       <Popover open={panel === "group"} anchor={menuAnchor} onClose={() => setPanel(null)} width={360}>

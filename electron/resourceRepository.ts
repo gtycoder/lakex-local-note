@@ -17,6 +17,8 @@ import { imageRefererCandidates } from "../src/core/imageReferer.js";
 import { createPinnedHttpFetcher } from "./httpFetcher.js";
 
 const DOWNLOAD_TIMEOUT_MS = 30_000;
+/** 响应体硬上限（261210）：大图慢速下载的绝对上限；「卡住」判定用 bodyIdleTimeoutMs（= timeoutMs）。 */
+const DOWNLOAD_BODY_TIMEOUT_MS = 180_000;
 const DOWNLOAD_MAX_ATTEMPTS = 3;
 const DOWNLOAD_MAX_REDIRECTS = 5;
 const DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -60,10 +62,15 @@ export class ResourceRepository {
     const timeoutMs = Math.min(60_000, Math.max(1_000, Math.round(limits?.timeoutMs ?? DOWNLOAD_TIMEOUT_MS)));
     const maxAttempts = Math.min(DOWNLOAD_MAX_ATTEMPTS, Math.max(1, Math.round(limits?.maxAttempts ?? DOWNLOAD_MAX_ATTEMPTS)));
     const assetsDir = this.deps.noteAssetsDirFor(noteId);
-    const normalized = url.startsWith("//") ? `https:${url}` : url;
+    let normalized = url.startsWith("//") ? `https:${url}` : url;
     const parsed = new URL(normalized);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new AppError("InvalidInput", "图片地址仅支持 HTTP 或 HTTPS");
+    }
+    // 微信图片（qpic.cn）一律走 https（思源同口径）：http 会被重定向/校验，部分地址直接 400。
+    if (parsed.protocol === "http:" && /(^|\.)qpic\.cn$/i.test(parsed.hostname)) {
+      parsed.protocol = "https:";
+      normalized = parsed.toString();
     }
 
     let lastError: unknown = null;
@@ -79,6 +86,10 @@ export class ResourceRepository {
             timeoutMs,
             maxRedirects: DOWNLOAD_MAX_REDIRECTS,
             userAgent: DOWNLOAD_USER_AGENT,
+            // 261210：大图（直播吧动图 9–16MB）在慢速 CDN 上需要几十秒 —— 只要还有字节到达就允许下完；
+            // 真正的“卡住”仍由 idle（默认 = timeoutMs）判定；硬上限防止半死连接无限拖。
+            bodyIdleTimeoutMs: timeoutMs,
+            bodyTimeoutMs: Math.max(timeoutMs, DOWNLOAD_BODY_TIMEOUT_MS),
             ...(referer ? { referer } : {}),
           });
           try {

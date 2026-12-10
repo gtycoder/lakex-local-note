@@ -255,6 +255,7 @@ function buildSelectOptions(names: readonly string[]): BitableFieldOption[] {
 /**
  * 原值已超限时只允许缩减（与 UI 的 applyDraft 同口径）；
  * 增长或持平在触顶状态下都拒绝 —— 改类型 / 选项操作不能绕过 caps。
+ * （261210：无历史数据，解码已按上限归一 ⇒ 正常只会「在限内」或「增长触顶」。）
  */
 function growsBeyondCaps(current: DataTableCardValue, next: DataTableCardValue): boolean {
   const nextCaps = checkDataTableCaps(next);

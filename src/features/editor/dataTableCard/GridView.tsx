@@ -11,7 +11,7 @@
  * - 行号用**结果集绝对索引**（不是窗口内序号），筛选/排序后与原来一致。
  */
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import type { BitableField, BitableFieldType, BitableRecord } from "../../../core/bitable/types.js";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
 import { EditableCell, ReadOnlyCell, type CellHandlers } from "./cells.js";
@@ -38,6 +38,8 @@ export interface GridViewProps {
   onRenameField?: (fieldId: string, name: string) => void;
   onChangeFieldType?: (fieldId: string, type: BitableFieldType) => boolean;
   onSaveFieldOptions?: (fieldId: string, options: DataTableSelectOptionDraft[]) => boolean;
+  /** 桌面：打开多维表字段编辑器（null = 新增字段）。传了它就不再渲染本卡的字段菜单（移动端不传）。 */
+  onOpenFieldEditor?: (fieldId: string | null) => void;
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
@@ -60,7 +62,7 @@ function handlersFor(
 }
 
 /** 行组件只接收行相关的 props（回调来自调用方，滚动时引用不变）⇒ memo 能把「窗口平移一行」的
- *  重渲染从「整窗 25×20 个受控 input」缩到「新挂载的 1–2 行」，滚动帧不再被 React 拖慢。 */
+ *  重渲染从「整窗 25×10 个受控 input」缩到「新挂载的 1–2 行」，滚动帧不再被 React 拖慢。 */
 interface GridRowProps {
   record: BitableRecord;
   index: number;
@@ -310,21 +312,35 @@ export function GridView(props: GridViewProps) {
                           onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
                         />
                       )}
-                    {readOnly || !props.onChangeFieldType
+                    {readOnly || (!props.onOpenFieldEditor && !props.onChangeFieldType)
                       ? (
                         <span className="lake-data-table__headtype" title="字段类型">
                           {DATA_TABLE_FIELD_TYPE_LABEL[field.type as BitableFieldType] ?? field.type}
                         </span>
                       )
-                      : (
-                        <FieldMenu
-                          value={value}
-                          field={field}
-                          isPrimary={field.id === primaryId}
-                          onChangeType={(type) => props.onChangeFieldType?.(field.id, type) ?? false}
-                          onSaveOptions={(options) => props.onSaveFieldOptions?.(field.id, options) ?? false}
-                        />
-                      )}
+                      : props.onOpenFieldEditor
+                        ? (
+                          <button
+                            type="button"
+                            className="lake-data-table__headtype-trigger"
+                            aria-label={"字段设置：" + field.name}
+                            aria-haspopup="dialog"
+                            title="字段名称 / 类型 / 选项"
+                            onClick={() => props.onOpenFieldEditor?.(field.id)}
+                          >
+                            <span className="lake-data-table__headtype">{DATA_TABLE_FIELD_TYPE_LABEL[field.type as BitableFieldType] ?? field.type}</span>
+                            <ChevronDown className="lake-data-table__headtype-chevron" size={11} aria-hidden="true" />
+                          </button>
+                        )
+                        : (
+                          <FieldMenu
+                            value={value}
+                            field={field}
+                            isPrimary={field.id === primaryId}
+                            onChangeType={(type) => props.onChangeFieldType?.(field.id, type) ?? false}
+                            onSaveOptions={(options) => props.onSaveFieldOptions?.(field.id, options) ?? false}
+                          />
+                        )}
                     {!readOnly && field.id !== primaryId && props.onDeleteField && (
                       <button
                         type="button"
@@ -366,11 +382,15 @@ export function GridView(props: GridViewProps) {
             type="button"
             className="ln-btn ln-btn--ghost ln-btn--compact"
             aria-expanded={addFieldOpen}
-            onClick={() => setAddFieldOpen((open) => !open)}
+            aria-haspopup={props.onOpenFieldEditor ? "dialog" : "menu"}
+            onClick={() => {
+              if (props.onOpenFieldEditor) { props.onOpenFieldEditor(null); return; }
+              setAddFieldOpen((open) => !open);
+            }}
           >
             <Plus size={14} aria-hidden="true" /> 字段
           </button>
-          {addFieldOpen && (
+          {addFieldOpen && !props.onOpenFieldEditor && (
             <div className="lake-data-table__addfield" role="menu" aria-label="选择字段类型">
               {DATA_TABLE_FIELD_TYPES.map((type) => (
                 <button

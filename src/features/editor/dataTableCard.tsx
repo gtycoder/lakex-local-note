@@ -18,9 +18,10 @@
  * 内核的 initValue 是**共享对象** ⇒ 组件首帧发现卡值等于该入口的 initValue 时重新生成 field/record/view id，
  * 避免多张卡写同一批 id；首帧不写文档（打开旧文档 / 刚插入都不标脏）。
  */
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { BitableFieldType, BitableView, BitableViewType } from "../../core/bitable/types.js";
+import type { BitableField, BitableFieldType, BitableTable, BitableView, BitableViewType } from "../../core/bitable/types.js";
+import { createBitableField } from "../../core/bitableDoc.js";
 import { addAttachment, addRecord, addView, changeFieldType as changeFieldTypeOp, deleteField as deleteFieldOp, deleteRecord, removeAttachment, renameField as renameFieldOp, setActiveView, updateCell } from "../../core/dataTableCard/ops.js";
 import {
   DATA_TABLE_CARD_VERSION,
@@ -31,28 +32,32 @@ import {
   type DataTableCapsResult,
   type DataTableCardValue,
 } from "../../core/dataTableCard/value.js";
-import { appendCustomCard, withCustomCardSlashItem, CUSTOM_CARD_SLASH_GROUP_TITLE } from "./customCardUtils";
+import { appendCustomCard, withCustomCardSlashGroup } from "./customCardUtils";
 import { GridView } from "./dataTableCard/GridView.js";
 import { KanbanView } from "./dataTableCard/KanbanView.js";
 import { GalleryView } from "./dataTableCard/GalleryView.js";
 import { RecordPanel } from "./dataTableCard/RecordPanel.js";
 import { ViewBar } from "./dataTableCard/ViewBar.js";
 import { ConvertToBitableDialog } from "./dataTableCard/ConvertToBitableDialog.js";
+
+/** P0：字段编辑统一复用多维表的 FieldEditorModal（懒加载，见 FieldEditorDialog 头注释）。 */
+const FieldEditorDialog = lazy(() => import("./dataTableCard/FieldEditorDialog.js"));
 import { createDataTableConvertDeps, executeDataTableConversion } from "./dataTableCard/convertExecution.js";
 import { noteRefHost } from "./noteRef.js";
 import { activeViewOf, renderKindOf } from "./dataTableCard/model.js";
 import { visibleRecordsOf } from "./dataTableCard/viewData.js";
 import {
-  DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD,
+  DATA_TABLE_FIELD_TYPES,
   addFieldOfType,
   applySelectOptionDrafts,
-  attachmentCountOfRecord,
   dataTableCapsOf,
   dataTableWriteHtml,
   dataTableWriteText,
+  nextFieldName,
   patchView,
   type DataTableSelectOptionDraft,
 } from "./dataTableCard/model.js";
+import type { FieldEditorAddPatch, FieldEditorSavePatch } from "./dataTableCard/FieldEditorDialog.js";
 // 261209 P1：三个插入模板的 initValue / 注册名从**轻模块**取（model.ts 只 re-export）。
 import {
   DATA_TABLE_CARD_NAME,
@@ -104,6 +109,13 @@ export const DATA_TABLE_SLASH_ITEMS = [
   DATA_TABLE_GALLERY_SLASH_ITEM,
   DATA_TABLE_KANBAN_SLASH_ITEM,
 ] as const;
+/**
+ * 插入面板里的**独立分组**（261209 用户点单：三个入口不再堆进「小工具」）。
+ * 组名取内核 `group-datatable` 语义；本仓固定 zh-cn 默认配置，组位置按 title 定位。
+ * 位置 = 面板最末（261210 用户点单「放到最后边」；第三方服务组已被裁掉 ⇒ 在「小工具」之后）。
+ */
+export const DATA_TABLE_SLASH_GROUP_TITLE = "数据视图";
+export const DATA_TABLE_SLASH_GROUP_NAME = "group-datatable";
 /** 斜杠面板主搜索词（/table、/gallery、/kanban）。 */
 export const DATA_TABLE_MAIN_SEARCH = "/table";
 export const DATA_TABLE_GALLERY_MAIN_SEARCH = "/gallery";
@@ -244,6 +256,10 @@ interface ViewCallbacks {
   onRenameField?: (fieldId: string, name: string) => void;
   onChangeFieldType?: (fieldId: string, type: BitableFieldType) => boolean;
   onSaveFieldOptions?: (fieldId: string, options: DataTableSelectOptionDraft[]) => boolean;
+  /** 记录详情里新建单选选项并选中（P1，多维表 OptionPicker 同款）。 */
+  onAddOption?: (recordId: string, fieldId: string, name: string) => void;
+  /** 桌面：打开多维表字段编辑器（null = 新增字段；261210 P0 统一字段编辑）。 */
+  onOpenFieldEditor?: (fieldId: string | null) => void;
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
@@ -317,6 +333,7 @@ function ViewBody({
       onRenameField={callbacks?.onRenameField}
       onChangeFieldType={callbacks?.onChangeFieldType}
       onSaveFieldOptions={callbacks?.onSaveFieldOptions}
+      onOpenFieldEditor={callbacks?.onOpenFieldEditor}
       onAddFiles={callbacks?.onAddFiles}
       onPickFiles={callbacks?.onPickFiles}
       onRemoveAttachment={callbacks?.onRemoveAttachment}
@@ -355,6 +372,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const [convertKept, setConvertKept] = useState<{ id: string; title: string } | null>(null);
   /** 画册 / 看板记录面板：同一时刻只开一条记录（null = 关闭）。 */
   const [openRecordId, setOpenRecordId] = useState<string | null>(null);
+  /** 字段编辑器（null = 关闭；fieldId=null 表示新增字段）。 */
+  const [fieldEditor, setFieldEditor] = useState<{ fieldId: string | null } | null>(null);
   const aliveRef = useRef(true);
   /** 最近一次**从模型节点读到**的卡值对象（引用比较，避免每次正文输入都 JSON.stringify 大卡值）。 */
   const lastModelValueRef = useRef<unknown>(null);
@@ -404,7 +423,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     });
   }, []);
 
-  // 打开一张历史大卡时就给出上限提示（新卡不会命中）。只在首帧跑一次，避免每次输入重复算。
+  // 防御损坏卡值：打开时就给出上限提示（正常卡不会命中）。只在首帧跑一次，避免每次输入重复算。
   useEffect(() => {
     const caps = dataTableCapsOf(initialDraft);
     if (!caps.ok) setNotice("cap", "error", capMessage(caps));
@@ -702,11 +721,122 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     return applyDraft(next, true);
   }, [applyDraft]);
 
-  const switchViewType = useCallback((type: BitableViewType) => {
+  /** 单选：单元格里新建选项并立即选中（多维表 OptionPicker 的同款交互；P1）。 */
+  const addOptionToCell = useCallback((recordId: string, fieldId: string, name: string) => {
+    const current = draftRef.current;
+    const field = current.fields.find((item) => item.id === fieldId);
+    const clean = name.trim();
+    if (!field || field.type !== "select" || !clean) return;
+    const existing = field.options?.find((option) => option.name === clean);
+    if (existing) { applyDraft(updateCell(current, recordId, fieldId, existing.id), true); return; }
+    const drafts: DataTableSelectOptionDraft[] = [
+      ...(field.options ?? []).map((option) => ({ id: option.id, name: option.name })),
+      { id: null, name: clean },
+    ];
+    let next = applySelectOptionDrafts(current, fieldId, drafts);
+    const added = next.fields.find((item) => item.id === fieldId)?.options?.find((option) => option.name === clean);
+    if (added) next = updateCell(next, recordId, fieldId, added.id);
+    applyDraft(next, true);
+  }, [applyDraft]);
+
+  /** 字段编辑器（P0）：懒加载多维表的 FieldEditorModal，只传「一张表 + 5 种类型」。 */
+  const openFieldEditor = useCallback((fieldId: string | null) => {
+    flush();
+    setFieldEditor({ fieldId });
+  }, [flush]);
+
+  /** 记录面板「上一条 / 下一条」= 当前视图的可见顺序（筛选/排序后，与卡片墙一致）。 */
+  const recordPanelOrder = useMemo(
+    () => (openRecordId ? visibleRecordsOf(draft, activeViewOf(draft)).map((record) => record.id) : []),
+    [draft, openRecordId],
+  );
+
+  /** 卡值 → 编辑器要的单表（BitableTable 形状）。 */
+  const fieldEditorTable = useMemo<BitableTable>(() => ({
+    id: draft.tableId,
+    name: draft.name,
+    fields: draft.fields,
+    records: draft.records,
+    views: draft.views,
+    activeViewId: draft.activeViewId,
+  }), [draft]);
+
+  /** 新增字段（编辑器回车确认）：名称/类型/选项一次写入；卡上限仍由 DATA_TABLE_MAX_FIELDS 守。 */
+  const addFieldFromEditor = useCallback((patch: FieldEditorAddPatch) => {
+    const current = draftRef.current;
+    if (current.fields.length >= DATA_TABLE_MAX_FIELDS) {
+      setNotice("cap", "error", `字段数已达 ${DATA_TABLE_MAX_FIELDS} 个上限；卡内不再增加，建议转为多维表文档`);
+      // 关掉编辑器，否则提示被弹窗盖住，用户只看到「点确定没反应」。
+      setFieldEditor(null);
+      return;
+    }
+    const type = patch.type as BitableFieldType;
+    if (!DATA_TABLE_FIELD_TYPES.includes(type)) return;
+    const name = patch.name.trim() || nextFieldName(current.fields, type);
+    const field = createBitableField(type, name);
+    // 与多维表新增字段同口径：空选项数组也照写（用户在编辑器里删光选项 = 真的要一个空单选）。
+    if (patch.options) field.options = patch.options;
+    const next = { ...current, fields: [...current.fields, field] };
+    if (applyDraft(next, true)) setFieldEditor(null);
+  }, [applyDraft, setNotice]);
+
+  /** 编辑字段（名称/类型/选项）：类型转换仍走卡里的 ops（清空提示只有编辑器自己的规则）。 */
+  const saveFieldFromEditor = useCallback((patch: FieldEditorSavePatch, options?: BitableField["options"]) => {
+    const targetId = fieldEditor?.fieldId;
+    if (!targetId) return;
+    const current = draftRef.current;
+    if (!current.fields.some((field) => field.id === targetId)) { setFieldEditor(null); return; }
+    let next = current;
+    const target = current.fields.find((field) => field.id === targetId)!;
+    const type = patch.type as BitableFieldType;
+    if (type !== target.type && DATA_TABLE_FIELD_TYPES.includes(type)) {
+      next = changeFieldTypeOp(next, target.id, type);
+    }
+    const liveName = next.fields.find((field) => field.id === target.id)?.name;
+    const name = patch.name.trim();
+    if (name && name !== liveName) next = renameFieldOp(next, target.id, name);
+    const live = next.fields.find((field) => field.id === target.id);
+    if (options && (live?.type === "select" || live?.type === "multiSelect")) {
+      // 编辑器给「新加的选项」也会预生成一个 id（不是 null）⇒ 只有**已存在**的 id 才能当 id 用，
+      // 否则 applySelectOptionDrafts 会把它当"改不存在的选项"而整批回退。
+      const existingIds = new Set((live.options ?? []).map((option) => option.id));
+      next = applySelectOptionDrafts(next, target.id, options.map((option) => ({
+        id: existingIds.has(option.id) ? option.id : null,
+        name: option.name,
+      })));
+      // 颜色按名称回填（applySelectOptionDrafts 只处理 id/名称；新选项的 id 是它自己生成的）。
+      const colorByName = new Map(options.map((option) => [option.name.trim(), option.color]));
+      next = {
+        ...next,
+        fields: next.fields.map((field) => (field.id === target.id && field.options
+          ? { ...field, options: field.options.map((option) => (colorByName.has(option.name) ? { ...option, color: colorByName.get(option.name) } : option)) }
+          : field)),
+      };
+    }
+    if (next === current) { setFieldEditor(null); return; }
+    if (applyDraft(next, true)) setFieldEditor(null);
+  }, [applyDraft, fieldEditor]);
+
+  const deleteFieldFromEditor = useCallback((fieldId: string) => {
+    setFieldEditor(null);
+    applyDraft(deleteFieldOp(draftRef.current, fieldId), true);
+  }, [applyDraft]);
+
+  /** 切到**已有**视图：只改 activeViewId（261210：页签不再顺手新建视图）。 */
+  const switchView = useCallback((viewId: string) => {
+    const current = draftRef.current;
+    const target = current.views.find((view) => view.id === viewId);
+    if (!target || target.id === current.activeViewId) return;
+    applyDraft(setActiveView(current, viewId), true);
+    // 表格视图仍内联编辑，不保留记录面板入口；画册 ↔ 看板互相切换时同一条记录可以继续改。
+    if (renderKindOf(target) === "grid") setOpenRecordId(null);
+  }, [applyDraft]);
+
+  /** 「＋」菜单里显式新增视图（已有同类型视图时退化成切换，不重复建）。 */
+  const createView = useCallback((type: BitableViewType) => {
     const current = draftRef.current;
     const existing = current.views.find((view) => view.type === type);
     applyDraft(existing ? setActiveView(current, existing.id) : addView(current, type), true);
-    // 表格视图仍内联编辑，不保留记录面板入口；画册 ↔ 看板互相切换时同一条记录可以继续改。
     if (type === "grid") setOpenRecordId(null);
   }, [applyDraft]);
 
@@ -722,15 +852,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     const record = snapshot.records.find((item) => item.id === recordId);
     const field = snapshot.fields.find((item) => item.id === fieldId);
     if (!record || !field) return;
-    const liveCount = attachmentCountOfRecord(record, snapshot.fields);
-    const remaining = DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD - liveCount;
-    if (remaining <= 0) {
-      setNotice("attach", "error", `每条记录最多 ${DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD} 个附件；请先移除一些再添加`);
-      return;
-    }
-    const accepted = files.slice(0, remaining);
-    const skipped = files.length - accepted.length;
-    setNotice("upload", "info", `正在上传 ${accepted.length} 个附件…`);
+    // 261210 用户裁决：**取消每条记录的附件个数上限**（只保留单文件 25 MiB 与资产落盘规则）。
+    setNotice("upload", "info", `正在上传 ${files.length} 个附件…`);
     void (async () => {
       // 宿主 id：data-note-id（桌面）→ 移动端标签存档（**现取**，避免用上一会话的旧键）→ 已解析状态。
       const direct = hostNoteIdOf(rootRef.current, editor);
@@ -748,7 +871,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       if (note !== noteId) setNoteId(note);
       let result: Awaited<ReturnType<typeof uploadDataTableFiles>>;
       try {
-        result = await uploadDataTableFiles(accepted, note);
+        result = await uploadDataTableFiles(files, note);
       } catch (error) {
         if (!aliveRef.current) return;
         setNotice("upload", null, null);
@@ -758,21 +881,13 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       if (!aliveRef.current) return;
       setNotice("upload", null, null);
 
-      // 上传期间草稿可能变了：以**最新草稿**的剩余额度为准，超出的引用不写入。
+      // 上传期间草稿可能变了：全部引用写进**最新草稿**（记录/字段已被删则由 addAttachment 自行 no-op）。
       const latest = draftRef.current;
-      const latestRecord = latest.records.find((item) => item.id === recordId);
-      const latestRemaining = latestRecord
-        ? Math.max(0, DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD - attachmentCountOfRecord(latestRecord, latest.fields))
-        : 0;
-      const usable = result.refs.slice(0, latestRemaining);
-      const overflow = result.refs.length - usable.length;
       let next = latest;
-      for (const ref of usable) next = addAttachment(next, recordId, fieldId, ref);
+      for (const ref of result.refs) next = addAttachment(next, recordId, fieldId, ref);
       const applied = next === latest ? false : applyDraft(next, true);
       const failures = result.failures.map((failure) => failure.message);
-      if (overflow > 0) failures.push(`每条记录最多 ${DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD} 个附件，已跳过 ${overflow} 个`);
-      if (skipped > 0) failures.push(`每条记录最多 ${DATA_TABLE_MAX_ATTACHMENTS_PER_RECORD} 个附件，已跳过 ${skipped} 个`);
-      if (usable.length > 0 && !applied) failures.push("卡值已超上限，附件引用没有加入（文件已存入本文档资产）");
+      if (result.refs.length > 0 && !applied) failures.push("卡值已超上限，附件引用没有加入（文件已存入本文档资产）");
       setNotice("attach", failures.length > 0 ? "error" : null, failures.length > 0 ? failures.join("；") : null);
     })();
   }, [applyDraft, editor, mobile, noteId, setNotice]);
@@ -888,12 +1003,15 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     onRenameField: renameField,
     onChangeFieldType: changeFieldType,
     onSaveFieldOptions: saveFieldOptions,
+    onAddOption: addOptionToCell,
     onAddFiles: addFiles,
     onPickFiles: pickFiles,
     onRemoveAttachment: removeAttachmentRef,
     onPatchView: patchActiveView,
     onOpenRecord: openRecordPanel,
-  }), [addField, addFiles, addRow, changeFieldType, changeCell, flush, onCompositionEnd, onCompositionStart, openRecordPanel, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
+    // 桌面才接字段编辑器；移动端继续用本卡的类型小菜单（字段编辑器暂无移动端表面，P1/P2 再收）。
+    ...(mobile ? {} : { onOpenFieldEditor: openFieldEditor }),
+  }), [addField, addFiles, addOptionToCell, addRow, changeFieldType, changeCell, flush, mobile, onCompositionEnd, onCompositionStart, openFieldEditor, openRecordPanel, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
 
   return (
     <div
@@ -911,7 +1029,8 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       <ViewBar
         value={draft}
         mode="edit"
-        onSwitchType={switchViewType}
+        onSwitchView={switchView}
+        onCreateView={createView}
         onPatchViewConfig={mobile ? undefined : patchActiveView}
         onConvertToBitable={mobile ? undefined : openConvert}
       />
@@ -919,12 +1038,25 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       {openRecordId && (
         <RecordPanel
           value={draft}
+          recordOrder={recordPanelOrder}
           recordId={openRecordId}
           noteId={noteId}
           mobile={mobile}
           callbacks={gridHandlers}
           onClose={closeRecordPanel}
         />
+      )}
+      {fieldEditor && !mobile && (
+        <Suspense fallback={null}>
+          <FieldEditorDialog
+            table={fieldEditorTable}
+            field={fieldEditor.fieldId ? draft.fields.find((item) => item.id === fieldEditor.fieldId) ?? null : null}
+            onClose={() => setFieldEditor(null)}
+            onAdd={addFieldFromEditor}
+            onSave={saveFieldFromEditor}
+            onDelete={deleteFieldFromEditor}
+          />
+        </Suspense>
       )}
       {convertOpen && (
         <ConvertToBitableDialog
@@ -1113,12 +1245,13 @@ export function registerDataTableCard(config: Record<string, unknown>): void {
   appendCustomCard(config, DATA_TABLE_KANBAN_CARD_NAME, dataTableKanbanCardConfig);
 }
 
-/** 把三个斜杠项加进「小工具」分组（官方口径；幂等，其它组一字不动）。 */
-export function withDataTableSlashItem(groups: unknown[]): unknown[] {
-  return DATA_TABLE_SLASH_ITEMS.reduce(
-    (next, item) => withCustomCardSlashItem(next, item, CUSTOM_CARD_SLASH_GROUP_TITLE),
-    groups,
-  );
+/** 把三个斜杠项放进独立的「数据视图」分组（官方口径；幂等，其它组一字不动）。 */
+export function withDataTableSlashGroup(groups: unknown[]): unknown[] {
+  return withCustomCardSlashGroup(groups, {
+    title: DATA_TABLE_SLASH_GROUP_TITLE,
+    name: DATA_TABLE_SLASH_GROUP_NAME,
+    items: DATA_TABLE_SLASH_ITEMS,
+  });
 }
 
 // 兼容旧 spike 的导入名（测试/未来迁移用；实现都在 core ops 或 model）。

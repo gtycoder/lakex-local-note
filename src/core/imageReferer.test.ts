@@ -8,6 +8,15 @@ describe("refererForImageUrl（261209 少数派粘贴图片 403）", () => {
     expect(imageRefererCandidates("https://sspai.com/a.png")).toEqual(["https://sspai.com/"]);
     expect(imageRefererCandidates("http://127.0.0.1:19876/a.png")).toEqual([]);
   });
+  it("微信公众号图片（qpic.cn）：文章页 Referer 优先（站点根会给 140×140 占位图）", () => {
+    const url = "https://mmbiz.qpic.cn/mmbiz_jpg/abc123/640?wx_fmt=jpeg&watermark=1&tp=webp";
+    // 只给文章页这一档（qpic.cn 的站点根/origin 会触发 200 占位图；之后由调用方退回「不带 Referer」）
+    expect(imageRefererCandidates(url)).toEqual(["https://mp.weixin.qq.com/"]);
+    expect(refererForImageUrl(url)).toBe("https://mp.weixin.qq.com/");
+    // 其它子域同样走覆盖
+    expect(imageRefererCandidates("https://mmbiz.qpic.cn/sz_mmbiz_png/xyz/0")[0]).toBe("https://mp.weixin.qq.com/");
+  });
+
   it("CDN 子域 → 站点根（实测 cdnfile.sspai.com 要 Referer）", () => {
     expect(refererForImageUrl("https://cdnfile.sspai.com/2026/6/30/article/a.png?imageMogr2/format/webp"))
       .toBe("https://sspai.com/");
