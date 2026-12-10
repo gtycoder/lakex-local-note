@@ -41,7 +41,9 @@
   --lakex-editor-card-border-hover: var(--lake-border-strong);
   --lakex-editor-card-border-selected: var(--lake-accent);
   --lakex-editor-table-bar-active: var(--lake-accent);
-  --lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error) 35%, transparent);
+  /* 表格行列选中的「danger」是内核给选区栏的 token，不是删除动作；用主题色，
+     避免正常选区看起来像「删除未清除」（261210 用户报障）。 */
+  --lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);
   --lakex-editor-table-scrollbar-thumb: var(--lake-scrollbar-thumb);
   /* 文字 / 图标 */
   --lakex-editor-text-color: var(--lake-text-1);
@@ -95,6 +97,12 @@
   --lakex-editor-card-border-selected: var(--lake-accent);
   --lakex-editor-table-bar-active: var(--lake-accent);
 }
+
+/* ③b 表格行列选区的淡色覆盖层：内核默认用 danger red（选区提示，不是删除），且实测悬停
+   「删除行/列」按钮后旧行覆盖层会留在 DOM（用户 261210：移开鼠标后多行红色不消失）。
+   选区的表达仍由行/列条（--lakex-editor-table-bar-danger，已映射 accent）承担 ⇒ 直接隐藏该层，
+   既不再出现红色，也不会留下任何残留色块。 */
+.ne-table-highlight { opacity: 0 !important; }
 
 /* ④ 例外：内核**固定工具栏最左边那个「+」**（插入特色卡片）不参与主题适配，永远保持内核品牌绿。
  *

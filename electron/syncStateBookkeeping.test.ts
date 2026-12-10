@@ -60,7 +60,11 @@ describe("markNotesSyncedIfUnchanged：守卫式归位（261107 数据安全）"
       expect(store.syncState.listRestorePendingNoteIds()).toContain("n1");
       // 快照 = 同步清单构建时刻（恢复等准备动作都已落定）；edit 模拟「清单构建后又被编辑」。
       const before = store.listNoteSummaries().find((n) => n.id === "n1")?.updatedAt ?? "";
-      if (c.edit) store.saveNote("n1", "改过", "<p>edited</p>");
+      if (c.edit) {
+        // 时间戳精度 ms：同步清单刚构建完就保存时可能落在同一毫秒，导致 "updated_at 前移" 不成立。
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        store.saveNote("n1", "改过", "<p>edited</p>");
+      }
       expect(store.syncState.markNotesSyncedIfUnchanged([{ id: "n1", updatedAt: before }])).toEqual(c.expect);
       expect(dirtyOf(store, "n1") === true).toBe(c.dirtyAfter);
       expect(store.syncState.listRestorePendingNoteIds().includes("n1")).toBe(c.restoreAfter);

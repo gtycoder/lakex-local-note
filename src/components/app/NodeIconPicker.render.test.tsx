@@ -35,6 +35,11 @@ afterEach(() => { act(() => root.unmount()); host.remove(); anchor.remove(); vi.
 const classesOf = (el: Element): string[] => (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
 
 describe("NodeIconPicker（261110 第二批）", () => {
+  it("窄窗自适应：面板宽度不能超出视口（418 宽在窄窗/长目录下会冲出右边界）", () => {
+    expect(nodeIconCss).toMatch(/\.node-icon-picker \{[^}]*box-sizing: border-box;/);
+    expect(nodeIconCss).toMatch(/\.node-icon-picker \{[^}]*max-width: calc\(100vw - 8px\);/);
+  });
+
   it("顶部两页签 = ln-tabs__item（不再有 node-icon-picker__type-tab）", () => {
     act(() => root.render(createElement(NodeIconPicker, { anchor, nodeType: "notebook", value: null, onPick: vi.fn(), onClose: vi.fn() })));
     const tabs = [...document.body.querySelectorAll<HTMLButtonElement>('.node-icon-picker__types [role="tab"]')];

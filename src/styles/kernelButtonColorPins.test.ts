@@ -59,6 +59,12 @@ describe("内核按钮色补钉（kernel-theme，未分层）", () => {
     for (const [pin] of PINS) expect(kernel, "缺少未分层补钉：" + pin).toContain(pin);
   });
 
+  it("表格行列选区不用 danger red，且不残留覆盖层（261210 用户报障）", () => {
+    expect(kernel).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);");
+    expect(kernel).toMatch(/\.ne-table-highlight \{ opacity: 0 !important; \}/);
+    expect(kernel).not.toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error)");
+  });
+
   it("补钉指向的原语类名仍被桌面 TSX 使用（防死补钉）", () => {
     const sources = walk(SRC).map((file) => readFileSync(file, "utf8")).join("\n");
     for (const [pin, cls] of PINS) {
