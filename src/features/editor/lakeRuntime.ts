@@ -43,6 +43,7 @@ import { hardenDestroyedHotKeyLookup } from "./kernelBookmarkDegrade";
 import { imageThumbDisplaySrc } from "./kernelImageThumb";
 import { setupInsertedCardAutoOpen, setupVisibleCardHydration } from "./kernelCardHydration";
 import { setupCardToolbarHoverBridge } from "./kernelToolbarBridge";
+import { setupTableSelectionHighlightGuard } from "./tableSelectionHighlightGuard";
 import { refreshTocSidebar } from "./kernelTocSidebar";
 import type { NativeTocSidebar } from "./kernelTocSidebar";
 
@@ -457,6 +458,9 @@ export function createLakeDocument(
   lakeMeasure("lake:create:openEditor", "lake:create:start", "lake:create:end");
   hardenDestroyedHotKeyLookup(editor);
   appendDisposeExtras(editor, disposeKatexInjection);
+  // 表格「删除行/列」悬停高亮的宿主兜底：内核 mouseleave 在 Electron 44 的表格 UI 内实测不派发，
+  // 残留 ne-ui-selection-highlight-* 会让之后所有行/列选中都按 danger 色渲染（261211 用户报障）。
+  appendDisposeExtras(editor, setupTableSelectionHighlightGuard(mount));
   if (imageThumbTracker) {
     thumbEditorHolder.editor = editor;
     appendDisposeExtras(editor, () => {

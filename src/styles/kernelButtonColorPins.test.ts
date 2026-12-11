@@ -60,9 +60,18 @@ describe("内核按钮色补钉（kernel-theme，未分层）", () => {
   });
 
   it("表格行列选区不用 danger red，且不残留覆盖层（261210 用户报障）", () => {
-    expect(kernel).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);");
-    expect(kernel).toMatch(/\.ne-table-highlight \{ opacity: 0 !important; \}/);
+    expect(kernel).toMatch(/:root \.ne-table-highlight \{ opacity: 0; \}/);
     expect(kernel).not.toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error)");
+  });
+
+  it("danger 预览条映射必须主题无关（261210 只写进 dark/warm ⇒ 261211 浅色仍红）", () => {
+    // 内核把 --lakex-editor-table-bar-danger 写在 .lakex-default-theme 的未分层内联 style 里（0-1-0），
+    // 所以桥接必须 ≥0-2-0 且不依赖 [data-theme]；否则浅色主题完全没覆盖。
+    const marker = ":root .lakex-default-theme,\n:root .lake-editor-mount {";
+    const start = kernel.indexOf(marker);
+    expect(start, "缺少主题无关的 danger 映射块").toBeGreaterThan(-1);
+    const block = kernel.slice(start, start + 400);
+    expect(block).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);");
   });
 
   it("补钉指向的原语类名仍被桌面 TSX 使用（防死补钉）", () => {

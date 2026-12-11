@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261211 · 表格悬停删除后所有行选中变红/像选不中（未发版）**：用户动图报「光标碰一下删除按钮（未点击），之后所有行都选不中；关文档重开恢复」。根因两层：① Electron 44 的表格 UI 内核对删除按钮只挂 `mouseleave`，实测不派发（pointerleave/mouseout 正常）⇒ `ne-ui-selection-highlight-row` 永久残留，之后所有行/列选中都命中 danger 色 `!important`；② 261210 的 `--lakex-editor-table-bar-danger` 只写进 dark/warm，浅色仍是内核内联 `#E4495B5A`。修复：新增 `tableSelectionHighlightGuard`（pointerout/mouseout/pointerdown/scroll/blur 清残留类；随 editor dispose），CSS 改主题无关 `:root` 映射 + `:root .ne-table-highlight` 隐藏（去掉 `!important`）。契约 §5.64；护栏 `tableSelectionHighlightGuard.test.ts`（8 例）+ `kernelButtonColorPins.test.ts` + cssLayers/ui-metrics；dev 浅色实测 hover accent、移开复原、再选第 3 行蓝条。**正式包需重新构建/安装**。
 - **261209 · 动效/工具/菜单 + 内联数据表卡 + 图片下载 Referer + 资产端口规范化（98 文件，提交见 git）**：
   - **桌面动效**：Overlay 菜单/气泡 150ms 退场（`--lake-motion-quick` + `is-leaving` + top layer 生命周期）；Tooltip 原语 + 两批共 61 处迁移（密集单元格/长文本保留原生 title）；8 处菜单常驻化退场（顶栏两下拉/目录右键/行内＋/表头＋/页签浮层/标签右键/Select）。已知边界：退场期二级子菜单仍可点（≤150ms）、快速切换菜单有 ~150ms 重影。
   - **移动手感**：Sheet 距离+速度双阈值、dismiss 吞 click、输入区不接管、scrim 跟手、视口稳定门控；图片查看器打开即到；toast 布局（X 不再换行）与可关闭判据；文档工作区**去掉柔光渐变与滚动渐隐**；M4 滚动收起顶栏**整段删除**（用户裁决顶栏常驻）。

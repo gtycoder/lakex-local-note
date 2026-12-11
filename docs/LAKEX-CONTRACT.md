@@ -2304,3 +2304,19 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **应用层口径（261123 修复，不动内核）**：① 表情等小文本落点 = **输入面优先**——焦点在 textarea/input 时走 `setRangeText` + 冒泡 `input` 事件插进输入面光标处（`src/features/editor/fieldInsert.ts`），一个内核命令都不发；② **卡片保护区**——`insertAtSelection`/`insertCard` 在「选区触卡」（折叠光标在卡内 / 非折叠选区与卡相交）时**一律不执行**，明确提示不静默（`src/features/editor/insertGuard.ts`，桌面/移动/小记共用判据；挂在文档 dock 的 exec 层 + 小记写作卡工具项）；③ IME 抑制「谁聚焦就抑制谁」（`useEditSurface` 字段分支，焦点/光标留在卡内输入面）。
 - **同类入口排查结论（261123 P1-B 复测补全）**：内核**通用插入通道全部同语义**——`insertAtSelection`（表情）、`insertCard`（状态/日期/代码块/日历/文本绘图等）、`insertFiles`（图片/拍照/附件/音频/视频的唯一通道，`EditorDockHost.insertFile`）、`table`（表格）在「整卡非折叠选中」下**全部把整卡顶掉**（模拟器实测逐个复现：`range@NE-HOLE` 选中加密文本卡 ⇒ 插图片/插表格后 `card:false, holes:0`，插入物顶在原位）；「卡聚焦折叠态」则是插入静默丢失（表情/日期实测）。⇒ 守卫覆盖：文档 dock exec 层（insertAtSelection/insertCard）+ `EditorDockHost` 的 `insertFile`/`onInsertTable`（媒体五项与表格）+ 小记写作卡的 表情/日期/附件（`quickNoteToolbarWidgets.ts`）——被拦提示走**可注入通道**（移动端 `src/mobile/main.tsx` 装 showToast；桌面宿主未装 = 静默拦下，卡片安全优先，桌面接线待补）。**已知边界**：小记写作卡的「图片」是内核内置工具项（字符串 id `image`，插入走内核内部路径，无我方可拦入口）⇒ 整卡选中态下它仍可能吞卡，**不在我方守卫面**（内核未文档化插入拦截点）；文档编辑器的内核图片工具条/桌面端媒体链同理，桌面批另行收口。
 - **护栏**：`src/features/editor/insertGuard.test.ts`（7 例：卡内折叠/卡包装折叠/普通光标/跨卡选区/纯文本多段选区不误伤/无选区/提示通道注入）、`src/features/editor/fieldInsert.test.ts`（5 例）、`src/mobile/editor/dockInsertGuard.test.ts`（文档 dock / EditorDockHost 媒体与表格 / 小记工具项的接线静态契约 + 移动端提示通道）。
+
+## 5.64 表格「悬停删除行/列」后选中变红/像选不中：内核 mouseleave 不派发 + 浅色 token 未覆盖（261211 用户动图 + 运行时实测）
+
+**现象**（261211 用户）：表格行正常选中是蓝条；光标只是**悬停**删除按钮（图标变红、未点击），再选任何行都变红/像选不中；关闭文档重开恢复。
+
+**双层根因（Electron 44 + lakex v1.99.0）**：
+1. **内核删除按钮的 `mouseleave` 在表格 UI 内实测不派发**：`mouseenter` 正常（`ne-ui-selection-highlight-row` 加到 `ne-table-wrap`、`.ne-table-highlight` 显示）；移开鼠标只派发 `pointerleave` / `mouseout`，`mouseleave` 在删除按钮、行条、祖先上都不出现（同页 body 上的普通 div 正常）。内核只用 `mouseleave` 移除 ⇒ 类名永久残留。之后任何行/列被选中都命中 `.ne-ui-selection-highlight-row .ne-ui-table-row-bar.ne-ui-selected { background: var(--lakex-editor-table-bar-danger) !important }` ⇒ 选中条变「删除红」；同时 `.ne-ui-table-row-bar-move` 被同一类名隐藏（拖拽手柄消失）。文档重开 = wrap 重建 ⇒ 恢复。
+2. **261210 的「去红」只覆盖 dark/warm**：`--lakex-editor-table-bar-danger` 当时写在 `[data-theme=dark]/warm .lakex-default-theme`，浅色主题没有映射；运行时 `getComputedStyle` 实测浅色仍是内核内联 schema 的 `#E4495B5A`。`.ne-table-highlight` 的 `opacity:0` 只藏了覆盖层，藏不掉残留类名带来的 danger 条。
+
+**收口（不动 vendor bundle）**：
+- 新增 `src/features/editor/tableSelectionHighlightGuard.ts`，在 `createLakeDocument` 里挂到 mount：删除按钮的 `pointerout`/`mouseout`（relatedTarget 在按钮外）、非删除区的 `pointerdown`、容器 `scroll`、窗口 `blur`/页面隐藏时，移除 wrap 上的四个 `ne-ui-selection-highlight-*` 类并 `display:none` 覆盖层；只清 DOM 状态，下一次 hover 的 `show()` 会重新建立。内核将来修好 mouseleave 也无害。
+- `kernel-theme.css` 把 `--lakex-editor-table-bar-danger` 改成**主题无关**的 `:root .lakex-default-theme / :root .lake-editor-mount`（0-2-0 压内核 0-1-0 内联 schema，light/dark/warm 一起生效）；`.ne-table-highlight` 同样用 `:root` 抬特异性做 `opacity:0`，不再新增 `!important`（ui-metrics 允许清单仍 5/5）。
+
+**运行时实测（dev 浅色主题，真实表格）**：悬停删除按钮 ⇒ wrap 有 `ne-ui-selection-highlight-row`，选中条 `color(srgb 0.247 0.373 0.627 / .35)`（accent，不是 red）；移开 ⇒ wrap 回到 `ne-table-focus ne-focused`、覆盖层 `display:none`、选中条回 `rgba(47,142,244,.8)`；再点第 3 行正常蓝选中。
+
+**护栏**：`src/features/editor/tableSelectionHighlightGuard.test.ts`（8 例：pointerout/mouseout/按钮内不清/pointerdown/删除按钮 pointerdown 不清/scroll+blur/dispose/接线）、`src/styles/kernelButtonColorPins.test.ts`（主题无关映射 + `:root .ne-table-highlight` 无 !important）、`src/styles/cssLayers.test.ts`、`ui-metrics`。
