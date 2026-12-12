@@ -118,8 +118,9 @@
     "appId": "com.lakexlocalnotes.desktop",
     "productName": "LakexLocalNotes",
     "electronLanguages": [
+      "zh_CN",
       "zh-CN",
-      "en-US"
+      "en"
     ],
     "files": [
       "dist/**/*",
