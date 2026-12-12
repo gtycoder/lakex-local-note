@@ -38,7 +38,7 @@
 ## 3. 清单（latest.json）
 
 CI 在发版 job 生成，作为 GitHub Release 资产；应用读取
-`https://github.com/gtycoder/lakex-local-notes/releases/latest/download/latest.json`。
+`https://github.com/gtycoder/lakex-local-note/releases/latest/download/latest.json`。
 
 ```json
 {
@@ -47,7 +47,7 @@ CI 在发版 job 生成，作为 GitHub Release 资产；应用读取
   "versionCode": 11005,
   "publishedAt": "2026-11-09T00:00:00Z",
   "notes": "## 更新内容\n- ...",
-  "releasePageUrl": "https://github.com/gtycoder/lakex-local-notes/releases/tag/v1.0.5",
+  "releasePageUrl": "https://github.com/gtycoder/lakex-local-note/releases/tag/v1.0.5",
   "assets": [
     { "os": "macos", "arch": "arm64", "filename": "LakexLocalNote Electron-1.0.5-arm64.dmg", "url": "https://github.com/.../LakexLocalNote Electron-1.0.5-arm64.dmg", "sha256": "<64hex>", "size": 208000000 },
     { "os": "macos", "arch": "x64", "filename": "LakexLocalNote Electron-1.0.5-x64.dmg", "url": "...", "sha256": "...", "size": 0 },

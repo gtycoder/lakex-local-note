@@ -1,5 +1,30 @@
 # LakexLocalNote Electron 发布说明
 
+# LakexLocalNote Electron v1.8.0
+
+**路线身份重命名 + 数据迁移**：Electron 路线正式改为 `LakexLocalNote Electron`，包名、协议、Android applicationId 全部统一到 Electron 路线。
+
+## 身份
+
+- npm：`lakex-local-note-electron`
+- productName：`LakexLocalNote Electron`
+- 桌面 appId：`com.lakexlocalnote.electron`
+- Android applicationId：`com.lakexlocalnote.electron.android`
+- 私有协议：`lakexlocalnote-electron://app`
+- 日志：`lakex-local-note-electron.log`
+
+## 数据迁移
+
+- 桌面首次启动从旧 `lakex-local-notes` / `lakex-local-notes-dev` 复制到新目录；旧目录保留不删除。
+- Android 因 applicationId 改变是新安装包；旧 App 数据不会自动继承，需用导出/导入或旧 App 同步迁移。
+- Android 旧深链 `lakexlocalnotes://quick-note` 继续兼容。
+
+## 质量
+
+- Electron 全量 vitest **1174 文件 / 7695 例通过（0 failed）**
+- `tsc`、桌面/移动 Vite 构建、`check:bundle`、Android debug 构建通过
+- 新 Android 包已安装并启动验证
+
 > v1.1.2 → v1.0.0 倒序合集。各版本标题与正文保持原样；原五份独立发布说明已合并（独立文件删除，git 可查）。
 
 # LakexLocalNote Electron v1.7.2

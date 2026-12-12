@@ -3,12 +3,12 @@
 [![中文](https://img.shields.io/badge/-%E4%B8%AD%E6%96%87-red?style=flat-square)](README.md)
 [![English](https://img.shields.io/badge/-English-blue?style=flat-square)](README.en.md)
 
-[![release](https://img.shields.io/github/v/release/gtycoder/lakex-local-notes?label=release&color=2ea44f&style=flat-square)](https://github.com/gtycoder/lakex-local-notes/releases)
-[![license 许可](https://img.shields.io/github/license/gtycoder/lakex-local-notes?style=flat-square)](LICENSE)
+[![release](https://img.shields.io/github/v/release/gtycoder/lakex-local-note?label=release&color=2ea44f&style=flat-square)](https://github.com/gtycoder/lakex-local-note/releases)
+[![license 许可](https://img.shields.io/github/license/gtycoder/lakex-local-note?style=flat-square)](LICENSE)
 [![内核 kernel](https://img.shields.io/badge/%E5%86%85%E6%A0%B8%20kernel-Lakex%20v1.99.0%20vendored%20%E9%97%AD%E6%BA%90-orange?style=flat-square)](NOTICE)
 [![platforms 平台](https://img.shields.io/badge/platforms%20%E5%B9%B3%E5%8F%B0-macOS%20%C2%B7%20Android-lightgrey?style=flat-square)](guide/README.md)
 [![node 环境](https://img.shields.io/badge/node%20%E7%8E%AF%E5%A2%83-%E2%89%A5%2024-brightgreen?style=flat-square)](#环境要求)
-[![downloads 下载](https://img.shields.io/github/downloads/gtycoder/lakex-local-notes/total?style=flat-square&label=downloads%20%E4%B8%8B%E8%BD%BD)](https://github.com/gtycoder/lakex-local-notes/releases)
+[![downloads 下载](https://img.shields.io/github/downloads/gtycoder/lakex-local-note/total?style=flat-square&label=downloads%20%E4%B8%8B%E8%BD%BD)](https://github.com/gtycoder/lakex-local-note/releases)
 
 [![editor 编辑器](https://img.shields.io/badge/editor%20%E7%BC%96%E8%BE%91%E5%99%A8-Lakex%20v1.99.0%20pinned-blue?style=flat-square)](docs/lakexEditor-developer-docs/)
 [![sync 同步](https://img.shields.io/badge/sync%20%E5%90%8C%E6%AD%A5-S3%20%E5%85%BC%E5%AE%B9%20%C2%B7%20%E5%8D%8F%E8%AE%AE%20v3-blue?style=flat-square)](docs/SYNC-PROTOCOL.md)
@@ -21,7 +21,7 @@
 
 ## 📥 下载与安装
 
-安装包在 **[GitHub Releases](https://github.com/gtycoder/lakex-local-notes/releases)**：
+安装包在 **[GitHub Releases](https://github.com/gtycoder/lakex-local-note/releases)**：
 
 - **macOS**：下载 `.dmg`，打开后把应用拖进「应用程序」。首次打开请**右键 →「打开」**：发布的包为 ad-hoc 签名、未公证，直接双击会被系统拦截
 - **Android**：下载 `.apk` 安装，需要 **Android 7.0+**（minSdk 24）
@@ -32,8 +32,8 @@
 
 > **第一次用？先看用户手册 → [guide/README.md](guide/README.md)**（5 分钟上手 · 界面总览 · 文档/表格/多维表/画板/小记/日记/AI 助手与 AI 写作/云同步（含**多端同步的正确表现**）/换机与便携包/更新中心/设置逐条 · 常见问题，含桌面与 Android 分步截图）。
 
-- 在线阅读（GitHub）：<https://github.com/gtycoder/lakex-local-notes/blob/master/guide/README.md>
-- 在线阅读（Gitee）：<https://gitee.com/gtycoder/lakex-local-notes/blob/master/guide/README.md>（镜像仓库；若是私有库需先登录）
+- 在线阅读（GitHub）：<https://github.com/gtycoder/lakex-local-note/blob/master/guide/README.md>
+- 在线阅读（Gitee）：<https://gitee.com/gtycoder/lakex-local-note/blob/master/guide/README.md>（镜像仓库；若是私有库需先登录）
 - 应用内：首次启动的「欢迎」小记 / 欢迎文档里也有入口
 
 ## 项目简介

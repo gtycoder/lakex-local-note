@@ -5,9 +5,9 @@
  */
 
 export const UPDATE_MANIFEST_URL =
-  "https://github.com/gtycoder/lakex-local-notes/releases/latest/download/latest.json";
+  "https://github.com/gtycoder/lakex-local-note/releases/latest/download/latest.json";
 
-export const RELEASE_PAGE_BASE = "https://github.com/gtycoder/lakex-local-notes/releases/tag/";
+export const RELEASE_PAGE_BASE = "https://github.com/gtycoder/lakex-local-note/releases/tag/";
 
 /** Android release 证书 SHA-256（与 GitHub 发布一致，2026-11-09 核对）。 */
 export const ANDROID_RELEASE_CERT_SHA256 =

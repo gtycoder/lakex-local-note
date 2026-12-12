@@ -367,7 +367,7 @@ export function markUpdatePrompted(version: string): void {
 /** 打开 GitHub release 页（系统浏览器）。 */
 export function openUpdateReleasePage(): void {
   const manifest = snapshot.manifest;
-  const url = manifest?.releasePageUrl || "https://github.com/gtycoder/lakex-local-notes/releases";
+  const url = manifest?.releasePageUrl || "https://github.com/gtycoder/lakex-local-note/releases";
   try {
     window.open(url, "_blank", "noopener");
   } catch {

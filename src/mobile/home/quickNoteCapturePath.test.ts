@@ -164,7 +164,7 @@ describe("capture 首帧（261022，零等待）", () => {
     expect(MANIFEST).toContain('android:name=".QuickNoteAlias"');
     expect(MANIFEST).toContain('android:theme="@style/AppTheme.NoActionBarLaunchNoLogo"');
     // lakexlocalnote-electron://quick-note 只由 alias 接；MainActivity 保留普通 launcher / 分享入口
-    expect((MANIFEST.match(/android:host="quick-note"/g) ?? [])).toHaveLength(1);
+    expect((MANIFEST.match(/android:host="quick-note"/g) ?? [])).toHaveLength(2); // 新协议 + 旧协议兼容
     expect(SHORTCUTS).toContain('android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"');
     expect(ANDROID_STYLES).toContain("AppTheme.NoActionBarLaunchNoLogo");
     // 261120 用户点单：普通启动也**不再显示图标** —— 原 launcher 图标的薄荷背景层就是

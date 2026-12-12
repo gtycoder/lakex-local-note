@@ -24,8 +24,8 @@ export const WELCOME_TITLE = "欢迎来到 LakexLocalNote Electron";
 export const WELCOME_QUICK_NOTE_ID = "welcome-quick-note";
 /** 项目主页（使用说明放在 README 首屏的醒目位置；此前直接链 guide/README.md 在 Gitee 会 404）。 */
 export const WELCOME_GUIDE_LINKS = [
-  { label: "项目主页（Gitee）", url: "https://gitee.com/gtycoder/lakex-local-notes" },
-  { label: "项目主页（GitHub）", url: "https://github.com/gtycoder/lakex-local-notes" },
+  { label: "项目主页（Gitee）", url: "https://gitee.com/gtycoder/lakex-local-note" },
+  { label: "项目主页（GitHub）", url: "https://github.com/gtycoder/lakex-local-note" },
 ] as const;
 
 const WELCOME_INTRO = [

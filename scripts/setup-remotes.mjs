@@ -19,8 +19,8 @@
  */
 import { spawnSync } from "node:child_process";
 
-const GITEE_URL = "git@gitee.com:gtycoder/lakex-local-notes.git";
-const GITHUB_URL = "git@github.com:gtycoder/lakex-local-notes.git";
+const GITEE_URL = "git@gitee.com:gtycoder/lakex-local-note.git";
+const GITHUB_URL = "git@github.com:gtycoder/lakex-local-note.git";
 
 /** 本机 /usr/local/bin/git 是坏的（Bad CPU type），优先绝对路径 /usr/bin/git（AGENTS §7）。 */
 const GIT_BIN = (() => {

@@ -20,7 +20,7 @@ const APK_HOST = "android/app/build/outputs/apk/debug/app-debug.apk";
 // 原生 verify 只认**更新缓存目录**里的包（路径门禁，UpdatePlugin.kt cacheDir/updates）⇒ 放这里才有正/反例可验。
 const APK_DEV_PATH = "/data/data/" + PKG + "/cache/updates/debt-smoke.apk";
 // 与 src/core/update/updateManifest.ts 的常量同值（只读证据脚本，不 import TS）。
-const UPDATE_MANIFEST_URL = "https://github.com/gtycoder/lakex-local-notes/releases/latest/download/latest.json";
+const UPDATE_MANIFEST_URL = "https://github.com/gtycoder/lakex-local-note/releases/latest/download/latest.json";
 const RELEASE_CERT_SHA256 = "A8BA87F7F7A5E06871CBCF4EEF1078A03801E2B5B6DD3C8255516AB5CF212E35";
 
 const adb = (args) => execSync(ADB + " " + args, { encoding: "utf8", timeout: 30000 });

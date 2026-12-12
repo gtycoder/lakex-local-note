@@ -13,7 +13,7 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
     versionCode: 11005,
     publishedAt: "2026-11-09T00:00:00Z",
     notes: "## 更新\n- 修复",
-    releasePageUrl: "https://github.com/gtycoder/lakex-local-notes/releases/tag/v1.0.5",
+    releasePageUrl: "https://github.com/gtycoder/lakex-local-note/releases/tag/v1.0.5",
     assets: [
       { os: "macos", arch: "arm64", filename: "LakexLocalNote Electron-1.0.5-arm64.dmg", url: "https://example.com/a.dmg", sha256: SHA_HELLO, size: CONTENT.byteLength },
     ],
@@ -124,7 +124,7 @@ describe("UpdateService", () => {
     expect(state.lastCheckWasAuto).toBe(false);
     expect(state.lastCheckAt).not.toBeNull();
     expect(state.lastError).toBeNull();
-    expect(h.calls).toEqual(["https://github.com/gtycoder/lakex-local-notes/releases/latest/download/latest.json"]);
+    expect(h.calls).toEqual(["https://github.com/gtycoder/lakex-local-note/releases/latest/download/latest.json"]);
   });
 
   it("检查失败（404）只提示失败，保留已检测到的可用状态", async () => {

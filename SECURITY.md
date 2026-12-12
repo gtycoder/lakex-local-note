@@ -2,7 +2,7 @@
 
 ## 支持版本
 
-- 只对**最新发布版本**（[Releases](https://github.com/gtycoder/lakex-local-notes/releases)）与 `master` 分支上的代码提供安全修复；旧 tag 不再单独回补。
+- 只对**最新发布版本**（[Releases](https://github.com/gtycoder/lakex-local-note/releases)）与 `master` 分支上的代码提供安全修复；旧 tag 不再单独回补。
 - 这是一个**本地优先**应用：没有服务端、没有账号体系。安全问题集中在「本机数据与密钥」「同步到你自己私有桶的链路」「应用内更新链路」三处。
 
 ## 如何私密报告

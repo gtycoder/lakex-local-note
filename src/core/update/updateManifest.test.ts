@@ -14,7 +14,7 @@ const valid = (): unknown => ({
   versionCode: 11005,
   publishedAt: "2026-11-09T00:00:00Z",
   notes: "## 更新\n- 修复",
-  releasePageUrl: "https://github.com/gtycoder/lakex-local-notes/releases/tag/v1.0.5",
+  releasePageUrl: "https://github.com/gtycoder/lakex-local-note/releases/tag/v1.0.5",
   assets: [
     { os: "macos", arch: "arm64", filename: "a-arm64.dmg", url: "https://x/a.dmg", sha256: "a".repeat(64), size: 10 },
     { os: "macos", arch: "x64", filename: "a-x64.dmg", url: "https://x/b.dmg", sha256: "b".repeat(64), size: 11 },

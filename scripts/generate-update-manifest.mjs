@@ -26,7 +26,7 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PACKAGE_JSON = path.join(ROOT, "package.json");
 const RELEASE_NOTES = path.join(ROOT, "docs/RELEASE-NOTES.md");
-const DEFAULT_REPO = "gtycoder/lakex-local-notes";
+const DEFAULT_REPO = "gtycoder/lakex-local-note";
 const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 
@@ -36,7 +36,7 @@ const USAGE = [
   "  --tag <vX.Y.Z>      发布 tag（必填；必须与 package.json 的 version 一致）",
   "  --dist <dir>        发布产物目录（默认 dist）",
   "  --out-dir <dir>     输出目录（默认与 --dist 相同；--out 是等价别名）",
-  "  --repo <owner/name> GitHub 仓库（默认 GITHUB_REPOSITORY，回退 gtycoder/lakex-local-notes）",
+  "  --repo <owner/name> GitHub 仓库（默认 GITHUB_REPOSITORY，回退 gtycoder/lakex-local-note）",
   "  -h, --help          显示本帮助",
 ].join("\n");
 
