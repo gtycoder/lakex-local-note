@@ -124,7 +124,7 @@ describe("usheet → Excel（write-excel-file）", () => {
       },
     };
     store.saveNote(note.id, note.title, usheetToBody(wb));
-    const result = await store.exportUsheetXlsx(note.id, outDir);
+    const result = await store.noteExport.exportUsheetXlsx(note.id, outDir);
     expect(result.sheetCount).toBe(1);
     expect(result.imageCount).toBe(0);
     const files = unzip(new Uint8Array(fs.readFileSync(result.exportPath)));
@@ -213,7 +213,7 @@ describe("usheet → Excel（write-excel-file）", () => {
       ],
     };
     store.saveNote(note.id, note.title, usheetToBody(wb));
-    const result = await store.exportUsheetXlsx(note.id, outDir);
+    const result = await store.noteExport.exportUsheetXlsx(note.id, outDir);
     expect(result.imageCount).toBe(3); // 单元格 webp + 浮动 png + 内联 data URL webp（均转 png）
     expect(result.skipped).toBe(1);
     const files = unzip(new Uint8Array(fs.readFileSync(result.exportPath)));

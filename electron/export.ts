@@ -45,7 +45,7 @@ export interface InkImageExportResult {
 
 /** 单页手写板 → SVG 文件（自包含：底纹 + 页图 data URI + 矢量笔迹）。 */
 export async function exportInkPageSvg(store: Store, id: string, pageIds: string[], baseDir?: string): Promise<InkImageExportResult> {
-  const page = await store.readInkPageSvg(id, pageIds);
+  const page = await store.noteExport.readInkPageSvg(id, pageIds);
   const base = baseDir ?? defaultExportBase();
   fs.mkdirSync(base, { recursive: true });
   const exportPath = uniqueExportPath(base, page.title, "svg");
@@ -69,7 +69,7 @@ export interface BitableCsvExportResult {
 
 /** D01：多维表活动数据表 → CSV（Excel 通用；只读/锁定也允许）。 */
 export function exportBitableCsv(store: Store, id: string, baseDir?: string): BitableCsvExportResult {
-  return store.exportBitableCsv(id, baseDir);
+  return store.noteExport.exportBitableCsv(id, baseDir);
 }
 
 export interface BitableZipExportResult {
@@ -82,7 +82,7 @@ export interface BitableZipExportResult {
 
 /** D01 续：多维表活动数据表 → ZIP（CSV + 附件/图片文件）。 */
 export function exportBitableZip(store: Store, id: string, baseDir?: string): BitableZipExportResult {
-  return store.exportBitableZip(id, baseDir);
+  return store.noteExport.exportBitableZip(id, baseDir);
 }
 
 /**
@@ -115,15 +115,15 @@ export async function exportNote(
   }
   switch (format) {
     case "markdown": {
-      const r = store.exportNotePackage(id, baseDir);
+      const r = store.noteExport.exportNotePackage(id, baseDir);
       return { format, exportPath: r.exportDir, imageCount: r.imageCount, skipped: r.skipped, size: r.size };
     }
     case "html": {
-      const r = store.exportHtmlNote(id, baseDir);
+      const r = store.noteExport.exportHtmlNote(id, baseDir);
       return { format, exportPath: r.exportPath, imageCount: r.imageCount, skipped: r.skipped, size: r.size };
     }
     case "docx": {
-      const r = await store.exportDocxNote(id, baseDir);
+      const r = await store.noteExport.exportDocxNote(id, baseDir);
       return { format, exportPath: r.exportPath, imageCount: r.imageCount, skipped: r.skipped, size: r.size };
     }
     case "pdf": {
@@ -131,7 +131,7 @@ export async function exportNote(
       // 内容准备按 kind 分流（NoteExport.exportPdfHtml）：doc = Markdown→HTML（图片 data URI）；
       // ink = 逐页压平（每页背景图 data URI + 矢量笔迹 SVG）；markdown/html/docx 对 ink 仍抛错。
       // 临时目录用完即删，PDF 单文件交付。
-      const prep = await store.exportPdfHtml(id, baseDir, options);
+      const prep = await store.noteExport.exportPdfHtml(id, baseDir, options);
       try {
         const buffer = await renderPdfToBuffer(prep.htmlPath);
         writeFileAtomic(prep.pdfPath, buffer);

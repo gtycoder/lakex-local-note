@@ -227,7 +227,7 @@ export class Store {
   private settingsRepository: SettingsRepository;
   /** AI 写作空间（261109，桌面本地）：懒构造；数据在本库但**不属于**笔记域（不进树/搜索/同步）。 */
   private aiWritingRepositoryInstance: AiWritingRepository | null = null;
-  private noteExport: NoteExport;
+  readonly noteExport: NoteExport;
   private schemaInit: SchemaInit;
   private assetRepository: AssetRepository;
   private noteQueries: NoteQueries;
@@ -1323,25 +1323,6 @@ export class Store {
     return chain;
   }
 
-  /** D01：导出多维表活动数据表为 CSV（UTF-8 BOM + CRLF，Excel 通用）。 */
-  exportBitableCsv(id: string, baseDir?: string): { exportPath: string; rowCount: number; size: number } {
-    return this.noteExport.exportBitableCsv(id, baseDir);
-  }
-
-  /** 文档（doc）：导出 Word（.docx，图片内嵌）。 */
-  exportDocxNote(id: string, baseDir?: string): Promise<{ exportPath: string; imageCount: number; skipped: number; size: number }> {
-    return this.noteExport.exportDocxNote(id, baseDir);
-  }
-
-  /** 表格（usheet）：导出指定 / 第一张工作表为 CSV。 */
-  exportUsheetCsv(id: string, baseDir?: string, sheetId?: string): { exportPath: string; rowCount: number; sheetName: string; size: number } {
-    return this.noteExport.exportUsheetCsv(id, baseDir, sheetId);
-  }
-
-  /** 表格（usheet）：导出全部工作表为 Excel（.xlsx，图片内嵌）。 */
-  exportUsheetXlsx(id: string, baseDir?: string): Promise<{ exportPath: string; rowCount: number; sheetCount: number; imageCount: number; skipped: number; size: number }> {
-    return this.noteExport.exportUsheetXlsx(id, baseDir);
-  }
 
   /**
    * 表格类统一 CSV 入口（多维表 = 活动数据表 / 表格 = 指定工作表）：
@@ -1355,35 +1336,6 @@ export class Store {
     throw new AppError("InvalidInput", "该文档不是表格或多维表，无法导出 CSV");
   }
 
-  /** D01 续：导出多维表活动数据表为 ZIP（CSV + 附件/图片文件）。 */
-  exportBitableZip(id: string, baseDir?: string): { exportPath: string; rowCount: number; fileCount: number; skipped: number; size: number } {
-    return this.noteExport.exportBitableZip(id, baseDir);
-  }
-
-  /** M1：导出 HTML（读缓存 Markdown → 转换 + 复制图片 + 相对引用 → index.html）。 */
-  exportHtmlNote(id: string, baseDir?: string): { exportPath: string; imageCount: number; skipped: number; size: number } {
-    return this.noteExport.exportHtmlNote(id, baseDir);
-  }
-
-  /** M1：导出资料包（Markdown + 图片，自包含资料包）。 */
-  exportNotePackage(id: string, baseDir?: string): { exportDir: string; imageCount: number; skipped: number; size: number } {
-    return this.noteExport.exportNotePackage(id, baseDir);
-  }
-
-  /** M3：PDF 导出内容准备（图片内嵌的自包含临时 HTML + 唯一 pdf 目标路径；渲染在 export.ts）。
-   *  ink 走逐页压平（底纹 + 页图 JPEG 内嵌 + 矢量笔迹）；`pageIds` 用于单页导出。 */
-  exportPdfHtml(
-    id: string,
-    baseDir?: string,
-    options: { pageIds?: string[] } = {},
-  ): Promise<{ htmlPath: string; tempDir: string; pdfPath: string; imageCount: number; skipped: number }> {
-    return this.noteExport.exportPdfHtml(id, baseDir, options);
-  }
-
-  /** 单页 → 自包含 SVG（单页导出 SVG / 渲染层栅格化成 PNG 用）。 */
-  readInkPageSvg(id: string, pageIds: string[]): Promise<{ svg: string; width: number; height: number; title: string; imageCount: number; skipped: number }> {
-    return this.noteExport.readInkPageSvg(id, pageIds);
-  }
 
   // ===== 文档历史（快照，纯本地不参与同步） =====
 

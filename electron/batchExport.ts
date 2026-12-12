@@ -180,8 +180,8 @@ export const defaultBatchExportDeps: BatchExportDeps = {
     } catch { /* 改名失败不影响资料包本身可用（仍返回目录） */ }
     return exportDir;
   },
-  exportUsheetCsv: async (store, id, dirPath) => store.exportUsheetCsv(id, dirPath).exportPath,
-  exportBitableCsv: async (store, id, dirPath) => store.exportBitableCsv(id, dirPath).exportPath,
+  exportUsheetCsv: async (store, id, dirPath) => store.noteExport.exportUsheetCsv(id, dirPath).exportPath,
+  exportBitableCsv: async (store, id, dirPath) => store.noteExport.exportBitableCsv(id, dirPath).exportPath,
   // 手写板 PDF 复用既有压平链路（每页底纹 + 页图 + 矢量笔迹 → 自包含 HTML → 隐藏窗口 printToPDF）
   exportInkPdf: async (store, id, dirPath) => (await exportNote(store, id, "pdf", dirPath)).exportPath,
   // 画板：图片字节（渲染层给）→ A4 单页 PDF（内嵌图片，复用 pdfRenderer）；写盘走原子写

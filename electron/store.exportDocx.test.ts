@@ -65,7 +65,7 @@ describe("Word（docx）导出", () => {
   it("doc：读 Markdown 缓存生成 .docx（标题 / 粗体 / 合法 ZIP）", async () => {
     const note = store.createNote("Word 导出");
     store.saveNote(note.id, note.title, "<p>x</p>", { markdown: "# 标题\n\n正文 **粗体**", plain: "" });
-    const result = await store.exportDocxNote(note.id, outDir);
+    const result = await store.noteExport.exportDocxNote(note.id, outDir);
     expect(result.exportPath.endsWith(".docx")).toBe(true);
     expect(result.imageCount).toBe(0);
     const bytes = fs.readFileSync(result.exportPath);
@@ -86,7 +86,7 @@ describe("Word（docx）导出", () => {
       markdown: "![图](" + assetUrl + ")\n\n![缺失](http://127.0.0.1:19876/" + note.id + "/missing.png)",
       plain: "",
     });
-    const result = await store.exportDocxNote(note.id, outDir);
+    const result = await store.noteExport.exportDocxNote(note.id, outDir);
     expect(result.imageCount).toBe(1);
     expect(result.skipped).toBe(1);
     const files = unzipStored(new Uint8Array(fs.readFileSync(result.exportPath)));
@@ -96,9 +96,9 @@ describe("Word（docx）导出", () => {
 
   it("没有文本缓存 / 非 doc 类型 ⇒ 明确报错", async () => {
     const note = store.createNote("没保存过");
-    await expect(store.exportDocxNote(note.id, outDir)).rejects.toThrow(/文本缓存/);
+    await expect(store.noteExport.exportDocxNote(note.id, outDir)).rejects.toThrow(/文本缓存/);
     const sheet = store.createUsheetIn(null, "表格");
-    await expect(store.exportDocxNote(sheet.id, outDir)).rejects.toThrow(/暂不支持导出/);
+    await expect(store.noteExport.exportDocxNote(sheet.id, outDir)).rejects.toThrow(/暂不支持导出/);
     expect(fs.readdirSync(outDir)).toEqual([]);
   });
 });

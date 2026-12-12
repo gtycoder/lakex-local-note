@@ -307,7 +307,7 @@ describe("目录树操作", () => {
     const md = `# 标题\n\n![](http://127.0.0.1:19876/${note.id}/test.png)\n\n![](http://127.0.0.1:19876/${note.id}/missing.png)\n\n正文`;
     store.saveNote(note.id, "资料包导出测试", "<p>正文</p>", { markdown: md, plain: "正文" });
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "lake-pkg-"));
-    const result = store.exportNotePackage(note.id, base);
+    const result = store.noteExport.exportNotePackage(note.id, base);
     expect(result.imageCount).toBe(1);
     expect(result.skipped).toBe(1);
     const index = fs.readFileSync(path.join(result.exportDir, "index.md"), "utf8");
@@ -332,7 +332,7 @@ describe("目录树操作", () => {
     const note = store.createBitableIn(null, "CSV 导出");
     store.saveNote(note.id, "CSV 导出", core.bitablesToBody([table], table.id));
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "lake-csv-"));
-    const result = store.exportBitableCsv(note.id, base);
+    const result = store.noteExport.exportBitableCsv(note.id, base);
     const out = fs.readFileSync(result.exportPath, "utf8");
     expect(out.charCodeAt(0)).toBe(0xfeff);          // BOM（Excel 中文兼容）
     expect(out).toContain("\r\n");                  // CRLF
@@ -357,7 +357,7 @@ describe("目录树操作", () => {
     fs.mkdirSync(assetsDir, { recursive: true });
     fs.writeFileSync(path.join(assetsDir, disk), Buffer.from([1, 2, 3]));
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "lake-zip-"));
-    const result = store.exportBitableZip(note.id, base);
+    const result = store.noteExport.exportBitableZip(note.id, base);
     const buf = fs.readFileSync(result.exportPath);
     expect(buf.readUInt32LE(0)).toBe(0x04034b50);                       // 本地文件头
     expect(buf.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06]))).toBe(true); // EOCD
@@ -376,7 +376,7 @@ describe("目录树操作", () => {
     const md = `# 标题\n\n![](http://127.0.0.1:19876/${note.id}/pic.png)\n\n正文`;
     store.saveNote(note.id, "HTML 导出测试", "<p>正文</p>", { markdown: md, plain: "正文" });
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "lake-html-"));
-    const result = store.exportHtmlNote(note.id, base);
+    const result = store.noteExport.exportHtmlNote(note.id, base);
     expect(result.imageCount).toBe(1);
     const html = fs.readFileSync(result.exportPath, "utf8");
     expect(html).toContain("<h1>标题</h1>");
@@ -390,9 +390,9 @@ describe("目录树操作", () => {
   it("非 doc（表格）导出被 kind 守卫拦截（HTML/PDF/资料包）", async () => {
     const usheet = store.createUsheetIn(null, "表格导出守卫");
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "lake-kind-"));
-    expect(() => store.exportHtmlNote(usheet.id, base)).toThrow(/表格文档暂不支持导出/);
-    await expect(store.exportPdfHtml(usheet.id, base)).rejects.toThrow(/表格文档暂不支持导出/);
-    expect(() => store.exportNotePackage(usheet.id, base)).toThrow(/表格文档暂不支持导出/);
+    expect(() => store.noteExport.exportHtmlNote(usheet.id, base)).toThrow(/表格文档暂不支持导出/);
+    await expect(store.noteExport.exportPdfHtml(usheet.id, base)).rejects.toThrow(/表格文档暂不支持导出/);
+    expect(() => store.noteExport.exportNotePackage(usheet.id, base)).toThrow(/表格文档暂不支持导出/);
     fs.rmSync(base, { recursive: true, force: true });
   });
 

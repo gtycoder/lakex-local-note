@@ -136,7 +136,7 @@ describe("NoteExport 的 ink PDF 内容准备 + kind 守卫", () => {
 
   it("ink 的 PDF 内容准备成功：两页 HTML + 背景图 data URI 内嵌，产出唯一 pdf 路径", async () => {
     const { id } = makeInkNote();
-    const prep = await store.exportPdfHtml(id, outDir);
+    const prep = await store.noteExport.exportPdfHtml(id, outDir);
     const html = fs.readFileSync(prep.htmlPath, "utf8");
     expect(html).toContain('class="ink-pdf"');
     expect((html.match(/class="ink-page"/g) ?? []).length).toBe(2);
@@ -152,13 +152,13 @@ describe("NoteExport 的 ink PDF 内容准备 + kind 守卫", () => {
 
   it("markdown / html / docx 对 ink 仍拒绝，提示只保留 PDF", async () => {
     const { id } = makeInkNote();
-    expect(() => store.exportNotePackage(id)).toThrow(/手写板/);
-    expect(() => store.exportNotePackage(id)).toThrow(/仅支持导出 PDF/);
-    expect(() => store.exportNotePackage(id)).toThrow(/Markdown\/HTML\/资料包/);
-    expect(() => store.exportHtmlNote(id)).toThrow(/手写板/);
-    await expect(store.exportDocxNote(id)).rejects.toThrow(/手写板/);
+    expect(() => store.noteExport.exportNotePackage(id)).toThrow(/手写板/);
+    expect(() => store.noteExport.exportNotePackage(id)).toThrow(/仅支持导出 PDF/);
+    expect(() => store.noteExport.exportNotePackage(id)).toThrow(/Markdown\/HTML\/资料包/);
+    expect(() => store.noteExport.exportHtmlNote(id)).toThrow(/手写板/);
+    await expect(store.noteExport.exportDocxNote(id)).rejects.toThrow(/手写板/);
     // PDF 内容准备本身成功（唯一对 ink 放开的格式）
-    const prep = await store.exportPdfHtml(id);
+    const prep = await store.noteExport.exportPdfHtml(id);
     expect(fs.existsSync(prep.htmlPath)).toBe(true);
     fs.rmSync(prep.tempDir, { recursive: true, force: true });
   });
@@ -174,7 +174,7 @@ describe("NoteExport 的 ink PDF 内容准备 + kind 守卫", () => {
     doc.pages[0] = { ...doc.pages[0], backgroundImage: { url: localAssetHttpUrl(note.id, filename), fit: "contain" } };
     fs.mkdirSync(path.dirname(paths.lakePath), { recursive: true });
     fs.writeFileSync(paths.lakePath, inkToBody(doc), "utf8");
-    const prep = await store.exportPdfHtml(note.id, outDir);
+    const prep = await store.noteExport.exportPdfHtml(note.id, outDir);
     const html = fs.readFileSync(prep.htmlPath, "utf8");
     expect(html).toContain("data:image/jpeg;base64,");
     fs.rmSync(prep.tempDir, { recursive: true, force: true });
@@ -184,7 +184,7 @@ describe("NoteExport 的 ink PDF 内容准备 + kind 守卫", () => {
     const { id } = makeInkNote();
     const doc = parseInkBody(store.readNote(id).content as string);
     expect(doc).not.toBeNull();
-    const page = await store.readInkPageSvg(id, [doc!.pages[1].id]);
+    const page = await store.noteExport.readInkPageSvg(id, [doc!.pages[1].id]);
     expect(page.svg).toContain("<svg");
     expect(page.width).toBeGreaterThan(0);
     expect(page.title).toContain("手写测试");
@@ -261,7 +261,7 @@ describe("静态契约：export.ts 分流 + UI 只对 ink 放开 PDF", () => {
   it("export.ts 的 pdf 分支注明按 kind 分流并走 NoteExport.exportPdfHtml", () => {
     const src = read("./export.ts");
     expect(src).toContain("内容准备按 kind 分流");
-    expect(src).toContain("store.exportPdfHtml(id, baseDir, options)");
+    expect(src).toContain("store.noteExport.exportPdfHtml(id, baseDir, options)");
     expect(src).toContain("ink = 逐页压平");
   });
 

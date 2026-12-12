@@ -179,7 +179,7 @@ export function registerNotesIpc(
     return exportNote(store, id, format, baseDir ?? undefined, { pageIds: inkPageIds(options?.pageIds) });
   });
   /** 单页手写板 → 自包含 SVG 文本（渲染层拿它栅格化成 PNG；不落盘）。 */
-  ipc.handle("read_ink_page_svg", (id: string, pageIds: unknown) => store.readInkPageSvg(id, inkPageIds(pageIds)));
+  ipc.handle("read_ink_page_svg", (id: string, pageIds: unknown) => store.noteExport.readInkPageSvg(id, inkPageIds(pageIds)));
   /** 单页手写板 → SVG 文件。 */
   ipc.handle("export_ink_page_svg", (id: string, pageIds: unknown, baseDir: unknown) =>
     exportInkPageSvg(store, id, inkPageIds(pageIds), optionalExportDir(baseDir)));
@@ -207,7 +207,7 @@ export function registerNotesIpc(
     if (baseDir !== undefined && baseDir !== null && baseDir !== lastPickedExportDir()) {
       throw new IpcInputError("导出目录无效：请先通过系统选择框选择目录");
     }
-    return store.exportUsheetXlsx(id, baseDir ?? undefined);
+    return store.noteExport.exportUsheetXlsx(id, baseDir ?? undefined);
   });
   ipc.handle("export_bitable_zip", (id: string, baseDir?: string) => {
     if (baseDir !== undefined && baseDir !== null && baseDir !== lastPickedExportDir()) {

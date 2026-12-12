@@ -97,7 +97,7 @@ describe("表格类 CSV 导出（exportTableCsv 分派）", () => {
   it("usheet：导出 Excel 多工作表（合法 ZIP 头 + 工作表数）", async () => {
     const note = store.createUsheetIn(null, "预算表");
     store.saveNote(note.id, note.title, usheetToBody(twoSheetWorkbook()));
-    const result = await store.exportUsheetXlsx(note.id, outDir);
+    const result = await store.noteExport.exportUsheetXlsx(note.id, outDir);
     expect(result.sheetCount).toBe(2);
     expect(result.exportPath.endsWith(".xlsx")).toBe(true);
     const bytes = fs.readFileSync(result.exportPath);
@@ -106,7 +106,7 @@ describe("表格类 CSV 导出（exportTableCsv 分派）", () => {
 
   it("usheet：空表导 Excel 明确报错，不产出空工作簿", async () => {
     const note = store.createUsheetIn(null, "空表");
-    await expect(store.exportUsheetXlsx(note.id, outDir)).rejects.toThrow(/为空/);
+    await expect(store.noteExport.exportUsheetXlsx(note.id, outDir)).rejects.toThrow(/为空/);
     expect(fs.readdirSync(outDir)).toEqual([]);
   });
 
