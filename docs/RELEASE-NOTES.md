@@ -1,5 +1,25 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.2
+
+**修复 Android 发版流水线**：`android` job 的 `continue-on-error` 与 SEC-03 静态门禁自相矛盾，导致 CI 的 Android 构建从未成功（v1.8.1 因此没有 APK）；移除后 Android 恢复用 release keystore 签名出包（`versionCode 11802`）。
+
+## 发版流水线
+
+- **Android job**：去掉 job 级 `continue-on-error`，与 `scripts/check-android-release-config.mjs` 的 SEC-03 断言一致；「Android 失败不阻断 macOS / Windows 发版」仍由 release job 的 `if: always() && needs.macos.result == 'success'` 保证。
+- **失败报告**：`assemble.log` 不存在时 Report 步骤不再连带报错（兼容 assembleRelease 未执行的情况）。
+- **PR 门禁**：`pr.yml` 新增发版配置静态检查（SEC-03），同类 workflow 与门禁矛盾可在 PR 阶段提前暴露。
+
+## 不变项
+
+- 协议、数据结构与产品功能均无变化；无需迁移。
+
+## 质量
+
+- `tsc --noEmit` 与 `tsc -p tsconfig.electron.json` 双 0。
+- 全量 vitest **1174 文件 / 7695 例通过（0 failed）**。
+- SEC-03 静态门禁 **12 项通过**。
+
 # LakexLocalNote v1.8.1
 
 **产品显示名统一（收尾）**：应用显示名统一为 `LakexLocalNote`；相关文档、构建与发布链路（macOS / Windows 安装包名、Android APK 名、更新清单与发版说明）同步到同一身份。本次不涉及协议、数据格式与迁移。
