@@ -11,7 +11,7 @@
 ```text
 electron/（主进程）
 ├── main.ts                    窗口/生命周期/私有协议注册/asset server/应用菜单/IPC 装配
-├── ipc/                       registrar.ts + register*.ts → **187 个通道**
+├── ipc/                       registrar.ts + register*.ts → **198 个通道**
 ├── store.ts + 各 repository    Lake 空间：元数据在 SQLite，正文在文件
 │   ├── noteContentRepository / noteMetadataRepository / noteQueries / noteBodyHash
 │   ├── trashRepository + trashLifecycle / historyRepository / historyLifecycle
@@ -44,7 +44,7 @@ electron/preload.cjs            原生 CJS，contextBridge 暴露 window.lakeNat
 移动端 = **Capacitor 8 壳 + 同一份 `src/core`**，UI/原语/端口全部自有（见 §五）。
 
 **IPC 必须四面同改**：`electron/ipc/register*.ts`（registrar）↔ `electron/preload.cjs` ↔ `WEB_METHODS`（`electron/webApiServer.ts`，浏览器端复用同一批 handler）↔ `src/lib/native.ts`。
-**187 个通道**由 `electron/ipc/ipcChannelParity.test.ts` 钉死（数量变化即红）；漏改任一面只在运行时表现为「不是函数」。
+**198 个通道**由 `electron/ipc/ipcChannelParity.test.ts` 钉死（数量变化即红）；漏改任一面只在运行时表现为「不是函数」。
 
 ## 二、数据与存储
 

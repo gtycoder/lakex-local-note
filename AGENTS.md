@@ -178,7 +178,7 @@ node scripts/s3-ls.mjs --count | --note <id> | --prefix <prefix>   # 云端对�
 6. IPC 三处同步改：`electron/main.ts`(handle) + `preload.cjs`(invoke) + `src/lib/native.ts`(类型+封装)。
 7. 同步函数里别用内层 `const remote = …` 遮住外层 `remote`（ObjectStore）⇒ `remote.put is not a function`。
 8. **`ObjectStore.test()` 必须用 ListObjectsV2**（七牛 HeadBucket 对存在的桶也 404）；endpoint/region/bucket 以设置页为准（本文不抄账号配置）。
-9. 主进程 external **从 dependencies 派生**（别硬编码）；better-sqlite3 是 Electron ABI（系统 Node 跑不了）；vitest 下 electron-log 要静音。
+9. 主进程 external **从 dependencies 派生**（别硬编码）；better-sqlite3 13 起为 N-API 单二进制（Node/Electron 通用，无需 ABI 重建）；vitest 下 electron-log 要静音。
 10. 打包：electron-builder 弱网会整批失败 ⇒ 换 `ELECTRON_MIRROR=https://registry.npmmirror.com/-/binary/electron/`；打包版默认写**正式数据目录** ⇒ 自测必须覆盖 `LAKE_USER_DATA`。
 11. e2e 里「非 http(s) 页面」不要写死 `file:`（打包版是 `lakexlocalnote-electron://app`）。
 12. `KeyedAsyncQueue` **无重入** ⇒ 同域嵌套会永久挂起（按 I3 自查）。

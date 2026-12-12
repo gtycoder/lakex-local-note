@@ -70,7 +70,7 @@
 
 35. **杀进程误杀 Trae CN**：永远用 `grep "lakex-local-notes"` 精确匹配，禁 `pkill -f Electron`。
 36. **npm 私有镜像不可达**：显式用 `registry.npmmirror.com` + 独立 cache 目录。
-37. **better-sqlite3 ABI**：装完必须 `@electron/rebuild`（Node ABI ≠ Electron ABI）。
+37. **better-sqlite3 ABI（历史）**：Electron 44 及更早需 `@electron/rebuild`；13.x 起 N-API 单二进制 Node/Electron 通用，无需重建（见第 50 条）。
 38. **React StrictMode**：useEffect 双执行，setOpenTabs 需去重（`tabs.some(...)`）。
 39. **Tauri 自定义协议闪退**：当初不做资源归一化的原因；Electron 无此问题，用 HTTP 方案。
 
