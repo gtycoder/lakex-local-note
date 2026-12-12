@@ -1,5 +1,31 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.3
+
+**依赖升级（A+B 激进批）**：Electron 44.9.3 → 45.7.0、TypeScript 5.9.3 → 6.0.3、Vite → 8.4.2、Vitest → 5.1.2、unpdf 1.9.1 → 3.1.0 等一批依赖升级；本版是 **Electron 45 首次随包发布**。
+
+## 依赖升级
+
+- 运行时：Electron 44.9.3 → **45.7.0**；better-sqlite3 → **13.2.0**（N-API 单二进制）；sharp → **0.35.6**；openai → **7.74.0**；AWS SDK → **3.1189.0**；unpdf 1.9.1 → **3.1.0**（AI PDF 抽文本走真实集成测试）；Capacitor → **8.7.1**（仍留 8.x，未升 9）。
+- 构建与测试：TypeScript 5.9.3 → **6.0.3**；Vite → **8.4.2**；Vitest → **5.1.2**；electron-builder → **26.18.0**；lucide → **1.91.0**；sass → **1.109.0**；sql.js → **1.17.0**。
+
+## 保持原版（实测回归，不随本批升）
+
+- `@tanstack/react-virtual` **3.14.19**：3.14.34 破坏窗口化测量。
+- `jsdom` **30.1.3**：31 的 `getComputedStyle` 不再返回 `var()`，破坏设计令牌护栏。
+- `write-excel-file` **4.1.1**：4.1.13 改了 `styles.xml` 数字格式输出。
+
+## 策略锁定未动
+
+- React 18、Capacitor 9（未采用）、slate 0.116、`@univerjs/*` 1.6.1、Lakex 内核、4 个 patch 包均保持原状。
+
+## 质量
+
+- `tsc --noEmit` 与 `tsc -p tsconfig.electron.json` 双 0。
+- 全量 vitest **1174 文件 / 7695 例通过（0 failed，35 skipped）**。
+- 桌面 + 移动 Vite 构建；ui-metrics、check:core、check:mobileui、check:bundle、check:arch、SEC-03 通过。
+- Android 产物 `versionName 1.8.3` / `versionCode 11803`；Electron 45 启动验证由 CI 的 macOS packaged smoke 覆盖。
+
 # LakexLocalNote v1.8.2
 
 **修复 Android 发版流水线**：`android` job 的 `continue-on-error` 与 SEC-03 静态门禁自相矛盾，导致 CI 的 Android 构建从未成功（v1.8.1 因此没有 APK）；移除后 Android 恢复用 release keystore 签名出包（`versionCode 11802`）。
