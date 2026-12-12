@@ -40,6 +40,33 @@ function numberArg(args: unknown[], index: number, label: string): void {
   if (typeof value !== "number" || !Number.isFinite(value)) fail(label + "格式无效");
 }
 
+function field(obj: Record<string, unknown>, key: string): unknown { return obj[key]; }
+
+function optionalStringField(obj: Record<string, unknown>, key: string, label: string, maxLength = MAX_ID_LENGTH): void {
+  const value = field(obj, key);
+  if (value !== undefined && value !== null && (typeof value !== "string" || value.length > maxLength)) fail(label + "格式无效");
+}
+
+function requiredStringField(obj: Record<string, unknown>, key: string, label: string, maxLength = MAX_ID_LENGTH): void {
+  const value = field(obj, key);
+  if (typeof value !== "string" || !value.trim() || value.length > maxLength) fail(label + "格式无效");
+}
+
+function optionalStringArrayField(obj: Record<string, unknown>, key: string, label: string): void {
+  const value = field(obj, key);
+  if (value !== undefined && value !== null && (!Array.isArray(value) || value.some((item) => typeof item !== "string"))) fail(label + "格式无效");
+}
+
+function optionalBooleanField(obj: Record<string, unknown>, key: string, label: string): void {
+  const value = field(obj, key);
+  if (value !== undefined && typeof value !== "boolean") fail(label + "格式无效");
+}
+
+function optionalNumberField(obj: Record<string, unknown>, key: string, label: string): void {
+  const value = field(obj, key);
+  if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) fail(label + "格式无效");
+}
+
 function recordArg(args: unknown[], index: number, label: string): Record<string, unknown> {
   const value = args[index];
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(label + "格式无效");
@@ -81,7 +108,11 @@ const RULES: Record<string, Validator> = {
     stringArg(args, 0, "文档 id");
     stringArg(args, 1, "标题", 500);
     if (typeof args[2] !== "string") fail("正文格式无效");
-    if (args[3] !== undefined && args[3] !== null) recordArg(args, 3, "缓存");
+    if (args[3] !== undefined && args[3] !== null) {
+      const caches = recordArg(args, 3, "缓存");
+      optionalStringField(caches, "markdown", "Markdown 缓存", MAX_DOC_BODY_BYTES);
+      optionalStringField(caches, "plain", "纯文本缓存", MAX_DOC_BODY_BYTES);
+    }
     const baseHash = args[4];
     if (baseHash !== undefined && baseHash !== null && baseHash !== "" && (typeof baseHash !== "string" || !/^[a-f0-9]{64}$/i.test(baseHash))) fail("baseHash 格式无效");
   },
@@ -181,17 +212,63 @@ const RULES: Record<string, Validator> = {
   restore_history: (args) => { numberArg(args, 0, "历史 id"); },
   delete_history: (args) => { numberArg(args, 0, "历史 id"); },
   preview_history_snapshot: (args) => { numberArg(args, 0, "历史 id"); },
-  save_history_settings: (args) => { recordArg(args, 0, "历史设置"); },
-  save_s3_settings: (args) => { recordArg(args, 0, "S3 设置"); },
-  save_sync_settings: (args) => { recordArg(args, 0, "同步设置"); },
-  save_s3_gc_settings: (args) => { recordArg(args, 0, "S3 GC 设置"); },
-  save_backup_settings: (args) => { recordArg(args, 0, "备份设置"); },
-  update_set_settings: (args) => { recordArg(args, 0, "更新设置"); },
+  save_history_settings: (args) => {
+    const input = recordArg(args, 0, "历史设置");
+    optionalBooleanField(input, "enabled", "历史开关");
+    optionalNumberField(input, "retentionDays", "保留天数");
+    optionalNumberField(input, "maxSnapshots", "最大快照数");
+  },
+  save_s3_settings: (args) => {
+    const input = recordArg(args, 0, "S3 设置");
+    optionalStringField(input, "endpoint", "Endpoint", 2_000);
+    optionalStringField(input, "region", "Region", 200);
+    optionalStringField(input, "bucket", "Bucket", 500);
+    optionalStringField(input, "accessKey", "AccessKey", 2_000);
+    optionalStringField(input, "secretAccessKey", "SecretKey", 2_000);
+    optionalBooleanField(input, "forcePathStyle", "PathStyle");
+  },
+  save_sync_settings: (args) => {
+    const input = recordArg(args, 0, "同步设置");
+    optionalBooleanField(input, "enabled", "同步开关");
+    optionalStringField(input, "autoMode", "自动同步模式", 50);
+    optionalNumberField(input, "autoIntervalMinutes", "自动同步间隔");
+  },
+  save_s3_gc_settings: (args) => {
+    const input = recordArg(args, 0, "S3 GC 设置");
+    optionalNumberField(input, "gcRetentionDays", "保留天数");
+    optionalNumberField(input, "gcIntervalHours", "清理间隔");
+    optionalNumberField(input, "trashAutoPurgeDays", "回收站保留天数");
+  },
+  save_backup_settings: (args) => {
+    const input = recordArg(args, 0, "备份设置");
+    optionalBooleanField(input, "enabled", "备份开关");
+    optionalNumberField(input, "intervalDays", "备份间隔");
+    optionalNumberField(input, "keepCount", "保留份数");
+    optionalNumberField(input, "maxBytes", "大小上限");
+  },
+  update_set_settings: (args) => {
+    const input = recordArg(args, 0, "更新设置");
+    optionalBooleanField(input, "autoCheck", "自动检查");
+    optionalBooleanField(input, "autoDownload", "自动下载");
+  },
   update_ignore_version: (args) => { stringArg(args, 0, "版本号", 100); },
   import_s3_config: (args) => { stringArg(args, 0, "迁移码", 100_000); },
   run_s3_deep_cleanup: (args) => { booleanArg(args, 0, "dryRun"); if (args[1] !== undefined && typeof args[1] !== "boolean") fail("ignoreRetention 格式无效"); },
-  batch_notes: (args) => { recordArg(args, 0, "批量操作"); },
-  duplicate_notes: (args) => { recordArg(args, 0, "副本请求"); },
+  batch_notes: (args) => {
+    const input = recordArg(args, 0, "批量操作");
+    requiredStringField(input, "action", "批量动作", 30);
+    if (!["move", "trash", "tag-add", "tag-remove"].includes(String(input.action))) fail("批量动作无效");
+    optionalStringArrayField(input, "ids", "文档 id 列表");
+    if (!Array.isArray(input.ids) || input.ids.length === 0) fail("文档 id 列表不能为空");
+    if (input.space !== undefined && input.space !== "lake" && input.space !== "quickNotes") fail("空间格式无效");
+    if (input.parentId !== undefined && input.parentId !== null && typeof input.parentId !== "string") fail("目标父级格式无效");
+    optionalStringArrayField(input, "tagIds", "标签列表");
+  },
+  duplicate_notes: (args) => {
+    const input = recordArg(args, 0, "副本请求");
+    if (!Array.isArray(input.ids) || input.ids.length === 0 || input.ids.some((id) => typeof id !== "string")) fail("副本 id 列表格式无效");
+    optionalStringField(input, "requestId", "请求 id");
+  },
   cancel_duplicate_notes: (args) => { stringArg(args, 0, "请求 id"); },
   copy_note_assets: (args) => { recordArg(args, 0, "资产请求"); },
   create_note_in: (args) => {
@@ -209,6 +286,7 @@ const RULES: Record<string, Validator> = {
   upload_resource: (args) => {
     const input = recordArg(args, 0, "资源输入");
     if (!(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) fail("资源字节格式无效");
+    requiredStringField(input, "filename", "文件名", 500);
     stringArg(args, 1, "文档 id");
   },
   download_remote_resource: (args) => {
@@ -251,17 +329,55 @@ const RULES: Record<string, Validator> = {
     stringArg(args, 1, "标题", 500);
     if (!(args[2] instanceof Uint8Array) && !Array.isArray(args[2])) fail("PNG 字节格式无效");
   },
-  save_draft_journal: (args) => { recordArg(args, 0, "草稿"); },
-  read_app_log: (args) => { recordArg(args, 0, "日志参数"); },
-  save_file_scan_settings: (args) => { recordArg(args, 0, "扫描设置"); },
+  save_draft_journal: (args) => {
+    const draft = recordArg(args, 0, "草稿");
+    requiredStringField(draft, "noteId", "文档 id");
+    requiredStringField(draft, "updatedAt", "更新时间", 100);
+    if (typeof field(draft, "content") !== "string") fail("草稿正文格式无效");
+    if (typeof field(draft, "content") === "string" && (field(draft, "content") as string).length > MAX_DOC_BODY_BYTES) fail("草稿正文过长");
+    optionalStringField(draft, "title", "草稿标题", 500);
+  },
+  read_app_log: (args) => {
+    const input = recordArg(args, 0, "日志参数");
+    optionalStringField(input, "keyword", "日志关键词", 200);
+    optionalNumberField(input, "maxLines", "日志行数");
+    optionalNumberField(input, "context", "上下文行数");
+  },
+  save_file_scan_settings: (args) => {
+    const input = recordArg(args, 0, "扫描设置");
+    optionalNumberField(input, "intervalHours", "扫描间隔");
+  },
   set_web_enabled: (args) => { booleanArg(args, 0, "Web 开关"); },
   run_workspace_backup: (args) => { stringArg(args, 0, "备份目录", 10_000); },
   restore_workspace_from_backup: (args) => { stringArg(args, 0, "备份文件", 10_000); },
   restore_workspace_from_backup_dir: (args) => { stringArg(args, 0, "备份目录", 10_000); },
-  export_notes_batch: (args) => { recordArg(args, 0, "批量导出请求"); },
-  write_batch_export_file: (args) => { recordArg(args, 0, "批量写文件请求"); },
+  export_notes_batch: (args) => {
+    const input = recordArg(args, 0, "批量导出请求");
+    if (!Array.isArray(input.ids) || input.ids.length === 0 || input.ids.some((id) => typeof id !== "string")) fail("导出 id 列表格式无效");
+    optionalStringField(input, "dirPath", "导出目录", 10_000);
+    if (input.boardImages !== undefined && (!input.boardImages || typeof input.boardImages !== "object" || Array.isArray(input.boardImages))) fail("画板图像格式无效");
+  },
+  write_batch_export_file: (args) => {
+    const input = recordArg(args, 0, "批量写文件请求");
+    requiredStringField(input, "dirPath", "导出目录", 10_000);
+    requiredStringField(input, "fileName", "文件名", 500);
+    requiredStringField(input, "ext", "扩展名", 10);
+    if (input.ext !== "png" && input.ext !== "svg") fail("扩展名无效");
+    if (!(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) fail("文件字节格式无效");
+  },
   open_export_dir: (args) => { stringArg(args, 0, "导出目录", 10_000); },
-  board_materials: (args) => { recordArg(args, 0, "素材请求"); },
+  board_materials: (args) => {
+    const input = recordArg(args, 0, "素材请求");
+    requiredStringField(input, "op", "素材操作", 20);
+    if (!["list", "save", "delete", "open"].includes(String(input.op))) fail("素材操作无效");
+    if (input.op === "delete") requiredStringField(input, "file", "素材文件名", 500);
+    if (input.op === "save") {
+      requiredStringField(input, "name", "素材名称", 500);
+      if (!Array.isArray(input.elements)) fail("素材内容格式无效");
+      optionalNumberField(input, "width", "素材宽度");
+      optionalNumberField(input, "height", "素材高度");
+    }
+  },
   rebuild_orphan_notes: (args) => { stringArrayArg(args, 0, "孤儿 id 列表"); },
   list_note_orphans: idOnly(),
   pick_import_files: (args) => { optionalStringArg(args, 0, "导入类型", 100); },

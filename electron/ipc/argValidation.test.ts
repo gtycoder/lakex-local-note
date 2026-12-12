@@ -53,6 +53,20 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", 2]])).toThrow(IpcInputError);
   });
 
+  it("对象 payload 做字段级深层校验", () => {
+    expect(() => validateIpcArgs("save_note", ["n1", "标题", "<p>x</p>", { markdown: "# x", plain: "x" }])).not.toThrow();
+    expect(() => validateIpcArgs("save_note", ["n1", "标题", "<p>x</p>", { markdown: 42 }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("batch_notes", [{ action: "trash", ids: ["n1"] }])).not.toThrow();
+    expect(() => validateIpcArgs("batch_notes", [{ action: "trash", ids: "n1" }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("batch_notes", [{ action: "unknown", ids: ["n1"] }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("board_materials", [{ op: "save", name: "素材", elements: [] }])).not.toThrow();
+    expect(() => validateIpcArgs("board_materials", [{ op: "save", name: "素材", elements: {}, width: "1" }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("save_sync_settings", [{ enabled: true, autoMode: "interval", autoIntervalMinutes: 15 }])).not.toThrow();
+    expect(() => validateIpcArgs("save_sync_settings", [{ enabled: "yes" }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("save_draft_journal", [{ noteId: "n1", updatedAt: "2026-01-01", content: "x" }])).not.toThrow();
+    expect(() => validateIpcArgs("save_draft_journal", [{ noteId: "n1", updatedAt: "2026-01-01", content: 1 }])).toThrow(IpcInputError);
+  });
+
   it("树/历史/AI 设置通道也执行形状校验", () => {
     expect(() => validateIpcArgs("create_notebook", ["笔记本", null, { position: "bottom" }])).not.toThrow();
     expect(() => validateIpcArgs("create_notebook", [42])).toThrow(IpcInputError);
