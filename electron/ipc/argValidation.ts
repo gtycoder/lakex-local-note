@@ -194,6 +194,73 @@ const RULES: Record<string, Validator> = {
   duplicate_notes: (args) => { recordArg(args, 0, "副本请求"); },
   cancel_duplicate_notes: (args) => { stringArg(args, 0, "请求 id"); },
   copy_note_assets: (args) => { recordArg(args, 0, "资产请求"); },
+  create_note_in: (args) => {
+    if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效");
+    stringArg(args, 1, "标题", 500);
+    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+    if (args[3] !== undefined && args[3] !== null) numberArg(args, 3, "排序值");
+  },
+  create_usheet_in: (args) => { if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效"); stringArg(args, 1, "标题", 500); },
+  create_bitable_in: (args) => { if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效"); stringArg(args, 1, "标题", 500); },
+  create_board_in: (args) => { if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效"); stringArg(args, 1, "标题", 500); },
+  create_ink_in: (args) => { if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效"); stringArg(args, 1, "标题", 500); },
+  create_quick_note: (args) => { recordArg(args, 0, "小记输入"); },
+  update_quick_note: (args) => { stringArg(args, 0, "小记 id"); recordArg(args, 1, "小记输入"); },
+  upload_resource: (args) => {
+    const input = recordArg(args, 0, "资源输入");
+    if (!(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) fail("资源字节格式无效");
+    stringArg(args, 1, "文档 id");
+  },
+  download_remote_resource: (args) => {
+    stringArg(args, 0, "URL", 20_000);
+    stringArg(args, 1, "文档 id");
+    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "下载限制");
+  },
+  read_asset_preview: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  preview_note_orphan: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  clean_note_orphans: (args) => {
+    stringArg(args, 0, "文档 id");
+    if (args[1] !== undefined) stringArrayArg(args, 1, "文件名列表");
+  },
+  open_attachment: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  show_attachment_in_folder: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  copy_asset_path: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  copy_asset_image: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  save_asset_as: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "展示名", 500); },
+  open_note_assets: idOnly(),
+  delete_orphan_asset: (args) => { numberArg(args, 0, "孤儿 id"); },
+  read_orphan_preview: (args) => { numberArg(args, 0, "孤儿 id"); },
+  ack_sync_conflicts: (args) => { if (args[0] !== undefined) stringArrayArg(args, 0, "冲突 id 列表"); },
+  restore_sync_conflict: idOnly("冲突 id"),
+  restore_trash: idOnly(),
+  purge_trash: idOnly(),
+  ensure_trash_note_assets: idOnly(),
+  convert_quick_note: (args) => { stringArg(args, 0, "小记 id"); stringArg(args, 1, "笔记本 id"); },
+  diary_to_quick_note: idOnly(),
+  restore_missing_body_from_cloud: idOnly(),
+  export_note: (args) => {
+    stringArg(args, 0, "文档 id");
+    stringArg(args, 1, "格式", 50);
+    optionalStringArg(args, 2, "导出目录", 10_000);
+    if (args[3] !== undefined && args[3] !== null) recordArg(args, 3, "导出选项");
+  },
+  read_ink_page_svg: (args) => { stringArg(args, 0, "文档 id"); stringArrayArg(args, 1, "页面列表"); },
+  export_ink_page_svg: (args) => { stringArg(args, 0, "文档 id"); stringArrayArg(args, 1, "页面列表"); optionalStringArg(args, 2, "导出目录", 10_000); },
+  save_ink_page_png: (args) => {
+    optionalStringArg(args, 0, "导出目录", 10_000);
+    stringArg(args, 1, "标题", 500);
+    if (!(args[2] instanceof Uint8Array) && !Array.isArray(args[2])) fail("PNG 字节格式无效");
+  },
+  save_draft_journal: (args) => { recordArg(args, 0, "草稿"); },
+  read_app_log: (args) => { recordArg(args, 0, "日志参数"); },
+  save_file_scan_settings: (args) => { recordArg(args, 0, "扫描设置"); },
+  set_web_enabled: (args) => { booleanArg(args, 0, "Web 开关"); },
+  run_workspace_backup: (args) => { stringArg(args, 0, "备份目录", 10_000); },
+  restore_workspace_from_backup: (args) => { stringArg(args, 0, "备份文件", 10_000); },
+  restore_workspace_from_backup_dir: (args) => { stringArg(args, 0, "备份目录", 10_000); },
+  export_notes_batch: (args) => { recordArg(args, 0, "批量导出请求"); },
+  write_batch_export_file: (args) => { recordArg(args, 0, "批量写文件请求"); },
+  open_export_dir: (args) => { stringArg(args, 0, "导出目录", 10_000); },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */
