@@ -80,8 +80,9 @@ jobs:
   android:
     name: Android (release apk)
     runs-on: ubuntu-24.04
-    # 新独立仓库可能尚未配置 Android release keystore secret；Android 产物缺失不应把整个 Release run 标红。
-    continue-on-error: true
+    # 无 continue-on-error：Android 失败必须红（SEC-03 静态门禁 scripts/check-android-release-config.mjs 钉死；
+    # 261213 实测该行缺失期间门禁与 workflow 自相矛盾，Android 从未构建成功）。
+    # 「不阻断发版」由 release job 的 if（只以 macOS 成功为前提）保证：Android 缺产物时 Release 里没有 APK。
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -151,7 +152,7 @@ jobs:
           {
             echo "### Android assemble failure";
             echo '\`\`\`';
-            tail -200 assemble.log;
+            tail -200 assemble.log 2>/dev/null || echo "（assemble.log 不存在：失败发生在 assembleRelease 之前）";
             echo '\`\`\`';
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify APK is release-signed

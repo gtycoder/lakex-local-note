@@ -39,6 +39,10 @@ jobs:
       # 给主进程写 document./window. 会一直绿到打包。见 docs/arch/ELECTRON-LAYERING-AUDIT.md §8。
       - name: Typecheck (main process, no DOM)
         run: npm run typecheck:electron
+      # 发版配置静态门禁（SEC-03）：release.yml 的 Android 口径自相矛盾（例如 job 有 continue-on-error
+      # 而 release job 注释/静态门禁要求「无」）过去只在推 tag 时才暴露 ⇒ 提前到 PR 门禁。
+      - name: Release config gate (SEC-03)
+        run: node scripts/check-android-release-config.mjs
       - name: Unit tests
         run: npx vitest run
       - name: Build desktop
