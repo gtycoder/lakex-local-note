@@ -1,5 +1,31 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.4
+
+**补发 Android APK + 站内更新证书更正**：修复 v1.8.3 Android 构建的 CI 环境性失败并增强失败诊断；更新中心证书 pin 更正为新 release keystore；v1.8.2 及更早的 Android 安装包需手动安装一次本版。
+
+## Android 发版流水线
+
+- v1.8.3 的 Android 构建在 `assembleRelease` 失败（本机用同一套依赖验证为 `BUILD SUCCESSFUL`，判定为 CI 环境性失败：冷缓存 / Maven 限流 / runner 资源）。
+- 本版增强失败诊断：`assemble.log` 尾 25 行与 `df -h` / `free -m` 直接写进 run 页面 annotation，Android 再失败时匿名即可看到原因。
+- Gradle 增加 Maven 仓库下载重试（`max.retries=6` / `initial.backoff=2000`）。
+- 目标：补发本版 Android APK（`versionName 1.8.4` / `versionCode 11804`）。
+
+## 站内更新证书
+
+- 独立仓库换用了新的 release keystore，更新中心证书 pin 同步为 `316196CE66D5B10AC41FC2D9DB858CAA72520015FDDAAE98F90E93653442CACF`。
+- **v1.8.2 及更早的 Android 安装包需手动安装一次本版 APK**，之后站内自动更新恢复（旧包内的 pin 无法远程更新）。
+
+## 不变项
+
+- 依赖升级批（Electron 45 / TypeScript 6 / Vite 8.4 / Vitest 5.1 / unpdf 3 / Capacitor 8.7 等）已在 v1.8.3 说明，本版不重复。
+
+## 质量
+
+- `tsc --noEmit` 与 `tsc -p tsconfig.electron.json` 双 0。
+- 更新相关 4 个测试文件 **35 例通过**。
+- SEC-03 静态门禁 **12 项通过**；工作流 YAML 解析通过。
+
 # LakexLocalNote v1.8.3
 
 **依赖升级（A+B 激进批）**：Electron 44.9.3 → 45.7.0、TypeScript 5.9.3 → 6.0.3、Vite → 8.4.2、Vitest → 5.1.2、unpdf 1.9.1 → 3.1.0 等一批依赖升级；本版是 **Electron 45 首次随包发布**。
