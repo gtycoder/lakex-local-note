@@ -27,37 +27,34 @@ async function appleScript(script) {
   const { stdout } = await execFileAsync("osascript", ["-e", script], { timeout: 8_000 });
   return stdout.trim();
 }
-async function getBounds() {
-  const output = await appleScript(`tell application id "com.lakexlocalnotes.desktop" to activate
- delay 0.15
- tell application "System Events"
-   set frontProcess to first process whose frontmost is true
-   set p to position of window 1 of frontProcess
-   set s to size of window 1 of frontProcess
-   return (item 1 of p as text) & "," & (item 2 of p as text) & "," & (item 1 of s as text) & "," & (item 2 of s as text)
+async function getBounds(pid) {
+  const output = await appleScript(`tell application "System Events"
+   set proc to first process whose unix id is ${pid}
+   set frontmost of proc to true
+   set pos to position of window 1 of proc
+   set sz to size of window 1 of proc
+   return (item 1 of pos as text) & "," & (item 2 of pos as text) & "," & (item 1 of sz as text) & "," & (item 2 of sz as text)
  end tell`);
   const [x, y, width, height] = output.split(",").map(Number);
   if (![x, y, width, height].every(Number.isFinite)) throw new Error(`无法读取窗口 bounds: ${output}`);
   return { x, y, width, height };
 }
-async function waitForNativeWindow() {
+async function waitForNativeWindow(pid) {
   const deadline = Date.now() + 15_000;
   let lastError = null;
   while (Date.now() < deadline) {
-    try { return await getBounds(); }
+    try { return await getBounds(pid); }
     catch (error) { lastError = error; }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   throw lastError || new Error("原生窗口未出现");
 }
-async function setBounds(bounds) {
-
-  await appleScript(`tell application id "com.lakexlocalnotes.desktop" to activate
- delay 0.15
- tell application "System Events"
-   set frontProcess to first process whose frontmost is true
-   set position of window 1 of frontProcess to {${bounds.x}, ${bounds.y}}
-   set size of window 1 of frontProcess to {${bounds.width}, ${bounds.height}}
+async function setBounds(pid, bounds) {
+  await appleScript(`tell application "System Events"
+   set proc to first process whose unix id is ${pid}
+   set frontmost of proc to true
+   set position of window 1 of proc to {${bounds.x}, ${bounds.y}}
+   set size of window 1 of proc to {${bounds.width}, ${bounds.height}}
  end tell`);
 }
 async function waitForCdp() {
@@ -85,8 +82,11 @@ function launch() {
     stdio: "ignore",
   });
 }
-async function quitApp() {
-  try { await appleScript('tell application id "com.lakexlocalnotes.desktop" to quit'); } catch { /* already closed */ }
+async function quitApp(pid) {
+  try {
+    await appleScript(`tell application "System Events" to tell (first process whose unix id is ${pid}) to set frontmost to true`);
+    await appleScript('tell application "System Events" to keystroke "q" using command down');
+  } catch { /* already closed */ }
 }
 
 let first = null;
@@ -94,23 +94,25 @@ let second = null;
 try {
   first = launch();
   await waitForCdp();
-  await waitForNativeWindow();
-  await setBounds(expected);
-  const actualBeforeQuit = await getBounds();
-  await quitApp();
+  await waitForNativeWindow(first.pid);
+  await setBounds(first.pid, expected);
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // 等窗口状态 debounce 落盘
+  const actualBeforeQuit = await getBounds(first.pid);
+  await quitApp(first.pid);
   await waitExit(first);
   const persisted = JSON.parse(readFileSync(path.join(dataDir, "window-state.json"), "utf8"));
   second = launch();
   await waitForCdp();
-  await waitForNativeWindow();
-  const actualAfterRestart = await getBounds();
+  await waitForNativeWindow(second.pid);
+  const actualAfterRestart = await getBounds(second.pid);
   const normalize = (value) => ({ x: value.x, y: value.y, width: value.width, height: value.height });
   const result = { expected, actualBeforeQuit, persisted: normalize(persisted), actualAfterRestart };
   console.log(JSON.stringify(result, null, 2));
   if (JSON.stringify(normalize(persisted)) !== JSON.stringify(expected)) throw new Error("window-state.json 未保存预期 bounds");
   if (JSON.stringify(actualAfterRestart) !== JSON.stringify(expected)) throw new Error("重启后窗口未恢复预期 bounds");
 } finally {
-  await quitApp();
+  if (first) await quitApp(first.pid);
+  if (second) await quitApp(second.pid);
   if (second) await waitExit(second).catch(() => undefined);
   if (first) await waitExit(first).catch(() => undefined);
   rmSync(dataDir, { recursive: true, force: true });
