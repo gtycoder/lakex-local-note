@@ -261,6 +261,27 @@ const RULES: Record<string, Validator> = {
   export_notes_batch: (args) => { recordArg(args, 0, "批量导出请求"); },
   write_batch_export_file: (args) => { recordArg(args, 0, "批量写文件请求"); },
   open_export_dir: (args) => { stringArg(args, 0, "导出目录", 10_000); },
+  board_materials: (args) => { recordArg(args, 0, "素材请求"); },
+  rebuild_orphan_notes: (args) => { stringArrayArg(args, 0, "孤儿 id 列表"); },
+  list_note_orphans: idOnly(),
+  pick_import_files: (args) => { optionalStringArg(args, 0, "导入类型", 100); },
+  read_import_image: (args) => { stringArg(args, 0, "文件路径", 20_000); },
+  ensure_note_caches: (args) => {
+    stringArg(args, 0, "文档 id");
+    optionalStringArg(args, 1, "正文", MAX_DOC_BODY_BYTES);
+  },
+  delete_draft_journal: idOnly("草稿 id"),
+  rename_asset_display: (args) => {
+    stringArg(args, 0, "文档 id");
+    stringArg(args, 1, "文件名", 500);
+    stringArg(args, 2, "展示名", 500);
+  },
+  export_bitable_csv: (args) => { stringArg(args, 0, "文档 id"); optionalStringArg(args, 1, "导出目录", 10_000); },
+  export_table_csv: (args) => { stringArg(args, 0, "文档 id"); optionalStringArg(args, 1, "导出目录", 10_000); optionalStringArg(args, 2, "工作表 id", 500); },
+  export_usheet_xlsx: (args) => { stringArg(args, 0, "文档 id"); optionalStringArg(args, 1, "导出目录", 10_000); },
+  export_bitable_zip: (args) => { stringArg(args, 0, "文档 id"); optionalStringArg(args, 1, "导出目录", 10_000); },
+  reveal_note_file: idOnly(),
+  reveal_data_folder: (args) => { stringArg(args, 0, "目录类型", 100); },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */

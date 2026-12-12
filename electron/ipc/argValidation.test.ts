@@ -64,6 +64,21 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("run_s3_deep_cleanup", ["yes"])).toThrow(IpcInputError);
   });
 
+  it("所有带业务参数的已注册通道都必须有运行时规则", () => {
+    const rules = new Set(validatedIpcChannels());
+    const offenders: string[] = [];
+    for (const file of fs.readdirSync(here).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))) {
+      const source = fs.readFileSync(path.join(here, file), "utf8");
+      for (const match of source.matchAll(/ipc\.(handle|handleEvent)\(\s*"([a-z0-9_]+)"\s*,\s*(?:async\s*)?\(([^)]*)\)/g)) {
+        const params = match[3].trim();
+        if (!params) continue;
+        const businessParams = params.split(",").map((x) => x.trim()).filter((x) => !x.startsWith("event") && x !== "");
+        if (businessParams.length > 0 && !rules.has(match[2])) offenders.push(match[2]);
+      }
+    }
+    expect([...new Set(offenders)]).toEqual([]);
+  });
+
   it("未登记通道保持原行为（不在这一层误伤）", () => {
     expect(() => validateIpcArgs("bootstrap_workspace", [])).not.toThrow();
     expect(() => validateIpcArgs("unknown_channel", [123])).not.toThrow();
