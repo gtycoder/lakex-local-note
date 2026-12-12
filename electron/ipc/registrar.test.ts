@@ -17,8 +17,18 @@ describe("IPC registrar：HTTP 调用方的事件转发", () => {
       return { ok: true };
     });
     const call = ipc.registry.get("ai_chat")!;
-    await expect(call([])).resolves.toEqual({ ok: true });
+    await expect(call(["r1", []])).resolves.toEqual({ ok: true });
     expect(sent).toEqual([["ai:stream", { requestId: "r1", delta: "hi" }]]);
+  });
+
+  it("运行时入参校验在 handler 之前拦截非法形状", async () => {
+    const handler = vi.fn(async () => "ok");
+    const ipc = createIpcRegistrar(() => {});
+    ipc.handle("read_note", handler);
+    await expect(ipc.registry.get("read_note")!([42])).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect(handler).not.toHaveBeenCalled();
+    await expect(ipc.registry.get("read_note")!(["note-1"])).resolves.toBe("ok");
+    expect(handler).toHaveBeenCalledWith("note-1");
   });
 
   it("未注入 httpSend 时 send 是 no-op（不抛错，调用照常返回）", async () => {

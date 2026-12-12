@@ -1,0 +1,153 @@
+/**
+ * IPC 入参运行时边界：通道三方一致性护栏（ipcChannelParity）只保证「通道存在」，
+ * 不能保证 renderer / Web 客户端真的传了正确形状。这里是主进程执行前的白名单校验。
+ *
+ * 约束：
+ * - 只覆盖有明确标量/数组形状的高价值通道；未登记通道保持原行为，避免一次改动误伤 198 个面。
+ * - 不在校验层改写业务值；trim/规范化仍由既有 handler 的 assert* 完成。
+ * - 失败统一抛 IpcInputError（code=INVALID_INPUT），由 registrar 的 envelope 透到 preload。
+ */
+import { IpcInputError } from "../../src/core/ipcLimits.js";
+import { MAX_DOC_BODY_BYTES } from "../../src/core/storeLimits.js";
+
+type Validator = (args: unknown[]) => void;
+
+const MAX_ID_LENGTH = 256;
+const MAX_QUERY_LENGTH = 10_000;
+
+function fail(message: string): never {
+  throw new IpcInputError(message);
+}
+
+function stringArg(args: unknown[], index: number, label: string, maxLength = MAX_ID_LENGTH): string {
+  const value = args[index];
+  if (typeof value !== "string" || !value.trim()) fail(label + "格式无效");
+  if (value.length > maxLength) fail(label + "过长");
+  return value;
+}
+
+function optionalStringArg(args: unknown[], index: number, label: string, maxLength = MAX_ID_LENGTH): void {
+  const value = args[index];
+  if (value !== undefined && value !== null && (typeof value !== "string" || value.length > maxLength)) fail(label + "格式无效");
+}
+
+function booleanArg(args: unknown[], index: number, label: string): void {
+  if (typeof args[index] !== "boolean") fail(label + "格式无效");
+}
+
+function numberArg(args: unknown[], index: number, label: string): void {
+  const value = args[index];
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(label + "格式无效");
+}
+
+function recordArg(args: unknown[], index: number, label: string): Record<string, unknown> {
+  const value = args[index];
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail(label + "格式无效");
+  return value as Record<string, unknown>;
+}
+
+function stringArrayArg(args: unknown[], index: number, label: string): void {
+  const value = args[index];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) fail(label + "格式无效");
+}
+
+function idOnly(label = "文档 id"): Validator {
+  return (args) => { stringArg(args, 0, label); };
+}
+
+const RULES: Record<string, Validator> = {
+  read_note: idOnly(),
+  note_body_missing: idOnly(),
+  purge_missing_body: idOnly(),
+  get_note_digest: idOnly(),
+  read_note_caches: idOnly(),
+  get_note_paths: idOnly(),
+  get_note_info: idOnly(),
+  delete_note: idOnly(),
+  list_note_history: idOnly(),
+  create_history_snapshot: idOnly(),
+  read_quick_note: idOnly("小记 id"),
+  delete_quick_note: idOnly("小记 id"),
+  read_quick_note_trash: idOnly("小记 id"),
+  restore_quick_note: idOnly("小记 id"),
+  purge_quick_note: idOnly("小记 id"),
+  discard_quick_note_draft: idOnly("草稿 id"),
+  restore_missing_quick_note_from_cloud: idOnly("小记 id"),
+  restore_missing_quick_note_from_text: idOnly("小记 id"),
+  purge_missing_quick_note: idOnly("小记 id"),
+  sync_quick_note: idOnly("小记 id"),
+  list_note_image_assets: idOnly(),
+  create_note: (args) => { stringArg(args, 0, "标题", 500); if (args[1] !== undefined && args[1] !== null) recordArg(args, 1, "位置"); },
+  save_note: (args) => {
+    stringArg(args, 0, "文档 id");
+    stringArg(args, 1, "标题", 500);
+    if (typeof args[2] !== "string") fail("正文格式无效");
+    if (args[3] !== undefined && args[3] !== null) recordArg(args, 3, "缓存");
+    const baseHash = args[4];
+    if (baseHash !== undefined && baseHash !== null && baseHash !== "" && (typeof baseHash !== "string" || !/^[a-f0-9]{64}$/i.test(baseHash))) fail("baseHash 格式无效");
+  },
+  update_note_caches: (args) => {
+    stringArg(args, 0, "文档 id");
+    optionalStringArg(args, 1, "Markdown 缓存", MAX_DOC_BODY_BYTES);
+    optionalStringArg(args, 2, "纯文本缓存", MAX_DOC_BODY_BYTES);
+  },
+  set_note_locked: (args) => { stringArg(args, 0, "文档 id"); booleanArg(args, 1, "锁定状态"); },
+  set_node_icon: (args) => {
+    stringArg(args, 0, "节点 id");
+    if (args[1] !== null && args[1] !== undefined && typeof args[1] !== "string") fail("图标格式无效");
+  },
+  rename_tree_node: (args) => { stringArg(args, 0, "节点 id"); stringArg(args, 1, "标题", 500); },
+  move_tree_node: (args) => {
+    stringArg(args, 0, "节点 id");
+    if (args[1] !== null && typeof args[1] !== "string") fail("父节点格式无效");
+    numberArg(args, 2, "排序值");
+  },
+  set_note_tags: (args) => { stringArg(args, 0, "文档 id"); stringArrayArg(args, 1, "标签列表"); },
+  set_quick_note_tags: (args) => { stringArg(args, 0, "小记 id"); stringArrayArg(args, 1, "标签列表"); },
+  create_quick_note_tag: (args) => { stringArg(args, 0, "标签名称", 200); },
+  update_quick_note_tag: (args) => {
+    stringArg(args, 0, "标签 id");
+    const patch = recordArg(args, 1, "标签补丁");
+    if (patch.name !== undefined && (typeof patch.name !== "string" || !patch.name.trim() || patch.name.length > 200)) fail("标签名称格式无效");
+  },
+  merge_quick_note_tags: (args) => { stringArg(args, 0, "源标签 id"); stringArg(args, 1, "目标标签 id"); },
+  delete_quick_note_tag: idOnly("标签 id"),
+  reorder_quick_note_tags: (args) => { stringArrayArg(args, 0, "标签列表"); },
+  stage_quick_note_image: (args) => {
+    stringArg(args, 0, "草稿 id");
+    const input = recordArg(args, 1, "图片数据");
+    if (typeof input.filename !== "string" || !input.filename) fail("文件名格式无效");
+    if (!(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) fail("图片字节格式无效");
+  },
+  stage_quick_note_file: (args) => {
+    stringArg(args, 0, "草稿 id");
+    const input = recordArg(args, 1, "附件数据");
+    if (typeof input.filename !== "string" || !input.filename) fail("文件名格式无效");
+    if (!(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) fail("附件字节格式无效");
+  },
+  discard_staged_quick_note_image: (args) => { stringArg(args, 0, "草稿 id"); stringArg(args, 1, "图片 id"); },
+  search_notes: (args) => {
+    stringArg(args, 0, "搜索词", MAX_QUERY_LENGTH);
+    if (args[1] !== undefined) numberArg(args, 1, "结果上限");
+  },
+  diary_open_date: (args) => { stringArg(args, 0, "日期"); optionalStringArg(args, 1, "模式", 20); },
+  ai_writing_get: idOnly("会话 id"),
+  ai_writing_rename: (args) => { stringArg(args, 0, "会话 id"); stringArg(args, 1, "标题", 500); },
+  ai_writing_delete: idOnly("会话 id"),
+  ai_writing_delete_last_assistant: idOnly("会话 id"),
+  ai_chat: (args) => {
+    stringArg(args, 0, "请求 id");
+    if (!Array.isArray(args[1])) fail("消息列表格式无效");
+  },
+};
+
+/** 校验命中规则的通道；未登记通道不做额外限制。 */
+export function validateIpcArgs(channel: string, args: unknown[]): void {
+  const rule = RULES[channel];
+  if (rule) rule(args);
+}
+
+/** 测试/诊断用：当前已登记运行时规则的通道。 */
+export function validatedIpcChannels(): string[] {
+  return Object.keys(RULES).sort();
+}

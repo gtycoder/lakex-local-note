@@ -1,0 +1,60 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { IpcInputError } from "../../src/core/ipcLimits.js";
+import { validateIpcArgs, validatedIpcChannels } from "./argValidation.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+function registeredChannels(): Set<string> {
+  const out = new Set<string>();
+  for (const file of fs.readdirSync(here).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))) {
+    const source = fs.readFileSync(path.join(here, file), "utf8");
+    for (const match of source.matchAll(/\.(handle|handleEvent)\(\s*"([a-z0-9_]+)"/g)) out.add(match[2]);
+  }
+  return out;
+}
+
+describe("IPC 入参运行时校验", () => {
+  it("高价值通道覆盖 id/标题/正文/标签/搜索", () => {
+    for (const channel of ["read_note", "save_note", "search_notes", "set_note_tags", "stage_quick_note_image"]) {
+      expect(validatedIpcChannels()).toContain(channel);
+    }
+  });
+
+  it("规则里的通道必须真的被注册（防拼写错误成为死规则）", () => {
+    const registered = registeredChannels();
+    expect([...validatedIpcChannels()].filter((channel) => !registered.has(channel))).toEqual([]);
+  });
+
+  it("read_note：非空字符串通过，空/数字拒绝", () => {
+    expect(() => validateIpcArgs("read_note", ["note-1"])).not.toThrow();
+    for (const bad of ["", "   ", 42, null]) {
+      expect(() => validateIpcArgs("read_note", [bad])).toThrow(IpcInputError);
+    }
+  });
+
+  it("save_note：正文必须是字符串，baseHash 只接受 64 位十六进制", () => {
+    expect(() => validateIpcArgs("save_note", ["id", "标题", "<p>x</p>", undefined, undefined])).not.toThrow();
+    expect(() => validateIpcArgs("save_note", ["id", "标题", 123, undefined, undefined])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("save_note", ["id", "标题", "<p>x</p>", undefined, "not-a-hash"])).toThrow(IpcInputError);
+  });
+
+  it("search_notes：搜索词必填，limit 只接受有限数字", () => {
+    expect(() => validateIpcArgs("search_notes", ["lakex", 30])).not.toThrow();
+    expect(() => validateIpcArgs("search_notes", ["lakex"])).not.toThrow();
+    expect(() => validateIpcArgs("search_notes", ["", 30])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("search_notes", ["lakex", Number.NaN])).toThrow(IpcInputError);
+  });
+
+  it("标签数组必须全是字符串", () => {
+    expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", "t2"]])).not.toThrow();
+    expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", 2]])).toThrow(IpcInputError);
+  });
+
+  it("未登记通道保持原行为（不在这一层误伤）", () => {
+    expect(() => validateIpcArgs("bootstrap_workspace", [])).not.toThrow();
+    expect(() => validateIpcArgs("unknown_channel", [123])).not.toThrow();
+  });
+});

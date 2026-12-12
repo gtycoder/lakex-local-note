@@ -1,5 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import { encodeIpcError } from "./errors.js";
+import { validateIpcArgs } from "./argValidation.js";
 import { log } from "../logger.js";
 import { describeError } from "../../src/core/logFormat.js";
 
@@ -58,6 +59,7 @@ export function createIpcRegistrar(
     registry.set(channel, async (args: unknown[]) => {
       const startedAt = Date.now();
       try {
+        validateIpcArgs(channel, args);
         const result = await handler(createHttpStubEvent(httpSend), ...(args as Args));
         afterInvoke?.(channel);
         logIpcCall(channel, startedAt);
@@ -71,6 +73,7 @@ export function createIpcRegistrar(
       const startedAt = Date.now();
       try {
         validateSender(event);
+        validateIpcArgs(channel, args);
         const result = await handler(event, ...(args as Args));
         afterInvoke?.(channel);
         logIpcCall(channel, startedAt);
