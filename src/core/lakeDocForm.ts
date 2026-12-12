@@ -19,7 +19,7 @@ export function emptyLakeBody(noteId: string): string {
 }
 
 /** 首启欢迎页：桌面欢迎文档与 Android 默认小记共用同一份内容（固定标题/正文块）。 */
-export const WELCOME_TITLE = "欢迎来到 LakexLocalNote Electron";
+export const WELCOME_TITLE = "欢迎来到 LakexLocalNote";
 /** Android 首启默认小记的固定 id（与桌面 welcome-note 同理：全设备一致，同步不产生重复）。 */
 export const WELCOME_QUICK_NOTE_ID = "welcome-quick-note";
 /** 项目主页（使用说明放在 README 首屏的醒目位置；此前直接链 guide/README.md 在 Gitee 会 404）。 */

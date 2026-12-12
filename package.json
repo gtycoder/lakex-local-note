@@ -116,7 +116,7 @@
   },
   "build": {
     "appId": "com.lakexlocalnote.electron",
-    "productName": "LakexLocalNote Electron",
+    "productName": "LakexLocalNote",
     "electronLanguages": [
       "zh_CN",
       "zh-CN",

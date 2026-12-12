@@ -150,7 +150,7 @@ describe("诊断文本（复制诊断）", () => {
       logPath: "/data/logs/lakex-local-notes.log",
       now: new Date("2026-11-05T03:00:00.000Z"),
     });
-    expect(text).toContain("LakexLocalNote Electron 安全模式诊断");
+    expect(text).toContain("LakexLocalNote 安全模式诊断");
     expect(text).toContain("版本：9.9.9");
     expect(text).toContain("数据目录：/data");
     expect(text).toContain("日志：/data/logs/lakex-local-notes.log");

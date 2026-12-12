@@ -45,7 +45,7 @@ export function showRecoveryWindow(info: RecoveryPageInfo, actions: RecoveryActi
     minWidth: 560,
     minHeight: 420,
     show: false,
-    title: "LakexLocalNote Electron 启动恢复",
+    title: "LakexLocalNote 启动恢复",
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e2126" : "#f6f7f9",
     webPreferences: {
       // 恢复页 = 静态内联页，不需要任何渲染层能力（也不挂 preload）。
@@ -116,7 +116,7 @@ export function showRecoveryWindow(info: RecoveryPageInfo, actions: RecoveryActi
   void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch((error) => {
     // 连恢复页都加载不出来时退到原生错误框（把路径留给用户，别让他猜）。
     dialog.showErrorBox(
-      "LakexLocalNote Electron 启动恢复",
+      "LakexLocalNote 启动恢复",
       info.reason + "\n\n" + info.detail + "\n\n数据目录：" + info.dataDir + "\n日志：" + info.logPath,
     );
     if (!win.isDestroyed()) win.destroy();

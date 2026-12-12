@@ -1,4 +1,4 @@
-# Local Lakex Notes
+# LakexLocalNote
 
 [![中文](https://img.shields.io/badge/-%E4%B8%AD%E6%96%87-red?style=flat-square)](README.md)
 [![English](https://img.shields.io/badge/-English-blue?style=flat-square)](README.en.md)
@@ -40,7 +40,7 @@ First time here? Continue with the [user manual](guide/README.md).
 
 ## Project Introduction
 
-Local Lakex Notes is a personal notes app that keeps its data with you: notes, Sheets, Bitables, Boards, and Quick notes are all stored locally (SQLite + files), while S3 (Qiniu Kodo / S3-compatible) is used only for multi-device backup and sync. There is no account system, no team collaboration, and no cloud dependency; writing and search work fully without a network.
+LakexLocalNote is a personal notes app that keeps its data with you: notes, Sheets, Bitables, Boards, and Quick notes are all stored locally (SQLite + files), while S3 (Qiniu Kodo / S3-compatible) is used only for multi-device backup and sync. There is no account system, no team collaboration, and no cloud dependency; writing and search work fully without a network.
 
 **Five top-level spaces** (same names on both ends; switch on desktop with `⌘1`–`⌘5`): Knowledge base, Quick note, Tags, AI Writing, Diary (the closable AI Writing / Diary come last).
 

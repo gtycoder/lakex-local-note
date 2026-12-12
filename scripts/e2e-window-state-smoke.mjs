@@ -16,7 +16,7 @@ if (process.platform !== "darwin") {
   process.exit(0);
 }
 const execFileAsync = promisify(execFile);
-const appPath = process.env.LAKE_PACKAGED_EXECUTABLE || path.resolve("release/mac-arm64/LakexLocalNote Electron.app/Contents/MacOS/LakexLocalNote Electron");
+const appPath = process.env.LAKE_PACKAGED_EXECUTABLE || path.resolve("release/mac-arm64/LakexLocalNote.app/Contents/MacOS/LakexLocalNote");
 const port = Number(process.env.LAKE_CDP_PORT || 9337);
 if (!existsSync(appPath)) throw new Error(`找不到 packaged executable: ${appPath}`);
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "lake-window-state-smoke-"));

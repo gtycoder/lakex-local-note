@@ -322,7 +322,7 @@ if (!app.requestSingleInstanceLock()) {
     // 身份与 macOS 菜单（用户 261029：参考思源裁剪版——只 darwin 装自定义菜单，role+中文 label）：
     // ⚠️ macOS 应用菜单的**标题**取运行体 bundle 的 CFBundleName，**不是** MenuItem.label、也不是 app.name：
     // dev 跑 Electron.app ⇒ 标题固定显示 Electron（改名只能靠打包/重签名那层）；打包版由 electron-builder
-    // 写入 productName ⇒ 显示 LakexLocalNote Electron。setName 只影响 app.getName() 等主进程语义，别指望它改菜单标题。
+    // 写入 productName ⇒ 显示 LakexLocalNote。setName 只影响 app.getName() 等主进程语义，别指望它改菜单标题。
     app.setName(APP_DISPLAY_NAME);
     app.setAboutPanelOptions({ applicationName: APP_DISPLAY_NAME, applicationVersion: app.getVersion() });
     if (process.platform === "darwin") {

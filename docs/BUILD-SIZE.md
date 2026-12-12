@@ -19,9 +19,9 @@
 
 ```bash
 npx vite build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --dir
-du -sh release/mac-arm64/LakexLocalNote Electron.app \
-       release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar \
-       release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar.unpacked
+du -sh release/mac-arm64/LakexLocalNote.app \
+       release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar \
+       release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar.unpacked
 # asar 内构成：@electron/asar 的 getRawHeader(asar).header 递归累加 size（比 listPackage+statFile 快且准确）
 ```
 

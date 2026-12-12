@@ -15,7 +15,7 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
     notes: "## 更新\n- 修复",
     releasePageUrl: "https://github.com/gtycoder/lakex-local-note/releases/tag/v1.0.5",
     assets: [
-      { os: "macos", arch: "arm64", filename: "LakexLocalNote Electron-1.0.5-arm64.dmg", url: "https://example.com/a.dmg", sha256: SHA_HELLO, size: CONTENT.byteLength },
+      { os: "macos", arch: "arm64", filename: "LakexLocalNote-1.0.5-arm64.dmg", url: "https://example.com/a.dmg", sha256: SHA_HELLO, size: CONTENT.byteLength },
     ],
     ...overrides,
   };
@@ -120,7 +120,7 @@ describe("UpdateService", () => {
     const state = await h.service.check({ manual: true });
     expect(state.status).toBe("available");
     expect(state.manifest?.version).toBe("1.0.5");
-    expect(state.asset?.filename).toBe("LakexLocalNote Electron-1.0.5-arm64.dmg");
+    expect(state.asset?.filename).toBe("LakexLocalNote-1.0.5-arm64.dmg");
     expect(state.lastCheckWasAuto).toBe(false);
     expect(state.lastCheckAt).not.toBeNull();
     expect(state.lastError).toBeNull();
@@ -176,7 +176,7 @@ describe("UpdateService", () => {
     await h.service.check();
     const state = await h.service.download();
     expect(state.status).toBe("downloaded");
-    expect(state.downloadedPath).toContain("LakexLocalNote Electron-1.0.5-arm64.dmg");
+    expect(state.downloadedPath).toContain("LakexLocalNote-1.0.5-arm64.dmg");
     expect(h.io.content(state.downloadedPath!)).toBe("hello");
     expect(state.progress).toEqual({ received: CONTENT.byteLength, total: CONTENT.byteLength });
 

@@ -16,7 +16,7 @@ export const mobileAppInfoPort: AppInfoPort = {
       const { App } = await import("@capacitor/app");
       const info = await App.getInfo();
       return {
-        name: info.name || "LakexLocalNote Electron",
+        name: info.name || "LakexLocalNote",
         version: info.version || "0.0.0",
         build: info.build || "",
         protocolVersion: PROTOCOL_VERSION,
@@ -25,7 +25,7 @@ export const mobileAppInfoPort: AppInfoPort = {
     } catch {
       // Web 预览/测试环境：Capacitor 不可用，回退常量
       return {
-        name: "LakexLocalNote Electron",
+        name: "LakexLocalNote",
         version: "0.0.0-dev",
         build: "dev",
         protocolVersion: PROTOCOL_VERSION,

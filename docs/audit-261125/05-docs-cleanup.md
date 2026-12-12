@@ -259,7 +259,7 @@
 - 证据：
   - **.agents/worktrees/theme-siyuan-mobile：git worktree（git worktree list 核实：分支 theme-siyuan-mobile @ 7b4d5d36），1.5GB，含完整 node_modules**；同表还有 /private/tmp/lake-bisect（detached、**prunable**）。它是共享仓注册 worktree（git status 因此干净），留着 = 后续会话误入旧检出/并行改动混淆的真实隐患；产品面 0 引用。
   - .ai-writing-recon/ 15MB（.gitignore:31「走查现场」，261110 filter-repo 清出历史后的本机残留）；.css-audit/ 80MB（.gitignore:7 工具中间数据；门禁基线不在其中——scripts/clean-dev-artifacts.sh 头注释写明）；根 .DS_Store（.gitignore:6）。
-  - release/ 604MB：builder-debug.yml + 「LakexLocalNote Electron Setup 1.5.6.exe」+ win-arm64-unpacked——⚠️ 与 HANDOFF §3「Windows 真机验收（先确认 arch 再出包）」**可能就是待交付产物**，删除前必须和用户确认。
+  - release/ 604MB：builder-debug.yml + 「LakexLocalNote Setup 1.5.6.exe」+ win-arm64-unpacked——⚠️ 与 HANDOFF §3「Windows 真机验收（先确认 arch 再出包）」**可能就是待交付产物**，删除前必须和用户确认。
 - 处置顺序：① 确认分支已合/无会话在用后 `git worktree remove .agents/worktrees/theme-siyuan-mobile` + `git worktree prune`（顺带清 lake-bisect）；② .gitignore 补 .agents/；③ `bash scripts/clean-dev-artifacts.sh`（默认 dry-run）清 .ai-writing-recon/.css-audit/构建产物，看报告再 --apply；④ release/ 单独等 Windows 交付确认。
 - 代价与风险：worktree 删除前查 `git branch --merged`；其余零风险。收益 = 1.5G + 700MB 级 + 消误操作隐患。
 - 涉及端：共享（仓库）。

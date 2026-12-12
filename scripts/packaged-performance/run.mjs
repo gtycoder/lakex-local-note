@@ -7,7 +7,7 @@ import { Cdp, wait, waitFor, stats } from "./cdp.mjs";
 import { loopbackS3 } from "./loopback-s3.mjs";
 const appPath = path.resolve(
   process.env.LAKE_PERF_APP ||
-    "release/mac-arm64/LakexLocalNote Electron.app/Contents/MacOS/LakexLocalNote Electron",
+    "release/mac-arm64/LakexLocalNote.app/Contents/MacOS/LakexLocalNote",
 );
 const fixture = path.resolve(
   process.env.LAKE_PERF_FIXTURE || "/tmp/lake-packaged-perf-fixture-261013",

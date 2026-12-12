@@ -18,7 +18,7 @@ import fs from "node:fs";
 export const isDev = !app.isPackaged;
 
 /** 产品显示名（macOS 菜单/关于面板；与 package.json productName 一致）。 */
-export const APP_DISPLAY_NAME = "LakexLocalNote Electron";
+export const APP_DISPLAY_NAME = "LakexLocalNote";
 /** 项目主页（帮助菜单：使用文档 / 反馈问题）。 */
 export const PROJECT_URL = "https://github.com/gtycoder/lakex-local-note";
 

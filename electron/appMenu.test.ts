@@ -19,7 +19,7 @@ interface Item {
 
 function actions(over: Partial<AppMenuActions> = {}): AppMenuActions {
   return {
-    appName: "LakexLocalNote Electron",
+    appName: "LakexLocalNote",
     isDev: false,
     onOpenSettings: vi.fn(),
     onOpenDocs: vi.fn(),
@@ -39,7 +39,7 @@ describe("buildAppMenuTemplate（macOS 菜单）", () => {
   it("首组是 appMenu（macOS 约定），标题用产品名，含关于/设置/退出", () => {
     const template = buildAppMenuTemplate(actions()) as unknown as Item[];
     expect(template[0].role).toBe("appMenu");
-    expect(template[0].label).toBe("LakexLocalNote Electron");
+    expect(template[0].label).toBe("LakexLocalNote");
     const roles = (template[0].submenu ?? []).map((item) => item.role).filter(Boolean);
     expect(roles).toEqual(expect.arrayContaining(["about", "services", "hide", "hideOthers", "unhide", "quit"]));
   });

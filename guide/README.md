@@ -1,8 +1,8 @@
-# LakexLocalNote Electron 使用说明
+# LakexLocalNote 使用说明
 
 <p align="center"><img src="assets/screenshots/desktop-overview.png" alt="桌面端界面总览" width="880"></p>
 
-LakexLocalNote Electron 是一款**本地优先**的笔记应用：笔记、表格、多维表、画板、手写板、日记和小记都保存在你自己的电脑或手机上，不需要注册账号，也不依赖任何云端服务。
+LakexLocalNote 是一款**本地优先**的笔记应用：笔记、表格、多维表、画板、手写板、日记和小记都保存在你自己的电脑或手机上，不需要注册账号，也不依赖任何云端服务。
 
 - 数据默认只在本机（桌面见 [数据在哪里](#data-location)）
 - 想要多设备同步时，可以接自己的对象存储（例如七牛云、阿里云 OSS、Cloudflare R2），见 [11 云同步](11-cloud-sync.md)

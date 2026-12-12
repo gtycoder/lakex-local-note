@@ -1,4 +1,4 @@
-# LakexLocalNote Electron — 项目长期记忆（AGENTS.md）
+# LakexLocalNote — 项目长期记忆（AGENTS.md）
 
 > 每次会话自动加载。接手顺序 **README → docs/HANDOFF.md → AGENTS.md**：README 概览、HANDOFF 唯一交接（当前状态/待办/坑）、本文长期红线与机制。
 > **本文只写长期内容**：分支、commit、测试计数、当前焦点等易过期事实一律进 `docs/HANDOFF.md`；**不要抄会被改的数值**（令牌 hex、元素数等），以对应单一来源为准。
@@ -9,7 +9,7 @@
 本地优先笔记应用：Electron 44.9 + React 18.3 + better-sqlite3 13 + 语雀 Lakex 内核 v1.99.0（vendored，已 pin）+ S3 同步（七牛 Kodo）。**本地是真相，S3 只是镜像。**
 
 - 目录：仓库根（各 clone 位置不同；命令里用 `$(git rev-parse --show-toplevel)` 定位）；两端 = 桌面（macOS 优先）+ Android（Capacitor 8）；共享 `src/core`，UI 层独立（桌面 `ln-*` / 移动 `mb-*`）。
-- 身份：productName `LakexLocalNote Electron`；npm `lakex-local-note-electron`；包名 `com.lakexlocalnote.electron` / `com.lakexlocalnote.electron.android`（iOS 预留 `com.lakexlocalnote.electron.ios`）；数据目录 `lakex-local-note-electron-dev` / `lakex-local-note-electron`（首启从旧目录复制）；私有协议 `lakexlocalnote-electron://app`；日志 `lakex-local-note-electron.log`。**保留不动**：`LAKE_*` 开发变量、`--lake-*` 设计令牌、`lakex` 内核名与 `.lake` 格式。
+- 身份：productName `LakexLocalNote`；npm `lakex-local-note-electron`；包名 `com.lakexlocalnote.electron` / `com.lakexlocalnote.electron.android`（iOS 预留 `com.lakexlocalnote.electron.ios`）；数据目录 `lakex-local-note-electron-dev` / `lakex-local-note-electron`（首启从旧目录复制）；私有协议 `lakexlocalnote-electron://app`；日志 `lakex-local-note-electron.log`。**保留不动**：`LAKE_*` 开发变量、`--lake-*` 设计令牌、`lakex` 内核名与 `.lake` 格式。
 - Node **必须 24**（`$HOME/.nvm/versions/node/v24.18.0/bin`）；移动端另需 JDK 21 + Android SDK。
 - 性能/规模验证按 **5k 文档 / 1 万附件** 测试规模（261123 用户裁决；别用「小库正常」下结论）；索引硬上限 10 万文档（`S3V3_MAX_LAKE_NOTES`）/ 2 万小记。
 - 一级空间（两端同名）：**知识库 · 小记 · 标签 · AI 写作 · 日记**（桌面 ⌘1–5；可关闭的 AI/日记排最后，关掉后 1–3 连续）。

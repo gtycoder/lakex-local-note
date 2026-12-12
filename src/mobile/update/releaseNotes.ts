@@ -16,7 +16,7 @@ export interface ReleaseNoteVersion {
   lines: ReleaseNoteLine[];
 }
 
-const VERSION_HEADING = /^#\s+LakexLocalNote Electron\s+v?(\d+\.\d+\.\d+)\s*$/;
+const VERSION_HEADING = /^#\s+LakexLocalNote\s+v?(\d+\.\d+\.\d+)\s*$/;
 const TICK = String.fromCharCode(96);
 const FENCE = TICK + TICK + TICK;
 const INLINE_CODE = new RegExp(TICK + "([^" + TICK + "]+)" + TICK, "g");

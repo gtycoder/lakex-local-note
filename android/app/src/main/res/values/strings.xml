@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">LakexLocalNote Electron</string>
-    <string name="title_activity_main">LakexLocalNote Electron</string>
+    <string name="app_name">LakexLocalNote</string>
+    <string name="title_activity_main">LakexLocalNote</string>
     <string name="package_name">com.lakexlocalnote.electron.android</string>
     <string name="custom_url_scheme">com.lakexlocalnote.electron.android</string>
     <string name="shortcut_quick_note_short">新建小记</string>

@@ -1,5 +1,5 @@
 ---
-name: LakexLocalNote Electron
+name: LakexLocalNote
 description: 本地优先的 Lake 编辑器笔记应用（Android 端）——自有设计语言，仿语雀形态 + 本项目色阶
 colors:
   accent: "#3f5fa0"
@@ -51,7 +51,7 @@ components:
   toast: { rounded: "{rounded.card}", surface: "{colors.surface-panel}" }
 ---
 
-# Design System: LakexLocalNote Electron
+# Design System: LakexLocalNote
 
 ## v3 取值基线 ·「思源观感」（261117 用户定稿，**替代 v2 的取值**）
 

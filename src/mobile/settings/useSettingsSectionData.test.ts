@@ -88,7 +88,7 @@ beforeEach(() => {
   mocks.gcDeepCleanup.mockResolvedValue({ dryRun: false, candidateCount: 2, deletedCount: 2, bytes: 1024, keys: ["a", "b"], kept: 3, skippedRecent: 0, ageUnknown: 0 });
   mocks.getDiagnostics.mockResolvedValue(diagnostics);
   mocks.getAssetUsage.mockResolvedValue({ files: 12, bytes: 2048 });
-  mocks.getAppInfo.mockResolvedValue({ name: "LakexLocalNote Electron", version: "1", build: "1", protocolVersion: 1, platform: "android" });
+  mocks.getAppInfo.mockResolvedValue({ name: "LakexLocalNote", version: "1", build: "1", protocolVersion: 1, platform: "android" });
   mocks.getCacheSummary.mockResolvedValue(cache);
   // 261105：清缓存返回「真正清掉的派生数据条数」（tempFileBytes = FTS/账本行数），不再有 blob 计数。
   mocks.clearDerivedCaches.mockResolvedValue({ cleared: { tempFileBytes: 7 } });
@@ -109,7 +109,7 @@ describe("useSettingsSectionData", () => {
     expect(data.history).toEqual(history);
     expect(data.orphans).toEqual([orphan]);
     expect(data.cacheSummary).toEqual(cache);
-    expect(data.appInfo?.name).toBe("LakexLocalNote Electron");
+    expect(data.appInfo?.name).toBe("LakexLocalNote");
     expect(data.diagnostics).toEqual(diagnostics);
     // 261103 十四批：资源页同时读「本地资源占用」（原生统计；Web 预览返回 null ⇒ UI 显示统计中）
     expect(data.assetUsage).toEqual({ files: 12, bytes: 2048 });

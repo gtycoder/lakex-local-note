@@ -1,4 +1,4 @@
-# Local Lakex Notes
+# LakexLocalNote
 
 [![中文](https://img.shields.io/badge/-%E4%B8%AD%E6%96%87-red?style=flat-square)](README.md)
 [![English](https://img.shields.io/badge/-English-blue?style=flat-square)](README.en.md)
@@ -38,7 +38,7 @@
 
 ## 项目简介
 
-Local Lakex Notes 是一个自持数据的个人笔记应用：笔记、表格、多维表、画板、小记全部保存在本地（SQLite + 文件），S3（七牛 Kodo / S3 兼容）只用于多端备份与同步。不存在账号体系、团队协作或云端依赖；没有网络也能完整写作与检索。
+LakexLocalNote 是一个自持数据的个人笔记应用：笔记、表格、多维表、画板、小记全部保存在本地（SQLite + 文件），S3（七牛 Kodo / S3 兼容）只用于多端备份与同步。不存在账号体系、团队协作或云端依赖；没有网络也能完整写作与检索。
 
 **五个一级空间**（两端同名，桌面 `⌘1`–`⌘5` 切换）：知识库、小记、标签、AI 写作、日记（可关闭的 AI 写作 / 日记排最后）。
 

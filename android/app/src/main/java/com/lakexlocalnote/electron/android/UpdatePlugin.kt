@@ -146,7 +146,7 @@ class UpdatePlugin : Plugin() {
             conn.readTimeout = READ_TIMEOUT_MS
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("User-Agent", "LakexLocalNote Electron-Android-Update")
+            conn.setRequestProperty("User-Agent", "LakexLocalNote-Android-Update")
             val status = conn.responseCode
             if (status in 300..399) {
                 val location = conn.getHeaderField("Location")

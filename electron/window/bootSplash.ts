@@ -52,7 +52,7 @@ export function createBootWindow(deps: BootSplashDeps): void {
     // 兜底（见文件头注释）：splash 永远不参与原生全屏/最大化，误加调用也不会留下空白过渡窗。
     fullscreenable: false,
     maximizable: false,
-    title: "LakexLocalNote Electron",
+    title: "LakexLocalNote",
     // 261120 用户点单「都统一白色」：浅色档启动底 = 纯白（与 boot.html / 移动端一致；深色档仍 #1e2126）。
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1e2126" : "#FFFFFF",
     webPreferences: {

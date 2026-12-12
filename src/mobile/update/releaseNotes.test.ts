@@ -3,11 +3,11 @@ import { parseReleaseNoteLines, parseReleaseNotes } from "./releaseNotes";
 
 const FENCE = String.fromCharCode(96, 96, 96);
 const RAW = [
-  "# LakexLocalNote Electron 发布说明",
+  "# LakexLocalNote 发布说明",
   "",
   "总述一行（应被丢弃）",
   "",
-  "# LakexLocalNote Electron v1.0.5",
+  "# LakexLocalNote v1.0.5",
   "",
   "## 移动端",
   "",
@@ -22,7 +22,7 @@ const RAW = [
   "adb install -r a.apk",
   FENCE,
   "",
-  "# LakexLocalNote Electron v1.0.4",
+  "# LakexLocalNote v1.0.4",
   "",
   "- 旧版本条目",
 ].join("\n");

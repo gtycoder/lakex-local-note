@@ -18,7 +18,7 @@ export function AboutSection({ c }: { c: SettingsPanelContext }) {
                 {sysInfo && (
                   <>
                     <Group title="关于" icon={<Info size={16} />}>
-                      <Block itemId="about-app" name={`LakexLocalNote Electron ${sysInfo.app.version}${sysInfo.packaged ? "" : "（开发实例）"}`} desc="本地优先、离线可用；数据保存在本机，S3 只作云端备份。" />
+                      <Block itemId="about-app" name={`LakexLocalNote ${sysInfo.app.version}${sysInfo.packaged ? "" : "（开发实例）"}`} desc="本地优先、离线可用；数据保存在本机，S3 只作云端备份。" />
                       <Block itemId="about-fonts" name="字体" desc="内置 MiSans（小米科技，依《MiSans 字体知识产权许可协议》使用）与 JetBrains Mono（SIL OFL 1.1），离线可用。" />
                     </Group>
 

@@ -86,16 +86,16 @@ async function sha256File(file) {
   return hash.digest("hex");
 }
 
-/** 从 docs/RELEASE-NOTES.md 抽取 `# LakexLocalNote Electron vX.Y.Z` 段落。 */
+/** 从 docs/RELEASE-NOTES.md 抽取 `# LakexLocalNote vX.Y.Z` 段落。 */
 function extractReleaseBody(markdown, tag) {
-  const heading = `# LakexLocalNote Electron ${tag}`;
+  const heading = `# LakexLocalNote ${tag}`;
   const lines = markdown.split(/\r?\n/);
   const start = lines.findIndex((line) => line.trim() === heading);
   if (start < 0) fail(`${path.relative(ROOT, RELEASE_NOTES)} 找不到段落「${heading}」（发版前补齐更新日志）`);
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
     // 到下一个版本标题（或文件尾）为止；段内的 "## xxx" 子标题不受影响。
-    if (/^# LakexLocalNote Electron\b/.test(lines[i].trim())) {
+    if (/^# LakexLocalNote\b/.test(lines[i].trim())) {
       end = i;
       break;
     }

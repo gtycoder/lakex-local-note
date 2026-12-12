@@ -389,7 +389,7 @@ export function buildRecoveryPageHtml(info: RecoveryPageInfo): string {
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-<title>LakexLocalNote Electron 启动恢复</title>
+<title>LakexLocalNote 启动恢复</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }

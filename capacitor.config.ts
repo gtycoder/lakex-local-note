@@ -7,7 +7,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
  */
 const config: CapacitorConfig = {
   appId: 'com.lakexlocalnote.electron.android',
-  appName: 'LakexLocalNote Electron',
+  appName: 'LakexLocalNote',
   webDir: 'dist-mobile',
   // 与原生 splash 同色的纯色底：261120 用户点单「启动用白色背景」⇒ #ededf1 → #ffffff（白→白，不闪灰）。
   // 不是遮罩、不延迟任何东西。

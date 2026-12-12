@@ -532,7 +532,7 @@ let verifiedS3Fingerprint: string | null = null;
     if (!sysInfo) return;
     const st = sysInfo.storage;
     const lines = [
-      `LakexLocalNote Electron ${sysInfo.app.version}${sysInfo.packaged ? "" : "（开发实例）"}`,
+      `LakexLocalNote ${sysInfo.app.version}${sysInfo.packaged ? "" : "（开发实例）"}`,
       `Electron ${sysInfo.runtime.electron}，Chromium ${sysInfo.runtime.chromium}，Node ${sysInfo.runtime.node}，${sysInfo.runtime.platform}/${sysInfo.runtime.arch}`,
       `依赖：${Object.entries(sysInfo.deps).map(([k, v]) => `${k}@${v}`).join(", ")}`,
       `数据目录：${st.root}`,

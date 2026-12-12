@@ -67,7 +67,7 @@ export function isMobileSnapshotManifest(manifest: PortableManifest): boolean {
 export function parsePortableManifest(raw: unknown): PortableManifest {
   if (!raw || typeof raw !== "object") throw new Error("便携包清单不是对象");
   const value = raw as Record<string, unknown>;
-  if (value.format !== PORTABLE_FORMAT) throw new Error("不是 LakexLocalNote Electron 便携包");
+  if (value.format !== PORTABLE_FORMAT) throw new Error("不是 LakexLocalNote 便携包");
   if (value.formatVersion !== PORTABLE_FORMAT_VERSION) throw new Error("便携包格式版本不支持");
   if (typeof value.appVersion !== "string" || value.appVersion.length === 0) throw new Error("便携包 appVersion 非法");
   if (typeof value.exportedAt !== "string" || value.exportedAt.length === 0) throw new Error("便携包 exportedAt 非法");

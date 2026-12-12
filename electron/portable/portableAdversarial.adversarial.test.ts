@@ -289,7 +289,7 @@ describe("便携包对抗档：截断 / CRC 篡改 / 结构", () => {
 describe("便携包对抗档：清单（manifest）恶意字段", () => {
   const manifestCases: Array<{ label: string; overrides: Record<string, unknown> | "raw"; raw?: string; reason: RegExp }> = [
     { label: "formatVersion=1", overrides: { formatVersion: 1 }, reason: /格式版本/ },
-    { label: "format 冒名", overrides: { format: "other" }, reason: /不是 LakexLocalNote Electron/ },
+    { label: "format 冒名", overrides: { format: "other" }, reason: /不是 LakexLocalNote/ },
     { label: "limitBytes 不匹配", overrides: { limitBytes: 123 }, reason: /上限声明/ },
     { label: "source.platform 非法", overrides: { source: { platform: "win95" } }, reason: /来源非法/ },
     { label: "layout 与来源不匹配（desktop+mobile-snapshot）", overrides: { layout: "mobile-snapshot" }, reason: /布局与来源不匹配/ },

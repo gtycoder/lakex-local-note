@@ -1,4 +1,4 @@
-# LakexLocalNote Electron macOS 发布指南（签名 + 公证 + 打包）
+# LakexLocalNote macOS 发布指南（签名 + 公证 + 打包）
 
 > 目标：消除 dmg 首次打开需「右键 → 打开」的问题，产出可安全分发的 .app/.dmg。
 > 原理：Apple 要求 **Developer ID 签名**（证明应用来自你）+ **公证**（Apple 服务器扫描无恶意代码）。
@@ -17,8 +17,8 @@
 1. 出包必须在**真实 node_modules** 的克隆里跑（`npm ci` / CI），不要在 symlink worktree 里出包；
 2. 出包后自检（缺一不可）：
    ```bash
-   node -e "const a=require('@electron/asar'); const f=a.listPackage('release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar'); console.log('asar @img:', f.filter(x=>x.includes('@img')).length)"   # 期望 >= 10
-   ls release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar.unpacked/node_modules/@img   # 期望有 sharp-darwin-arm64 / sharp-libvips-darwin-arm64
+   node -e "const a=require('@electron/asar'); const f=a.listPackage('release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar'); console.log('asar @img:', f.filter(x=>x.includes('@img')).length)"   # 期望 >= 10
+   ls release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar.unpacked/node_modules/@img   # 期望有 sharp-darwin-arm64 / sharp-libvips-darwin-arm64
    ```
 3. 冒烟：`node scripts/e2e-packaged-smoke.mjs`（需要 `release/mac-arm64/...app` 已存在；默认 CDP 9333、独立 LAKE_USER_DATA），通过后再签名/公证。
 
@@ -106,7 +106,7 @@ node node_modules/.bin/electron-builder --mac
 ```
 
 首次公证需上传整个 .app 到 Apple 服务器，通常 3~10 分钟；`release/` 下会生成
-`LakexLocalNote Electron-x.y.z.dmg` / `.zip`。
+`LakexLocalNote-x.y.z.dmg` / `.zip`。
 
 ---
 
@@ -114,13 +114,13 @@ node node_modules/.bin/electron-builder --mac
 
 ```bash
 # 1) 签名是否有效
-spctl --assess --type execute --verbose=4 "release/mac-arm64/LakexLocalNote Electron.app"
+spctl --assess --type execute --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 
 # 2) 公证是否通过（在 dmg 挂载或解压 zip 后对 .app 验证）
-xcrun stapler validate "release/mac-arm64/LakexLocalNote Electron.app"
+xcrun stapler validate "release/mac-arm64/LakexLocalNote.app"
 
 # 3) 查看签名详情（应含 Developer ID Application）
-codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote Electron.app"
+codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 ```
 
 预期输出：`accepted`（spctl）+ `The validate action worked!`（stapler）→ 分发出去用户可直接打开。
@@ -174,14 +174,14 @@ codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote Electron.app"
 | --- | --- | --- |
 | macOS | `macos-15` | x64 + arm64 的 `*.dmg` / `*.zip`（ad-hoc 签名，未公证） |
 | Windows | `windows-latest` | NSIS 安装包 `*.exe`（未签名） |
-| Android | `ubuntu-24.04` | `LakexLocalNote Electron-<version>-android-release.apk`（release 变体，release keystore 签） |
+| Android | `ubuntu-24.04` | `LakexLocalNote-<version>-android-release.apk`（release 变体，release keystore 签） |
 | Publish | `ubuntu-24.04` | GitHub Release；配置 `GITEE_TOKEN` 时向 Gitee 发行版同步 **APK** |
 
 产物命名统一为「产品名 + 版本」：
 
-- macOS：`LakexLocalNote Electron-<version>-arm64.dmg` / `-arm64.zip`、`-x64.dmg` / `-x64.zip`
-- Windows：`LakexLocalNote Electron Setup <version>.exe`（electron-builder NSIS 默认命名）
-- Android：`LakexLocalNote Electron-<version>-android-release.apk`（release 变体，release keystore 签，`debuggable=false`）
+- macOS：`LakexLocalNote-<version>-arm64.dmg` / `-arm64.zip`、`-x64.dmg` / `-x64.zip`
+- Windows：`LakexLocalNote Setup <version>.exe`（electron-builder NSIS 默认命名）
+- Android：`LakexLocalNote-<version>-android-release.apk`（release 变体，release keystore 签，`debuggable=false`）
 
 ### 3. 发版步骤
 
@@ -202,7 +202,7 @@ git push origin master v0.1.2
 
 > 更新清单（261109）：release job 会自动从 `docs/RELEASE-NOTES.md` 抽当前 tag 段落写 GitHub Release 正文，并用 `scripts/generate-update-manifest.mjs` 生成 `latest.json`（应用更新中心读取）。发版前可用 fake dist 本地干跑；`workflow_dispatch` 重跑旧 tag 需先在 UI 选中该 tag。
 
-> **段落标题格式（发版必核）**：`docs/RELEASE-NOTES.md` 里当前 tag 的段落标题必须逐字为 **`# LakexLocalNote Electron vX.Y.Z`**（例：tag `v1.1.1` ⇒ 标题 `# LakexLocalNote Electron v1.1.1`）。`generate-update-manifest.mjs` 按它抽取正文与更新日志，**找不到会直接失败**；段落到下一个 `# LakexLocalNote Electron` 标题为止。
+> **段落标题格式（发版必核）**：`docs/RELEASE-NOTES.md` 里当前 tag 的段落标题必须逐字为 **`# LakexLocalNote vX.Y.Z`**（例：tag `v1.1.1` ⇒ 标题 `# LakexLocalNote v1.1.1`）。`generate-update-manifest.mjs` 按它抽取正文与更新日志，**找不到会直接失败**；段落到下一个 `# LakexLocalNote` 标题为止。
 > **Android 版本号不手改 `build.gradle`**：`versionName` = 根 `package.json` 版本，`versionCode` = `1000 + major×10000 + minor×100 + patch`（只增不减；例：1.1.1 ⇒ 11101）。
 
 ### 4. GitHub Actions Secrets（发版前必配）

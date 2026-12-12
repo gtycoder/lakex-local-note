@@ -137,13 +137,13 @@ describe("三条硬编码路径已收口到契约函数（P1/P2/P3）", () => {
 
   it("preloadPath：打包版指向 app.asar.unpacked（asar 内沙箱 preload 有解析 Bug）", () => {
     // 真实布局：<X>.app/Contents/Resources/app.asar/dist-electron/main.js
-    const resources = path.join("/Applications/LakexLocalNote Electron.app/Contents/Resources");
+    const resources = path.join("/Applications/LakexLocalNote.app/Contents/Resources");
     const buildDir = path.join(resources, "app.asar", ELECTRON_OUT_DIR);
     expect(preloadPath(buildDir, true)).toBe(path.join(resources, ASAR_UNPACKED_DIR, PRELOAD_SOURCE_FILE));
   });
 
   it("打包版 preload 路径必须与 build.asarUnpack 登记的相对路径一致", () => {
-    const resources = path.join("/Applications/LakexLocalNote Electron.app/Contents/Resources");
+    const resources = path.join("/Applications/LakexLocalNote.app/Contents/Resources");
     const buildDir = path.join(resources, "app.asar", ELECTRON_OUT_DIR);
     const unpackedRoot = path.join(resources, ASAR_UNPACKED_DIR);
     const relativeToUnpacked = path.relative(unpackedRoot, preloadPath(buildDir, true)).split(path.sep).join("/");

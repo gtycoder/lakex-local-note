@@ -41,5 +41,5 @@ jobs:
           name: packaged-smoke-logs
           path: |
             /tmp/lakex-local-notes-packaged-smoke-data/**/*.log
-            release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar.unpacked/node_modules/@img
+            release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar.unpacked/node_modules/@img
           if-no-files-found: ignore

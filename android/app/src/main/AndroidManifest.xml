@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 系统分享 → LakexLocalNote Electron（文本 / 图片 / PDF）：@capacitor 的 SharedContentPlugin 接住后再按 kind 分流 -->
+            <!-- 系统分享 → LakexLocalNote（文本 / 图片 / PDF）：@capacitor 的 SharedContentPlugin 接住后再按 kind 分流 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
