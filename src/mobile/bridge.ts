@@ -29,6 +29,9 @@ export type { HistoryMobileSettings } from "./data/historyRepository.js";
 /** 日记「打开 / 新建」模式（页面只传 mode，判据在 data 层按 core 的 plan 选）。 */
 export type { DiaryOpenMode } from "./bridge/diary";
 
+/** `init()` 的单次门：启动/失败重试/并发调用共用同一次回填与清理，避免重复读全部小记正文。 */
+let initPromise: Promise<void> | null = null;
+
 export const bridge = {
   ...syncDomain,
   ...assetsDomain,
@@ -40,12 +43,20 @@ export const bridge = {
   ...aiDomain,
   ...batchNotesDomain,
   ...duplicateNotesDomain,
-  async init(): Promise<void> {
-    const d = await ensureDb();
-    // 一次性把旧小记的首图元数据回填到 SQLite；失败不阻断 App，下次启动重试。
-    await backfillQuickNoteListMetadata(d).catch((error) => console.warn("[quick-notes] list metadata backfill failed", error));
-    // P7：启动时扫掉上次被杀/失败留下的 PDF 渲染缓存目录（纯缓存，清不掉不影响功能）。
-    void cleanupPdfRenderCache();
-    // 资源显示走 AssetServer（Filesystem 文件直读，无需预加载/迁移）。
+  init(): Promise<void> {
+    if (!initPromise) {
+      initPromise = (async () => {
+        const d = await ensureDb();
+        // 一次性把旧小记的首图元数据回填到 SQLite；失败不阻断 App，下次启动重试。
+        await backfillQuickNoteListMetadata(d).catch((error) => console.warn("[quick-notes] list metadata backfill failed", error));
+        // P7：启动时扫掉上次被杀/失败留下的 PDF 渲染缓存目录（纯缓存，清不掉不影响功能）。
+        void cleanupPdfRenderCache();
+        // 资源显示走 AssetServer（Filesystem 文件直读，无需预加载/迁移）。
+      })().catch((error) => {
+        initPromise = null;
+        throw error;
+      });
+    }
+    return initPromise;
   },
 };

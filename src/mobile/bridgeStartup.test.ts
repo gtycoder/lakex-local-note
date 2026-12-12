@@ -77,6 +77,15 @@ describe("mobile startup performance contract", () => {
     expect(loadAssetBytesFs).not.toHaveBeenCalled();
   });
 
+  it("init 复用同一次启动任务（失败重试才重建）", async () => {
+    vi.resetModules();
+    const { bridge: freshBridge } = await import("./bridge.js");
+    const first = freshBridge.init();
+    const second = freshBridge.init();
+    expect(second).toBe(first);
+    await first;
+  });
+
   it("concurrent startup calls initialize the native database once", async () => {
     vi.resetModules();
     const { NativeSqliteDb } = await import("./native/nativeSqliteDb");
