@@ -462,7 +462,7 @@ app.on("before-quit", (event) => {
   if (getQuickNotesAvailability().mode === "degraded") return;
   // Batch3-B：安全模式 = 不自动同步（含退出前这一次）；用户手动同步过才由用户自己决定下次动作。
   if (safeModeActive) return;
-  const cfg = store.getSyncSettings();
+  const cfg = store.settingsRepository.getSyncSettings();
   if (!cfg.enabled) return;
   if (syncInFlight) {
     event.preventDefault();

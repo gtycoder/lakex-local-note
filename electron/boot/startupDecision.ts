@@ -104,16 +104,16 @@ export function backfillS3Seed(deps: { workspaceRoot: () => string; store: Store
   // 原样写回新库再删除——secretAccessKey 保持密文形态（绝不明文落盘）；非 enc:v2: 前缀存量（含旧钥匙串 enc:v1:）按未配置读出（261204），用户重填即转 v2。
   try {
     const seed = readAndRemoveS3RestoreSeed(deps.workspaceRoot());
-    if (seed && typeof seed === "string" && !deps.store.getS3Settings()) {
-      deps.store.importS3SettingsRow(seed);
+    if (seed && typeof seed === "string" && !deps.store.settingsRepository.getS3Settings()) {
+      deps.store.settingsRepository.importS3SettingsRow(seed);
       log.app.info("[restore] S3 凭据（密文行）已从恢复 seed 回填新库");
     }
   } catch (e) { log.app.warn(`[restore] S3 seed 回填失败: ${(e as Error).message}`); }
   // 开发版可选 S3 seed（多端联调用）：凭据只从环境变量读取；
   // 没有配置时保持纯本地模式，不把共享密钥打进源码或新开发数据。
-  if (isDev && !deps.store.getS3Settings()) {
+  if (isDev && !deps.store.settingsRepository.getS3Settings()) {
     const devS3Settings = readDevS3Settings();
-    if (devS3Settings) deps.store.saveS3Settings(devS3Settings);
+    if (devS3Settings) deps.store.settingsRepository.saveS3Settings(devS3Settings);
     else log.app.info("dev S3 seed skipped: credentials are not configured");
   }
 }

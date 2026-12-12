@@ -50,9 +50,12 @@ function harness(initial: S3Settings | null) {
     registry: new Map(),
   } as unknown as IpcRegistrar;
   const store = {
-    getS3Settings: () => settings,
-    saveS3Settings: (next: S3Settings) => { settings = next; },
-    getSyncSettings: () => ({ enabled: false, autoMode: "manual", autoIntervalMinutes: 15 }),
+    settingsRepository: {
+      getS3Settings: () => settings,
+      saveS3Settings: (next: S3Settings) => { settings = next; },
+      getSyncSettings: () => ({ enabled: false, autoMode: "manual", autoIntervalMinutes: 15 }),
+      saveSyncSettings: () => {},
+    },
     logScopes: { s3: { warn } },
   };
   registerSyncIpc(ipc, {

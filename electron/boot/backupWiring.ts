@@ -24,14 +24,14 @@ export function startAutoBackup(deps: BackupWiringDeps): BackupIpcRunner {
   // 261105 Batch4-E：自动备份（主库 + 小记库）。就绪后**每 6h tick，启动不立即跑**；单飞 + 维护域串行，
   // 内容未变（size+mtime）跳过；轮转保留 N 份/总大小上限。失败只记日志，绝不阻断主流程。
   let autoBackupBusy = false;
-  const runBackup = async (manual: boolean): Promise<{ state: ReturnType<Store["getAutoBackupState"]>; message: string }> => {
-    if (autoBackupBusy) return { state: deps.store.getAutoBackupState(), message: "已有备份正在进行中" };
+  const runBackup = async (manual: boolean): Promise<{ state: ReturnType<Store["settingsRepository"]["getAutoBackupState"]>; message: string }> => {
+    if (autoBackupBusy) return { state: deps.store.settingsRepository.getAutoBackupState(), message: "已有备份正在进行中" };
     autoBackupBusy = true;
     try {
       // 维护域串行（与同步/GC 互斥）：runBackupCycle 做 VACUUM INTO + 轮转，不在写域、不阻塞本地保存。
       return await deps.enqueueMaintenance(async () => {
-        const settings = deps.store.getAutoBackupSettings();
-        const state = deps.store.getAutoBackupState();
+        const settings = deps.store.settingsRepository.getAutoBackupSettings();
+        const state = deps.store.settingsRepository.getAutoBackupState();
         const mainDbPath = path.join(deps.workspaceRoot(), "metadata.sqlite3");
         const decision = decideAutoBackup({
           enabled: settings.enabled,
@@ -56,21 +56,21 @@ export function startAutoBackup(deps: BackupWiringDeps): BackupIpcRunner {
           log: (message) => log.app.info(message),
         });
         if (result.state) {
-          try { deps.store.saveAutoBackupState(result.state); } catch (error) { log.app.warn("[backup] 状态落盘失败：" + (error as Error).message); }
+          try { deps.store.settingsRepository.saveAutoBackupState(result.state); } catch (error) { log.app.warn("[backup] 状态落盘失败：" + (error as Error).message); }
         }
         return { state: result.state, message: result.message };
       });
     } catch (error) {
       log.app.warn("[backup] 备份失败（不阻断主流程）：" + (error as Error).message);
-      return { state: deps.store.getAutoBackupState(), message: "备份失败：" + (error as Error).message };
+      return { state: deps.store.settingsRepository.getAutoBackupState(), message: "备份失败：" + (error as Error).message };
     } finally {
       autoBackupBusy = false;
     }
   };
   const runner: BackupIpcRunner = {
-    getSettings: () => deps.store.getAutoBackupSettings(),
-    getState: () => deps.store.getAutoBackupState(),
-    saveSettings: (settings) => deps.store.saveAutoBackupSettings(settings),
+    getSettings: () => deps.store.settingsRepository.getAutoBackupSettings(),
+    getState: () => deps.store.settingsRepository.getAutoBackupState(),
+    saveSettings: (settings) => deps.store.settingsRepository.saveAutoBackupSettings(settings),
     runNow: () => runBackup(true),
   };
   // 每 6h tick；首 tick 在 6h 后（启动不立即跑，避免抢首屏/首同步 IO）。

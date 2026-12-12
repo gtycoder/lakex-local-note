@@ -59,7 +59,7 @@ function fakeEvent(): IpcMainInvokeEvent {
 
 async function invokeChat(settings: AiSettings, requestId: string, messages: unknown, options?: unknown) {
   const { ipc, events } = captureIpc();
-  registerAiIpc(ipc, { getAiSettings: () => settings } as unknown as Store);
+  registerAiIpc(ipc, { settingsRepository: { getAiSettings: () => settings } } as unknown as Store);
   const entry = events.find((e) => e.channel === "ai_chat");
   expect(entry, "必须注册 ai_chat 通道").toBeTruthy();
   const args = options === undefined ? [requestId, messages] : [requestId, messages, options];

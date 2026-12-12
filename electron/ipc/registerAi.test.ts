@@ -29,8 +29,10 @@ function harness(initial: AiSettings) {
     registry: new Map(),
   } as unknown as IpcRegistrar;
   const store = {
-    getAiSettings: () => settings,
-    saveAiSettings: (next: AiSettings) => { settings = next; saved.push(next); },
+    settingsRepository: {
+      getAiSettings: () => settings,
+      saveAiSettings: (next: AiSettings) => { settings = next; saved.push(next); },
+    },
   } as unknown as Parameters<typeof registerAiIpc>[1];
   registerAiIpc(ipc, store);
   return {

@@ -18,7 +18,6 @@ import { readNoteDigest, type NoteDigest } from "./storeQueries.js";
 import { emptyLakeBody } from "../src/core/lakeDocForm.js";
 import { type NoteKind, normalizeNoteKind } from "../src/core/noteKind.js";
 import { noteBodyCandidatePaths, noteBodyRelativePath } from "../src/core/noteBodyPaths.js";
-import type { AiSettings } from "../src/core/aiProviders.js";
 import { emptyUsheetBody } from "../src/core/usheetDoc.js";
 import { emptyBitableBody } from "../src/core/bitableDoc.js";
 import { emptyBoardBody } from "../src/core/boardDoc.js";
@@ -64,8 +63,7 @@ import type { DbLike } from "./dbLike.js";
 import { ResourceRepository } from "./resourceRepository.js";
 import { draftJournalDir, readDraftEntry } from "./draftJournal.js";
 import { RemoteImportRepository } from "./remoteImportRepository.js";
-import type { ResourceUploadOutput, HistorySettings, S3Settings, SyncSettings, S3GcSettings, FileScanSettings, FileReconcileState, AutoBackupSettings, AutoBackupState } from "./storeTypes.js";
-import type { UpdateSettings } from "../src/core/update/updateTypes.js";
+import type { ResourceUploadOutput } from "./storeTypes.js";
 import { fileKindOf, renameFileCardDisplay, scanAssetCards } from "../src/core/fileCard.js";
 import { FALLBACK_NOTEBOOK_ID, FALLBACK_NOTEBOOK_TITLE, TRASH_NOTEBOOK_ID } from "../src/core/syncDecisions.js";
 import { saveExternalChangedEvent, type SyncConflictEvent } from "../src/core/syncConflictLog.js";
@@ -224,7 +222,7 @@ export class Store {
   private syncReconciliation: SyncReconciliation;
   /** Batch4-B：文件↔元数据对账报告的只读提供者（由 main 注入后台对账器；未启用 = null）。 */
   private fileReconcileReportProvider: (() => unknown) | null = null;
-  private settingsRepository: SettingsRepository;
+  readonly settingsRepository: SettingsRepository;
   /** AI 写作空间（261109，桌面本地）：懒构造；数据在本库但**不属于**笔记域（不进树/搜索/同步）。 */
   private aiWritingRepositoryInstance: AiWritingRepository | null = null;
   readonly noteExport: NoteExport;
@@ -414,7 +412,7 @@ export class Store {
       atomicWrite: (filePath, content) => this.atomicWrite(filePath, content),
       updateNoteCaches: (noteId, markdown, plain) => this.updateNoteCaches(noteId, markdown, plain),
       deriveSearchText: (noteId, content) => this.searchTextFor(noteId, content),
-      getHistorySettings: () => this.getHistorySettings(),
+      getHistorySettings: () => this.settingsRepository.getHistorySettings(),
       cleanupUnreferencedAssetsForNote: (noteId) => this.orphanLifecycle.cleanupUnreferencedAssetsForNote(noteId),
     });
     this.trashLifecycle = new TrashLifecycle({
@@ -1476,86 +1474,6 @@ export class Store {
 
   // ===== S3 同步支持 =====
 
-  getS3Settings(): S3Settings | null {
-    return this.settingsRepository.getS3Settings();
-  }
-
-  /** A2 恢复 seed：导出 settings 表原始行（密文直通，绝不解密）。无配置 → null。 */
-  exportS3SettingsRow(): string | null {
-    return this.settingsRepository.exportS3SettingsRow();
-  }
-
-  /** A2 恢复 seed：把密文行原样写回（不经 saveS3Settings，避免二次加密）。 */
-  importS3SettingsRow(value: string): void {
-    this.settingsRepository.importS3SettingsRow(value);
-  }
-
-  /** 历史保留策略配置（P5）：读取，缺省返回默认值 */
-  getHistorySettings(): HistorySettings {
-    return this.settingsRepository.getHistorySettings();
-  }
-
-  saveHistorySettings(settings: HistorySettings): void {
-    this.settingsRepository.saveHistorySettings(settings);
-  }
-
-  /** 文件↔元数据后台扫描配置（261105 低频只报告；0 = 关闭后台扫描）。 */
-  getFileScanSettings(): FileScanSettings {
-    return this.settingsRepository.getFileScanSettings();
-  }
-
-  saveFileScanSettings(settings: FileScanSettings): void {
-    this.settingsRepository.saveFileScanSettings(settings);
-  }
-
-  /** 上次成功扫描时间（261105 P2-B：跨重启持久化；缺失/损坏按未跑过）。 */
-  getFileReconcileState(): FileReconcileState {
-    return this.settingsRepository.getFileReconcileState();
-  }
-
-  saveFileReconcileState(state: FileReconcileState): void {
-    this.settingsRepository.saveFileReconcileState(state);
-  }
-
-  /** 自动备份设置（261105；settings 表，本机、不进 git/同步）。 */
-  getAutoBackupSettings(): AutoBackupSettings {
-    return this.settingsRepository.getAutoBackupSettings();
-  }
-
-  saveAutoBackupSettings(settings: AutoBackupSettings): void {
-    this.settingsRepository.saveAutoBackupSettings(settings);
-  }
-
-  /** 上次自动/手动备份状态（时间/结果/指纹；未备份过 = null）。 */
-  getAutoBackupState(): AutoBackupState | null {
-    return this.settingsRepository.getAutoBackupState();
-  }
-
-  saveAutoBackupState(state: AutoBackupState): void {
-    this.settingsRepository.saveAutoBackupState(state);
-  }
-
-  /** 更新中心设置（261109；本机 settings 表，不进 S3/正文）。 */
-  getUpdateSettings(): UpdateSettings {
-    return this.settingsRepository.getUpdateSettings();
-  }
-
-  saveUpdateSettings(settings: UpdateSettings): UpdateSettings {
-    return this.settingsRepository.saveUpdateSettings(settings);
-  }
-
-  /** AI 设置（P0）：密钥加密落盘、独立 key，不参与 S3/同步/导出。 */
-  getAiSettings(): AiSettings {
-    return this.settingsRepository.getAiSettings();
-  }
-
-  saveAiSettings(settings: AiSettings): void {
-    this.settingsRepository.saveAiSettings(settings);
-  }
-
-  saveS3Settings(settings: S3Settings): void {
-    this.settingsRepository.saveS3Settings(settings);
-  }
 
   contentHash(id: string): string {
     return this.syncReconciliation.contentHash(id);
@@ -1571,21 +1489,6 @@ export class Store {
     this.noteMetadata.applyRemoteEditLock(id, locked, editLockedAt);
   }
 
-  getS3GcSettings(): S3GcSettings {
-    return this.settingsRepository.getS3GcSettings();
-  }
-
-  saveS3GcSettings(settings: S3GcSettings): void {
-    this.settingsRepository.saveS3GcSettings(settings);
-  }
-
-  getSyncSettings(): SyncSettings {
-    return this.settingsRepository.getSyncSettings();
-  }
-
-  saveSyncSettings(settings: SyncSettings): void {
-    this.settingsRepository.saveSyncSettings(settings);
-  }
 
   notePathFor(id: string): string {
     return this.notePath(id);

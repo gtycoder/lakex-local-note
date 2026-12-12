@@ -13,13 +13,14 @@ const main = ["./main.ts", "./boot/fileReconcileWiring.ts"].map((rel) => readFil
 /** 261112 拆分：IPC 接线装配搬到 electron/boot/ipcWiring.ts（main 只传依赖）。 */
 const ipcWiring = readFileSync(new URL("./boot/ipcWiring.ts", import.meta.url), "utf8");
 const store = readFileSync(new URL("./store.ts", import.meta.url), "utf8");
+const settingsRepo = readFileSync(new URL("./settingsRepository.ts", import.meta.url), "utf8");
 const diagnostics = readFileSync(new URL("./diagnostics.ts", import.meta.url), "utf8");
 const reconcile = readFileSync(new URL("./fileMetadataReconcile.ts", import.meta.url), "utf8");
 
 describe("file metadata reconcile wiring（主进程）", () => {
   it("261105：默认低频（每 24h，设置可改/0 关闭）；环境变量 LAKE_FILE_RECONCILE=0 仍可强制关闭", () => {
-    // 默认间隔来自 settings（store.getFileScanSettings）；不再需要 LAKE_FILE_RECONCILE=1 才启用。
-    expect(main).toContain("store.getFileScanSettings().intervalHours");
+    // 默认间隔来自 settings（store.settingsRepository.getFileScanSettings）；不再需要 LAKE_FILE_RECONCILE=1 才启用。
+    expect(main).toContain("store.settingsRepository.getFileScanSettings().intervalHours");
     expect(main).toContain('process.env.LAKE_FILE_RECONCILE !== "0"');
     expect(main).toContain("new FileMetadataReconciler(");
     expect(main).toContain("intervalHours,");
@@ -34,10 +35,10 @@ describe("file metadata reconcile wiring（主进程）", () => {
 
   it("P2-B：lastRun 跨重启持久化 + 定时器按到期 sleep（不再每 60s 醒）", () => {
     // 持久化：main 注入 settings 读写；实现侧构造时读取、成功后保存。
-    expect(main).toContain("loadLastRunAt: () => deps.store.getFileReconcileState().lastScanAt");
-    expect(main).toContain("saveLastRunAt: (at) => deps.store.saveFileReconcileState({ lastScanAt: at })");
-    expect(store).toContain("getFileReconcileState(): FileReconcileState");
-    expect(store).toContain("saveFileReconcileState(state: FileReconcileState)");
+    expect(main).toContain("loadLastRunAt: () => deps.store.settingsRepository.getFileReconcileState().lastScanAt");
+    expect(main).toContain("saveLastRunAt: (at) => deps.store.settingsRepository.saveFileReconcileState({ lastScanAt: at })");
+    expect(settingsRepo).toContain("getFileReconcileState(): FileReconcileState");
+    expect(settingsRepo).toContain("saveFileReconcileState(state: FileReconcileState)");
     expect(reconcile).toContain("computeReconcileWakeDelayMs");
     expect(reconcile).not.toContain("Math.min(60_000");
   });

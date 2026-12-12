@@ -1044,7 +1044,7 @@ describe("文档历史（快照，纯本地）", () => {
     const { id } = makeNote();
     store.saveNote(id, "B3", "<p>base</p>");
     // 收紧保留策略：仅保留 1 份 → 未保护的旧快照会被清，受保护的不清
-    store.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
+    store.settingsRepository.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
     // 普通快照 v1
     store.saveNote(id, "B3", "<p>v1</p>");
     store.historyLifecycle.createHistorySnapshot(id);
@@ -1090,7 +1090,7 @@ describe("文档历史（快照，纯本地）", () => {
     fs.writeFileSync(path.join(assetsDir, pasted), "pasted");
     store.saveNote(id, "草稿保护", "<p>正文还没引用图</p>");
     // 收紧保留策略 ⇒ 本轮必有快照被删（cleanupUnreferencedAssetsForNote 的触发前提）
-    store.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
+    store.settingsRepository.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
     store.historyLifecycle.createHistorySnapshot(id, "<p>旧快照1</p>", true);
     store.historyLifecycle.createHistorySnapshot(id, "<p>旧快照2</p>", true);
     // 崩溃/强制退出前渲染层写下的草稿：引用了刚粘贴、还没保存进正文的图
@@ -1364,10 +1364,10 @@ describe("文档历史（快照，纯本地）", () => {
   it("P5：HistorySettings 读写 + cleanupHistory 用配置 + getHistoryStats", () => {
     // 默认值
     // Batch4-C：兜底快照默认 10 分钟（原 15）。
-    expect(store.getHistorySettings()).toEqual({ maxSnapshots: 100, retentionDays: 30, cleanupIntervalHours: 24, snapshotIntervalMinutes: 10 });
+    expect(store.settingsRepository.getHistorySettings()).toEqual({ maxSnapshots: 100, retentionDays: 30, cleanupIntervalHours: 24, snapshotIntervalMinutes: 10 });
     // 保存自定义
-    store.saveHistorySettings({ maxSnapshots: 3, retentionDays: 365, cleanupIntervalHours: 0, snapshotIntervalMinutes: 30 });
-    expect(store.getHistorySettings()).toEqual({ maxSnapshots: 3, retentionDays: 365, cleanupIntervalHours: 0, snapshotIntervalMinutes: 30 });
+    store.settingsRepository.saveHistorySettings({ maxSnapshots: 3, retentionDays: 365, cleanupIntervalHours: 0, snapshotIntervalMinutes: 30 });
+    expect(store.settingsRepository.getHistorySettings()).toEqual({ maxSnapshots: 3, retentionDays: 365, cleanupIntervalHours: 0, snapshotIntervalMinutes: 30 });
     // 造 5 份快照 → cleanup 按 maxSnapshots=3 裁剪
     const { id } = makeNote();
     for (let i = 0; i < 5; i++) {
@@ -1474,8 +1474,8 @@ describe("S3 配置（本机加密落盘 enc:v2，261201 裁决）", () => {
   };
 
   it("save/get 往返：密钥加密存储、解密还原；落盘 enc:v2: 且绝无明文", () => {
-    store.saveS3Settings(settings);
-    const got = store.getS3Settings();
+    store.settingsRepository.saveS3Settings(settings);
+    const got = store.settingsRepository.getS3Settings();
     expect(got).not.toBeNull();
     expect(got!.secretAccessKey).toBe("sk-secret");
     expect(got!.forcePathStyle).toBe(true);
@@ -1486,22 +1486,22 @@ describe("S3 配置（本机加密落盘 enc:v2，261201 裁决）", () => {
 
   it("本地加密恒可保存（fail-closed 口径换轨）：safeStorage 不可用不影响 v2 保存/解密", () => {
     electronMock.setEncryptionAvailable(false);
-    store.saveS3Settings(settings);
-    expect(store.getS3Settings()?.secretAccessKey).toBe("sk-secret");
+    store.settingsRepository.saveS3Settings(settings);
+    expect(store.settingsRepository.getS3Settings()?.secretAccessKey).toBe("sk-secret");
     const raw = rawDbValue("SELECT value FROM settings WHERE key='s3_settings'");
     expect(raw ?? "").not.toContain("sk-secret"); // 依然绝不落明文
   });
 
   it("钥匙丢失/换机（不同 machine.key）⇒ 解不开按未配置返回空串，绝不回显密文", () => {
-    store.saveS3Settings(settings);
-    const row = store.exportS3SettingsRow();
+    store.settingsRepository.saveS3Settings(settings);
+    const row = store.settingsRepository.exportS3SettingsRow();
     const userDirB = fs.mkdtempSync(path.join(os.tmpdir(), "lake-store-userb-"));
     const dirB = fs.mkdtempSync(path.join(os.tmpdir(), "lake-store-b-"));
     try {
       const storeB = new Store(dirB, createLocalSecretCipher(userDirB));
       storeB.bootstrap();
-      storeB.importS3SettingsRow(row!);
-      expect(storeB.getS3Settings()?.secretAccessKey).toBe(""); // 未配置口径（换机重填）
+      storeB.settingsRepository.importS3SettingsRow(row!);
+      expect(storeB.settingsRepository.getS3Settings()?.secretAccessKey).toBe(""); // 未配置口径（换机重填）
       storeB.close();
     } finally {
       fs.rmSync(userDirB, { recursive: true, force: true });
@@ -1510,30 +1510,30 @@ describe("S3 配置（本机加密落盘 enc:v2，261201 裁决）", () => {
   });
 
   it("未配置时返回 null，损坏数据返回 null", () => {
-    expect(store.getS3Settings()).toBeNull();
+    expect(store.settingsRepository.getS3Settings()).toBeNull();
     new Database(path.join(dir, "metadata.sqlite3")).prepare("INSERT INTO settings(key,value) VALUES(?,?)").run("s3_settings", "not-json").changes || undefined;
-    expect(store.getS3Settings()).toBeNull();
+    expect(store.settingsRepository.getS3Settings()).toBeNull();
   });
 
   it("A2 seed：exportS3SettingsRow 返回密文行（含 enc:v2:、绝无明文 secret）；importS3SettingsRow 原样写回可解密", () => {
-    store.saveS3Settings(settings);
-    const row = store.exportS3SettingsRow();
+    store.settingsRepository.saveS3Settings(settings);
+    const row = store.settingsRepository.exportS3SettingsRow();
     expect(row).not.toBeNull();
     expect(row!).toContain("enc:v2:");            // secret 已加密
     expect(row!).not.toContain("sk-secret");      // 绝无明文 secret
     // 模拟新空库：import 原样写回 → 同机（同 machine.key）可解密还原
     new Database(path.join(dir, "metadata.sqlite3")).prepare("DELETE FROM settings WHERE key='s3_settings'").run();
-    expect(store.getS3Settings()).toBeNull();
-    store.importS3SettingsRow(row!);
-    expect(store.getS3Settings()?.secretAccessKey).toBe("sk-secret");
+    expect(store.settingsRepository.getS3Settings()).toBeNull();
+    store.settingsRepository.importS3SettingsRow(row!);
+    expect(store.settingsRepository.getS3Settings()?.secretAccessKey).toBe("sk-secret");
   });
 
   it("非 enc:v2:（enc:v1: 旧钥匙串存量）按未配置读出（261204 裁决：不写迁移代码，重填即转 v2）", async () => {
     const { safeStorage } = await import("electron");
     const v1 = "enc:v1:" + safeStorage.encryptString("sk-legacy").toString("base64");
     const legacyRow = JSON.stringify({ ...settings, secretAccessKey: v1 });
-    store.importS3SettingsRow(legacyRow);
-    expect(store.getS3Settings()?.secretAccessKey).toBe(""); // 未配置口径，绝不回显
+    store.settingsRepository.importS3SettingsRow(legacyRow);
+    expect(store.settingsRepository.getS3Settings()?.secretAccessKey).toBe(""); // 未配置口径，绝不回显
     const raw = rawDbValue("SELECT value FROM settings WHERE key='s3_settings'");
     expect(raw ?? "").toContain("enc:v1:");       // 读路径不改写存量行（零迁移代码）
   });

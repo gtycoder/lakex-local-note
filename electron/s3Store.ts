@@ -226,7 +226,7 @@ export class ObjectStore {
 // ===== 对外 API =====
 
 export async function testConnection(store: Store): Promise<string> {
-  const settings = store.getS3Settings();
+  const settings = store.settingsRepository.getS3Settings();
   if (!settings) throw new Error("请先保存 S3 配置");
   validateS3Settings(settings);
   const remote = new ObjectStore(settings, store.logScopes);

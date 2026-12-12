@@ -16,7 +16,7 @@ describe("桌面端按需资产接线（P0-4，261026）", () => {
     expect(SYNC_SETTINGS).toContain("parsed.deferAssets === true");
   });
   it("同步把 deferAssets 传给引擎；打开文档后台补拉该篇", () => {
-    expect(SYNC).toContain("store.getSyncSettings().deferAssets");
+    expect(SYNC).toContain("store.settingsRepository.getSyncSettings().deferAssets");
     expect(SYNC).toContain("deferAssets: true");
     expect(NOTES).toContain("ensureTrashNoteAssets(store, id)");
     expect(NOTES).toContain("deferAssets === true");

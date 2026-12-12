@@ -237,7 +237,7 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
   });
 
   it("兜底产生的快照仍受每文档上限/保留期清理约束", async () => {
-    store.saveHistorySettings({ maxSnapshots: 2, retentionDays: 3650, cleanupIntervalHours: 0, snapshotIntervalMinutes: 10 });
+    store.settingsRepository.saveHistorySettings({ maxSnapshots: 2, retentionDays: 3650, cleanupIntervalHours: 0, snapshotIntervalMinutes: 10 });
     const n = store.createNote("C");
     for (let i = 0; i < 4; i += 1) {
       store.saveNote(n.id, "C", "<p>v" + i + "</p>");

@@ -106,7 +106,7 @@ export function registerNotesIpc(
     const note = store.readNote(id);
     // 按需资产（P0-4，与移动端同口径）：打开文档时后台补齐该篇声明里的缺失媒体。
     // best-effort：失败只记日志，下次打开/同步再补。
-    if (store.getSyncSettings().deferAssets === true) {
+    if (store.settingsRepository.getSyncSettings().deferAssets === true) {
       void ensureTrashNoteAssets(store, id).catch((error) => {
         console.warn("[sync] 打开文档时补拉资产失败（下次再试）:", (error as Error)?.message ?? error);
       });
@@ -256,7 +256,7 @@ export function registerNotesIpc(
     // A2 机械安全（审计 §4.5）：隔离备份 → 全新空库 → 只拉不打（重启后首同步语义）→ 显式确认在渲染层。
     // 生产可用性 + 本地安全（审计修复）：S3 凭据随恢复保留——seed 存 settings 表原始行
     // （secretAccessKey 保持密文形态，绝不解密成明文落盘）；重启后 main 原样写回新库。
-    const s3Row = store.exportS3SettingsRow();
+    const s3Row = store.settingsRepository.exportS3SettingsRow();
     const { quarantinePath } = prepareCloudRestore(workspaceRoot);
     if (s3Row) writeS3RestoreSeed(workspaceRoot, s3Row);
     return { quarantinePath };

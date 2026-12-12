@@ -89,19 +89,19 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
   /** 联网入口的**统一判据**（core/cloudState）：没配置 S3 或关闭了云同步 ⇒ 一律不出网。
    *  用户 261006：「关闭云同步 = 当作完全没配置 / 离线本地空间」——所有联网 IPC 都先过这一关。 */
   const requireCloud = (): void => {
-    const state = cloudStateOf(!!store.getS3Settings(), store.getSyncSettings());
+    const state = cloudStateOf(!!store.settingsRepository.getS3Settings(), store.settingsRepository.getSyncSettings());
     if (!canTouchNetwork(state)) throw new AppError("NotConfigured", cloudStateHint(state) ?? "云同步不可用");
   };
 
   ipc.handle("get_s3_settings", () => {
-    const settings = store.getS3Settings();
+    const settings = store.settingsRepository.getS3Settings();
     if (!settings) return null;
     return { ...settings, secretAccessKey: S3_SECRET_MASK };
   });
   // 功能一（SYNC-PROTOCOL §21）：S3 配置探测三态（限配置前缀之下、只提示不提问）。
   // 由渲染层在「保存且 endpoint/region/bucket/prefix 变更」时调用（s3SettingsChanged 判定）。
   ipc.handle("s3_probe_target", async () => {
-    const s = store.getS3Settings();
+    const s = store.settingsRepository.getS3Settings();
     if (!s) return { kind: "empty", hint: null };
     try {
       const remote = new S3v3S3Remote({
@@ -120,12 +120,12 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     // 必须**先裁决再校验**：validateS3Settings 拒空值，裁决放校验后「留空沿用」永远走不到
     // （移动表单同口径：过桥前已裁决）。仅对字符串草稿裁决，类型错误原样交回校验拒绝。
     const prepared: Record<string, unknown> = typeof raw.secretAccessKey === "string"
-      ? { ...raw, secretAccessKey: resolveSecretField(raw.secretAccessKey, store.getS3Settings()?.secretAccessKey) }
+      ? { ...raw, secretAccessKey: resolveSecretField(raw.secretAccessKey, store.settingsRepository.getS3Settings()?.secretAccessKey) }
       : raw;
     assertS3Settings(prepared);
-    const next = { ...(prepared as Parameters<Store["saveS3Settings"]>[0]) };
-    const previous = store.getS3Settings();
-    store.saveS3Settings(next);
+    const next = { ...(prepared as Parameters<Store["settingsRepository"]["saveS3Settings"]>[0]) };
+    const previous = store.settingsRepository.getS3Settings();
+    store.settingsRepository.saveS3Settings(next);
     // SEC-02：同步目标被改向时只记一条 warn（不弹窗打扰用户），事后能对账"什么时候传到哪儿去了"。
     if (previous && !sameS3Endpoint(previous.endpoint, next.endpoint)) {
       store.logScopes.s3.warn(`[s3] 同步目标 endpoint 已变更: ${previous.endpoint} -> ${next.endpoint}`);
@@ -138,7 +138,7 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
    */
   const s3TransferWindow = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
   ipc.handle("export_s3_config_file", async () => {
-    const settings = store.getS3Settings();
+    const settings = store.settingsRepository.getS3Settings();
     if (!settings) throw new AppError("NotConfigured", "本机还没有保存 S3 配置，请先填写并保存");
     const result = await dialog.showSaveDialog(s3TransferWindow(), {
       title: "导出 S3 配置",
@@ -157,18 +157,18 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     });
     if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true };
     const settings = await readS3ConfigFile(result.filePaths[0]);
-    store.saveS3Settings(settings);
+    store.settingsRepository.saveS3Settings(settings);
     return { ok: true, summary: summarizeS3Settings(settings) };
   });
   ipc.handle("import_s3_config", async (code: unknown) => {
     if (typeof code !== "string" || code.length > 16 * 1024) throw new IpcInputError("S3 迁移码格式无效");
     const settings = await decodeS3ConfigTransfer(code);
-    store.saveS3Settings(settings);
+    store.settingsRepository.saveS3Settings(settings);
     return { summary: summarizeS3Settings(settings) };
   });
   ipc.handle("test_s3_connection", () => testConnection(store));
-  ipc.handle("get_s3_gc_settings", () => store.getS3GcSettings());
-  ipc.handle("get_trash_reminder", () => store.trashRepository.listReminder(store.getS3GcSettings().trashAutoPurgeDays));
+  ipc.handle("get_s3_gc_settings", () => store.settingsRepository.getS3GcSettings());
+  ipc.handle("get_trash_reminder", () => store.trashRepository.listReminder(store.settingsRepository.getS3GcSettings().trashAutoPurgeDays));
   ipc.handle("run_data_health_check", () => store.runDataHealthCheck());
   /** 资源页「缺正文」→ 从云端拉回（显式动作；失败以 reason 回报，不抛）。
    *  **必须进维护域**：读清单 + 取对象都是出网往返，落地后还要改同步账本（v3 基线 / 归位记账）
@@ -178,14 +178,14 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
   ipc.handle("save_s3_gc_settings", (settings: unknown) => {
     if (!settings || typeof settings !== "object") throw new IpcInputError("云端回收配置格式无效");
     const s = settings as Record<string, unknown>;
-    store.saveS3GcSettings({
+    store.settingsRepository.saveS3GcSettings({
       gcRetentionDays: clampNum(s.gcRetentionDays, 7, 0, 3650),
       gcIntervalHours: clampNum(s.gcIntervalHours, 24, 0, 720),
       trashAutoPurgeDays: clampNum(s.trashAutoPurgeDays, 0, 0, 3650),
     });
     restartGcTimers();
   });
-  ipc.handle("get_sync_settings", () => store.getSyncSettings());
+  ipc.handle("get_sync_settings", () => store.settingsRepository.getSyncSettings());
   ipc.handle("save_sync_settings", async (settings: unknown) => {
     if (!settings || typeof settings !== "object") throw new IpcInputError("同步配置格式无效");
     const raw = settings as Record<string, unknown>;
@@ -193,14 +193,14 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     if (raw.autoMode !== "interval" && raw.autoMode !== "onOpenClose" && raw.autoMode !== "manual") {
       throw new IpcInputError("同步模式格式无效");
     }
-    const next: Parameters<Store["saveSyncSettings"]>[0] = {
+    const next: Parameters<Store["settingsRepository"]["saveSyncSettings"]>[0] = {
       enabled: raw.enabled,
       autoMode: raw.autoMode,
       autoIntervalMinutes: clampNum(raw.autoIntervalMinutes, 15, 1, 1440),
       // 按需资产（P0-4）：只接受显式 true（缺省 undefined = 全量语义）。
       ...(raw.deferAssets === true ? { deferAssets: true } : {}),
     };
-    const previous = store.getSyncSettings();
+    const previous = store.settingsRepository.getSyncSettings();
     let alignWarning: string | undefined;
     if (previous.enabled && !next.enabled) {
       // 关掉云同步是**本地动作**：S3 连不上也必须能关（用户恰恰在 S3 不可用时最想关掉它，261006 实测关不掉）。
@@ -208,7 +208,7 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
       try { await runFullSync(); }
       catch (error) { alignWarning = String(error); store.logScopes.sync.warn(`[sync] 关闭云同步前的最后对齐失败（已关闭，下次开启同步时继续）: ${String(error)}`); }
     }
-    store.saveSyncSettings(next);
+    store.settingsRepository.saveSyncSettings(next);
     restartSyncTimers();
     restartGcTimers();
     if (!previous.enabled && next.enabled) {
@@ -219,13 +219,13 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
         broadcastSyncProgress({ phase: "done", message: "同步失败", error: message, errorCode: info.code, errorClass: info.className });
       });
     }
-    return { ...store.getSyncSettings(), alignWarning };
+    return { ...store.settingsRepository.getSyncSettings(), alignWarning };
   });
   ipc.handle("list_s3_gc_log", () => store.syncState.listS3GcLog());
   ipc.handle("run_s3_deep_cleanup", (dryRun: boolean, ignoreRetention = false) => {
     requireCloud();
     return enqueueMaintenance(async () => {
-      const settings = store.getS3Settings();
+      const settings = store.settingsRepository.getS3Settings();
       if (!settings) throw new AppError("NotConfigured", "请先保存 S3 配置");
       // v3 统一深度清理（文档 + 小记）。261113（C5 实测）：渲染层的「立即清理」一律传
       // ignoreRetention=true，但旧实现把这个形参丢了 ⇒ 手动清理仍受 gcRetentionDays（默认 7 天）

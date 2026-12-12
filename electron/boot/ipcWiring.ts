@@ -92,12 +92,12 @@ export interface IpcWiringDeps {
 /** 便携包导出入口可用性（单一判据在 core/portableFormat；这里只喂同步状态）。 */
 function portableIpcAvailability(store: Store, quickNotes: QuickNotesStore): PortableExportAvailability {
   try {
-    const sync = store.getSyncSettings();
+    const sync = store.settingsRepository.getSyncSettings();
     const status = store.syncState.getSyncStatus();
     const pending = store.syncState.getSyncPendingSummary();
     const quickPending = getQuickNotesAvailability().mode === "ok" ? quickNotes.getPendingSyncSummary() : { items: 0 };
     return portableExportAvailability({
-      s3Configured: store.getS3Settings() !== null,
+      s3Configured: store.settingsRepository.getS3Settings() !== null,
       sync: { enabled: sync.enabled, autoMode: sync.autoMode },
       lastSyncedAt: status.lastSyncedAt,
       pending: { documents: pending.documents, folders: pending.folders, quickNotes: quickPending.items },
@@ -234,12 +234,12 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
     // 占用统计只读 stat <userData>/backups（与调度器同一个 backupsDir/轮转口径）。
     userDataDir: app.getPath("userData"),
     runner: {
-      getSettings: () => deps.getAutoBackupRunner()?.getSettings() ?? store.getAutoBackupSettings(),
-      getState: () => deps.getAutoBackupRunner()?.getState() ?? store.getAutoBackupState(),
+      getSettings: () => deps.getAutoBackupRunner()?.getSettings() ?? store.settingsRepository.getAutoBackupSettings(),
+      getState: () => deps.getAutoBackupRunner()?.getState() ?? store.settingsRepository.getAutoBackupState(),
       saveSettings: (settings) => (deps.getAutoBackupRunner() ?? {
-        saveSettings: (value: typeof settings) => store.saveAutoBackupSettings(value),
+        saveSettings: (value: typeof settings) => store.settingsRepository.saveAutoBackupSettings(value),
       }).saveSettings(settings),
-      runNow: () => deps.getAutoBackupRunner()?.runNow() ?? Promise.resolve({ state: store.getAutoBackupState(), message: "备份服务未就绪" }),
+      runNow: () => deps.getAutoBackupRunner()?.runNow() ?? Promise.resolve({ state: store.settingsRepository.getAutoBackupState(), message: "备份服务未就绪" }),
     },
   });
   // 261105 P1 第 4 项：同步记录账本（设备本地；列表/标已读/恢复动作）。
@@ -263,10 +263,10 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
     availability: () => portableIpcAvailability(store, quickNotes),
     cloudState: () => {
       try {
-        const sync = store.getSyncSettings();
+        const sync = store.settingsRepository.getSyncSettings();
         const status = store.syncState.getSyncStatus();
         const input = {
-          s3Configured: store.getS3Settings() !== null,
+          s3Configured: store.settingsRepository.getS3Settings() !== null,
           sync: { enabled: sync.enabled, autoMode: sync.autoMode },
           lastSyncedAt: status.lastSyncedAt,
           pending: { documents: 0, folders: 0, quickNotes: 0 },

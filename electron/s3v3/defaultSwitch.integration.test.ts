@@ -24,7 +24,7 @@ describeIt("默认协议转正：syncNowViaEngine 无 env 走 v3，空云端从�
     const quick = new QuickNotesStore(root);
     setQuickNotesStoreForV3(quick);
     const qn = quick.createQuickNote({ text: "quick v3 default", draftId: "d-cutover", stagedImageIds: [] });
-    store.saveS3Settings({ endpoint: process.env.S3V3_ENDPOINT!, region: process.env.S3V3_REGION || "cn-north-1", bucket: process.env.S3V3_BUCKET!, accessKeyId: process.env.S3V3_AK!, secretAccessKey: process.env.S3V3_SK!, prefix, forcePathStyle: false });
+    store.settingsRepository.saveS3Settings({ endpoint: process.env.S3V3_ENDPOINT!, region: process.env.S3V3_REGION || "cn-north-1", bucket: process.env.S3V3_BUCKET!, accessKeyId: process.env.S3V3_AK!, secretAccessKey: process.env.S3V3_SK!, prefix, forcePathStyle: false });
     delete process.env.LAKE_SYNC_PROTOCOL;
     delete process.env.LAKE_S3V3_QUICK_NOTES;
     try {

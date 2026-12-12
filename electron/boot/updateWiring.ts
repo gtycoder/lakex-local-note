@@ -28,8 +28,8 @@ export function assembleUpdateService(deps: UpdateWiringDeps): UpdateService {
     platform: process.platform,
     arch: process.arch,
     settings: {
-      get: () => deps.store.getUpdateSettings(),
-      save: (settings) => deps.store.saveUpdateSettings(settings),
+      get: () => deps.store.settingsRepository.getUpdateSettings(),
+      save: (settings) => deps.store.settingsRepository.saveUpdateSettings(settings),
     },
     onState: (state) => {
       for (const win of BrowserWindow.getAllWindows()) {

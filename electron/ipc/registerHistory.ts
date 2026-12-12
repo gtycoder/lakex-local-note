@@ -9,11 +9,11 @@ export function registerHistoryIpc(ipc: IpcRegistrar, store: Store, restartHisto
   ipc.handle("restore_history", (historyId: number) => store.historyLifecycle.restoreHistory(historyId));
   ipc.handle("delete_history", (historyId: number) => store.historyLifecycle.deleteHistory(historyId));
   ipc.handle("cleanup_history", () => store.historyLifecycle.cleanupHistory());
-  ipc.handle("get_history_settings", () => store.getHistorySettings());
+  ipc.handle("get_history_settings", () => store.settingsRepository.getHistorySettings());
   ipc.handle("save_history_settings", (settings: unknown) => {
     const clamped = clampHistorySettings(settings);
     if (!clamped) throw new IpcInputError("历史保留配置格式无效");
-    store.saveHistorySettings(clamped);
+    store.settingsRepository.saveHistorySettings(clamped);
     restartHistoryTimers();
   });
   ipc.handle("get_history_stats", () => store.historyRepository.stats());

@@ -47,7 +47,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
   const startHistoryTimers = () => {
     if (snapshotTimer) { clearInterval(snapshotTimer); snapshotTimer = null; }
     if (cleanupTimer) { clearInterval(cleanupTimer); cleanupTimer = null; }
-    const cfg = deps.store.getHistorySettings();
+    const cfg = deps.store.settingsRepository.getHistorySettings();
     const fallbackMinutes = historyFallbackMinutes(cfg.snapshotIntervalMinutes);
     // Batch4-C 定时兜底快照（默认 10 分钟，0 = 关闭）：只挑「自上次兜底后有正文变化」的文档
     //（持久账本 history_fallback_state + 正文 mtime，重启不丢）；24h 同 hash 去重/引用保护/
@@ -91,7 +91,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
     // Batch3-B：安全模式不自动同步（手动 syncNow 仍可用；用户显式退出后本进程也不重启定时器）。
     if (deps.isSafeModeActive()) return;
     if (!deps.autoSyncAllowed) return;
-    const cfg = deps.store.getSyncSettings();
+    const cfg = deps.store.settingsRepository.getSyncSettings();
     // CORE-14：interval 判据单一来源 = core/syncModes.autoSyncIntervalMs（与设置归一/移动端同口径）。
     const intervalMs = autoSyncIntervalMs(cfg);
     if (intervalMs === null) return;
@@ -111,7 +111,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
   let trashTimer: NodeJS.Timeout | null = null;
   const startTrashTimer = () => {
     if (trashTimer) { clearInterval(trashTimer); trashTimer = null; }
-    const cfg = deps.store.getS3GcSettings();
+    const cfg = deps.store.settingsRepository.getS3GcSettings();
     if (cfg.trashAutoPurgeDays <= 0) return;
     const run = () => {
       try {

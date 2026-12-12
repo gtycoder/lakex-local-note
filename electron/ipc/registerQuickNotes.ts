@@ -89,11 +89,11 @@ export function registerQuickNotesIpc(
   ipc.handle("restore_quick_note", (id: string) => quickNotes.restoreQuickNote(id));
   ipc.handle("purge_quick_note", (id: string) => quickNotes.purgeQuickNote(id));
   // ---- 缺正文小记（261023）：云端恢复 / 搜索缓存纯文本恢复 / 彻底删除 ----
-  const quickCloudAvailable = () => canTouchNetwork(cloudStateOf(store.getS3Settings() !== null, store.getSyncSettings()));
+  const quickCloudAvailable = () => canTouchNetwork(cloudStateOf(store.settingsRepository.getS3Settings() !== null, store.settingsRepository.getSyncSettings()));
   ipc.handle("list_missing_quick_notes", () => quickNotes.listMissingQuickNotes({ cloudConfigured: quickCloudAvailable() }));
   ipc.handle("restore_missing_quick_note_from_cloud", async (id: string) => {
     if (!quickCloudAvailable()) return { ok: false, reason: "cloud-off" };
-    const settings = store.getS3Settings();
+    const settings = store.settingsRepository.getS3Settings();
     if (!settings) return { ok: false, reason: "no-cloud-config" };
     {
       return enqueueMaintenance(async () => {
@@ -140,9 +140,9 @@ export function registerQuickNotesIpc(
    * - 存在性只查 DB 行（hasQuickNote）：**不读正文**（旧实现 readQuickNote 让引擎又读一次）。
    */
   ipc.handle("sync_quick_note", async (id: string) => {
-    const settings = store.getS3Settings();
+    const settings = store.settingsRepository.getS3Settings();
     if (!settings) throw new Error("请先保存 S3 配置");
-    const state = cloudStateOf(true, store.getSyncSettings());
+    const state = cloudStateOf(true, store.settingsRepository.getSyncSettings());
     if (!canTouchNetwork(state)) throw new Error(cloudStateHint(state) ?? "云同步已关闭：不会联网");
     // v3 单条推送（parity E2）：只 upsert 这一条，其余条目/标签/墓碑在云端逐字段不变。
     // 退回整轮的路径（云端无 pointer / 无基线 / 基线不同代；远端墓碑且本机无恢复标记）

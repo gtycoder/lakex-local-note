@@ -91,7 +91,7 @@ export async function pushQuickNoteViaEngine(
 ): Promise<QuickNotePushOutcome> {
   return serializedQuickPush(async () => {
     // IPC 侧已读过设置（含密文解密）：直接复用，快路径不再二次读。
-    const settings = deps.settings ?? store.getS3Settings();
+    const settings = deps.settings ?? store.settingsRepository.getS3Settings();
     if (!settings) throw new Error("请先保存 S3 配置");
     const remote = pushRemoteFor(settings);
     const startedAt = Date.now();
@@ -144,14 +144,14 @@ export async function ensureTrashNoteAssets(
   deps: { remote?: S3v3Remote; force?: boolean } = {},
 ): Promise<{ warnings: string[]; skipped?: CloudState }> {
   const warnings: string[] = [];
-  const settings = store.getS3Settings();
+  const settings = store.settingsRepository.getS3Settings();
   if (!deps.remote) {
     // 261114：阻塞出网时只有**本地真有缺口**才回 skipped（渲染层据此提示「没有去云端补拉」），
     // 否则恢复后的提示是纯噪音（用户实测：云同步关闭状态下每次恢复都弹）。
     const gap = () => missingLocalNoteAssets(store, id).length > 0;
     if (!settings) return { warnings, skipped: gap() ? "unconfigured" : undefined };
     // 单一判据：没配置 或 关了云同步 ⇒ 一律不出网（用户 261006：关闭云同步 = 纯离线本地空间）。
-    const state = cloudStateOf(true, store.getSyncSettings());
+    const state = cloudStateOf(true, store.settingsRepository.getSyncSettings());
     if (!canTouchNetwork(state)) return { warnings, skipped: gap() ? state : undefined };
     validateS3Settings(settings);
   }
@@ -206,10 +206,10 @@ export async function restoreMissingBodyFromCloud(
   noteId: string,
   deps: { remote?: S3v3Remote } = {},
 ): Promise<{ ok: true; title: string } | { ok: false; reason: "cloud-off" | "no-cloud-config" | "not-in-cloud" | "object-missing" | "hash-mismatch" }> {
-  const settings = store.getS3Settings();
+  const settings = store.settingsRepository.getS3Settings();
   // deps.remote = 测试/诊断注入（生产永远走已配置的 S3 settings）。
   if (!settings && !deps.remote) return { ok: false, reason: "no-cloud-config" };
-  if (!deps.remote && !canTouchNetwork(cloudStateOf(true, store.getSyncSettings()))) return { ok: false, reason: "cloud-off" };
+  if (!deps.remote && !canTouchNetwork(cloudStateOf(true, store.settingsRepository.getSyncSettings()))) return { ok: false, reason: "cloud-off" };
   if (settings) validateS3Settings(settings);
   const startedAt = Date.now();
   // v3（261026 转正）：资源页「缺正文 → 从云端拉回」不能再读旧 manifests/latest.json（v3 永不写它，

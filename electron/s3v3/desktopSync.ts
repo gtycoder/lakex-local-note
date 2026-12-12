@@ -50,7 +50,7 @@ export async function runV3DeepCleanup(
   store: Store,
   opts: { dryRun?: boolean; retentionDays?: number; remote?: S3v3Remote } = {},
 ): Promise<{ deleted: string[]; kept: number }> {
-  const settings = store.getS3Settings();
+  const settings = store.settingsRepository.getS3Settings();
   if (!settings && !opts.remote) throw new Error("请先保存 S3 配置");
   const remote = opts.remote ?? new S3v3S3Remote({
     endpoint: settings!.endpoint, region: settings!.region, bucket: settings!.bucket,
@@ -61,7 +61,7 @@ export async function runV3DeepCleanup(
   const device = new DesktopStoreDevice(store, store.rootPath, { skipQuickNotesGuard: true, ...(quickNotes ? { quickNotes } : {}) });
   await device.init();
   const engine = new S3v3SyncEngine({ remote, device, deviceId: "desktop-cleanup" });
-  const gc = store.getS3GcSettings();
+  const gc = store.settingsRepository.getS3GcSettings();
   const result = await engine.deepCleanup({
     dryRun: opts.dryRun,
     extraKeep: localHistoryAssetRefs(store),
@@ -79,7 +79,7 @@ export async function syncWithV3(
   const report = (p: SyncProgress) => { try { onProgress?.(p); } catch { /* window closed */ } };
   // SD-13：阶段耗时 + 对象数/字节（成功/失败都落 device_state，设置页可一键复制）。
   const diag = createS3v3PhaseCollector();
-  const settings = store.getS3Settings();
+  const settings = store.settingsRepository.getS3Settings();
   if (!settings && !deps.remote) throw new Error("请先保存 S3 配置");
   const remote = deps.remote ?? new S3v3S3Remote({
     endpoint: settings!.endpoint, region: settings!.region, bucket: settings!.bucket,
@@ -153,7 +153,7 @@ export async function syncWithV3(
   // 转正后默认把「云端无 v3 pointer」视为首次上传：本地就是真相（旧 manifest 不迁移，符合无历史兼容）。
   const emptyMode = (process.env.LAKE_S3V3_EMPTY_CLOUD ?? "upload") as "upload" | "stay" | "throw";
   // 按需资产（P0-4，与移动端同口径）：设置里打开时首拉只同步正文/声明，媒体打开/预览时补拉。
-  const deferAssets = store.getSyncSettings().deferAssets === true;
+  const deferAssets = store.settingsRepository.getSyncSettings().deferAssets === true;
   try {
     // 「云端首次相遇」（SYNC-PROTOCOL §21）：弹窗决策一次性注入（setPendingFirstEncounterMode）；targetKey 随基线盖章。
     const encounterMode = consumePendingFirstEncounterMode();
@@ -272,7 +272,7 @@ export async function pushQuickNoteWithV3(
   } = {},
 ): Promise<QuickNotePushOutcome> {
   // 注入了 remote（高优先路径的缓存实例）时不再读/解密 settings：省一次主库读 + 密文解密。
-  const settings = deps.remote ? null : store.getS3Settings();
+  const settings = deps.remote ? null : store.settingsRepository.getS3Settings();
   if (!deps.remote && !settings) throw new Error("请先保存 S3 配置");
   // Batch3-A：降级时先给「小记库不可用 + 出口」的可读错误，避免落到下面泛化的「未就绪」。
   assertQuickNotesSyncAvailable(true);

@@ -36,10 +36,10 @@ function resolveDraftProvider(settings: AiSettings, draft: unknown): { provider:
 export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
   const inflight = new Map<string, AbortController>();
 
-  ipc.handle("ai_get_settings", () => aiSettingsView(store.getAiSettings()));
+  ipc.handle("ai_get_settings", () => aiSettingsView(store.settingsRepository.getAiSettings()));
 
   ipc.handle("ai_save_settings", (patch: unknown) => {
-    const current = store.getAiSettings();
+    const current = store.settingsRepository.getAiSettings();
     const nextPatch = (patch && typeof patch === "object" ? patch : {}) as AiSettingsPatch;
     // SEC-01：保存与草稿同一条准入——改存 baseUrl 后，**每次正常对话**都会把 Key 发往该地址。
     for (const p of nextPatch.providers ?? []) {
@@ -48,14 +48,14 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
       if (error) throw new IpcInputError(error);
     }
     const merged = mergeAiSettings(current, nextPatch);
-    store.saveAiSettings(merged);
+    store.settingsRepository.saveAiSettings(merged);
     return aiSettingsView(merged);
   });
 
   // 连通测试：可传**未保存的草稿**（baseUrl/model/apiKey/高级项），未给的字段沿用已存值。
   // 返回 retryable 让渲染层实现"分级保存"：鉴权/模型类错误硬拦，网络/限流允许用户仍要保存。
   ipc.handle("ai_test_connection", async (draft: unknown) => {
-    const { provider, error } = resolveDraftProvider(store.getAiSettings(), draft);
+    const { provider, error } = resolveDraftProvider(store.settingsRepository.getAiSettings(), draft);
     if (error) return { ok: false, error };
     if (!provider) return { ok: false, error: "未配置供应商" };
     return aiTestProvider(provider);
@@ -63,7 +63,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
 
   // 模型列表：OpenAI 兼容 GET /models；端点不实现时返回 ok:false（渲染层回落手填）。
   ipc.handle("ai_list_models", async (draft: unknown) => {
-    const { provider, error } = resolveDraftProvider(store.getAiSettings(), draft);
+    const { provider, error } = resolveDraftProvider(store.settingsRepository.getAiSettings(), draft);
     if (error) return { ok: false, error };
     if (!provider) return { ok: false, error: "未配置供应商" };
     if (!provider.apiKey) return { ok: false, error: "未配置 API Key" };
@@ -80,7 +80,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
   // 坏值不抛错（parseThinkingOverride 收敛成 undefined），避免旧渲染层/历史脏值让对话直接失败。
   ipc.handleEvent("ai_chat", async (event: IpcMainInvokeEvent, requestId: unknown, messages: unknown, requestOptions?: unknown) => {
     const id = typeof requestId === "string" && requestId ? requestId : "ai-" + Date.now();
-    const provider = activeAiProvider(store.getAiSettings());
+    const provider = activeAiProvider(store.settingsRepository.getAiSettings());
     if (!provider || !provider.apiKey || !provider.model) return { ok: false, error: "尚未配置 AI 供应商（设置 - AI）" };
     // SEC-01 收尾：A 批之前可能已把异常 baseUrl 存进设置（当时没有准入）⇒ 对话前再校验一次，
     // 避免「已存 Key + 脏地址」在正常对话里继续外发。

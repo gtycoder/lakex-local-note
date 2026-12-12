@@ -30,7 +30,7 @@ describe("主进程：安全模式判定 + 跳过自动动作（Batch3-B）", ()
     // ② 开启应用时对齐 + 未完成同步续传
     expect(MAIN).toContain("if (!deps.isSafeModeActive() && deps.autoSyncAllowed && canTouchNetwork(");
     // ③ before-quit 那次
-    expect(MAIN).toMatch(/if \(safeModeActive\) return;\n\s+const cfg = store\.getSyncSettings\(\);/);
+    expect(MAIN).toMatch(/if \(safeModeActive\) return;\n\s+const cfg = store\.settingsRepository\.getSyncSettings\(\);/);
   });
 
   it("安全模式不清崩溃标记（诊断线索保留）；正常启动才消费", () => {

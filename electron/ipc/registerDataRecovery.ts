@@ -12,7 +12,7 @@ import { RecoveredNotesService } from "../recoveredNotes.js";
 import type { Store } from "../store.js";
 
 export interface DataRecoveryIpcDeps {
-  store: Pick<Store, "getFileScanSettings" | "saveFileScanSettings" | "listNotesSyncMeta" | "hasNote" | "isPurgedNoteId" | "rebuildRecoveredNotes"> & {
+  store: Pick<Store, "settingsRepository" | "listNotesSyncMeta" | "hasNote" | "isPurgedNoteId" | "rebuildRecoveredNotes"> & {
     logScopes: { store: { info(message: string): void } };
   };
   workspaceRoot: string;
@@ -33,12 +33,12 @@ export function registerDataRecoveryIpc(ipc: IpcRegistrar, deps: DataRecoveryIpc
   });
 
   // 低频扫描配置：intervalHours（0 = 关闭后台扫描；手动扫描/重建不受影响）。
-  ipc.handle("get_file_scan_settings", () => deps.store.getFileScanSettings());
+  ipc.handle("get_file_scan_settings", () => deps.store.settingsRepository.getFileScanSettings());
   ipc.handle("save_file_scan_settings", (settings: unknown) => {
     if (!settings || typeof settings !== "object") throw new IpcInputError("扫描配置格式无效");
     const intervalHours = normalizeFileScanIntervalHours((settings as { intervalHours?: unknown }).intervalHours);
     if (intervalHours === null) throw new IpcInputError("扫描间隔无效（小时，0 = 关闭）");
-    deps.store.saveFileScanSettings({ intervalHours });
+    deps.store.settingsRepository.saveFileScanSettings({ intervalHours });
     deps.store.logScopes.store.info("[reconcile] 扫描间隔设置为 " + intervalHours + "h（0 = 关闭）");
     deps.onFileScanSettingsChanged?.();
     return { intervalHours };
