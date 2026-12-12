@@ -53,6 +53,17 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", 2]])).toThrow(IpcInputError);
   });
 
+  it("树/历史/AI 设置通道也执行形状校验", () => {
+    expect(() => validateIpcArgs("create_notebook", ["笔记本", null, { position: "bottom" }])).not.toThrow();
+    expect(() => validateIpcArgs("create_notebook", [42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("restore_history", [123])).not.toThrow();
+    expect(() => validateIpcArgs("restore_history", ["123"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("ai_save_settings", [{ providers: {} }])).not.toThrow();
+    expect(() => validateIpcArgs("ai_save_settings", [])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("run_s3_deep_cleanup", [true, false])).not.toThrow();
+    expect(() => validateIpcArgs("run_s3_deep_cleanup", ["yes"])).toThrow(IpcInputError);
+  });
+
   it("未登记通道保持原行为（不在这一层误伤）", () => {
     expect(() => validateIpcArgs("bootstrap_workspace", [])).not.toThrow();
     expect(() => validateIpcArgs("unknown_channel", [123])).not.toThrow();

@@ -65,7 +65,6 @@ const RULES: Record<string, Validator> = {
   get_note_info: idOnly(),
   delete_note: idOnly(),
   list_note_history: idOnly(),
-  create_history_snapshot: idOnly(),
   read_quick_note: idOnly("小记 id"),
   delete_quick_note: idOnly("小记 id"),
   read_quick_note_trash: idOnly("小记 id"),
@@ -138,7 +137,63 @@ const RULES: Record<string, Validator> = {
   ai_chat: (args) => {
     stringArg(args, 0, "请求 id");
     if (!Array.isArray(args[1])) fail("消息列表格式无效");
+    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "AI 选项");
   },
+  ai_writing_create: (args) => { recordArg(args, 0, "会话输入"); },
+  ai_writing_composer: (args) => { stringArg(args, 0, "会话 id"); recordArg(args, 1, "会话补丁"); },
+  ai_writing_append_message: (args) => { recordArg(args, 0, "消息输入"); },
+  ai_writing_update_message: (args) => { stringArg(args, 0, "消息 id"); recordArg(args, 1, "消息补丁"); },
+  ai_save_pasted_image: (args) => {
+    if (!(args[0] instanceof Uint8Array) && !Array.isArray(args[0])) fail("图片字节格式无效");
+    stringArg(args, 1, "MIME", 200);
+    optionalStringArg(args, 2, "文件名", 500);
+  },
+  ai_save_settings: (args) => { recordArg(args, 0, "AI 设置"); },
+  ai_test_connection: (args) => { if (args[0] !== undefined && args[0] !== null) recordArg(args, 0, "AI 草稿"); },
+  ai_list_models: (args) => { if (args[0] !== undefined && args[0] !== null) recordArg(args, 0, "AI 草稿"); },
+  ai_cancel: (args) => { stringArg(args, 0, "请求 id"); },
+  create_notebook: (args) => {
+    stringArg(args, 0, "标题", 500);
+    if (args[1] !== undefined && args[1] !== null && args[1] !== "diary") fail("空间格式无效");
+    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+  },
+  create_group: (args) => {
+    stringArg(args, 0, "父节点 id");
+    stringArg(args, 1, "标题", 500);
+    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+    if (args[3] !== undefined && args[3] !== null) numberArg(args, 3, "排序值");
+  },
+  delete_tree_node: idOnly("节点 id"),
+  move_tree_node_ordered: (args) => {
+    stringArg(args, 0, "节点 id");
+    if (args[1] !== null && typeof args[1] !== "string") fail("父节点格式无效");
+    stringArrayArg(args, 2, "排序列表");
+  },
+  reorder_tree_nodes: (args) => {
+    if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效");
+    stringArrayArg(args, 1, "排序列表");
+  },
+  create_history_snapshot: (args) => {
+    stringArg(args, 0, "文档 id");
+    optionalStringArg(args, 1, "快照正文", MAX_DOC_BODY_BYTES);
+    if (args[2] !== undefined && typeof args[2] !== "boolean") fail("强制参数格式无效");
+  },
+  restore_history: (args) => { numberArg(args, 0, "历史 id"); },
+  delete_history: (args) => { numberArg(args, 0, "历史 id"); },
+  preview_history_snapshot: (args) => { numberArg(args, 0, "历史 id"); },
+  save_history_settings: (args) => { recordArg(args, 0, "历史设置"); },
+  save_s3_settings: (args) => { recordArg(args, 0, "S3 设置"); },
+  save_sync_settings: (args) => { recordArg(args, 0, "同步设置"); },
+  save_s3_gc_settings: (args) => { recordArg(args, 0, "S3 GC 设置"); },
+  save_backup_settings: (args) => { recordArg(args, 0, "备份设置"); },
+  update_set_settings: (args) => { recordArg(args, 0, "更新设置"); },
+  update_ignore_version: (args) => { stringArg(args, 0, "版本号", 100); },
+  import_s3_config: (args) => { stringArg(args, 0, "迁移码", 100_000); },
+  run_s3_deep_cleanup: (args) => { booleanArg(args, 0, "dryRun"); if (args[1] !== undefined && typeof args[1] !== "boolean") fail("ignoreRetention 格式无效"); },
+  batch_notes: (args) => { recordArg(args, 0, "批量操作"); },
+  duplicate_notes: (args) => { recordArg(args, 0, "副本请求"); },
+  cancel_duplicate_notes: (args) => { stringArg(args, 0, "请求 id"); },
+  copy_note_assets: (args) => { recordArg(args, 0, "资产请求"); },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */
