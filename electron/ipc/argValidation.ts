@@ -179,9 +179,43 @@ const RULES: Record<string, Validator> = {
     stringArg(args, 1, "MIME", 200);
     optionalStringArg(args, 2, "文件名", 500);
   },
-  ai_save_settings: (args) => { recordArg(args, 0, "AI 设置"); },
-  ai_test_connection: (args) => { if (args[0] !== undefined && args[0] !== null) recordArg(args, 0, "AI 草稿"); },
-  ai_list_models: (args) => { if (args[0] !== undefined && args[0] !== null) recordArg(args, 0, "AI 草稿"); },
+  ai_save_settings: (args) => {
+    const input = recordArg(args, 0, "AI 设置");
+    optionalStringField(input, "activeProviderId", "当前供应商", 100);
+    if (input.providers !== undefined) {
+      if (!Array.isArray(input.providers) || input.providers.length === 0) fail("AI 供应商列表格式无效");
+      for (const item of input.providers) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) fail("AI 供应商格式无效");
+        const provider = item as Record<string, unknown>;
+        requiredStringField(provider, "id", "供应商 id", 100);
+        optionalStringField(provider, "baseUrl", "Base URL", 2_000);
+        optionalStringField(provider, "model", "模型", 500);
+        optionalNumberField(provider, "temperature", "温度");
+        optionalStringField(provider, "reasoningEffort", "思考强度", 20);
+        if (provider.reasoningEffort !== undefined && !["low", "high", "max"].includes(String(provider.reasoningEffort))) fail("思考强度无效");
+        optionalStringField(provider, "thinking", "思考模式", 20);
+        if (provider.thinking !== undefined && !["enabled", "disabled"].includes(String(provider.thinking))) fail("思考模式无效");
+        optionalStringField(provider, "apiKey", "API Key", 20_000);
+        optionalBooleanField(provider, "clearApiKey", "清除密钥");
+      }
+    }
+  },
+  ai_test_connection: (args) => {
+    if (args[0] === undefined || args[0] === null) return;
+    const input = recordArg(args, 0, "AI 草稿");
+    optionalStringField(input, "id", "供应商 id", 100);
+    optionalStringField(input, "baseUrl", "Base URL", 2_000);
+    optionalStringField(input, "model", "模型", 500);
+    optionalNumberField(input, "temperature", "温度");
+    optionalStringField(input, "apiKey", "API Key", 20_000);
+  },
+  ai_list_models: (args) => {
+    if (args[0] === undefined || args[0] === null) return;
+    const input = recordArg(args, 0, "AI 草稿");
+    optionalStringField(input, "id", "供应商 id", 100);
+    optionalStringField(input, "baseUrl", "Base URL", 2_000);
+    optionalStringField(input, "apiKey", "API Key", 20_000);
+  },
   ai_cancel: (args) => { stringArg(args, 0, "请求 id"); },
   create_notebook: (args) => {
     stringArg(args, 0, "标题", 500);
