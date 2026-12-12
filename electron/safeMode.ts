@@ -217,7 +217,7 @@ export function buildSafeModeDiagnostics(input: {
 }): string {
   const now = input.now ?? new Date();
   const lines = [
-    "LakexLocalNotes 安全模式诊断",
+    "LakexLocalNote Electron 安全模式诊断",
     "生成时间：" + now.toISOString(),
     "版本：" + input.appVersion,
     "平台：" + input.platform,

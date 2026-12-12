@@ -6,7 +6,7 @@
 
 ## 一、进程结构
 
-桌面 = **Electron 主进程 + 渲染进程**（壳层私有 origin `lakexlocalnotes://app`，dev 走 vite）：
+桌面 = **Electron 主进程 + 渲染进程**（壳层私有 origin `lakexlocalnote-electron://app`，dev 走 vite）：
 
 ```text
 electron/（主进程）
@@ -185,7 +185,7 @@ AK/SK 只存本机加密 settings；**不要把真实桶名/Endpoint/密钥写�
 | `src/lib/native.ts` | `window.lakeNative` 唯一前端封装（IPC 第四面） |
 | `src/styles/*` | `index.css`（层序入口）/ `tokens.css` / `kit.css` / `themes/` / `cssLayers.test.ts` |
 | `src/mobile/{MobileApp.tsx,bridge.ts,home,notebook,settings,editor,data,v3,native,ui,theme,pad}` | 移动端外壳/端口/数据/插件/原语/令牌 |
-| `android/app/src/main/java/com/lakexlocalnotes/android/*.kt` | 原生插件（BodyStore / AssetSync / AssetServer / AiChat / SecureStore / SecretBox …） |
+| `android/app/src/main/java/com/lakexlocalnote-electron/android/*.kt` | 原生插件（BodyStore / AssetSync / AssetServer / AiChat / SecureStore / SecretBox …） |
 
 ## 七、改前先读（红线指引）
 

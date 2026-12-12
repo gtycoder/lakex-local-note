@@ -7,7 +7,7 @@
 
 ## 0. 结论摘要
 
-> **iOS 现状（261102 核对，别误读本文标题）**：仓库**没有 `ios/` 工程**（`capacitor.config.ts` 的 appId 只服务 Android，`com.lakexlocalnotes.ios` 只是预留 bundle id）。iPad / iPhone **当前没有可运行的端** ⇒ 本文所有 iPad 内容都是**调研与预留**，不是已实现、也不是「下一步就能适配」：前置是**先建 iOS 壳工程**（Capacitor iOS + BodyStore / AssetServer / SecureStore / SQLite 的 iOS 端口 + 签名分发），属独立工程批；在那之前**不做任何 iPad/iPhone 专项实现**（本批所有实测都在 Android 平板 `lake_tab`）。
+> **iOS 现状（261102 核对，别误读本文标题）**：仓库**没有 `ios/` 工程**（`capacitor.config.ts` 的 appId 只服务 Android，`com.lakexlocalnote.electron.ios` 只是预留 bundle id）。iPad / iPhone **当前没有可运行的端** ⇒ 本文所有 iPad 内容都是**调研与预留**，不是已实现、也不是「下一步就能适配」：前置是**先建 iOS 壳工程**（Capacitor iOS + BodyStore / AssetServer / SecureStore / SQLite 的 iOS 端口 + 签名分发），属独立工程批；在那之前**不做任何 iPad/iPhone 专项实现**（本批所有实测都在 Android 平板 `lake_tab`）。
 
 1. **现状 = 「大号手机」**：`src/mobile` 宽度断点 **0 条**（唯一 `@media` 是占位）；平板只有 7 条 CSS（内容限宽 760 + 设置页 440），IA 与全部几何按 412×842 手机冻结。原生已有 `smallestScreenWidthDp>=600` 判据和 `lakeDevice` 桥，但只够「加一个类」。
 2. **三个硬伤**（会真坏，不只是难看）：
@@ -27,7 +27,7 @@
 
 | 环节 | 现状 | 位置 |
 | --- | --- | --- |
-| 原生判据 | `smallestScreenWidthDp >= 600`（注释自称「与思源同口径」）；`onConfigurationChanged` 时重推给 Web | `android/app/src/main/java/com/lakexlocalnotes/android/MainActivity.kt:129-142` |
+| 原生判据 | `smallestScreenWidthDp >= 600`（注释自称「与思源同口径」）；`onConfigurationChanged` 时重推给 Web | `android/app/src/main/java/com/lakexlocalnote-electron/android/MainActivity.kt:129-142` |
 | 原生桥 | `lakeDevice.isTablet()`（`@JavascriptInterface`） | 同上 `:193-195` |
 | Web 入口 | `installDeviceProfile()`：有桥 ⇒ 写 `body.lake-tablet`；**无桥（iPad / 浏览器）⇒ 直接 return** | `src/mobile/native/deviceProfile.ts:1-21` |
 | 平板样式 | 7 条：内容 `max-width:760` 居中、设置页 `min(92%,440px)`；注释写明「不改信息架构」 | `src/mobile/mobile.css:1231-1238` |
@@ -246,7 +246,7 @@
 
 ## 5. 证据与来源
 
-- **本仓**：`AGENTS.md` §4 移动端入口定稿 / §7#13–#20；`docs/MOBILE-OPS.md`（构建/门禁）、`docs/MOBILE-DESIGN.md:125,163,167`、`docs/MOBILE-TECH-STACK.md`、`docs/INK-PAD.md:13,99`；`src/mobile/native/deviceProfile.ts`、`src/mobile/hooks/viewportShell.ts`、`src/mobile/hooks/useKeyboard.ts`、`src/mobile/mobile.css`、`src/mobile/floating.css`、`src/mobile/editor/editor-dock.css`、`src/mobile/ink/inkPad.mobile.css`、`src/mobile/bitable/mobileBitable.css`、`src/mobile/mobileLayers.test.ts`、`scripts/mobile-audit/*`、`android/app/src/main/java/com/lakexlocalnotes/android/MainActivity.kt`。
+- **本仓**：`AGENTS.md` §4 移动端入口定稿 / §7#13–#20；`docs/MOBILE-OPS.md`（构建/门禁）、`docs/MOBILE-DESIGN.md:125,163,167`、`docs/MOBILE-TECH-STACK.md`、`docs/INK-PAD.md:13,99`；`src/mobile/native/deviceProfile.ts`、`src/mobile/hooks/viewportShell.ts`、`src/mobile/hooks/useKeyboard.ts`、`src/mobile/mobile.css`、`src/mobile/floating.css`、`src/mobile/editor/editor-dock.css`、`src/mobile/ink/inkPad.mobile.css`、`src/mobile/bitable/mobileBitable.css`、`src/mobile/mobileLayers.test.ts`、`scripts/mobile-audit/*`、`android/app/src/main/java/com/lakexlocalnote-electron/android/MainActivity.kt`。
 - **思源**：`siyuan-master/kernel/server/serve.go:754-787`、`app/src/layout/dock/{responsive,responsiveLayout,index}.ts`、`app/src/layout/util.ts:1269-1302`、`app/src/assets/scss/{protyle/_protyle.scss:447-511,main/_mobile.scss}`、`app/src/config/tabs/appearanceTab.ts:1012-1057`、`siyuan-android-main/app/src/main/java/org/b3log/siyuan/{Utils.java,MainActivity.java,JSAndroid.java}`。
 - **平台/外部**：androidx `WindowSizeClass` 源码常量（600/840）；Apple HIG Layout / Multitasking / Windows / Split Views / Sidebars / Tab Bars / Pointing Devices / Apple Pencil and Scribble（URL 见 §2.1）；Notion / Obsidian / Bear 官方帮助（URL 见 §2.3）；华为平行视界、小米自由窗口官方文档（URL 见 §2.5）。
 

@@ -1,14 +1,15 @@
 /**
  * 长按桌面图标 →「小记」静态快捷方式（Android App Shortcuts）的深链处理。
  *
- * 链路：`res/xml/shortcuts.xml` 的快捷方式发 `ACTION_VIEW` + `lakexlocalnotes://quick-note` ⇒
+ * 链路：`res/xml/shortcuts.xml` 的快捷方式发 `ACTION_VIEW` + `lakexlocalnote-electron://quick-note` ⇒
  * MainActivity（singleTask）⇒ `@capacitor/app` 的 `getLaunchUrl()`（冷启动）/ `appUrlOpen`（已在运行）。
  * 两边都收敛到 `subscribeQuickNoteShortcut`：命中即回调，让上层切到「小记」标签并直接打开新建写作区。
  *
  * 为什么要单开一个模块：深链可能在**冷启动**（插件尚未 ready，需要 getLaunchUrl 补读）也可能在
  * **热启动**（onNewIntent ⇒ appUrlOpen）；两处都要接，且必须防重复（冷启动时两条路径可能都触发一次）。
  */
-const QUICK_NOTE_URL = "lakexlocalnotes://quick-note";
+const QUICK_NOTE_URL = "lakexlocalnote-electron://quick-note";
+const LEGACY_QUICK_NOTE_URL = "lakexlocalnotes://quick-note";
 
 /**
  * 快捷入口模式（261119）：静态快捷方式三项并列 —— 「小记」（无参，语义零变化）/
@@ -63,7 +64,7 @@ export function isQuickNoteShortcutUrl(url: string | null | undefined): boolean 
   if (!url) return false;
   const normalized = url.trim().toLowerCase();
   // QUICK_NOTE_URL 是自建快捷方式的正式 URL；`quicknote` 是历史别名（老版本 shortcuts.xml 发过）
-  return normalized.startsWith(QUICK_NOTE_URL) || normalized.startsWith("lakexlocalnotes://quicknote");
+  return normalized.startsWith(QUICK_NOTE_URL) || normalized.startsWith("lakexlocalnote-electron://quicknote") || normalized.startsWith(LEGACY_QUICK_NOTE_URL) || normalized.startsWith("lakexlocalnotes://quicknote");
 }
 
 /**

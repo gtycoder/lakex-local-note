@@ -44,7 +44,7 @@ done
 TMP="${TMPDIR%/}"
 if [ -n "$TMP" ] && [ -d "$TMP" ]; then
   while IFS= read -r -d '' p; do TARGETS+=("$p"); done < <(find "$TMP" -maxdepth 1 -name 'lake-*' -print0 2>/dev/null)
-  while IFS= read -r -d '' p; do TARGETS+=("$p"); done < <(find "$TMP" -maxdepth 1 -name '.com.lakexlocalnotes.desktop.*' -print0 2>/dev/null)
+  while IFS= read -r -d '' p; do TARGETS+=("$p"); done < <(find "$TMP" -maxdepth 1 -name '.com.lakexlocalnote.electron.desktop.*' -print0 2>/dev/null)
 fi
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then

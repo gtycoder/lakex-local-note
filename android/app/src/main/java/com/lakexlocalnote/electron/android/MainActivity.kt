@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import android.os.Build
 import android.os.Bundle

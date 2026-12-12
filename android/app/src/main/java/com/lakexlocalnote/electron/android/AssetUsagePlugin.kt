@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin

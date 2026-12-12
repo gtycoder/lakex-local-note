@@ -40,6 +40,6 @@ echo "==> APK: $(ls -la "$APK" | awk '{print $5}') bytes"
 if [[ " $* " == *" --install "* ]]; then
   echo "==> adb install -r $APK"
   adb install -r "$APK"
-  echo "==> 启动 com.lakexlocalnotes.android"
-  adb shell am start -n com.lakexlocalnotes.android/.MainActivity
+  echo "==> 启动 com.lakexlocalnote.electron.android"
+  adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity
 fi

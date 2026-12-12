@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import java.net.Inet6Address
 import java.net.InetAddress

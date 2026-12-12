@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import android.content.ClipDescription
 import android.content.ClipboardManager

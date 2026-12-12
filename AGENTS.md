@@ -1,4 +1,4 @@
-# LakexLocalNotes — 项目长期记忆（AGENTS.md）
+# LakexLocalNote Electron — 项目长期记忆（AGENTS.md）
 
 > 每次会话自动加载。接手顺序 **README → docs/HANDOFF.md → AGENTS.md**：README 概览、HANDOFF 唯一交接（当前状态/待办/坑）、本文长期红线与机制。
 > **本文只写长期内容**：分支、commit、测试计数、当前焦点等易过期事实一律进 `docs/HANDOFF.md`；**不要抄会被改的数值**（令牌 hex、元素数等），以对应单一来源为准。
@@ -9,7 +9,7 @@
 本地优先笔记应用：Electron 44.9 + React 18.3 + better-sqlite3 13 + 语雀 Lakex 内核 v1.99.0（vendored，已 pin）+ S3 同步（七牛 Kodo）。**本地是真相，S3 只是镜像。**
 
 - 目录：仓库根（各 clone 位置不同；命令里用 `$(git rev-parse --show-toplevel)` 定位）；两端 = 桌面（macOS 优先）+ Android（Capacitor 8）；共享 `src/core`，UI 层独立（桌面 `ln-*` / 移动 `mb-*`）。
-- 身份：productName `LakexLocalNotes`；npm `lakex-local-notes`；包名 `com.lakexlocalnotes.desktop` / `com.lakexlocalnotes.android`（iOS 预留 `...ios`）；数据目录 `lakex-local-notes-dev` / `lakex-local-notes`；私有协议 `lakexlocalnotes://app`；日志 `lakex-local-notes.log`。**保留不动**：`LAKE_*` 开发变量、`--lake-*` 设计令牌、`lakex` 内核名与 `.lake` 格式。
+- 身份：productName `LakexLocalNote Electron`；npm `lakex-local-note-electron`；包名 `com.lakexlocalnote.electron` / `com.lakexlocalnote.electron.android`（iOS 预留 `com.lakexlocalnote.electron.ios`）；数据目录 `lakex-local-note-electron-dev` / `lakex-local-note-electron`（首启从旧目录复制）；私有协议 `lakexlocalnote-electron://app`；日志 `lakex-local-note-electron.log`。**保留不动**：`LAKE_*` 开发变量、`--lake-*` 设计令牌、`lakex` 内核名与 `.lake` 格式。
 - Node **必须 24**（`$HOME/.nvm/versions/node/v24.18.0/bin`）；移动端另需 JDK 21 + Android SDK。
 - 性能/规模验证按 **5k 文档 / 1 万附件** 测试规模（261123 用户裁决；别用「小库正常」下结论）；索引硬上限 10 万文档（`S3V3_MAX_LAKE_NOTES`）/ 2 万小记。
 - 一级空间（两端同名）：**知识库 · 小记 · 标签 · AI 写作 · 日记**（桌面 ⌘1–5；可关闭的 AI/日记排最后，关掉后 1–3 连续）。
@@ -81,7 +81,7 @@
 - **S3 协议 v3（261026 转正）**：云端只有 `meta/pointer.json` + 两个不可变索引（`meta/index/{hash}.json` / `quick-notes/meta/index/{hash}.json`）+ 每篇文档资产声明 + 内容寻址正文/附件；**无墓碑、无 manifest 链、无全局资产清单**。发布 = 写索引 → 取锁 → 读回 pointer → 写 pointer（无 CAS，靠锁 + 读回 + 重试）；零变更轮只读 pointer。深度清理 = 列举对象与当前 pointer/索引/声明对比删孤儿（`deepCleanup`）。旧 `manifests/latest.json` **不读、不迁移、不删除**（孤儿）。核心纯逻辑 `src/core/s3v3*.ts`（v4 编排内核 `src/core/s3v3/commit/*` + 单 DeviceStore，261029 收口）；适配器 `electron/s3v3/*`、`src/mobile/v3/*`。迁移零基线 = 合成 bootstrap 合并底稿走三方合并（`docs/PORTABLE-TRANSFER.md` §3.1），**绝不落拉全轮**（会物删小记/假删文档）。
 - **冲突判定 = 内容/位置/锁三套独立三方合并**（`core/s3v3Decision.ts` + `s3v3Merge.ts` + `s3v3/plan/positionMerge.ts`）：base×local×remote；内容顺序 = 恢复标记 → 本地删除意图 → 缺席/新增 → contentHash（位置/锁见 §3#23/#24、`SYNC-PROTOCOL.md` §9.5/§9.8）；远端已发布 ⇒ 远端胜，被覆盖版本先 `createHistorySnapshot`；设备基线 `sync-v3/baseline.json.gz`（**移动 = `sync-v3/baseline.json.gz.b64` 文件**；`sync_v3_state` 行只存意图/信封）**绝不上传**。`folders[]` 必填；手动同步只发触发窗口、自动同步广播所有窗口；同步/GC/深度清理共用 `enqueueMaintenance` 串行队列。v3 资产按每文档声明差集并发传输（`runPool`，并发 12）；上传失败的笔记本轮不进新索引。
 - **macOS 应用菜单**：只 darwin 装，role 打底 + 中文 label；「设置…（⌘,）」只 `webContents.send(open-settings)`（主进程不造窗口）；标题取 bundle `CFBundleName`（`app.setName` 改不了）；**不做**多窗口切菜单/自定义热键/i18n。
-- **壳层双 origin**：打包版 = `lakexlocalnotes://app`（`appOrigin.ts`/`appProtocol.ts` 服务 `dist/`），dev 走 vite。**判页面来源禁止比 `URL.origin`**（非特殊 scheme 恒为 `null`）⇒ 比 scheme+host（`isAppOriginUrl`）；资产白名单/ACAO 同时放行 `APP_ORIGIN`。**主进程 external 从 dependencies 派生**（+`@smithy/`），别写死清单。
+- **壳层双 origin**：打包版 = `lakexlocalnote-electron://app`（`appOrigin.ts`/`appProtocol.ts` 服务 `dist/`），dev 走 vite。**判页面来源禁止比 `URL.origin`**（非特殊 scheme 恒为 `null`）⇒ 比 scheme+host（`isAppOriginUrl`）；资产白名单/ACAO 同时放行 `APP_ORIGIN`。**主进程 external 从 dependencies 派生**（+`@smithy/`），别写死清单。
 - 小记独立前缀 `quick-notes/` + 独立库 `quick-notes/metadata.sqlite3`；标签目录只在小记标签库（261107 起桌面文档标签关系也已迁入）。
 - **日记空间（261109）**：日记 = 普通 Lake 文档（「日记」笔记本 + 标题即日期 `YYYY-MM-DD` + 年/月两级 group），wire 标记 `folders[].space`（**不用 `TreeNode.kind`**；发布显式写、非日记写 `null`）；文档树不显示日记本（不提供排序入口；改名/换图标口径见 §3#25②）、不打标；搜索复用 FTS（不新增索引）；打开某天由主进程/数据层重新 plan + 单事务。**日记本固定不可变（不可取消/不可删除/不作移动目标）见 §3#25**；契约只看 `docs/DIARY.md`。
 - **编辑锁 = 只读（261113 真实桶复验）**：锁**只锁本地编辑**，不拦同步；锁本身随同步上传，他端收到后同样只读。守卫**只放 UI/入口**（EditorTab/MultiTabEditor 的 readOnly + 保存直接 return），**不得下沉到共用写函数**（同步 apply 必须能把正文写进已锁定的行，否则他端编辑永远落不到锁定端；audit electron/s3v3/lockPropagation.test.ts L4 已钉）。真实桶 C3 复验 = UI 路径 PASS（编辑器当场翻只读 + 打字不落 DOM）。
@@ -137,10 +137,10 @@
 
 | 项 | 路径 |
 | --- | --- |
-| 开发数据 | `~/Library/Application Support/lakex-local-notes-dev`（可重建） |
-| 正式数据 | `~/Library/Application Support/lakex-local-notes`（**禁止触碰**） |
+| 开发数据 | `~/Library/Application Support/lakex-local-note-electron-dev`（可重建） |
+| 正式数据 | `~/Library/Application Support/lakex-local-note-electron`（首次启动从旧目录复制；旧目录不删除） |
 | B 端开发数据 | `$TMPDIR/lake-device-b` |
-| 日志 | 上面两个目录下的 `logs/lakex-local-notes.log` |
+| 日志 | 上面两个目录下的 `logs/lakex-local-note-electron.log` |
 | 只读检查 DB | `workspace-default/metadata.sqlite3`（小记 `workspace-default/quick-notes/metadata.sqlite3`） |
 
 - **密钥一律自管理（261204 用户裁决：不进系统钥匙串/Keystore）**：桌面 = `machine.key`+SecretCipher（`enc:v2:`）；移动 = SecretBox 应用私有密钥文件 + AES-GCM 密文落私有 SharedPreferences。`enc:v1:` 旧钥匙串/Keystore 存量**按未配置读出、不写迁移代码**（§3#7，重填即转 v2，零钥匙串访问）。两端都**不落 WebView 存储**；`localStorageSecretStore` 只是 web/vitest 后端。
@@ -180,7 +180,7 @@ node scripts/s3-ls.mjs --count | --note <id> | --prefix <prefix>   # 云端对�
 8. **`ObjectStore.test()` 必须用 ListObjectsV2**（七牛 HeadBucket 对存在的桶也 404）；endpoint/region/bucket 以设置页为准（本文不抄账号配置）。
 9. 主进程 external **从 dependencies 派生**（别硬编码）；better-sqlite3 是 Electron ABI（系统 Node 跑不了）；vitest 下 electron-log 要静音。
 10. 打包：electron-builder 弱网会整批失败 ⇒ 换 `ELECTRON_MIRROR=https://registry.npmmirror.com/-/binary/electron/`；打包版默认写**正式数据目录** ⇒ 自测必须覆盖 `LAKE_USER_DATA`。
-11. e2e 里「非 http(s) 页面」不要写死 `file:`（打包版是 `lakexlocalnotes://app`）。
+11. e2e 里「非 http(s) 页面」不要写死 `file:`（打包版是 `lakexlocalnote-electron://app`）。
 12. `KeyedAsyncQueue` **无重入** ⇒ 同域嵌套会永久挂起（按 I3 自查）。
 12b. **退出闸只拦「还能保存」的脏标签，否则永远退不出**（261114 现场）：`useDesktopLifecycle` 的 `beforeunload` 旧实现只要看到脏标签就 `preventDefault`（等保存落盘），而回收站/已 purge 的文档保存会被主进程守卫拦死、其它保存失败（磁盘满/NotFound）也一样 ⇒ 脏标记永不清除、⌘Q/关窗/关机全被拦、窗口还被判 unresponsive。判据单一来源 = `core/unloadGuard.blockingDirtyTabs`：`dirty && !deleted && !isSaveFailed(noteId)`；`isSaveFailed` = `useSavePipeline` 的 `failedSavesRef`（只记真正 catch 的保存失败；外部改动冲突=等用户决策，仍阻塞退出）（用户 261114 裁决：保存已被拒绝时允许丢弃未保存内容正常退出）。gone 标记时同时 `dirty:false`（`useSyncProgress`/`App.handleBlockedSave`/`useTabLifecycle`）；本机 purge 后按 `getNoteDigest` 收掉已打开标签（`App.handleTrashChanged`）。
 

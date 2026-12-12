@@ -313,7 +313,7 @@ describeGated("2GB 便携包导出与格式校验（桌面 → 手机）", () =>
       };
 
       // ===== 移动端导入前兼容判定（常量从 Android 源码读，避免脚本里抄一份漂移）=====
-      const kotlinPath = path.join(REPO_ROOT, "android", "app", "src", "main", "java", "com", "lakexlocalnotes", "android", "PortablePackagePlugin.kt");
+      const kotlinPath = path.join(REPO_ROOT, "android", "app", "src", "main", "java", "com", "lakexlocalnote-electron", "android", "PortablePackagePlugin.kt");
       let maxEntries: number | null = null;
       let androidLimitBytes: number | null = null;
       if (fs.existsSync(kotlinPath)) {

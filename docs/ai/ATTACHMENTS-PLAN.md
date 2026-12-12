@@ -27,7 +27,7 @@
 AI 写作侧的 4 个硬缺口（决定工作量）：
 1. **消息协议**：buildAiWritingMessages 只产出纯字符串 content（core/aiWriting.ts:238-263），AiWritingMessage.content 是 string（core/aiWriting.ts:36-52）⇒ user 消息**无法携带 image part**。
 2. **持久化**：ai_writing_messages 只有 content TEXT（electron/schemaInit.ts:151-162）⇒ 重开会话看不到「这条提问带了什么图」；需要新增列（可 ALTER，模式见 schemaInit.ts:186-200）。
-3. **资产枚举**：桌面**没有**「按 note 列出图片」的 IPC（preload 里只有 list_orphan_assets / read_asset_preview 等，electron/preload.cjs:140-152）；移动端有 AssetSyncPlugin.listImageAssets（android/app/src/main/java/com/lakexlocalnotes/android/AssetSyncPlugin.kt:516-540）。二选一：+1 IPC（推荐）或读正文解析（只对 Lake 文档）。
+3. **资产枚举**：桌面**没有**「按 note 列出图片」的 IPC（preload 里只有 list_orphan_assets / read_asset_preview 等，electron/preload.cjs:140-152）；移动端有 AssetSyncPlugin.listImageAssets（android/app/src/main/java/com/lakexlocalnote-electron/android/AssetSyncPlugin.kt:516-540）。二选一：+1 IPC（推荐）或读正文解析（只对 Lake 文档）。
 4. **发送/预算语义**：主进程 ai_chat 每次请求限 10 图 / 5 文档 / 20 万字符（src/core/aiChatMessages.ts:9-13、75-81）；AI 写作历史预算只算文本（core/aiWriting.ts:159-164、221-229）⇒ 必须约定「附件只随当轮发、历史不重发」，否则 10 图上限会随轮数累加并被历史字符预算挤爆。
 
 **最大风险 = 视觉模型能力无法探测**：AI_PROVIDERS/AiProviderConfig 只有 supportsReasoning/supportsThinking，没有任何视觉能力字段（core/aiProviders.ts:54-138）；模型名是用户自由填写。现状只能「发出去 → 供应商 400 → 按 bad_request 原文报错」（core/aiErrors.ts:140-146）。**不做**硬编码「视觉模型清单」、**不做**静默去图/自动重试。

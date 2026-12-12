@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import android.graphics.Bitmap
 import android.graphics.Color

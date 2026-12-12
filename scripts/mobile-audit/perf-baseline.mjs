@@ -8,7 +8,7 @@
  *
  * 量的东西（全部用页面自己的 Performance API / 真实 CDP 点按 + adb 起动，不写产品埋点）：
  *   · coldStartToHome       force-stop → am start → 真首页就绪（.mb-home-dock__item，不是骨架）
- *   · captureColdToInput    force-stop → 快捷入口深链（QuickNoteAlias + lakexlocalnotes://quick-note）→ 写作卡可输入
+ *   · captureColdToInput    force-stop → 快捷入口深链（QuickNoteAlias + lakexlocalnote-electron://quick-note）→ 写作卡可输入
  *   · composerHotToInput    首页 FAB 点按 → 新建面板「空白小记」→ 写作卡可输入
  *   · keyboardOpenLongTasks  聚焦正文（真实点按 ⇒ 弹键盘）后 1.5s 内 >50ms 长任务的个数/总时长
  *   · keyboardCloseLongTasks 同窗口，用 adb shell input keyevent 4 收键盘
@@ -54,10 +54,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
 const PROBE = "mobile-audit/perf-baseline";
 const SCHEMA = 1;
-const PKG = "com.lakexlocalnotes.android";
+const PKG = "com.lakexlocalnote.electron.android";
 const MAIN_ACTIVITY = PKG + "/.MainActivity";
 const CAPTURE_ACTIVITY = PKG + "/.QuickNoteAlias";
-const CAPTURE_URL = "lakexlocalnotes://quick-note";
+const CAPTURE_URL = "lakexlocalnote-electron://quick-note";
 const DEFAULT_PORT = 9335;
 const DEFAULT_ROUNDS = 3;
 /** 长任务判定窗口（聚焦/收键盘各一个）：覆盖键盘动画 + 一次 React/内核重排，又不至于把后续懒活算进来。 */

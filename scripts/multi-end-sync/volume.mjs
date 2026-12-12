@@ -7,7 +7,7 @@ const req = createRequire(path.join(path.dirname(fileURLToPath(import.meta.url))
 const Database = req('better-sqlite3');
 const ADB = '/opt/homebrew/share/android-commandlinetools/platform-tools/adb';
 const dir = '/tmp/lake5/db-perf'; fs.mkdirSync(dir, { recursive: true });
-for (const f of ['lakex-local-notes-mobileSQLite.db','lakex-local-notes-mobileSQLite.db-wal']) { try { fs.writeFileSync(dir+'/'+f, execSync(ADB+' -s emulator-5554 exec-out run-as com.lakexlocalnotes.android cat databases/'+f, { maxBuffer: 300*1024*1024 })); } catch(e){} }
+for (const f of ['lakex-local-notes-mobileSQLite.db','lakex-local-notes-mobileSQLite.db-wal']) { try { fs.writeFileSync(dir+'/'+f, execSync(ADB+' -s emulator-5554 exec-out run-as com.lakexlocalnote.electron.android cat databases/'+f, { maxBuffer: 300*1024*1024 })); } catch(e){} }
 const db = new Database(dir + '/lakex-local-notes-mobileSQLite.db', { readonly: true });
 const row = db.prepare("SELECT COUNT(*) c, SUM(LENGTH(content)) s FROM notes").get();
 db.close();

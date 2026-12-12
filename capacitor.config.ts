@@ -1,13 +1,13 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 /**
- * appId 只服务 Android（applicationId = com.lakexlocalnotes.android）。
- * 未来 iOS 工程建立后，bundle identifier 用 **com.lakexlocalnotes.ios**（平台包名必须区分，
+ * appId 只服务 Android（applicationId = com.lakexlocalnote.electron.android）。
+ * 未来 iOS 工程建立后，bundle identifier 用 **com.lakexlocalnote.electron.ios**（平台包名必须区分，
  * 不要复用 Android 的 id：跨平台同 id 会让签名、App Store 记录与数据容器语义混淆）。
  */
 const config: CapacitorConfig = {
-  appId: 'com.lakexlocalnotes.android',
-  appName: 'LakexLocalNotes',
+  appId: 'com.lakexlocalnote.electron.android',
+  appName: 'LakexLocalNote Electron',
   webDir: 'dist-mobile',
   // 与原生 splash 同色的纯色底：261120 用户点单「启动用白色背景」⇒ #ededf1 → #ffffff（白→白，不闪灰）。
   // 不是遮罩、不延迟任何东西。

@@ -18,7 +18,7 @@ const manifest = () =>
       {
         os: "android",
         arch: null,
-        filename: "LakexLocalNotes-1.0.5-android-release.apk",
+        filename: "LakexLocalNote Electron-1.0.5-android-release.apk",
         url: "https://x/a.apk",
         sha256: "d".repeat(64),
         size: 13,
@@ -69,7 +69,7 @@ describe("忽略版本", () => {
 describe("Android 资产选择", () => {
   it("只取 os=android 的 apk（忽略桌面资产）", () => {
     const asset = androidUpdateAsset(manifest());
-    expect(asset?.filename).toBe("LakexLocalNotes-1.0.5-android-release.apk");
+    expect(asset?.filename).toBe("LakexLocalNote Electron-1.0.5-android-release.apk");
     expect(asset?.url.startsWith("https://")).toBe(true);
   });
 

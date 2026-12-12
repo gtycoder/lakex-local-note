@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import android.app.Activity
 import android.content.Intent
@@ -247,7 +247,7 @@ class PortablePackagePlugin : Plugin() {
         if (manifestFile.length() > PortablePackageRules.MAX_MANIFEST_BYTES) throw IOException("portable.json 过大")
         val text = manifestFile.readText(Charsets.UTF_8)
         val obj = JSONObject(text)
-        if (obj.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNotes 便携包")
+        if (obj.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNote Electron 便携包")
         if (obj.optInt("formatVersion", 0) != PORTABLE_FORMAT_VERSION) throw IOException("便携包格式版本不支持")
         if (obj.optLong("limitBytes", 0L) != PortablePackageRules.PORTABLE_LIMIT_BYTES) throw IOException("便携包上限声明不匹配")
         val source = obj.optJSONObject("source") ?: throw IOException("便携包来源缺失")
@@ -784,7 +784,7 @@ class PortablePackagePlugin : Plugin() {
                 val manifestText = zip.getInputStream(manifestEntry).use { it.readBytes().toString(Charsets.UTF_8) }
                 if (manifestText.length > PortablePackageRules.MAX_MANIFEST_BYTES) throw IOException("portable.json 过大")
                 val manifest = JSONObject(manifestText)
-                if (manifest.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNotes 便携包")
+                if (manifest.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNote Electron 便携包")
                 if (manifest.optInt("formatVersion", 0) != PORTABLE_FORMAT_VERSION) throw IOException("便携包格式版本不支持")
                 val source = manifest.optJSONObject("source") ?: throw IOException("便携包来源缺失")
                 if (source.optString("platform") != "mobile") throw IOException("这不是手机导出的快照包（source.platform≠mobile）")
@@ -1029,7 +1029,7 @@ class PortablePackagePlugin : Plugin() {
         if (!manifestFile.isFile) throw IOException("缺少 portable.json")
         if (manifestFile.length() > PortablePackageRules.MAX_MANIFEST_BYTES) throw IOException("portable.json 过大")
         val obj = JSONObject(manifestFile.readText(Charsets.UTF_8))
-        if (obj.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNotes 便携包")
+        if (obj.optString("format") != PORTABLE_FORMAT) throw IOException("不是 LakexLocalNote Electron 便携包")
         if (obj.optInt("formatVersion", 0) != PORTABLE_FORMAT_VERSION) throw IOException("便携包格式版本不支持")
         val source = obj.optJSONObject("source") ?: throw IOException("便携包来源缺失")
         if (source.optString("platform") != "mobile") throw IOException("这不是手机快照包")

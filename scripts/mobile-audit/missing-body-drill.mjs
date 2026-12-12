@@ -16,7 +16,7 @@ import { data } from "../css-audit/paths.mjs";
 import { settle, reload } from "./snap-lib.mjs";
 
 const ADB = process.env.ADB || "/opt/homebrew/share/android-commandlinetools/platform-tools/adb";
-const PKG = "com.lakexlocalnotes.android";
+const PKG = "com.lakexlocalnote.electron.android";
 const DOC_TITLE = "演练文档-缺正文-261117";
 const QN_MARK = "演练小记-缺正文-261117";
 const DOC_MARK = "演练正文标记-261117-deviceqa";

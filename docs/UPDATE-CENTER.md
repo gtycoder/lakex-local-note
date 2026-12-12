@@ -49,10 +49,10 @@ CI 在发版 job 生成，作为 GitHub Release 资产；应用读取
   "notes": "## 更新内容\n- ...",
   "releasePageUrl": "https://github.com/gtycoder/lakex-local-notes/releases/tag/v1.0.5",
   "assets": [
-    { "os": "macos", "arch": "arm64", "filename": "LakexLocalNotes-1.0.5-arm64.dmg", "url": "https://github.com/.../LakexLocalNotes-1.0.5-arm64.dmg", "sha256": "<64hex>", "size": 208000000 },
-    { "os": "macos", "arch": "x64", "filename": "LakexLocalNotes-1.0.5-x64.dmg", "url": "...", "sha256": "...", "size": 0 },
-    { "os": "windows", "arch": "x64", "filename": "LakexLocalNotes.Setup.1.0.5.exe", "url": "...", "sha256": "...", "size": 0 },
-    { "os": "android", "arch": null, "filename": "LakexLocalNotes-1.0.5-android-release.apk", "url": "...", "sha256": "...", "size": 0 }
+    { "os": "macos", "arch": "arm64", "filename": "LakexLocalNote Electron-1.0.5-arm64.dmg", "url": "https://github.com/.../LakexLocalNote Electron-1.0.5-arm64.dmg", "sha256": "<64hex>", "size": 208000000 },
+    { "os": "macos", "arch": "x64", "filename": "LakexLocalNote Electron-1.0.5-x64.dmg", "url": "...", "sha256": "...", "size": 0 },
+    { "os": "windows", "arch": "x64", "filename": "LakexLocalNote Electron.Setup.1.0.5.exe", "url": "...", "sha256": "...", "size": 0 },
+    { "os": "android", "arch": null, "filename": "LakexLocalNote Electron-1.0.5-android-release.apk", "url": "...", "sha256": "...", "size": 0 }
   ]
 }
 ```

@@ -7,7 +7,7 @@
 //   bash scripts/emu-up.sh 后用 lake_tab（pixel_tablet）启动；或直接：
 //   ANDROID_SERIAL=emulator-5580 bash scripts/android-build.sh --sync --install
 //   bash scripts/emu-cdp.sh 9340
-//   adb shell pm clear com.lakexlocalnotes.android && start && 灌夹具（gate-fixture.mjs）
+//   adb shell pm clear com.lakexlocalnote.electron.android && start && 灌夹具（gate-fixture.mjs）
 // 用法：
 //   node scripts/mobile-audit/check-mobile-snap-tablet.mjs --port 9340 --write-baseline
 //   node scripts/mobile-audit/check-mobile-snap-tablet.mjs --port 9340

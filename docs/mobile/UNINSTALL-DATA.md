@@ -70,7 +70,7 @@ android:hasFragileUserData="true"  <!-- 261117：Android 10+ 系统卸载对话�
 **验证（261117 本机 emulator-5554 / lake_mobile / API 36，APK 41.58MB，`scripts/android-build.sh --sync --install`）：**
 
 - **导出**：设备 UI 状态行「已保存到「Download」：lakex-portable-mobile-20261116-202002.zip.lln（16.8 KB，0 篇文档 / 1 条小记）」；`adb ls /sdcard/Download` = 17192 bytes；zip 内 = portable.json(346) + 手机库(262144) + welcome 小记(2589)，manifest `layout=mobile-snapshot / source.platform=mobile / counts 0/1/1/0`；host sqlite3 计数与 App 内一致（inspectSnapshot 自检通过，missingBodies=0）。
-- **卸载后仍在**：`adb uninstall com.lakexlocalnotes.android` → 下载目录里的 .zip.lln **仍在**（17192 bytes）→ 重装同 APK。
+- **卸载后仍在**：`adb uninstall com.lakexlocalnote.electron.android` → 下载目录里的 .zip.lln **仍在**（17192 bytes）→ 重装同 APK。
 - **恢复**：重装后数据为空 → 原生 `restoreSnapshot` 恢复同一文件 → ok（counts 0/1/1，files=4，bytes=297501）；恢复后 DB 三表 `.dump` sha256 = 快照 **a6f8a3f7…**、welcome 小记正文 sha256 = 快照 **5efb1cd1…**（完全一致）；staging 自动清理。
 - **失败面**：缺 portable.json / 缺数据库的快照被拒（可执行错误），恢复前后 DB sha256 不变 ⇒ 校验在动数据之前。
 - 截图：`/tmp/portable-export/01-about-exporting.png`（进行中）、`02-about-export-done.png`、`05-after-clear-before-restore.png`、`06-after-restore-home.png`、`07-after-restore-quicknotes.png`、`08-settings-backup-restore.png`、`10-after-reinstall-empty.png`、`11-after-uninstall-restore.png`。
@@ -107,8 +107,8 @@ Android 官方给「保留数据」只有一个开关（`hasFragileUserData`）�
 ```
 bash scripts/android-build.sh --sync --install
   vite build ✓ / cap sync ✓ / gradle BUILD SUCCESSFUL ⇒ APK 37,362,178 bytes
-  adb install -r → Success；am start com.lakexlocalnotes.android
-adb shell dumpsys package com.lakexlocalnotes.android
+  adb install -r → Success；am start com.lakexlocalnote.electron.android
+adb shell dumpsys package com.lakexlocalnote.electron.android
   versionCode=11301 versionName=1.3.1 minSdk=24 targetSdk=36 lastUpdateTime=2026-11-16 18:32
 ```
 
@@ -202,7 +202,7 @@ E: application (line=35)
 | SAF 树授权（`takePersistableUriPermission`） | 文件留存；**授权随卸载清除**，重装后需用户重新选择 | developer.android.com/training/data-storage/shared/documents-files |
 | `adb uninstall -k` | 保留 `/data/data` 数据与 cache（本机 `adb help`：`'-k': keep the data and cache directories`，platform-tools 37.0.1）；等价 `pm uninstall -k`，与 `DELETE_KEEP_DATA` 同语义 | 本机 `adb help`；AOSP `PackageManager.java`（`DELETE_KEEP_DATA`） |
 
-**本仓已具备的能力**：`OpenFilePlugin.saveAs`（`android/app/src/main/java/com/lakexlocalnotes/android/OpenFilePlugin.kt:101`）——图片走 MediaStore Pictures（`:128`），其它文件走 SAF `ACTION_CREATE_DOCUMENT`（`:162`）。**这使 D 方案（导出到用户可见位置）成本显著低于从零实现**。
+**本仓已具备的能力**：`OpenFilePlugin.saveAs`（`android/app/src/main/java/com/lakexlocalnote-electron/android/OpenFilePlugin.kt:101`）——图片走 MediaStore Pictures（`:128`），其它文件走 SAF `ACTION_CREATE_DOCUMENT`（`:162`）。**这使 D 方案（导出到用户可见位置）成本显著低于从零实现**。
 
 ### 6.4 思源移动端实际做了什么（file:line）
 

@@ -67,7 +67,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 ## Brand Commitments
 
-- 名称：LakexLocalNotes（桌面）/ LakexLocalNotes（Android）；应用 id `com.lakexlocalnotes.desktop` / `com.lakexlocalnotes.android`。
+- 名称：LakexLocalNote Electron（桌面）/ LakexLocalNote Electron（Android）；应用 id `com.lakexlocalnote.electron.desktop` / `com.lakexlocalnote.electron.android`。
 - 界面语言：简体中文（`<html lang="zh-CN">`）。
 - 气质：务实、工程师导向、自觉拒绝炫技；界面不做装饰性加载提示（DESIGN「Voice & Copy」）。
 - 现有资源：`build/icon.icns`、`build/icon.png`。

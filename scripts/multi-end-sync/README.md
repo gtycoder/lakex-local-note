@@ -138,7 +138,7 @@ Node/Electron 版本），失败时打印路径。`--logs-dir` 可指定。
 ### 收尾清理（强制）
 
 - `DELPREFIX=<前缀> node scripts/multi-end-sync/delprefix.mjs` → ListObjectsV2 复核 **0 残留**；
-- 桌面实例按 CDP 端口 PID 关（`lsof -nP -iTCP:<port> -sTCP:LISTEN -t` → kill；禁 `pkill -f Electron`）；两台模拟器 `pm clear com.lakexlocalnotes.android`；删除临时 `LAKE_USER_DATA`；
+- 桌面实例按 CDP 端口 PID 关（`lsof -nP -iTCP:<port> -sTCP:LISTEN -t` → kill；禁 `pkill -f Electron`）；两台模拟器 `pm clear com.lakexlocalnote.electron.android`；删除临时 `LAKE_USER_DATA`；
 - 全程不 stub `input[type=file]`、不在画布作画（无桩/笔迹需还原）；真机测试前备份、测试后还原。
 
 ## 清理与失败排查

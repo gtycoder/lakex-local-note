@@ -159,8 +159,8 @@ export async function restoreCameraCaptureStub(page) {
  */
 export function restartApp() {
   try {
-    execSync(ADB + " shell am force-stop com.lakexlocalnotes.android", { stdio: "pipe" });
-    execSync(ADB + " shell am start -n com.lakexlocalnotes.android/.MainActivity", { stdio: "pipe" });
+    execSync(ADB + " shell am force-stop com.lakexlocalnote.electron.android", { stdio: "pipe" });
+    execSync(ADB + " shell am start -n com.lakexlocalnote.electron.android/.MainActivity", { stdio: "pipe" });
     return { ok: true, note: "App 已重启；CDP 转发需重跑 emu-cdp.sh（drive.mjs 会自愈）" };
   } catch (e) {
     return { ok: false, note: "adb 重启失败：" + String(e && e.message || e) };

@@ -191,7 +191,7 @@ export function createWebServerController(opts: WebApiServerOptions, methods: Re
           // 固定端口没有回退：占用就明确报错（旧实现吞 error 后 resolve 成 enabled:false，表现为开关弹回）。
           const code = (error as NodeJS.ErrnoException | null)?.code;
           const detail = code === "EADDRINUSE"
-            ? "端口 " + preferredPort + " 已被占用：请关闭另一个 LakexLocalNotes 实例或占用该端口的程序后重试。"
+            ? "端口 " + preferredPort + " 已被占用：请关闭另一个 LakexLocalNote Electron 实例或占用该端口的程序后重试。"
             : "浏览器端服务启动失败：" + (error instanceof Error ? error.message : String(error));
           throw new Error(detail);
         }

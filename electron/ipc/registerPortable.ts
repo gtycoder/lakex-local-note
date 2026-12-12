@@ -46,7 +46,7 @@ async function defaultPickPackageFile(): Promise<string | null> {
   const result = await dialog.showOpenDialog({
     title: "选择便携包",
     buttonLabel: "导入",
-    filters: [{ name: "LakexLocalNotes 便携包", extensions: ["lln"] }],
+    filters: [{ name: "LakexLocalNote Electron 便携包", extensions: ["lln"] }],
     properties: ["openFile"],
   });
   if (result.canceled) return null;

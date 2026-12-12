@@ -189,9 +189,9 @@ describe("useS3SettingsForm", () => {
 
   it("迁移码无效时不保存，错误原样抛给调用方展示", async () => {
     await render();
-    mocks.decodeCode.mockRejectedValue(new Error("不是 LakexLocalNotes 的 S3 迁移码（应以 LLN1. 开头）"));
+    mocks.decodeCode.mockRejectedValue(new Error("不是 LakexLocalNote Electron 的 S3 迁移码（应以 LLN1. 开头）"));
     await act(async () => {
-      await expect(form.importFromCode("not-a-code")).rejects.toThrow("不是 LakexLocalNotes 的 S3 迁移码");
+      await expect(form.importFromCode("not-a-code")).rejects.toThrow("不是 LakexLocalNote Electron 的 S3 迁移码");
     });
     expect(mocks.saveS3Settings).not.toHaveBeenCalled();
   });

@@ -42,7 +42,7 @@
 
 ## 1. 方法与装置（可复现）
 
-- 设备：`emulator-5554`（用户实例 `lake_mobile`；**不 pkill 模拟器/Electron**），App `com.lakexlocalnotes.android` 1.1.4 在跑。
+- 设备：`emulator-5554`（用户实例 `lake_mobile`；**不 pkill 模拟器/Electron**），App `com.lakexlocalnote.electron.android` 1.1.4 在跑。
 - 连接：`bash scripts/emu-cdp.sh 9335` → CDP；驱动 = 自写 `/tmp/mobile-settings-audit/capture*.mjs`（只读导航 + 截图 + DOM 度量），复用仓库 `scripts/cdp-eval.mjs` 的 `Runtime.evaluate` 口径。
 - 截图：每页 `Page.captureScreenshot`（= CSS 视口 × dpr，1082×2211）；另有 `adb exec-out screencap -p` 的整屏图（1080×2400）。
 - 390 宽：`Emulation.setDeviceMetricsOverride({width:390,height:842,deviceScaleFactor:2.625,mobile:true})`，采完 `clearDeviceMetricsOverride`。

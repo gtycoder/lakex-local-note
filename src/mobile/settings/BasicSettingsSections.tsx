@@ -49,7 +49,7 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup }: { appInfo:
             <>
             <Group title="关于" icon={<Info size={16} />}>
                 <div className="mb-set-block">
-                  <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNotes"}</div>
+                  <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNote Electron"}</div>
                   <div className="mb-set-item__desc">版本 {appInfo?.version ?? "…"}（构建 {appInfo?.build ?? "…"}）</div>
                   <div className="mb-set-item__desc">平台：{appInfo?.platform === "web" ? "Web 预览（原生能力未就绪）" : "Android，Capacitor 8 + 原生 SQLite"}</div>
                   <div className="mb-set-item__desc">编辑器：Lake 内核 v{LAKEX_KERNEL_VERSION}</div>
@@ -112,7 +112,7 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup }: { appInfo:
                         onClick={() => {
                           const lines = [
                             "时间：" + new Date().toISOString(),
-                            "应用：" + (appInfo?.name ?? "LakexLocalNotes") + " " + (appInfo?.version ?? "?") + "（构建 " + (appInfo?.build ?? "?") + "）",
+                            "应用：" + (appInfo?.name ?? "LakexLocalNote Electron") + " " + (appInfo?.version ?? "?") + "（构建 " + (appInfo?.build ?? "?") + "）",
                             "平台：" + (appInfo?.platform ?? "unknown"),
                             "环境：" + (typeof navigator === "undefined" ? "unknown" : navigator.userAgent),
                             "数据：文档 " + diag.noteCount + " / 分组 " + diag.folderCount + " / 小记 " + diag.quickNoteCount

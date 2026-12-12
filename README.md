@@ -110,8 +110,8 @@ Local Lakex Notes 是一个自持数据的个人笔记应用：笔记、表格�
 
 **应用标识**
 
-- 桌面 appId：`com.lakexlocalnotes.desktop`
-- Android applicationId / 包名：`com.lakexlocalnotes.android`
+- 桌面 appId：`com.lakexlocalnote.electron.desktop`
+- Android applicationId / 包名：`com.lakexlocalnote.electron.android`
 
 **本地数据目录**
 

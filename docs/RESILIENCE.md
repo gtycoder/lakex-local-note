@@ -94,7 +94,7 @@
 
 > 装置 = `scripts/mobile-audit/missing-body-drill.mjs`（可重跑；用法见 MOBILE-OPS §5.5）；证据 = `.css-audit/resilience-drill-261117b/`（设备级截图 + `steps.json` + `logcat.txt`）。
 > **红线**：只用新建的测试文档/小记（固定标记「演练…-261117」）做破坏，收尾彻底删除 —— 用户已有数据一律不碰。
-> 破坏方式 = **文件层**删正文（`adb shell run-as com.lakexlocalnotes.android rm files/notes/<id>.lake` / `files/quick-notes/items/<id>.qnote`），不是产品删除入口。
+> 破坏方式 = **文件层**删正文（`adb shell run-as com.lakexlocalnote.electron.android rm files/notes/<id>.lake` / `files/quick-notes/items/<id>.qnote`），不是产品删除入口。
 
 ### Checklist 与实测结果（261117 · emulator-5554 / lake_mobile，演练 tag `261117b` 全绿）
 

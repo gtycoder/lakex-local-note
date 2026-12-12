@@ -2,7 +2,7 @@
 
 > 本文是移动端**唯一架构规格**。运行方式 / AVD / CDP / 验收见 `docs/MOBILE-OPS.md`；
 > 长期红线与机制见 `AGENTS.md`；内核（lakex）行为契约见 `docs/LAKEX-CONTRACT.md`。
-> 移动端是**正式端之一**（Capacitor Android，包名 `com.lakexlocalnotes.android`），桌面红线同样适用。
+> 移动端是**正式端之一**（Capacitor Android，包名 `com.lakexlocalnote.electron.android`），桌面红线同样适用。
 
 ## 一、三层边界，以及"每层用哪种复用方式"
 

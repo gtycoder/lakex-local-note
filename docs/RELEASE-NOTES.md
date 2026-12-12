@@ -1,8 +1,8 @@
-# LakexLocalNotes 发布说明
+# LakexLocalNote Electron 发布说明
 
 > v1.1.2 → v1.0.0 倒序合集。各版本标题与正文保持原样；原五份独立发布说明已合并（独立文件删除，git 可查）。
 
-# LakexLocalNotes v1.7.2
+# LakexLocalNote Electron v1.7.2
 
 **表格选区修复**：悬停「删除行/列」后不再把后续所有行/列选中染成删除红；浅色主题下的悬停预览条也改回主题色，行/列选中恢复正常的蓝色。
 
@@ -16,7 +16,7 @@
 
 - 新增 8 个回归用例；全量 vitest **1171 文件 / 7674 例通过（0 failed）**；tsc、ui-metrics、check:arch、桌面 + 移动构建通过。
 
-# LakexLocalNotes v1.7.1
+# LakexLocalNote Electron v1.7.1
 
 **两个边界问题修复**：目录图标弹框在窄窗/长目录下不再被边界遮挡；表格行列选区不再出现「删除红」，也不会残留覆盖层。
 
@@ -34,7 +34,7 @@
 
 - 全量 vitest **7665 例 0 failed**；tsc、cssLayers、primitives、ui-metrics、check:core、check:mobileui、check:bundle / check:arch 全过；桌面 + 移动构建通过。
 
-# LakexLocalNotes v1.7.0
+# LakexLocalNote Electron v1.7.0
 
 **内联数据表卡对齐多维表编辑面 + 微信整页图片修复**：桌面端字段编辑、记录详情和排序规则直接复用多维表同一套组件；同时修掉微信公众号整页粘贴的首图空白、默认头像反复上传失败、qpic 防盗链占位图等问题。
 
@@ -56,7 +56,7 @@
 
 - 全量 vitest **7663 例 0 failed**；tsc、cssLayers、primitives、ui-metrics、check:core、check:mobileui、check:bundle / check:arch 全过；桌面 + 移动构建通过，Android 已重新装包。
 
-# LakexLocalNotes v1.6.9
+# LakexLocalNote Electron v1.6.9
 
 **文档内联数据表卡（桌面 + 移动）+ 一批动效/手感/图片修复**：文档里可以直接插入可编辑的数据表（表格 / 画册 / 看板）；同时修复少数派等站点粘贴图片 403、桌面浮层动效、移动端 Sheet 与顶部渐变等问题。
 
@@ -82,7 +82,7 @@
 
 - 全量 7,646 个自动化测试、tsc、ui-metrics、check:mobileui、check:bundle（移动入口 preload 13/13 已记账）与 Android 构建均通过。
 
-# LakexLocalNotes v1.6.8
+# LakexLocalNote Electron v1.6.8
 
 **表格内核升级（Univer 1.0.3 → 1.6.1）**：一次性全量升级 16 个表格内核包，带上游 1.0 之后 6 个 minor 的累计修复与改进；我们侧表格的用法、样式与正文格式保持不变，**无需迁移**。
 
@@ -96,7 +96,7 @@
 
 - 表格内核升级后，条件格式、数据验证等后续能力可在同一版本线上继续接入（不随本版上线）。
 
-# LakexLocalNotes v1.6.7
+# LakexLocalNote Electron v1.6.7
 
 **三处体验修复 + 加密文本卡视觉重做**：macOS 全屏后的偶发空白窗口/多窗口、移动端同步气泡常驻与重复、加密文本卡线条过多。
 
@@ -117,7 +117,7 @@
 
 - 新增同步气泡、主窗口单例、加密卡结构三组自动化护栏；全量测试 7,281 例 0 失败；桌面 / 移动包预算检查通过。
 
-# LakexLocalNotes v1.6.6
+# LakexLocalNote Electron v1.6.6
 
 **维护与质量批**（开源前收尾）：大文件结构重组、样式门禁加固、动效按设计规范收敛——功能无变化，少数过渡动画改为瞬时切换。
 
@@ -135,7 +135,7 @@
 - 新增「动效用法」「内联样式」两道自动化护栏；样式重复实现欠账 28→2；核心契约补 30 份文件级注释。
 - 全量测试 7,260 例 0 失败。
 
-# LakexLocalNotes v1.6.5
+# LakexLocalNote Electron v1.6.5
 
 **开源前终审 + 全面精简批**：全仓五路代码审计收口，历史数据兼容代码彻底移除，剪切稳定性修复，大纲/多维表/侧栏视觉规范收口，移动端启动再提速，使用手册新增「使用技巧」章。
 
@@ -163,7 +163,7 @@
 
 - 移动端快照门禁重建（固定夹具 + 新基线）；全量测试 7,242 例 0 失败。
 
-# LakexLocalNotes v1.6.4
+# LakexLocalNote Electron v1.6.4
 
 **安全 + 同步面板 + 移动端体验批**：密钥全自管理（不再碰系统钥匙串/Keystore）、同步统计面板重构（双列网格 + 标签维度）、移动端同步气泡/打标签/新建文档三项体验修。
 
@@ -185,7 +185,7 @@
 
 ---
 
-# LakexLocalNotes v1.6.3
+# LakexLocalNote Electron v1.6.3
 
 **审计收尾批次**：全面复查 v1.6.1/v1.6.2 的修复并清完审计 Batch C（P3 级 22 项中的可修项）+ 1 处复查发现的漏网。每条行为修复带回归护栏。
 
@@ -207,7 +207,7 @@
 
 ---
 
-# LakexLocalNotes v1.6.2
+# LakexLocalNote Electron v1.6.2
 
 **数据安全批次 2**（承接 v1.6.1）：修复 261124 审计 Batch B 的 15 处 P2 问题（恢复收尾、同步每轮重放、便携迁移保真、移动端删除语义）。每条修复带回归护栏。
 
@@ -231,7 +231,7 @@
 
 ---
 
-# LakexLocalNotes v1.6.1
+# LakexLocalNote Electron v1.6.1
 
 **数据安全批次**：修复 261124 五流并发全面审计发现的 10 条丢数据/静默回滚通道（1 条 P0 + 9 条 P1）。每条修复带回归护栏。
 
@@ -254,7 +254,7 @@
 
 ---
 
-# LakexLocalNotes v1.6.0
+# LakexLocalNote Electron v1.6.0
 
 回收站小记预览（两端）+ 小记列表三修（版式切换自动保存与「切版式丢正文」根治）+ 3 个真问题修复。
 
@@ -280,7 +280,7 @@
 
 ---
 
-# LakexLocalNotes v1.5.11
+# LakexLocalNote Electron v1.5.11
 
 v1.5.10 的全量 review 查漏补缺：7 处加固（含 2 个数据安全相关的补强）。
 
@@ -291,7 +291,7 @@ v1.5.10 的全量 review 查漏补缺：7 处加固（含 2 个数据安全相�
 
 ---
 
-# LakexLocalNotes v1.5.10
+# LakexLocalNote Electron v1.5.10
 
 数据安全修复（迁移丢行 × 首次相遇误删事故，含 4 项）+ 3 个新功能：图片预览长按保存到手机、同步气泡反馈、Region 默认值统一。
 
@@ -314,7 +314,7 @@ v1.5.10 的全量 review 查漏补缺：7 处加固（含 2 个数据安全相�
 
 ---
 
-# LakexLocalNotes v1.5.9
+# LakexLocalNote Electron v1.5.9
 
 密钥存储改「本机加密」（消除 macOS 钥匙串授权弹窗）+ 目录展开 Finder 式丝滑化（含闪烁根治）+ 首次相遇同步语义全面收口（5 个真缺陷修复，含「用户编辑被云端覆盖吃掉」与索引空抖动）。
 
@@ -334,7 +334,7 @@ v1.5.10 的全量 review 查漏补缺：7 处加固（含 2 个数据安全相�
 
 ---
 
-# LakexLocalNotes v1.5.8
+# LakexLocalNote Electron v1.5.8
 
 补发版本：修复 CI 的 Android 构建链（构建步骤的日志管道吞掉失败码，导致 v1.5.7 的 APK 未产出）。**产品内容与 v1.5.7 完全一致**（详见 v1.5.7 发布说明）；本版补齐 Android 正式签名 APK。
 
@@ -344,7 +344,7 @@ v1.5.10 的全量 review 查漏补缺：7 处加固（含 2 个数据安全相�
 
 ---
 
-# LakexLocalNotes v1.5.7
+# LakexLocalNote Electron v1.5.7
 
 Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安全修复（便携包零基线安全增量、小记绝不物理删、两处丢数据隐患）；移动端插入保护与工具栏修复；表格行高持久化；设置说明全面精简。
 
@@ -373,7 +373,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.6
+# LakexLocalNote Electron v1.5.6
 
 备份与恢复重构成「备份 / 恢复 / 迁入迁出」三类，便携包升级为**各端互导**唯一入口；同时修掉三个真机移动端问题（表格行高、小记列表卡封面顺序、进知识库骨架卡住）。
 
@@ -397,7 +397,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.5
+# LakexLocalNote Electron v1.5.5
 
 表格整表复制/粘贴保真 + 表格默认居中与自动行高；小记图片间距/预览收口；目录展开记忆与观感修正。
 
@@ -425,7 +425,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.4
+# LakexLocalNote Electron v1.5.4
 
 「已收起」笔记本 + 书架卡/字号收口 + 启动页统一白底；同时把移动端入口再砍掉 8.7KB。
 
@@ -453,7 +453,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.3
+# LakexLocalNote Electron v1.5.3
 
 围绕「目录右键新建」与「移动端两个输入浮窗」的体验收口版；同时把桌面首屏砍掉约 25KB，并给体积门禁加上自动防线。
 
@@ -480,7 +480,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.2
+# LakexLocalNote Electron v1.5.2
 
 发版重建：与 v1.5.1 同内容（v1.5.1 未对外发布，本版承载发布）。修复与体验收口版：目录展开与行样式优化、书签封面不再闪烁、移动端多项输入/按钮/计数修复。
 
@@ -513,7 +513,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.1
+# LakexLocalNote Electron v1.5.1
 
 修复与体验收口版：目录展开与行样式优化、书签封面不再闪烁、移动端多项输入/按钮/计数修复。
 
@@ -546,7 +546,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.5.0
+# LakexLocalNote Electron v1.5.0
 
 移动端交互与配色收口版：拍照直出系统相机、桌面图标快捷菜单两项、全类型配色合规。桌面端视频宽高弹窗与图片样板合流。
 
@@ -590,7 +590,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.4.0
+# LakexLocalNote Electron v1.4.0
 
 移动端体验大版：思源观感换肤 + 多维表全面升级 + 键盘不遮输入 + 数据安全三件套。桌面端含图片/视频缩放重构。
 
@@ -627,7 +627,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - 表单草稿存于设备本地（localStorage），不进云同步。
 
 ---
-# LakexLocalNotes v1.3.6
+# LakexLocalNote Electron v1.3.6
 
 维护版本：v1.3.5 端口简化的**查漏补缺**（不改变正常路径行为）。
 
@@ -648,7 +648,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - 无数据迁移、无正常路径行为变化；v1.3.5 的固定端口方案不变（正式 19876/19880，开发 19877/19881）。
 
 ---
-# LakexLocalNotes v1.3.5
+# LakexLocalNote Electron v1.3.5
 
 维护版本：**端口方案简化**——固定端口，正式与开发分开；撤销 v1.3.4 的「资产 URL 端口归一化」复杂化。
 
@@ -666,7 +666,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - 同机同时跑开发版与正式版时，两边端口/数据目录都分开；同一形态双开第二个实例会明确报端口占用。
 
 ---
-# LakexLocalNotes v1.3.3
+# LakexLocalNote Electron v1.3.3
 
 维护版本：**新建文档位置可配置**、**S3 同步后的图片坏链风险修复**、**移动端便携包导出可恢复**。
 
@@ -697,7 +697,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.3.2
+# LakexLocalNote Electron v1.3.2
 
 维护版本：**Android 卸载/换机时更容易保住数据**，并补齐移动端说明。
 
@@ -717,7 +717,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.3.1
+# LakexLocalNote Electron v1.3.1
 
 一次以 **打包瘦身、属性弹窗体验、设置项收敛与真实数据 bug 修复** 为主的维护版本。
 
@@ -757,7 +757,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.3.0
+# LakexLocalNote Electron v1.3.0
 
 一次以 **AI 写作能力（附件 / 粘贴 / 模式分化）、AI 输入面重排、主进程护栏** 为主的版本。
 
@@ -802,7 +802,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.2.0
+# LakexLocalNote Electron v1.2.0
 
 一次以**桌面设置页体系、现代 Web 平台化、移动端等待体验与图标统一**为主的版本。
 
@@ -848,7 +848,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.1.4
+# LakexLocalNote Electron v1.1.4
 
 一次以**图片资产可靠性、语雀书签卡、画板/空间体验与大规模验收**为主的修正版。
 
@@ -887,7 +887,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - Android：安装新 APK（versionCode 递增，可覆盖安装）。
 - 手写板 v4 旧端只读规则不变：手机/平板请同步升级。
 
-# LakexLocalNotes v1.1.3
+# LakexLocalNote Electron v1.1.3
 
 一次以**回收站删除语义（级联/恢复/彻底删除）**、**启动与退出稳定性**、**移动端删除一致性**为主的修正版。
 
@@ -916,7 +916,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - 桌面：覆盖安装新版本即可。
 - Android：请安装新 APK（versionCode 自动递增，可覆盖安装）。
 - 回收站语义不变：软删除可恢复；彻底删除不可恢复（含历史/附件）。
-# LakexLocalNotes v1.1.2
+# LakexLocalNote Electron v1.1.2
 
 一次以**多端同步数据安全**、**移动端首屏与同步性能**、**云同步开启闸门**为主的修正版。
 
@@ -968,7 +968,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.1.1
+# LakexLocalNote Electron v1.1.1
 
 一次以**多端同步语义**与**日记本行为**为主的修正版；另有若干体验修复与移动端性能优化。
 
@@ -1019,7 +1019,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.1.0
+# LakexLocalNote Electron v1.1.0
 
 两个新空间：**AI 写作**（桌面）与**日记**（桌面 + Android）。
 
@@ -1061,7 +1061,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 - Android：自 v1.0.2 起同一 release keystore 可直接覆盖升级（保留数据）；本版 `versionName 1.1.0` / `versionCode 11100`。
 - 日记与 AI 写作都是**新增**能力，不改动既有数据形态：升级后原有文档/小记/标签/同步状态不受影响；移动端首次启动会做一次 schema +1。
 
-# LakexLocalNotes v1.0.5
+# LakexLocalNote Electron v1.0.5
 
 应用内更新中心 + 桌面到手机的便携迁移。
 
@@ -1103,7 +1103,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.0.4
+# LakexLocalNote Electron v1.0.4
 
 移动端顶栏与手写板体验修复。
 
@@ -1129,7 +1129,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.0.3
+# LakexLocalNote Electron v1.0.3
 
 本版无业务功能变更，用于验证 GitHub → Gitee 的发布链路。
 
@@ -1159,7 +1159,7 @@ Windows 融合标题栏 + 同步「首次相遇」询问机制；一批数据安
 
 ---
 
-# LakexLocalNotes v1.0.2
+# LakexLocalNote Electron v1.0.2
 
 Android 正式签名版；macOS 保持 x64 + arm64 双架构。
 
@@ -1188,7 +1188,7 @@ Android 正式签名版；macOS 保持 x64 + arm64 双架构。
 
 ---
 
-# LakexLocalNotes v1.0.1
+# LakexLocalNote Electron v1.0.1
 
 修复 v1.0.0 macOS 包打不开的问题，并补齐 Intel Mac 支持。
 
@@ -1200,7 +1200,7 @@ Android 正式签名版；macOS 保持 x64 + arm64 双架构。
   **系统设置 → 隐私与安全性 → 仍要打开** 即可；也可右键 → 打开
 - 如仍被 quarantine 拦截，可执行：
   ```bash
-  xattr -dr com.apple.quarantine /Applications/LakexLocalNotes.app
+  xattr -dr com.apple.quarantine /Applications/LakexLocalNote Electron.app
   ```
 - 若需要分发时双击即开、无任何提示，必须使用 Apple Developer ID 证书签名并公证（后续版本可接入）。
 
@@ -1220,7 +1220,7 @@ Android 正式签名版；macOS 保持 x64 + arm64 双架构。
 
 ---
 
-# LakexLocalNotes v1.0.0
+# LakexLocalNote Electron v1.0.0
 
 首个 1.0 正式版。本地优先、无账号依赖：笔记、表格、多维表、画板、手写板、小记全部保存在本机，S3 只做多端镜像。
 

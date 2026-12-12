@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

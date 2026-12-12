@@ -164,7 +164,7 @@
 
 资源选择器：
 - 范围 = **会话资料集（A+B）的资源并集**，**与「本轮发送清单」无关**：例如资料 = A+B、本轮只发 A 的正文，仍可挑 B 里的图片；按文档分组（组头 = 文档标题）。
-- 数据源：AssetSyncPlugin.listAssets({noteId})（`android/app/src/main/java/com/lakexlocalnotes/android/AssetSyncPlugin.kt`）只取 filename/size；**不要在这里算 sha256**（现有实现会算，附件多的文档会卡；P1 加一个 listAssetsLite 或按目录读）。
+- 数据源：AssetSyncPlugin.listAssets({noteId})（`android/app/src/main/java/com/lakexlocalnote-electron/android/AssetSyncPlugin.kt`）只取 filename/size；**不要在这里算 sha256**（现有实现会算，附件多的文档会卡；P1 加一个 listAssetsLite 或按目录读）。
 - 缩略图：readAssetPreview(noteId, filename)（`src/mobile/bridge/assets.ts`）返回 dataUrl，**只用于画缩略图**。
 - 只允许图片（image/*），其它置灰 + 理由「暂只支持图片」。
 - 多选 ≤10 张；选中项在输入栏上方显示缩略图 ×（可删）。
@@ -356,7 +356,7 @@ readNoteBody(kind,id)（`src/mobile/data/noteBodies.ts`）→ lakeHtmlToPlain()�
 ### 10.6 隐私与密钥
 
 - Key 只在原生：写入时 JS 传一次明文到原生（aiSaveSettings({apiKey})），读取只回 keyTail（sk-****1234）。
-- 存 Android Keystore（AES-GCM）+ SharedPreferences：AI 配置走 `SecretBox`（`android/app/src/main/java/com/lakexlocalnotes/android/SecretBox.kt`，别名 lakex-local-notes.ai.v1 / prefs lakex-local-notes-ai）；**SecureStorePlugin 与 SecretBox 目前是两处实现**（S3 密钥走 SecureStorePlugin，AI 走 SecretBox）。「合并成单一实现」是已登记的计划，**尚未执行**（改前要同时回归两边的别名/迁移与 Keystore 失败路径）。
+- 存 Android Keystore（AES-GCM）+ SharedPreferences：AI 配置走 `SecretBox`（`android/app/src/main/java/com/lakexlocalnote-electron/android/SecretBox.kt`，别名 lakex-local-notes.ai.v1 / prefs lakex-local-notes-ai）；**SecureStorePlugin 与 SecretBox 目前是两处实现**（S3 密钥走 SecureStorePlugin，AI 走 SecretBox）。「合并成单一实现」是已登记的计划，**尚未执行**（改前要同时回归两边的别名/迁移与 Keystore 失败路径）。
 - 日志：请求/响应只记长度与状态码，**不记 key、不记正文**。
 - 资料外发提示：发送前提示行 + 首次使用一次性说明（设置页文案，不做弹窗）。
 - 退出即清：内存会话 + 临时文件全清（cacheDir/ai-*）。
@@ -365,7 +365,7 @@ readNoteBody(kind,id)（`src/mobile/data/noteBodies.ts`）→ lakeHtmlToPlain()�
 
 ## 11. 原生通道（P0 核心）
 
-### 11.1 插件接口（`android/app/src/main/java/com/lakexlocalnotes/android/AiChatPlugin.kt`）
+### 11.1 插件接口（`android/app/src/main/java/com/lakexlocalnote-electron/android/AiChatPlugin.kt`）
 
 Capacitor 插件名 AiChat，注册进 MainActivity 的插件列表。
 
@@ -385,7 +385,7 @@ Capacitor 插件名 AiChat，注册进 MainActivity 的插件列表。
 - SSE 解析：按空行分帧，取以 data: 开头的行；[DONE] 结束；取 choices[0].delta.content；P1 忽略 reasoning_content。
 - 超时：连接 15s / 空闲 60s / 总 180s；aiCancel 关连接。
 - 错误归类：401/403 → auth；429 → rate；超时 → timeout；无网 → network；5xx → server；解析失败 → protocol；中文文案由共享 aiErrors 的 aiErrorTextFromCode(code, httpStatus?) 产出（P0 在 core 新增，桌面复用同一张表）。
-- 命名：包名 com.lakexlocalnotes.android；存储键、prefs、别名统一 lakex-local-notes-*（旧 com.lakenotes.* / lake-notes-* 不再使用）。
+- 命名：包名 com.lakexlocalnote.electron.android；存储键、prefs、别名统一 lakex-local-notes-*（旧 com.lakenotes.* / lake-notes-* 不再使用）。
 
 ### 11.3 JS 侧
 
@@ -459,7 +459,7 @@ src/core/aiChatMessages.ts           从 electron 上收
 src/core/aiNetwork.ts                出网判据
 src/mobile/settings/AiSettingsSection.tsx + useAiSettingsForm.ts  设置页 AI 子页
 src/mobile/native/aiChat.ts + src/mobile/bridge/ai.ts            插件封装与域方法
-android/app/src/main/java/com/lakexlocalnotes/android/AiChatPlugin.kt + SecretBox.kt  原生通道/密钥
+android/app/src/main/java/com/lakexlocalnote-electron/android/AiChatPlugin.kt + SecretBox.kt  原生通道/密钥
 ```
 
 **P1 验收**：
@@ -536,7 +536,7 @@ android/app/src/main/java/com/lakexlocalnotes/android/AiChatPlugin.kt + SecretBo
 
 | 层 | 文件 | 说明 |
 |---|---|---|
-| 原生通道 | `android/app/src/main/java/com/lakexlocalnotes/android/AiChatPlugin.kt` · `android/app/src/main/java/com/lakexlocalnotes/android/SecretBox.kt` | Keystore 存配置；HttpURLConnection + SSE；ai:delta / ai:error / ai:done；aiChat / aiCancel / aiTestConnection / get·saveSettings；内容块解析（text / image_url，资源图按 `{noteId,filename}` 读文件） |
+| 原生通道 | `android/app/src/main/java/com/lakexlocalnote-electron/android/AiChatPlugin.kt` · `android/app/src/main/java/com/lakexlocalnote-electron/android/SecretBox.kt` | Keystore 存配置；HttpURLConnection + SSE；ai:delta / ai:error / ai:done；aiChat / aiCancel / aiTestConnection / get·saveSettings；内容块解析（text / image_url，资源图按 `{noteId,filename}` 读文件） |
 | 桥接 | `src/mobile/native/aiChat.ts` · `src/mobile/bridge/ai.ts` | 插件封装 + 域方法（`aiReadDocText` / `aiListNoteImages`）；调试契约 +5（55/56） |
 | core | `aiCorpus.ts` · `aiNetwork.ts` · `aiChatMessages.ts`（从 electron 上收） · `aiErrors.aiErrorInfoFromCode` · `core/markdown.ts`（与桌面共用解析器，含 GFM 表格） | 资料块 / 出网判据 / 统一预算 / 错误码 / Markdown 解析 |
 | 会话与历史 | `aiChatStore.ts` · `aiConversationPersist.ts` · `data/aiConversationRepository.ts`（schema v4 `ai_conversations`） | 模块级会话（关页不丢、后台继续）；每会话文件 `ai/conversations/{id}.json`；启动恢复最近一次；50 条 / 30 天 / 单份 2MiB；v1 单文件迁移 |

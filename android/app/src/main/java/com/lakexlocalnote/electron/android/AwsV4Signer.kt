@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest

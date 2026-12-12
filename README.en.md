@@ -112,8 +112,8 @@ Local Lakex Notes is a personal notes app that keeps its data with you: notes, S
 
 **App Identity**
 
-- Desktop appId: `com.lakexlocalnotes.desktop`
-- Android applicationId / package name: `com.lakexlocalnotes.android`
+- Desktop appId: `com.lakexlocalnote.electron.desktop`
+- Android applicationId / package name: `com.lakexlocalnote.electron.android`
 
 **Local Data Directories**
 

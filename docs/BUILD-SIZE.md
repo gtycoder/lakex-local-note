@@ -19,9 +19,9 @@
 
 ```bash
 npx vite build && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --dir
-du -sh release/mac-arm64/LakexLocalNotes.app \
-       release/mac-arm64/LakexLocalNotes.app/Contents/Resources/app.asar \
-       release/mac-arm64/LakexLocalNotes.app/Contents/Resources/app.asar.unpacked
+du -sh release/mac-arm64/LakexLocalNote Electron.app \
+       release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar \
+       release/mac-arm64/LakexLocalNote Electron.app/Contents/Resources/app.asar.unpacked
 # asar 内构成：@electron/asar 的 getRawHeader(asar).header 递归累加 size（比 listPackage+statFile 快且准确）
 ```
 
@@ -73,7 +73,7 @@ du -sh release/mac-arm64/LakexLocalNotes.app \
 
 ## 5. 功能零回归验证（必做）
 
-### 5.1 打包版实机矩阵（真 .app，隔离 `LAKE_USER_DATA`，`lakexlocalnotes://app` scheme，随机端口）
+### 5.1 打包版实机矩阵（真 .app，隔离 `LAKE_USER_DATA`，`lakexlocalnote-electron://app` scheme，随机端口）
 
 | # | 项 | 结果 | 证据 |
 | --- | --- | --- | --- |
@@ -102,7 +102,7 @@ LAKE_PACKAGED_ARGS="--no-sandbox --disable-gpu" LAKE_CDP_PORT=9345 LAKE_USER_DAT
   LAKE_ASSET_PORT=29871 node scripts/e2e-packaged-smoke.mjs   # exit 0
 ```
 
-覆盖：应用页加载（`lakexlocalnotes://app`）、搜索面板、同步 popover、设置面板（dialog 语义/首焦点）、外观设置、Drawnix 画板渲染（`plaitBoards=1`）。
+覆盖：应用页加载（`lakexlocalnote-electron://app`）、搜索面板、同步 popover、设置面板（dialog 语义/首焦点）、外观设置、Drawnix 画板渲染（`plaitBoards=1`）。
 
 ### 5.3 门禁
 

@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { Cdp, wait, waitFor } from "./cdp.mjs";
 const app = path.resolve(
   process.env.LAKE_PERF_APP ||
-    "release/mac-arm64/LakexLocalNotes.app/Contents/MacOS/LakexLocalNotes",
+    "release/mac-arm64/LakexLocalNote Electron.app/Contents/MacOS/LakexLocalNote Electron",
 );
 if (!fs.existsSync(app) || !app.includes(".app/Contents/MacOS/"))
   throw Error("real .app required");

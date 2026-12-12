@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 快捷 capture（长按桌面图标「小记」/ `lakexlocalnotes://quick-note` 深链）退出链（261119 用户点单）：
+ * 快捷 capture（长按桌面图标「小记」/ `lakexlocalnote-electron://quick-note` 深链）退出链（261119 用户点单）：
  *  · 键盘**开着** ⇒ 返回只收键盘（261117「返回键优先收键盘」全局规则保留），capture 不退出；
  *  · 键盘**已收** ⇒ 下一次返回**立即退出 capture**，不吞第二下 —— 哪怕焦点仍挂在正文输入上。
  *

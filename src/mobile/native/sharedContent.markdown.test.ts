@@ -43,7 +43,7 @@ describe("Android 分享入口（261106 markdown）", () => {
   });
 
   it("插件支持 ACTION_SEND_MULTIPLE、markdown 分类、以及原始显示名（标题用）", () => {
-    const kt = read("../../../android/app/src/main/java/com/lakexlocalnotes/android/SharedContentPlugin.kt");
+    const kt = read("../../../android/app/src/main/java/com/lakexlocalnote/electron/android/SharedContentPlugin.kt");
     expect(kt).toContain("Intent.ACTION_SEND_MULTIPLE");
     expect(kt).toContain("KIND_MARKDOWN");
     expect(kt).toContain("displayName");

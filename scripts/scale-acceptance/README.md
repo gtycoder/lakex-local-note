@@ -29,7 +29,7 @@ electron/portable/
   `*.gated.test.ts` + `.mjs` 编排脚本，二者靠环境变量通信）。
 - ② 默认被测应用 = 本仓 **dev Electron + `LAKE_RENDERER=scheme`**（服务已构建的 `dist/`，
   所以先要有 `dist/index.html` 与 `dist-electron/main.js`；`npm run build:web` / 主进程构建）。
-  需要真打包 `.app` 时设 `LAKE_SCALE_APP=/abs/path/LakexLocalNotes.app/Contents/MacOS/LakexLocalNotes`。
+  需要真打包 `.app` 时设 `LAKE_SCALE_APP=/abs/path/LakexLocalNote Electron.app/Contents/MacOS/LakexLocalNote Electron`。
 - 脚本自己 `env -u ELECTRON_RUN_AS_NODE` 启动 Electron（DSH 宿主会注入 `ELECTRON_RUN_AS_NODE=1`）。
 - 端口默认：CDP `9411`、资源服务 `19911`（占用会直接报错，换 `--cdp-port/--asset-port`）。
 

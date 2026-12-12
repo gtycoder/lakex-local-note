@@ -23,7 +23,7 @@ import { markAppDistServed } from "./startupOrder.js";
 export function isAppPageUrl(url: string): boolean {
   let parsed: URL;
   try { parsed = new URL(url); } catch { return false; }
-  // 私有协议：只信任 lakexlocalnotes://app 自己的页面（该 origin 下只有 dist 产物，无第三方内容）。
+  // 私有协议：只信任 lakexlocalnote-electron://app 自己的页面（该 origin 下只有 dist 产物，无第三方内容）。
   // 判定走 isAppOriginUrl（比 scheme+host）——非特殊 scheme 在 Node 里 URL.origin 恒为 "null"。
   if (rendererMode === "scheme") return isAppOriginUrl(url);
   return parsed.origin === DEV_SERVER_URL;

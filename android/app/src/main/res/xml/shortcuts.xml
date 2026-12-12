@@ -17,9 +17,9 @@
         android:shortcutLongLabel="@string/shortcut_camera_note_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lakexlocalnotes.android"
-            android:targetClass="com.lakexlocalnotes.android.QuickNoteAlias"
-            android:data="lakexlocalnotes://quick-note?src=camera" />
+            android:targetPackage="com.lakexlocalnote.electron.android"
+            android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"
+            android:data="lakexlocalnote-electron://quick-note?src=camera" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <!-- 剪切板小记（261119）：同一条 capture 深链 + ?src=clipboard ⇒ 读最新一条剪贴板文本，
@@ -32,9 +32,9 @@
         android:shortcutLongLabel="@string/shortcut_clipboard_note_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lakexlocalnotes.android"
-            android:targetClass="com.lakexlocalnotes.android.QuickNoteAlias"
-            android:data="lakexlocalnotes://quick-note?src=clipboard" />
+            android:targetPackage="com.lakexlocalnote.electron.android"
+            android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"
+            android:data="lakexlocalnote-electron://quick-note?src=clipboard" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut
@@ -46,9 +46,9 @@
         <!-- 深链必须用 intent 的 android:data 属性；嵌套 <data> 会被 ShortcutParser 忽略（快捷方式就会丢深链） -->
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lakexlocalnotes.android"
-            android:targetClass="com.lakexlocalnotes.android.QuickNoteAlias"
-            android:data="lakexlocalnotes://quick-note" />
+            android:targetPackage="com.lakexlocalnote.electron.android"
+            android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"
+            android:data="lakexlocalnote-electron://quick-note" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
 </shortcuts>

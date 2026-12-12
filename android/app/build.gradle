@@ -28,10 +28,10 @@ def hasReleaseSigning = releaseKeystorePath?.trim() &&
     rootProject.file(releaseKeystorePath).isFile()
 
 android {
-    namespace = "com.lakexlocalnotes.android"
+    namespace = "com.lakexlocalnote.electron.android"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.lakexlocalnotes.android"
+        applicationId "com.lakexlocalnote.electron.android"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode

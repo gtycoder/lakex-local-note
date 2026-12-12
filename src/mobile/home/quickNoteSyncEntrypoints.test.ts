@@ -1,6 +1,6 @@
 /**
  * 两条「创建小记」入口的「保存并同步」护栏（261110）：
- *  · 路径 A = 首页 FAB → 空白小记；路径 B = 长按桌面图标 / \`lakexlocalnotes://quick-note\` 快捷 capture。
+ *  · 路径 A = 首页 FAB → 空白小记；路径 B = 长按桌面图标 / \`lakexlocalnote-electron://quick-note\` 快捷 capture。
  *  · 两条必须共用**同一个** \`QuickNoteComposer\`，且「保存并同步」**只有一个**出网调用 =
  *    \`bridge.syncQuickNote(当前条)\`（单条快路径，见 docs/SYNC-PROTOCOL.md §12.3）。
  *  · 整轮 \`bridge.syncNow()\` 只属于首页顶栏云按钮，不得在 composer / capture 的 onSaved / closeCapture /

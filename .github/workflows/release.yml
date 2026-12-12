@@ -186,7 +186,7 @@ jobs:
           version=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' package.json | head -1)
           test -n "$version"
           ls -l android/app/build/outputs/apk/release/
-          mv -v android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/LakexLocalNotes-${version}-android-release.apk"
+          mv -v android/app/build/outputs/apk/release/app-release.apk "android/app/build/outputs/apk/release/LakexLocalNote Electron-${version}-android-release.apk"
           ls -l android/app/build/outputs/apk/release/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

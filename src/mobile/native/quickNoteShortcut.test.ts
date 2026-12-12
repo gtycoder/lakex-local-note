@@ -44,7 +44,7 @@ describe("小记深链订阅", () => {
   });
 
   it("冷启动触发一次；之后的热启动 appUrlOpen 仍能再次触发（不是永久去重）", async () => {
-    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnotes://quick-note" });
+    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnote-electron://quick-note" });
     const onTrigger = vi.fn();
     const dispose = subscribeQuickNoteShortcut(onTrigger);
     await vi.advanceTimersByTimeAsync(0);
@@ -53,12 +53,12 @@ describe("小记深链订阅", () => {
     expect(onTrigger).toHaveBeenCalledWith("plain");
 
     // 同一次冷启动的第二条路径（appUrlOpen 几乎同时到达）⇒ 被 1.5s 窗口去重
-    h.getCb()?.({ url: "lakexlocalnotes://quick-note" });
+    h.getCb()?.({ url: "lakexlocalnote-electron://quick-note" });
     expect(onTrigger).toHaveBeenCalledTimes(1);
 
     // 用户回到 App，隔一会儿再次长按桌面图标（热启动）⇒ 必须能再次触发
     await vi.advanceTimersByTimeAsync(1600);
-    h.getCb()?.({ url: "lakexlocalnotes://quick-note" });
+    h.getCb()?.({ url: "lakexlocalnote-electron://quick-note" });
     expect(onTrigger).toHaveBeenCalledTimes(2);
     dispose();
   });
@@ -79,12 +79,12 @@ describe("小记深链订阅", () => {
     expect(onTrigger2).not.toHaveBeenCalled();
   });
 
-  it("URL 判定容错大小写/尾斜杠（lakexlocalnotes://quick-note / quicknote）", () => {
-    expect(isQuickNoteShortcutUrl("lakexlocalnotes://quick-note")).toBe(true);
+  it("URL 判定容错大小写/尾斜杠（lakexlocalnote-electron://quick-note / quicknote）", () => {
+    expect(isQuickNoteShortcutUrl("lakexlocalnote-electron://quick-note")).toBe(true);
     expect(isQuickNoteShortcutUrl("LAKEXLOCALNOTES://QUICK-NOTE/")).toBe(true);
-    expect(isQuickNoteShortcutUrl("lakexlocalnotes://quicknote")).toBe(true);
-    expect(isQuickNoteShortcutUrl("lakexlocalnotes://quick-notes")).toBe(true);
-    expect(isQuickNoteShortcutUrl("lakexlocalnotes://other")).toBe(false);
+    expect(isQuickNoteShortcutUrl("lakexlocalnote-electron://quicknote")).toBe(true);
+    expect(isQuickNoteShortcutUrl("lakexlocalnote-electron://quick-notes")).toBe(true);
+    expect(isQuickNoteShortcutUrl("lakexlocalnote-electron://other")).toBe(false);
     expect(isQuickNoteShortcutUrl(null)).toBe(false);
   });
 
@@ -93,7 +93,7 @@ describe("小记深链订阅", () => {
     const onTrigger = vi.fn();
     const dispose = subscribeQuickNoteShortcut(onTrigger);
     await vi.advanceTimersByTimeAsync(0);
-    h.getCb()?.({ url: "lakexlocalnotes://quick-note?src=camera" });
+    h.getCb()?.({ url: "lakexlocalnote-electron://quick-note?src=camera" });
     expect(onTrigger).toHaveBeenCalledWith("camera");
     dispose();
   });
@@ -105,32 +105,32 @@ describe("小记深链订阅", () => {
  */
 describe("quickNoteShortcutMode 三模式解析", () => {
   it("无参 = plain（现有「小记」语义零变化）", () => {
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note")).toBe("plain");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note/")).toBe("plain");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quicknote")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note/")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quicknote")).toBe("plain");
     expect(quickNoteShortcutMode("LAKEXLOCALNOTES://QUICK-NOTE")).toBe("plain");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?foo=1")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?foo=1")).toBe("plain");
   });
 
   it("?src=camera / ?src=clipboard = 新增两模式", () => {
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?src=camera")).toBe("camera");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?src=clipboard")).toBe("clipboard");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quicknote?src=clipboard")).toBe("clipboard");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?src=camera")).toBe("camera");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?src=clipboard")).toBe("clipboard");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quicknote?src=clipboard")).toBe("clipboard");
   });
 
   it("容错：大小写 / 多余参数 / fragment 都不改判定；未知 src 按 plain", () => {
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?SRC=CAMERA")).toBe("camera");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?x=1&src=camera")).toBe("camera");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?src=camera#frag")).toBe("camera");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?src=unknown")).toBe("plain");
-    expect(quickNoteShortcutMode("lakexlocalnotes://quick-note?src=")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?SRC=CAMERA")).toBe("camera");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?x=1&src=camera")).toBe("camera");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?src=camera#frag")).toBe("camera");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?src=unknown")).toBe("plain");
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://quick-note?src=")).toBe("plain");
   });
 
   it("非小记深链 = null（与 isQuickNoteShortcutUrl 同边界）", () => {
     expect(quickNoteShortcutMode(null)).toBeNull();
     expect(quickNoteShortcutMode("")).toBeNull();
     expect(quickNoteShortcutMode("https://example.com/?src=camera")).toBeNull();
-    expect(quickNoteShortcutMode("lakexlocalnotes://other?src=camera")).toBeNull();
+    expect(quickNoteShortcutMode("lakexlocalnote-electron://other?src=camera")).toBeNull();
   });
 });
 
@@ -152,7 +152,7 @@ describe("冷启动性质判定（快捷入口 ⇒ useAutoSync 跳过本次整�
   });
 
   it("命中小记深链 ⇒ true", async () => {
-    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnotes://quick-note" });
+    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnote-electron://quick-note" });
     const mod = await import("./quickNoteShortcut");
     const pending = mod.whenQuickNoteLaunchResolved();
     mod.subscribeQuickNoteShortcut(() => undefined);
@@ -161,7 +161,7 @@ describe("冷启动性质判定（快捷入口 ⇒ useAutoSync 跳过本次整�
   });
 
   it("其它深链 ⇒ false（不能被「任意深链」当成快捷入口）", async () => {
-    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnotes://other" });
+    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnote-electron://other" });
     const mod = await import("./quickNoteShortcut");
     const pending = mod.whenQuickNoteLaunchResolved();
     mod.subscribeQuickNoteShortcut(() => undefined);

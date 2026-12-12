@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 /**
  * 便携包纯规则（M-16② 从 PortablePackagePlugin.kt 拆出；IO/Activity 留插件，纯规则可 JVM 单测）：

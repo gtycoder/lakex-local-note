@@ -1,5 +1,5 @@
 /**
- * 261117 D 项：OpenFile 插件（android/app/src/main/java/com/lakexlocalnotes/android/OpenFilePlugin.kt）的 JS 封装 —— 只用到「另存为到用户可见目录」。
+ * 261117 D 项：OpenFile 插件（android/app/src/main/java/com/lakexlocalnote/electron/android/OpenFilePlugin.kt）的 JS 封装 —— 只用到「另存为到用户可见目录」。
  *
  * toDownloads = true ⇒ Android 10+ 直接写 MediaStore「下载」目录（文件管理器可见、卸载后仍在，
  * 不弹系统选择器）；低版本自动回退为 SAF 选择器（用户自选位置）。

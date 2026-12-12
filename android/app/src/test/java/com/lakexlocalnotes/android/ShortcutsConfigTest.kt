@@ -1,4 +1,4 @@
-package com.lakexlocalnotes.android
+package com.lakexlocalnote.electron.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,9 +59,9 @@ class ShortcutsConfigTest {
         )
         val byId = shortcuts.associateBy { it.getAttribute("android:shortcutId") }
         val expected = mapOf(
-            "quick-note" to "lakexlocalnotes://quick-note",
-            "quick-note-camera" to "lakexlocalnotes://quick-note?src=camera",
-            "quick-note-clipboard" to "lakexlocalnotes://quick-note?src=clipboard",
+            "quick-note" to "lakexlocalnote-electron://quick-note",
+            "quick-note-camera" to "lakexlocalnote-electron://quick-note?src=camera",
+            "quick-note-clipboard" to "lakexlocalnote-electron://quick-note?src=clipboard",
         )
         for ((id, data) in expected) {
             val shortcut = byId[id]
@@ -71,7 +71,7 @@ class ShortcutsConfigTest {
             assertEquals("$id 深链 URI 不对", data, intents[0].getAttribute("android:data"))
             assertEquals(
                 "$id 应落到 QuickNoteAlias（capture 专用启动主题）",
-                "com.lakexlocalnotes.android.QuickNoteAlias",
+                "com.lakexlocalnote.electron.android.QuickNoteAlias",
                 intents[0].getAttribute("android:targetClass"),
             )
             assertEquals(
@@ -117,8 +117,8 @@ class ShortcutsConfigTest {
     fun manifestQuickNoteFilterHasNoPathSoQueryDeepLinksStillMatch() {
         val root = parse(sourceFile("src/main/AndroidManifest.xml"))
         val dataNodes = childrenByTag(root, "data")
-            .filter { it.getAttribute("android:scheme") == "lakexlocalnotes" && it.getAttribute("android:host") == "quick-note" }
-        assertEquals("AndroidManifest 应只有一处 lakexlocalnotes://quick-note 的 intent-filter data", 1, dataNodes.size)
+            .filter { it.getAttribute("android:scheme") == "lakexlocalnote-electron" && it.getAttribute("android:host") == "quick-note" }
+        assertEquals("AndroidManifest 应只有一处 lakexlocalnote-electron://quick-note 的 intent-filter data", 1, dataNodes.size)
         val data = dataNodes[0]
         // 只声明 scheme+host：Android 匹配忽略 query；一旦写了 path，带 ?src= 的两条深链就匹配不上。
         assertEquals("filter 不许写 path（会拦掉 ?src=camera / ?src=clipboard）", "", data.getAttribute("android:path"))

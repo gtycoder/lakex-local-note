@@ -15,7 +15,7 @@ import { data } from "../css-audit/paths.mjs";
 import { settle, reload } from "./snap-lib.mjs";
 
 const ADB = process.env.ADB || "/opt/homebrew/share/android-commandlinetools/platform-tools/adb";
-const PKG = "com.lakexlocalnotes.android";
+const PKG = "com.lakexlocalnote.electron.android";
 const APK_HOST = "android/app/build/outputs/apk/debug/app-debug.apk";
 // 原生 verify 只认**更新缓存目录**里的包（路径门禁，UpdatePlugin.kt cacheDir/updates）⇒ 放这里才有正/反例可验。
 const APK_DEV_PATH = "/data/data/" + PKG + "/cache/updates/debt-smoke.apk";

@@ -31,7 +31,7 @@ export ANDROID_SERIAL=emulator-5554    # 单设备可省略；多设备改成 ad
 | --- | --- |
 | `bash scripts/android-build.sh` | 只跑 `gradle assembleDebug --no-daemon` |
 | `bash scripts/android-build.sh --sync` | 先 `vite build -c vite.mobile.config.ts` → `npx cap sync android` → `assembleDebug` |
-| `... --install` | 追加 `adb install -r <apk>` + `adb shell am start -n com.lakexlocalnotes.android/.MainActivity` |
+| `... --install` | 追加 `adb install -r <apk>` + `adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity` |
 
 - 产物：`android/app/build/outputs/apk/debug/app-debug.apk`（**debug 签名 + debuggable=true** ⇒ 才有 WebView 调试；release 变体虽也用 debug keystore 签，但 `debuggable=false`，连不上 CDP）。
 - **`--sync` 是唯一把 web 产物送进 APK 的路径**：改了 `src/mobile/**` 却没加 `--sync` ⇒ 装上去的还是旧 bundle。
@@ -50,11 +50,11 @@ bash scripts/emu-cdp.sh --watch 9335 2 # 常驻监视：掉线自动重转发（
 curl -s http://127.0.0.1:9335/json/list   # 应看到 "type":"page"
 ```
 
-- **`emu-cdp.sh` 的坑（本文最该记住的一条）**：WebView socket 名 = `webview_devtools_remote_<App 宿主 PID>`；App 重启或重装后**旧 socket 仍挂在 `/proc/net/unix`**，盲取 `tail -1` 会指向死 socket ⇒ `/json/list` 空、Node 侧 `fetch failed: other side closed`、装置报 `no page target`。**这不是 App 崩了**（`pidof` 仍在）。脚本已按当前 `pidof com.lakexlocalnotes.android` 精确取（取不到才回退），并在转发前 `adb forward --remove tcp:<port>`。
+- **`emu-cdp.sh` 的坑（本文最该记住的一条）**：WebView socket 名 = `webview_devtools_remote_<App 宿主 PID>`；App 重启或重装后**旧 socket 仍挂在 `/proc/net/unix`**，盲取 `tail -1` 会指向死 socket ⇒ `/json/list` 空、Node 侧 `fetch failed: other side closed`、装置报 `no page target`。**这不是 App 崩了**（`pidof` 仍在）。脚本已按当前 `pidof com.lakexlocalnote.electron.android` 精确取（取不到才回退），并在转发前 `adb forward --remove tcp:<port>`。
 - **CDP 断连自动重连（261117 device-qa P1-6 装置投资）**：App 重启/重装后的 socket 失效不用再人手重连 —— ① `emu-cdp.sh --watch [port] [间隔s]` 常驻监视 `/json/list`，掉线自动重转发；② `drive.mjs` 自带自愈：connect 拿不到 page target 会自动调 `emu-cdp.sh` 修复转发重试；探针跑到一半断连会**自动重连并重试该次调用**（死转发黑洞 = 调用静默挂满超时，看门狗 12s×2 探测 `/json/list`，~15s 内判死并恢复）。**两条红线**：已发出未回包的 `Input.*` **不自动重试**（不知道手势有没有被处理，重放 = 双击/双滑；报错里会写明「请重跑该步骤」）；桌面 Electron 端口不在 `adb forward --list` 里 ⇒ 永远不会被 emu-cdp.sh 劫持（转发整个消失时设 `LK_CDP_FORWARD=adb` 显式允许重转发）。关掉自动重连 = `LK_CDP_RECONNECT=0`；App 重启后首个调用的恢复等待上限 = `LK_CDP_TIMEOUT_MS`（默认 90s，可临时调小）。
 - 手写等价命令（多设备时每条 adb 前加 `-s <serial>`，否则 adb 报 more than one device）：
 ```bash
-PID=$(adb shell pidof com.lakexlocalnotes.android | tr -d '\r' | awk '{print $1}')
+PID=$(adb shell pidof com.lakexlocalnote.electron.android | tr -d '\r' | awk '{print $1}')
 adb forward --remove tcp:9335
 adb forward tcp:9335 localabstract:webview_devtools_remote_$PID
 ```
@@ -97,8 +97,8 @@ bash scripts/mobile-preview.sh 1430     # 换端口
 
 ```bash
 export ANDROID_SERIAL=emulator-5554      # ← 改成 lake_gate 那台（adb devices 现场确认）
-adb shell pm clear com.lakexlocalnotes.android
-adb shell am start -n com.lakexlocalnotes.android/.MainActivity && sleep 8
+adb shell pm clear com.lakexlocalnote.electron.android
+adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity && sleep 8
 bash scripts/emu-cdp.sh 9336
 node scripts/cdp-eval.mjs 9336 @scripts/mobile-audit/gate-fixture.mjs
 node scripts/mobile-audit/check-mobile-snap.mjs --port 9336
@@ -120,8 +120,8 @@ node scripts/mobile-audit/check-mobile-snap.mjs --port 9336                     
 ### 5.4 走查（23 屏）
 
 ```bash
-adb shell am force-stop com.lakexlocalnotes.android
-adb shell am start -n com.lakexlocalnotes.android/.MainActivity
+adb shell am force-stop com.lakexlocalnote.electron.android
+adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity
 bash scripts/emu-cdp.sh 9336
 node scripts/css-audit/drive.mjs 9336 scripts/css-audit/mobile-walkthrough.mjs
 ```
@@ -165,10 +165,10 @@ node scripts/css-audit/drive.mjs 9336 scripts/css-audit/mobile-walkthrough.mjs
 
 | 项 | 值 |
 | --- | --- |
-| applicationId / 包名 | `com.lakexlocalnotes.android`（`namespace` = `applicationId`） |
-| 启动 | `adb shell am start -n com.lakexlocalnotes.android/.MainActivity` |
+| applicationId / 包名 | `com.lakexlocalnote.electron.android`（`namespace` = `applicationId`） |
+| 启动 | `adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity` |
 | 重装 | `adb install -r android/app/build/outputs/apk/debug/app-debug.apk` |
-| 清数据重建 | `adb shell pm clear com.lakexlocalnotes.android` |
+| 清数据重建 | `adb shell pm clear com.lakexlocalnote.electron.android` |
 | 数据位置 | 设备/模拟器的 **App 私有沙盒**（SQLite 库名 `lakex-local-notes-mobile` ⇒ `databases/lakex-local-notes-mobileSQLite.db`；正文是文件），**不在** macOS 数据目录 |
 | 造数据 | 用产品自己的 `window.lakeNative`（`cdp-eval.mjs @脚本`，样板见 `gate-fixture.mjs`），**不要**手改 DB、不要猜正文格式 |
 
@@ -179,7 +179,7 @@ node scripts/css-audit/drive.mjs 9336 scripts/css-audit/mobile-walkthrough.mjs
 
 | 现象 | 最可能原因 | 处置 |
 | --- | --- | --- |
-| `/json/list` 空、Node 侧 `fetch failed: other side closed`、装置报 `no page target` | CDP 转发指向 App 重启前的**死 socket**（App 没崩） | **先看 drive.mjs 是否已自动重连**（261117 起 connect/运行中都会自愈，日志有 `[drive] … 自动重连`）；仍不行再重跑 `emu-cdp.sh <port>`（或开 `--watch` 常驻），先 `adb shell pidof com.lakexlocalnotes.android` 确认进程在 |
+| `/json/list` 空、Node 侧 `fetch failed: other side closed`、装置报 `no page target` | CDP 转发指向 App 重启前的**死 socket**（App 没崩） | **先看 drive.mjs 是否已自动重连**（261117 起 connect/运行中都会自愈，日志有 `[drive] … 自动重连`）；仍不行再重跑 `emu-cdp.sh <port>`（或开 `--watch` 常驻），先 `adb shell pidof com.lakexlocalnote.electron.android` 确认进程在 |
 | `gradle 缓存缺失: …gradle-8.14.3/bin/gradle` | `~/.gradle/wrapper/dists` 里没有 8.14.3 | 按脚本提示备好 `gradle-8.14.3-bin`（脚本**不出网下载**） |
 | gradle 报 JDK / AGP 不兼容 | 手跑 `gradlew` 用了默认 JDK（1.8） | `export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home` |
 | adb `more than one device/emulator` | 多台设备/模拟器同时在跑 | `export ANDROID_SERIAL=<serial>` 或 `adb -s <serial>` |
@@ -194,7 +194,7 @@ node scripts/css-audit/drive.mjs 9336 scripts/css-audit/mobile-walkthrough.mjs
 | Node / JDK / SDK | v24.18.0 / jdk-21 / `/opt/homebrew/share/android-commandlinetools`（与 §1 一致） |
 | AVD 列表 | `lake_body` / `lake_gate` / `lake_lock` / `lake_meas` / `lake_mobile` / `lake_sheet`（6 个） |
 | 在跑 | 3 台：`emulator-5554` / `emulator-5560` / `emulator-5562`；`lake_gate` 这轮落在 **`emulator-5562`**（CDP 转发 9336） |
-| 已装包 | **`lake_gate`（5562）与 `lake_mobile`（5554）都装了 `com.lakexlocalnotes.android` 的 261030 UI 整改构建**（18:00 左右安装；旧包 `com.locallakexnotes.mobile` 仍在、未卸）；`emulator-5560` 仍是旧包 ⇒ 要跑它先重装 |
+| 已装包 | **`lake_gate`（5562）与 `lake_mobile`（5554）都装了 `com.lakexlocalnote.electron.android` 的 261030 UI 整改构建**（18:00 左右安装；旧包 `com.locallakexnotes.mobile` 仍在、未卸）；`emulator-5560` 仍是旧包 ⇒ 要跑它先重装 |
 | 门禁基线 | 261030 UI 整改（字号小档 +1 档 / 面板与文档内距）改变了**计算值指纹、元素数不变** ⇒ 已按 §5.3 **重烤两份基线**（`baseline/mobile-snap.json` 6 态、`baseline/bitable-snap.json` 3 态），重烤后连跑 0 差异（元素数 1822/1822/1827/1996/1912/1849 与 2100/2082/2095） |
 | 设备画面 | 1080×2400 / dpr 2.625 ⇒ CSS viewport 412×842；按 CSS 值裁图时 y = `CSS_y × 2.625 + 128`（状态栏） |
 

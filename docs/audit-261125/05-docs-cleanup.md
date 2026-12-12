@@ -41,7 +41,7 @@
 
 **G-03（P1，共享）密钥口径全面过期：还写着「Android Keystore / 系统安全存储 / enc:v1 惰性迁移」**
 
-- 问题与证据（261204 用户裁决「密钥一律自管理、不进系统钥匙串/Keystore」，AGENTS.md:146；实现 = android/app/src/main/java/com/lakexlocalnotes/android/SecureStorePlugin.kt:8-20「不再使用 Android Keystore / 系统钥匙串」、electron/secretCipher.ts:92「safeStorage/系统钥匙串已全退役（261204）」）：
+- 问题与证据（261204 用户裁决「密钥一律自管理、不进系统钥匙串/Keystore」，AGENTS.md:146；实现 = android/app/src/main/java/com/lakexlocalnote-electron/android/SecureStorePlugin.kt:8-20「不再使用 Android Keystore / 系统钥匙串」、electron/secretCipher.ts:92「safeStorage/系统钥匙串已全退役（261204）」）：
   - README.md:243「S3 凭证……桌面 AES-256-GCM 本机加密 + 本地钥匙文件 / **Android Keystore**」——后半句已不成立（移动 = SecretBox 私有密钥文件 + AES-GCM 密文落私有 SharedPreferences）。
   - README.en.md:245 同句英文版。
   - guide/11-cloud-sync.md:37「手机上密钥走**系统安全存储**」；guide/10-ai.md:32「只保存在本机安全存储」（泛称可留，建议统一为「应用私有加密存储」）。
@@ -259,7 +259,7 @@
 - 证据：
   - **.agents/worktrees/theme-siyuan-mobile：git worktree（git worktree list 核实：分支 theme-siyuan-mobile @ 7b4d5d36），1.5GB，含完整 node_modules**；同表还有 /private/tmp/lake-bisect（detached、**prunable**）。它是共享仓注册 worktree（git status 因此干净），留着 = 后续会话误入旧检出/并行改动混淆的真实隐患；产品面 0 引用。
   - .ai-writing-recon/ 15MB（.gitignore:31「走查现场」，261110 filter-repo 清出历史后的本机残留）；.css-audit/ 80MB（.gitignore:7 工具中间数据；门禁基线不在其中——scripts/clean-dev-artifacts.sh 头注释写明）；根 .DS_Store（.gitignore:6）。
-  - release/ 604MB：builder-debug.yml + 「LakexLocalNotes Setup 1.5.6.exe」+ win-arm64-unpacked——⚠️ 与 HANDOFF §3「Windows 真机验收（先确认 arch 再出包）」**可能就是待交付产物**，删除前必须和用户确认。
+  - release/ 604MB：builder-debug.yml + 「LakexLocalNote Electron Setup 1.5.6.exe」+ win-arm64-unpacked——⚠️ 与 HANDOFF §3「Windows 真机验收（先确认 arch 再出包）」**可能就是待交付产物**，删除前必须和用户确认。
 - 处置顺序：① 确认分支已合/无会话在用后 `git worktree remove .agents/worktrees/theme-siyuan-mobile` + `git worktree prune`（顺带清 lake-bisect）；② .gitignore 补 .agents/；③ `bash scripts/clean-dev-artifacts.sh`（默认 dry-run）清 .ai-writing-recon/.css-audit/构建产物，看报告再 --apply；④ release/ 单独等 Windows 交付确认。
 - 代价与风险：worktree 删除前查 `git branch --merged`；其余零风险。收益 = 1.5G + 700MB 级 + 消误操作隐患。
 - 涉及端：共享（仓库）。

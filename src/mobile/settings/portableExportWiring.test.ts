@@ -43,7 +43,7 @@ describe("移动端导出便携包到文件（D 项）接线", () => {
     // 回报大小用实际落盘字节（zip 压缩后），不用导出前累计字节。
     expect(flow).toContain("application/x-lakex-portable");
     expect(flow).toContain("saved.bytes ?? exported.bytes");
-    const openFile = read("android/app/src/main/java/com/lakexlocalnotes/android/OpenFilePlugin.kt");
+    const openFile = read("android/app/src/main/java/com/lakexlocalnote/electron/android/OpenFilePlugin.kt");
     expect(openFile).toContain('put("bytes", src.length())');
     const save = read("src/mobile/native/openFileSave.ts");
     expect(save).toContain("OpenFile.saveAs");
@@ -51,14 +51,14 @@ describe("移动端导出便携包到文件（D 项）接线", () => {
   });
 
   it("原生：OpenFile 写 MediaStore Downloads；PortableImport 有 export/inspect/restore", () => {
-    const openFile = read("android/app/src/main/java/com/lakexlocalnotes/android/OpenFilePlugin.kt");
+    const openFile = read("android/app/src/main/java/com/lakexlocalnote/electron/android/OpenFilePlugin.kt");
     expect(openFile).toContain("MediaStore.Downloads.EXTERNAL_CONTENT_URI");
     expect(openFile).toContain("MediaStore.MediaColumns.RELATIVE_PATH");
     expect(openFile).toContain("Environment.DIRECTORY_DOWNLOADS");
     expect(openFile).toContain("fun saveToDownloads");
     expect(openFile).toContain('getBoolean("toDownloads")');
     // M-16②：条目名/上限/后缀闸纯规则拆到 PortablePackageRules.kt ⇒ 按「便携包插件面」聚合读两文件。
-    const plugin = read("android/app/src/main/java/com/lakexlocalnotes/android/PortablePackagePlugin.kt") + read("android/app/src/main/java/com/lakexlocalnotes/android/PortablePackageRules.kt");
+    const plugin = read("android/app/src/main/java/com/lakexlocalnote/electron/android/PortablePackagePlugin.kt") + read("android/app/src/main/java/com/lakexlocalnote/electron/android/PortablePackageRules.kt");
     expect(plugin).toContain("fun exportSnapshot");
     expect(plugin).toContain("fun inspectSnapshot");
     expect(plugin).toContain("fun restoreSnapshot");
@@ -77,7 +77,7 @@ describe("移动端导出便携包到文件（D 项）接线", () => {
 
   it("v2 大统一口径（261122）：formatVersion 2 / 500k 条目 / 历史不进包 / 导出清 note_history / 清单无 hasHistory", () => {
     // M-16②：条目名/上限/后缀闸纯规则拆到 PortablePackageRules.kt ⇒ 按「便携包插件面」聚合读两文件。
-    const plugin = read("android/app/src/main/java/com/lakexlocalnotes/android/PortablePackagePlugin.kt") + read("android/app/src/main/java/com/lakexlocalnotes/android/PortablePackageRules.kt");
+    const plugin = read("android/app/src/main/java/com/lakexlocalnote/electron/android/PortablePackagePlugin.kt") + read("android/app/src/main/java/com/lakexlocalnote/electron/android/PortablePackageRules.kt");
     expect(plugin).toContain("PORTABLE_FORMAT_VERSION = 2");
     expect(plugin).toContain("MAX_ENTRIES = 500_000");
     // 历史快照不进导入导出（261122 裁决）：快照目录不含 history，导出端清 note_history 索引行

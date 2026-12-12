@@ -33,7 +33,7 @@ describe("PDF 页尺寸映射：逻辑尺寸 vs 位图像素", () => {
   });
 
   it("静态护栏：Kotlin 始终缩放到 maxWidth + 输出两套尺寸（无「只缩不放」旧分支）", () => {
-    const kt = read("../../../android/app/src/main/java/com/lakexlocalnotes/android/PdfRenderPlugin.kt");
+    const kt = read("../../../android/app/src/main/java/com/lakexlocalnote/electron/android/PdfRenderPlugin.kt");
     expect(kt).toContain("LOGICAL_PX_PER_PT");
     expect(kt).toMatch(/val pixelWidth = maxWidth/);
     expect(kt).toMatch(/val pixelHeight = Math\.round\(/);
