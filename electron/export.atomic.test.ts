@@ -26,7 +26,7 @@ function tmpLeftovers(): string[] {
 }
 
 const fakeInkStore = (svg = "<svg/>", title = "页面导出") =>
-  ({ readInkPageSvg: async () => ({ title, svg, imageCount: 2, skipped: 1 }) }) as unknown as Store;
+  ({ noteExport: { readInkPageSvg: async () => ({ title, svg, imageCount: 2, skipped: 1 }) } }) as unknown as Store;
 
 describe("导出原子写（261105 Batch3-C）", () => {
   it("SVG：落到目标文件且不留 tmp 残留", async () => {
@@ -73,7 +73,7 @@ describe("导出原子写（261105 Batch3-C）", () => {
     fs.writeFileSync(htmlPath, "<html/>", "utf8");
     const pdfPath = path.join(dir, "成品.pdf");
     const store = {
-      exportPdfHtml: async () => ({ htmlPath, pdfPath, tempDir, imageCount: 0, skipped: 0 }),
+      noteExport: { exportPdfHtml: async () => ({ htmlPath, pdfPath, tempDir, imageCount: 0, skipped: 0 }) },
     } as unknown as Store;
     renderPdfMock.fn.mockResolvedValue(Buffer.from("PDF-BYTES"));
     const result = await exportNote(store, "note-pdf", "pdf", dir);
