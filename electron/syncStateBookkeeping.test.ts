@@ -56,7 +56,7 @@ describe("markNotesSyncedIfUnchanged：守卫式归位（261107 数据安全）"
       seedDoc(store, "n1");
       // 恢复标记场景：移入回收站再恢复 ⇒ restore_pending_at（AGENTS §3#4 唯一 local-wins 例外）。
       store.deleteTreeNode("n1");
-      store.restoreTrashItem("n1");
+      store.trashLifecycle.restoreTrashItem("n1");
       expect(store.syncState.listRestorePendingNoteIds()).toContain("n1");
       // 快照 = 同步清单构建时刻（恢复等准备动作都已落定）；edit 模拟「清单构建后又被编辑」。
       const before = store.listNoteSummaries().find((n) => n.id === "n1")?.updatedAt ?? "";
@@ -75,7 +75,7 @@ describe("markNotesSyncedIfUnchanged：守卫式归位（261107 数据安全）"
     const store = await makeStore();
     const before = seedDoc(store, "p1");
     store.deleteTreeNode("p1");
-    store.purgeTrashItem("p1");
+    store.trashLifecycle.purgeTrashItem("p1");
     expect(store.isPurgedNoteId("p1")).toBe(true);
     expect(store.syncState.markNotesSyncedIfUnchanged([{ id: "p1", updatedAt: before }])).toEqual({ cleared: 0, kept: 0 });
   });
@@ -102,7 +102,7 @@ describe("markNotesSynced / markSynced：无条件归位（发布成功后）", 
     const store = await makeStore();
     seedDoc(store, "n1");
     store.deleteTreeNode("n1");
-    store.restoreTrashItem("n1");
+    store.trashLifecycle.restoreTrashItem("n1");
     store.syncState.markNotesSynced(["n1"]);
     expect(dirtyOf(store, "n1")).toBeUndefined();
     expect(store.syncState.listRestorePendingNoteIds()).toEqual([]);
@@ -128,7 +128,7 @@ describe("markNotesSynced / markSynced：无条件归位（发布成功后）", 
     const store = await makeStore();
     seedDoc(store, "n1");
     store.deleteTreeNode("n1");
-    store.restoreTrashItem("n1");
+    store.trashLifecycle.restoreTrashItem("n1");
     store.syncState.markSynced("n1");
     expect(dirtyOf(store, "n1")).toBeUndefined();
     expect(store.syncState.listRestorePendingNoteIds()).toEqual([]);
@@ -184,7 +184,7 @@ describe("断点续传标记（syncInterrupted）与墓碑/回填", () => {
     seedDoc(store, "n1");
     store.deleteTreeNode("n1");
     expect(store.syncState.listPurgedTombstones()).toEqual([]);
-    store.purgeTrashItem("n1");
+    store.trashLifecycle.purgeTrashItem("n1");
     const rows = store.syncState.listPurgedTombstones();
     expect(rows.map((r) => r.id)).toContain("n1");
     expect(rows.find((r) => r.id === "n1")?.purgedAt).toBeTruthy();

@@ -80,7 +80,7 @@ describe("P0：全量重拉不删除本地独有数据（SD-01 回归）", () =>
     expect(r.published).toBe(false); // 全量重拉只拉不推
 
     // 1) 进回收站（不再物理删除），正文与历史都在
-    expect(store.listTrash().map((t) => t.id)).toContain("local-1");
+    expect(store.trashRepository.list().map((t) => t.id)).toContain("local-1");
     expect(store.readNote("local-1").content).toContain("local-only-body");
     expect(await fs.stat(store.getNotePaths("local-1").lakePath)).toBeTruthy();
     expect(store.assetRepository.listNoteIdsWithHistory()).toContain("local-1");
@@ -99,7 +99,7 @@ describe("P0：全量重拉不删除本地独有数据（SD-01 回归）", () =>
     expect(remote.puts.some((k) => k.includes("local-1"))).toBe(false);
 
     // 4) 显式恢复 = 唯一例外：恢复后下一轮 local-wins 重新上传
-    store.restoreTrashItem("local-1");
+    store.trashLifecycle.restoreTrashItem("local-1");
     const r3 = await engine.sync({ firstEncounter: { mode: "cloud-wins" } });
     expect(r3.uploadedNotes).toBe(1);
     expect((await remote.lakeIndex()).notes.some((n) => n.id === "local-1")).toBe(true);

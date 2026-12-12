@@ -53,7 +53,7 @@ export const REPOSITORY_CAPABILITIES: readonly RepositoryCapability[] = [
   { capability: "可写态判定", mobile: { file: "mobile/data/noteRepository.ts", fn: "noteWriteState" }, desktop: null, core: "core/noteSaveDecision.ts", note: "判据在 core，两端共用" },
   { capability: "孤儿资源探测", mobile: { file: "mobile/data/noteRepository.ts", fn: "detectOrphans" }, desktop: null, note: "桌面拆在 electron/orphanLifecycle.ts + Store.listNoteOrphans / cleanNoteOrphans（名称与形态都不同）" },
   { capability: "笔记孤儿文件名", mobile: { file: "mobile/data/noteRepository.ts", fn: "orphanFilenamesForNote" }, desktop: "orphanLifecycle.orphanFilenamesForNote", note: "同名同义；桌面已拆到 OrphanLifecycle 协作者" },
-  { capability: "回收站列表", mobile: { file: "mobile/data/noteRepository.ts", fn: "listTrashed" }, desktop: "listTrash", note: "名称不同；桌面另有 listTrashReminder（清理提醒）" },
+  { capability: "回收站列表", mobile: { file: "mobile/data/noteRepository.ts", fn: "listTrashed" }, desktop: "trashRepository.list", note: "名称不同；桌面另有 listTrashReminder（清理提醒）" },
   // ── 目录树（mobile/data/treeRepository.ts）──
   { capability: "新建分组", mobile: { file: "mobile/data/treeRepository.ts", fn: "createGroup" }, desktop: "createGroup", note: "同签名（移动端前置 db 参数）" },
   { capability: "新建笔记本", mobile: { file: "mobile/data/treeRepository.ts", fn: "createNotebook" }, desktop: "createNotebook", note: "参数不同：移动端传 {title,icon}，桌面传 title" },
@@ -64,9 +64,9 @@ export const REPOSITORY_CAPABILITIES: readonly RepositoryCapability[] = [
   { capability: "设置节点图标", mobile: { file: "mobile/data/treeRepository.ts", fn: "setNodeIcon" }, desktop: "setNodeIcon", note: "同名" },
   { capability: "日记子树归属（日记本本身 vs 子树：改名/图标/移动/排序/删除的唯一判据）", mobile: { file: "mobile/data/treeRepository.ts", fn: "diaryNotebookOf" }, desktop: null, core: "core/diary.ts", note: "桌面同判据 = electron/diaryAncestry.diaryNotebookOfNode（261125 C-03 收口单源；诊断面另有 Store.diaryNotebookOfTreeNode）；两端都以 space='diary' + parent 链为唯一判据（core/diary）" },
   // ── 回收站（mobile/data/trashRepository.ts）──
-  { capability: "回收站树", mobile: { file: "mobile/data/trashRepository.ts", fn: "listTrashTree" }, desktop: "listTrash", note: "形态不同：移动端返回树（抽屉按层展开），桌面返回列表" },
-  { capability: "彻底删除", mobile: { file: "mobile/data/trashRepository.ts", fn: "purgeTreeItem" }, desktop: "purgeTrashItem", note: "名称不同（桌面另有 emptyTrash 清空）" },
-  { capability: "恢复", mobile: { file: "mobile/data/trashRepository.ts", fn: "restoreTreeItem" }, desktop: "restoreTrashItem", note: "名称不同" },
+  { capability: "回收站树", mobile: { file: "mobile/data/trashRepository.ts", fn: "listTrashTree" }, desktop: "trashRepository.list", note: "形态不同：移动端返回树（抽屉按层展开），桌面返回列表" },
+  { capability: "彻底删除", mobile: { file: "mobile/data/trashRepository.ts", fn: "purgeTreeItem" }, desktop: "trashLifecycle.purgeTrashItem", note: "名称不同（桌面另有 emptyTrash 清空）" },
+  { capability: "恢复", mobile: { file: "mobile/data/trashRepository.ts", fn: "restoreTreeItem" }, desktop: "trashLifecycle.restoreTrashItem", note: "名称不同" },
   { capability: "移入回收站（树项）", mobile: { file: "mobile/data/trashRepository.ts", fn: "trashTreeItem" }, desktop: "deleteTreeNode", note: "名称不同：桌面 deleteTreeNode 覆盖文档与分组" },
   // ── 历史快照（mobile/data/historyRepository.ts）──
   { capability: "留档当前内容", mobile: { file: "mobile/data/historyRepository.ts", fn: "backupCurrentNote" }, desktop: null, note: "桌面无同名：最接近的是 createHistorySnapshot；backupDatabaseTo 是整库备份，语义不同" },

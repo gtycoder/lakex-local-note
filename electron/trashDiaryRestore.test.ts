@@ -47,7 +47,7 @@ describe("回收站恢复：日记条目回日记空间（261110）", () => {
     // 先删文档（回收站根），再删它所在的分组（月分组也进回收站）⇒ 原父不可用
     store.deleteTreeNode(note.id);
     store.deleteTreeNode(month.id);
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     // 原路返回：按标题日期把 年/月 分组补回来（日记 → 2026 → 11 → 文档）
     const nodes = () => store.listTreeNodes();
     const parent = nodes().find((n) => n.id === parentOf(note.id));
@@ -64,7 +64,7 @@ describe("回收站恢复：日记条目回日记空间（261110）", () => {
     const note = store.createNoteIn(group.id, "普通文档");
     store.deleteTreeNode(note.id);
     store.deleteTreeNode(group.id);
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     const parent = parentOf(note.id);
     expect(parent).not.toBeNull();
     const parentNode = store.listTreeNodes().find((n) => n.id === parent);
@@ -79,7 +79,7 @@ describe("回收站恢复：日记条目回日记空间（261110）", () => {
     const fakeDateDoc = store.createNoteIn(work.id, "2026-11-10");
     store.deleteTreeNode(diaryNote.id);
     store.deleteTreeNode(fakeDateDoc.id);
-    const items = store.listTrash();
+    const items = store.trashRepository.list();
     expect(items.find((item) => item.id === diaryNote.id || item.noteFileId === diaryNote.id)?.fromDiary).toBe(true);
     expect(items.find((item) => item.id === fakeDateDoc.id || item.noteFileId === fakeDateDoc.id)?.fromDiary).toBe(false);
   });

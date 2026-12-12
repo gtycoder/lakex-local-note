@@ -83,7 +83,7 @@ describe("task-77 F-01b：purge 目录后云端 folders[] 不残留（桌面 A �
     await b.engine.sync({ firstEncounter: { mode: "smart" } });
 
     // A 彻底删除（task-62 的整棵子树 purge：目录 + 子文档墓碑）→ 首轮同步后云端 folders[] 不含该目录
-    a.store.purgeTrashItem(g.id);
+    a.store.trashLifecycle.purgeTrashItem(g.id);
     const first = await a.engine.sync({ firstEncounter: { mode: "smart" } });
     expect(first.published).toBe(true);
     const afterPurge = await cloudLake(remote);

@@ -39,7 +39,7 @@ describe("恢复标记持久化（无发布轮 + 单条推送路径）", () => {
     await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" }, onEmptyCloud: "upload" });
     await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
     // A 彻底删除 n1
-    a.store.deleteNote("n1"); a.store.purgeTrashItem("n1");
+    a.store.deleteNote("n1"); a.store.trashLifecycle.purgeTrashItem("n1");
     await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
     await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
     expect(idsOf(await readSide(b.sidecar), "cloud-deleted")).toContain("n1");

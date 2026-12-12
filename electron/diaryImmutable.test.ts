@@ -100,16 +100,16 @@ describe("日记本固定不可变：删除守卫", () => {
       db.prepare("UPDATE tree_nodes SET parent_id=?, trashed_at=?, deleted_from_parent_id=NULL WHERE id=?")
         .run(TRASH_NOTEBOOK_ID, new Date(Date.now() - 61 * 24 * 3600 * 1000).toISOString(), notebook.id);
     } finally { db.close(); }
-    expect(() => store.purgeTrashItem(notebook.id)).toThrow(/日记本.*不能彻底删除/);
-    expect(store.listTrash().some((item) => item.id === notebook.id)).toBe(true);
+    expect(() => store.trashLifecycle.purgeTrashItem(notebook.id)).toThrow(/日记本.*不能彻底删除/);
+    expect(store.trashRepository.list().some((item) => item.id === notebook.id)).toBe(true);
     // 清空回收站：日记本被跳过（其它条目照常），不抛错；计数区分「删除 / 跳过」。
-    const cleared = store.emptyTrash();
+    const cleared = store.trashLifecycle.emptyTrash();
     expect(cleared).toEqual({ purged: 0, skipped: 1 });
-    expect(store.listTrash().some((item) => item.id === notebook.id)).toBe(true);
-    const expiry = store.autoPurgeExpiredTrash(1);
+    expect(store.trashRepository.list().some((item) => item.id === notebook.id)).toBe(true);
+    const expiry = store.trashLifecycle.autoPurgeExpiredTrash(1);
     expect(expiry.skipped).toBe(1); // 日记本被跳过（不并入 purged）
     expect(expiry.purged).toBe(0);
-    expect(store.listTrash().some((item) => item.id === notebook.id)).toBe(true);
+    expect(store.trashRepository.list().some((item) => item.id === notebook.id)).toBe(true);
   });
 });
 
@@ -210,7 +210,7 @@ describe("两个单篇出口（回归，别误伤）", () => {
 
     expect(moved.parentId).toBe(target.id);
     // 未删除、未进回收站
-    expect(store.listTrash().some((item) => item.id === opened.noteId)).toBe(false);
+    expect(store.trashRepository.list().some((item) => item.id === opened.noteId)).toBe(false);
     expect(store.readNote(opened.noteId).content).toContain("ne-p");
     const db = new Database(dbPath(), { readonly: true });
     try {
@@ -232,7 +232,7 @@ describe("两个单篇出口（回归，别误伤）", () => {
     const converted = convertDiaryNoteToQuickNote(quickNotes, store, opened.noteId);
     const quick = quickNotes.readQuickNote(converted.quickNoteId);
     expect(quick.previewText.startsWith("2026-11-09")).toBe(true);
-    expect(store.listTrash().some((item) => item.id === opened.noteId)).toBe(true);
+    expect(store.trashRepository.list().some((item) => item.id === opened.noteId)).toBe(true);
     const db = new Database(dbPath(), { readonly: true });
     try {
       const row = db.prepare("SELECT trashed_at FROM tree_nodes WHERE id=?").get(opened.noteId) as { trashed_at: string | null };
@@ -242,7 +242,7 @@ describe("两个单篇出口（回归，别误伤）", () => {
     } finally { db.close(); }
 
     // 可恢复：恢复后回到日记空间（年/月组原样），日记本仍是 diary
-    store.restoreTrashItem(opened.noteId);
+    store.trashLifecycle.restoreTrashItem(opened.noteId);
     const restored = store.listTreeNodes().find((n) => n.id === opened.noteId)!;
     expect(restored.parentId).toBe(month.id);
     expect(spaceOf(notebook.id)).toBe("diary");

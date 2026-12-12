@@ -115,7 +115,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
     if (cfg.trashAutoPurgeDays <= 0) return;
     const run = () => {
       try {
-        const { purged, skipped } = deps.store.autoPurgeExpiredTrash(cfg.trashAutoPurgeDays);
+        const { purged, skipped } = deps.store.trashLifecycle.autoPurgeExpiredTrash(cfg.trashAutoPurgeDays);
         if (purged > 0 || skipped > 0) {
           log.trash.info(`[trash] 自动过期 purge ${purged} 项（>${cfg.trashAutoPurgeDays} 天）` + (skipped > 0 ? `，跳过 ${skipped} 项（日记本不可删除）` : ""));
         }

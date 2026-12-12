@@ -45,14 +45,14 @@ describe("目录恢复传播（D4，桌面双端）", () => {
     await engine(remote, a.device, "A").sync({ firstEncounter: { mode: "smart" } });
     await engine(remote, b.device, "B").sync({ firstEncounter: { mode: "smart" } });
     // A 彻底删除目录（墓碑）
-    a.store.purgeTrashItem(nb.id);
+    a.store.trashLifecycle.purgeTrashItem(nb.id);
     const purge = await engine(remote, a.device, "A").sync({ firstEncounter: { mode: "smart" } });
     expect(purge.published).toBe(true);
     // B 跟随删除：目录进回收站（不再出现在活跃列表）
     await engine(remote, b.device, "B").sync({ firstEncounter: { mode: "smart" } });
     expect(b.store.listFoldersForSync().find((f) => f.id === nb.id)?.trashedAt).toBeTruthy();
     // B 显式恢复目录
-    b.store.restoreTrashItem(nb.id);
+    b.store.trashLifecycle.restoreTrashItem(nb.id);
     const restore = await engine(remote, b.device, "B").sync({ firstEncounter: { mode: "smart" } });
     expect(restore.published).toBe(true);
     // A 拉回：目录重新活跃

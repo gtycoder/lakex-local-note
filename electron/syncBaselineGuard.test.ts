@@ -47,7 +47,7 @@ describe("saveBaseline 守卫式归位（261107 数据安全）", () => {
       const before = updatedAtOf(store, "n1");
       store.syncState.markNotesSyncedIfUnchanged([{ id: "n1", updatedAt: before }]);
       store.deleteNote("n1");
-      store.restoreTrashItem("n1");
+      store.trashLifecycle.restoreTrashItem("n1");
       expect(store.syncState.listRestorePendingNoteIds()).toContain("n1");
       const result = store.syncState.markNotesSyncedIfUnchanged([{ id: "n1", updatedAt: before }]);
       expect(result.kept).toBe(1);

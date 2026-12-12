@@ -216,8 +216,8 @@ export class Store {
   private historyDirty = new Set<string>();
   private searchRepository: SearchRepository;
   readonly historyRepository: HistoryRepository;
-  private trashRepository: TrashRepository;
-  private trashLifecycle: TrashLifecycle;
+  readonly trashRepository: TrashRepository;
+  readonly trashLifecycle: TrashLifecycle;
   readonly historyLifecycle: HistoryLifecycle;
   readonly orphanLifecycle: OrphanLifecycle;
   private diagnostics: Diagnostics;
@@ -1155,7 +1155,7 @@ export class Store {
       return this.syncConflicts.get(id)!;
     }
     if (row.kind === "remote_purged") {
-      try { this.restoreTrashItem(row.noteId); }
+      try { this.trashLifecycle.restoreTrashItem(row.noteId); }
       catch (error) { throw new AppError("NotFound", "本地副本已不在回收站，无法恢复：" + (error instanceof Error ? error.message : String(error))); }
       this.syncConflicts.markResolved(id, "restored");
       return this.syncConflicts.get(id)!;
@@ -1390,38 +1390,6 @@ export class Store {
    */
   deleteTreeNode(id: string) {
     this.trashLifecycle.deleteTreeNode(id);
-  }
-
-  /** 回收站：trash 笔记本的直接子节点（文件夹整体显示，子节点随动）。 */
-  listTrash(): TrashItem[] {
-    return this.trashRepository.list();
-  }
-
-  /** M9：回收站自动过期候选。 */
-  listTrashReminder(days: number): TrashReminderItem[] {
-    return this.trashRepository.listReminder(days);
-  }
-
-  /** 回收站自动过期（TRASH-NOTEBOOK）：trashed_at 超过 N 天的 trash 顶级条目自动 purge。
-   *  返回区分「实际删除」与「跳过」（日记本不可删除）。 */
-  autoPurgeExpiredTrash(days: number): { purged: number; skipped: number } {
-    return this.trashLifecycle.autoPurgeExpiredTrash(days);
-  }
-
-  /** 恢复回收站节点：移回原位置（deleted_from_parent_id）；原父不存在/已被删/在回收站 → 默认笔记本。
-   *  返回落点（parentId/parentTitle/fellBack）供 UI 如实提示——静默换家 = 用户找不到文档（261124 事故）。 */
-  restoreTrashItem(id: string): { parentId: string | null; parentTitle: string; fellBack: boolean } {
-    return this.trashLifecycle.restoreTrashItem(id);
-  }
-
-  /** 彻底删除回收站节点（不可恢复）：物理删子树 + 写 purge 墓碑（deleted_notes，带 purged_at）。 */
-  purgeTrashItem(id: string): void {
-    this.trashLifecycle.purgeTrashItem(id);
-  }
-
-  /** 清空回收站：彻底删除 trash 笔记本的全部根节点（各 purge 连带子树，写 purge 墓碑）。 */
-  emptyTrash(): { purged: number; skipped: number } {
-    return this.trashLifecycle.emptyTrash();
   }
 
   /** M1.6：设置/清除文档或分组的自定义图标（emoji，本地化）。**用户入口**：回收站/purged 拒写。 */

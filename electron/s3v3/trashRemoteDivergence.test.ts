@@ -62,7 +62,7 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
 
       // A 本地移入回收站（**不先同步**）；B 编辑并发布（远端仍 active）
       a.store.deleteNote("n1");
-      expect(a.store.listTrash().some((t) => t.id === "n1")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
       b.store.saveNote("n1", "标题二", "<p>他端改过</p>");
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
 
@@ -70,7 +70,7 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
       const r = await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       expect(r).toBeTruthy();
       // 生命周期保留：仍在回收站、不在活跃树（不隐式恢复）
-      expect(a.store.listTrash().some((t) => t.id === "n1")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
       expect(a.store.listTreeNodes().some((n) => n.id === "n1" && n.nodeType === "note")).toBe(false);
       // 内容已应用（内容与位置独立）
       expect(a.store.readNote("n1").content).toBe("<p>他端改过</p>");
@@ -80,22 +80,22 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
       expect(dirtyRow?.is_dirty).toBe(0);
       // 再跑一轮稳定（不反复失败）
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
-      expect(a.store.listTrash().some((t) => t.id === "n1")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
       // task-44 收敛：A 必须把自己的位置（回收站）**发布出去**（云端 trashedAt 非空），B 跟随进回收站。
       const idx1 = await readCloudIndex(remote);
       const entry1 = idx1.notes.find((n) => n.id === "n1")!;
       expect(entry1.trashedAt ?? null).not.toBe(null);
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
-      expect(b.store.listTrash().some((t) => t.id === "n1")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
       // 多轮不抖动：再来两轮，两端都稳定在回收站、云端 trashedAt 保持不变
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
-      expect(a.store.listTrash().some((t) => t.id === "n1")).toBe(true);
-      expect(b.store.listTrash().some((t) => t.id === "n1")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "n1")).toBe(true);
       expect((await readCloudIndex(remote)).notes.find((n) => n.id === "n1")!.trashedAt ?? null).not.toBe(null);
 
       // 显式恢复仍是唯一恢复路径（且恢复也要传播回去）
-      a.store.restoreTrashItem("n1");
+      a.store.trashLifecycle.restoreTrashItem("n1");
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       expect(a.store.listTreeNodes().some((n) => n.id === "n1" && n.nodeType === "note")).toBe(true);
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
@@ -232,7 +232,7 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
       // 说明：收件端把「远端 tombstone → 本地回收站」按同轮本地动作优先（lifecycleRace 守卫）落自己的 trashedAt，
       // 下一轮会用本机 trashedAt 归一一次（这是既有守卫，不是每轮抖动）⇒ 先跑两轮收敛，再测稳定。
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
-      expect(b.store.listTrash().some((t) => t.id === "t61")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "t61")).toBe(true);
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
       const before = await readCloudPointer(remote);
@@ -245,7 +245,7 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
       expect((await readCloudIndex(remote)).notes.find((n) => n.id === "t61")!.parentId ?? null).toBe(null);
 
       // ③ 恢复回原父（deletedFromParentId 生效 + 发布 parentId 回到原父）
-      a.store.restoreTrashItem("t61");
+      a.store.trashLifecycle.restoreTrashItem("t61");
       expect(a.store.listTreeNodes().find((n) => n.id === "t61")!.parentId).toBe(nb.id);
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       const restored = (await readCloudIndex(remote)).notes.find((n) => n.id === "t61")!;
@@ -267,7 +267,7 @@ describe("同步分歧收口（261112 真实 S3 回归）", () => {
       expect((await readCloudIndex(remote)).folders.some((f) => f.id === nb.id)).toBe(true);
 
       a.store.deleteTreeNode(nb.id);
-      a.store.purgeTrashItem(nb.id);
+      a.store.trashLifecycle.purgeTrashItem(nb.id);
       // 只同步一次：修复前「零变更短路」会跳过发布，云端索引永久保留已删目录
       await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
       expect((await readCloudIndex(remote)).folders.some((f) => f.id === nb.id)).toBe(false);

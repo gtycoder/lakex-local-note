@@ -150,7 +150,7 @@ describe("261114 回归：回收站文档不得进入启动快照", () => {
   it("e. 清空回收站后不复活血缘笔记（二次启动也不复活）", () => {
     const store = new Store(dir);
     store.deleteTreeNode(DEFAULT_NOTEBOOK_ID);
-    const emptied = store.emptyTrash();
+    const emptied = store.trashLifecycle.emptyTrash();
     expect(emptied.purged).toBeGreaterThan(0);
     store.close();
 
@@ -180,7 +180,7 @@ describe("261114 回归：回收站文档不得进入启动快照", () => {
   it("f. 幽灵自愈：旧 bug 遗留的「活跃 + 父不存在 + 有墓碑」行在 Store 构造时清掉，墓碑保留", () => {
     const store = new Store(dir);
     store.deleteTreeNode(DEFAULT_NOTEBOOK_ID);
-    store.emptyTrash();
+    store.trashLifecycle.emptyTrash();
     store.close();
 
     // 模拟旧 seed 的复活产物：活跃 notes 行（parent 指向已被 purge 的 notebook-personal）+ 对应 tree_nodes 行。

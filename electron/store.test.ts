@@ -143,7 +143,7 @@ describe("笔记创建 / 读取 / 保存", () => {
     expect(d3!.deleted).toBe(true);
 
     // purge 彻底删除 → 返回 null
-    store.purgeTrashItem(id);
+    store.trashLifecycle.purgeTrashItem(id);
     expect(store.getNoteDigest(id)).toBeNull();
   });
 
@@ -511,7 +511,7 @@ describe("目录树操作", () => {
     // 软删不写墓碑（回收站条目是普通条目，移动即同步传播）
     expect(store.listDeletedNotesForSync().some((d) => d.id === note.id)).toBe(false);
     // 回收站树：列出 trash 笔记本下的完整子树（根 + 连带子笔记，含 parentId 供组树）
-    const trash = store.listTrash();
+    const trash = store.trashRepository.list();
     expect(trash.some((t) => t.id === nb.id && t.nodeType === "notebook")).toBe(true);
     const trashNote = trash.find((t) => t.id === note.id);
     expect(trashNote).toBeTruthy();
@@ -544,7 +544,7 @@ describe("目录树操作", () => {
     expect(stillTrashed.syncState).toBe("purged");
     expect(store.readNote(note.id).content).toContain("v1");
     // 显式恢复是唯一例外：恢复后可正常保存（restore_pending_at → local-wins）
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect((store as any).syncState.isRestorePending(note.id)).toBe(true);
     store.saveNote(note.id, "待编辑", "<p>恢复后编辑版</p>");
     const row = store.listNotesForSync().find((n) => n.id === note.id)!;
@@ -570,7 +570,7 @@ describe("目录树操作", () => {
     (store as any).db.prepare("UPDATE tree_nodes SET is_purged=1,is_dirty=0 WHERE id=?").run(note.id);
     expect(() => store.renameTreeNode(note.id, "改名2")).toThrow(/回收站|已删除/);
     // 显式恢复（唯一例外）后三个入口都能写
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect(store.renameTreeNode(note.id, "恢复后名").title).toBe("恢复后名");
     expect(store.setNodeIcon(note.id, "star").icon).toBe("star");
     store.setNoteEditLocked(note.id, true);
@@ -583,7 +583,7 @@ describe("目录树操作", () => {
     store.saveNote(note.id, "子笔记", "<p>v1</p>");
 
     store.deleteTreeNode(note.id);
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect((store as any).syncState.isRestorePending(note.id)).toBe(true);
 
     // 恢复后未同步，再次删除：标记必须清除——残留会让上传方向以"恢复语义"（trashedAt:null）
@@ -603,7 +603,7 @@ describe("目录树操作", () => {
     store.saveNote(note.id, "子笔记", "<p>v1</p>");
 
     store.deleteTreeNode(note.id);
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect((store as any).syncState.isRestorePending(note.id)).toBe(true);
 
     // 删分组 → 子笔记级联进回收站，标记必须一并清（同一残留问题）
@@ -619,7 +619,7 @@ describe("目录树操作", () => {
     store.saveNote(note.id, "子笔记", "<p>x</p>");
     // A 彻底删除整册（写墓碑 + 物理删）→ 同步侧结算前缀删除（purged_at 清空，墓碑作永久保护）
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
     expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
     store.markPurgeSynced(nb.id);
     expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
@@ -652,14 +652,14 @@ describe("目录树操作", () => {
     (store as any).db.prepare(
       "INSERT INTO deleted_notes(id,title,parent_id,sort_order,updated_at,deleted_at,node_type,purged_at) VALUES(?,?,?,?,?,?,?,NULL)"
     ).run(note.id, "叶子", null, 0, ts, ts, "note");
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect((store as any).db.prepare("SELECT 1 FROM deleted_notes WHERE id=?").get(note.id)).toBeUndefined();
   });
 
   it("F-10/D4 守卫：purged_at 非空（S3 前缀未删完）时 active 落库不清墓碑", () => {
     const nb = store.createNotebook("未结算册");
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
     // 不调 markPurgeSynced ⇒ 删除意图仍待结算
     store.importRemoteFolder({
       id: nb.id, title: "未结算册", parentId: null, sortOrder: 0, nodeType: "notebook",
@@ -685,7 +685,7 @@ describe("目录树操作", () => {
 
     // 恢复父：flattenedSubtreeIds = parent 链 ∪ (deleted_from_parent_id + trashed_at) ⇒
     // 更早单独删除的子也会被一并恢复（这是「删除整棵子树」的已知近似，此处把语义钉死）。
-    store.restoreTrashItem(group.id);
+    store.trashLifecycle.restoreTrashItem(group.id);
     const childRow = store.listNotesForSync().find((n) => n.id === child.id)!;
     expect(childRow.trashedAt).toBeNull();
     expect(childRow.parentId).toBe(group.id);
@@ -698,7 +698,7 @@ describe("目录树操作", () => {
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>v1</p>");
     store.deleteTreeNode(note.id);
-    store.restoreTrashItem(note.id);
+    store.trashLifecycle.restoreTrashItem(note.id);
     expect((store as any).syncState.isRestorePending(note.id)).toBe(true);
 
     store.applyRemotePurge(note.id);
@@ -715,11 +715,11 @@ describe("目录树操作", () => {
 
     store.deleteTreeNode(nb.id);
     // 软删：在回收站，且仍在同步列表（回收站条目上云）
-    expect(store.listTrash().some((t) => t.id === nb.id)).toBe(true);
+    expect(store.trashRepository.list().some((t) => t.id === nb.id)).toBe(true);
     expect(store.listNotesForSync().some((n) => n.id === note.id)).toBe(true);
 
     // 恢复目录（子笔记一起恢复）
-    store.restoreTrashItem(nb.id);
+    store.trashLifecycle.restoreTrashItem(nb.id);
     expect(store.listTreeNodes().some((n) => n.id === nb.id)).toBe(true);
     expect(store.listTreeNodes().some((n) => n.id === note.id)).toBe(true);
     expect(fs.existsSync(lakePath)).toBe(true);
@@ -729,7 +729,7 @@ describe("目录树操作", () => {
     expect(syncNote.trashedAt).toBeNull();
     expect(syncNote.syncState).toBe("local");
     // 回收站已空
-    expect(store.listTrash().some((t) => t.id === nb.id)).toBe(false);
+    expect(store.trashRepository.list().some((t) => t.id === nb.id)).toBe(false);
   });
 
   it("回收站：彻底删除（purge）删文件 + DB，墓碑保留", () => {
@@ -743,9 +743,9 @@ describe("目录树操作", () => {
 
     store.deleteTreeNode(nb.id);
     // 彻底删除目录（含子笔记）
-    store.purgeTrashItem(nb.id);
-    expect(store.listTrash().some((t) => t.id === nb.id)).toBe(false);
-    expect(store.listTrash().some((t) => t.id === note.id)).toBe(false);
+    store.trashLifecycle.purgeTrashItem(nb.id);
+    expect(store.trashRepository.list().some((t) => t.id === nb.id)).toBe(false);
+    expect(store.trashRepository.list().some((t) => t.id === note.id)).toBe(false);
     expect(fs.existsSync(lakePath)).toBe(false);
     expect(fs.existsSync(assetDir)).toBe(false);
     // 墓碑保留（远端不复活）
@@ -764,7 +764,7 @@ describe("目录树操作", () => {
     expect(fs.existsSync(histDir)).toBe(true);
 
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
 
     // DB 行清空（避免 note_history 表随删除累积膨胀）
     expect(store.historyRepository.listForNote(note.id).length).toBe(0);
@@ -823,9 +823,9 @@ describe("目录树操作", () => {
     // 人为把 trashed_at 改为 61 天前
     const old = new Date(Date.now() - 61 * 24 * 3600 * 1000).toISOString();
     (store as any).db.prepare("UPDATE tree_nodes SET trashed_at=? WHERE id=?").run(old, nb.id);
-    const purged = store.autoPurgeExpiredTrash(60);
+    const purged = store.trashLifecycle.autoPurgeExpiredTrash(60);
     expect(purged).toEqual({ purged: 1, skipped: 0 });
-    expect(store.listTrash().length).toBe(0);
+    expect(store.trashRepository.list().length).toBe(0);
     // purge 后写墓碑（防复活 + M4 删云端前缀）
     expect(store.listDeletedNotesForSync().some((d) => d.id === note.id)).toBe(true);
     // 未超期（59 天）不 purge
@@ -835,9 +835,9 @@ describe("目录树操作", () => {
     store.deleteTreeNode(nb2.id);
     const recent = new Date(Date.now() - 59 * 24 * 3600 * 1000).toISOString();
     (store as any).db.prepare("UPDATE tree_nodes SET trashed_at=? WHERE id=?").run(recent, nb2.id);
-    expect(store.autoPurgeExpiredTrash(60)).toEqual({ purged: 0, skipped: 0 });
+    expect(store.trashLifecycle.autoPurgeExpiredTrash(60)).toEqual({ purged: 0, skipped: 0 });
     // 未过期根 + 其子笔记（树形回收站列出整棵子树）
-    expect(store.listTrash().length).toBe(2);
+    expect(store.trashRepository.list().length).toBe(2);
   });
 
   it("回收站：清空 emptyTrash 全部彻底删除", () => {
@@ -848,9 +848,9 @@ describe("目录树操作", () => {
     store.deleteTreeNode(nb1.id);
     store.deleteTreeNode(nb2.id);
     // 树形回收站：两个根各连带一个子笔记
-    expect(store.listTrash().length).toBe(4);
-    store.emptyTrash();
-    expect(store.listTrash().length).toBe(0);
+    expect(store.trashRepository.list().length).toBe(4);
+    store.trashLifecycle.emptyTrash();
+    expect(store.trashRepository.list().length).toBe(0);
     // purge 后写墓碑（防复活 + M4 删云端前缀）
     expect(store.listDeletedNotesForSync().some((d) => d.id === n1.id)).toBe(true);
     expect(store.listDeletedNotesForSync().some((d) => d.id === n2.id)).toBe(true);
@@ -1427,7 +1427,7 @@ describe("文档历史（快照，纯本地）", () => {
     expect(store.historyRepository.listForNote(note.id).length).toBe(1);
     store.deleteTreeNode(nb.id); // 软删除
     expect(store.historyRepository.listForNote(note.id).length).toBe(1); // 软删除保留历史
-    store.purgeTrashItem(nb.id); // 彻底删除
+    store.trashLifecycle.purgeTrashItem(nb.id); // 彻底删除
     expect(store.historyRepository.listForNote(note.id).length).toBe(0); // 历史也删了
     expect(fs.existsSync(path.join(dir, "history", note.id))).toBe(false);
   });
@@ -1575,7 +1575,7 @@ describe("同步状态 / 导入", () => {
     store.deleteNote(id);
     expect(store.listDeletedNotesForSync().some((d) => d.id === id)).toBe(false);
     // purge 写墓碑 → 可剪除
-    store.purgeTrashItem(id);
+    store.trashLifecycle.purgeTrashItem(id);
     expect(store.listDeletedNotesForSync().some((d) => d.id === id)).toBe(true);
     store.syncState.pruneTombstones([id]);
     expect(store.listDeletedNotesForSync().some((d) => d.id === id)).toBe(false);
@@ -1587,7 +1587,7 @@ describe("同步状态 / 导入", () => {
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>内容</p>");
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id); // 笔记本 + 子笔记都 purge
+    store.trashLifecycle.purgeTrashItem(nb.id); // 笔记本 + 子笔记都 purge
     const tombstones = store.listDeletedNotesForSync();
     expect(tombstones.find((d) => d.id === note.id)?.nodeType).toBe("note");
     expect(tombstones.find((d) => d.id === nb.id)?.nodeType).toBe("folder");
@@ -1599,7 +1599,7 @@ describe("同步状态 / 导入", () => {
     // 其子文档落到"本地已不存在的父"下 → 侧栏/回收站都看不见、却仍占资源与同步。
     const nb = store.createNotebook("待彻底删-永久判定");
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
     expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
     store.markPurgeSynced(nb.id); // 前缀删完：purged_at 清空
     expect((store as any).db.prepare("SELECT purged_at FROM deleted_notes WHERE id=?").get(nb.id).purged_at).toBeFalsy();
@@ -1614,7 +1614,7 @@ describe("同步状态 / 导入", () => {
     store.deleteTreeNode(nb.id);
     // 模拟漂移形态：tree_nodes 还在、notes 行已不在（实数据正是这样漏掉墓碑的）
     (store as any).db.prepare("DELETE FROM notes WHERE id=?").run(note.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
     const tomb = store.listDeletedNotesForSync().find((d) => d.id === note.id);
     expect(tomb?.nodeType).toBe("note");
     expect(tomb?.title).toBe("漂移子笔记");
@@ -1657,7 +1657,7 @@ describe("同步状态 / 导入", () => {
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>内容</p>");
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
     // 晚于水线的 note 墓碑 → +1（folder 墓碑不计入）
     expect(store.syncState.getSyncPendingSummary().documents).toBe(base + 1);
     expect(store.syncState.pendingSignature().split(":")[2]).toBe("1");
@@ -1673,7 +1673,7 @@ describe("同步状态 / 导入", () => {
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>x</p>");
     store.deleteTreeNode(nb.id);
-    store.purgeTrashItem(nb.id); // note 墓碑（folder 墓碑不计数）
+    store.trashLifecycle.purgeTrashItem(nb.id); // note 墓碑（folder 墓碑不计数）
     const db = (store as unknown as { db: { prepare: (sql: string) => { run: (...args: unknown[]) => unknown } } }).db;
     db.prepare("UPDATE device_state SET value=? WHERE key='tombstones_published_at'").run("2099-01-01T00:00:00.000Z");
     // 旧行为：deleted_at > 2099 恒 false ⇒ 删除永不传播。归一后必须重新待同步。
@@ -1722,7 +1722,7 @@ describe("同步状态 / 导入", () => {
     expect(n).toBeTruthy();
     expect(n!.parentId).toBe("notebook-trash");
     // purge 后从同步列表消失
-    store.purgeTrashItem(id);
+    store.trashLifecycle.purgeTrashItem(id);
     expect(store.listNotesForSync().some((x) => x.id === id)).toBe(false);
   });
 
@@ -2113,7 +2113,7 @@ describe("种子笔记本普通化（无默认/不可删笔记本）", () => {
   it("种子笔记本（个人笔记）可删除：deleteTreeNode 不再抛错，移入回收站；回收站容器仍不可删", () => {
     expect(store.listTreeNodes().some((n) => n.id === "notebook-personal")).toBe(true);
     expect(() => store.deleteTreeNode("notebook-personal")).not.toThrow();
-    const trash = store.listTrash();
+    const trash = store.trashRepository.list();
     expect(trash.some((t) => t.id === "notebook-personal")).toBe(true);
     // 回收站是机制容器（有笔记本行为的容器，非普通笔记本），仍不可删
     expect(() => store.deleteTreeNode("notebook-trash")).toThrow(/不能删除回收站笔记本/);
@@ -2121,7 +2121,7 @@ describe("种子笔记本普通化（无默认/不可删笔记本）", () => {
 
   it("purge 种子笔记本后重新初始化不复活（seed_initialized 标记）", () => {
     store.deleteTreeNode("notebook-personal");
-    store.purgeTrashItem("notebook-personal");
+    store.trashLifecycle.purgeTrashItem("notebook-personal");
     // 重新打开同一库（模拟重启/下次启动）
     store = new Store(dir, createLocalSecretCipher(dir));
     const notebooks = store.listTreeNodes().filter((n) => n.nodeType === "notebook");
@@ -2130,7 +2130,7 @@ describe("种子笔记本普通化（无默认/不可删笔记本）", () => {
 
   it("无任何笔记本时 createNote 自动创建普通笔记本'未分类'（图标 X）", () => {
     store.deleteTreeNode("notebook-personal");
-    store.purgeTrashItem("notebook-personal");
+    store.trashLifecycle.purgeTrashItem("notebook-personal");
     expect(store.listTreeNodes().filter((n) => n.nodeType === "notebook")).toHaveLength(0);
     const note = store.createNote("新笔记");
     const notebooks = store.listTreeNodes().filter((n) => n.nodeType === "notebook");

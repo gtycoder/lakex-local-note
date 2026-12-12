@@ -71,7 +71,7 @@ async function desktopDevice(remote: MemoryRemote): Promise<MixedDevice> {
     editNote: async (id, title, body) => { store.saveNote(id, title, body); },
     readBody: async (id) => { const bytes = await adapter.readBody(id); return bytes ? new TextDecoder().decode(bytes) : null; },
     activeIds: async () => {
-      const trash = new Set(store.listTrash().map((t) => t.id));
+      const trash = new Set(store.trashRepository.list().map((t) => t.id));
       return store.listNoteSummaries().map((s) => s.id).filter((id) => !trash.has(id)).sort();
     },
     close: async () => { await fs.rm(root, { recursive: true, force: true }); },

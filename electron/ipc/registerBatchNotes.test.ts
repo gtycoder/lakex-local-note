@@ -91,7 +91,7 @@ describe("batch_notes：通道与契约形状", () => {
       expect(result.ok, action).toBe(false);
       expect(result.reason, action).toBe("invalid-action");
     }
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 });
 
@@ -146,18 +146,18 @@ describe("batch_notes：trash = 移入回收站（软删，可恢复；无 purge
     const notebook = store.createNotebook("回收站");
     const a = store.createNoteIn(notebook.id, "A");
     const b = store.createNoteIn(notebook.id, "B");
-    const purge = vi.spyOn(store, "purgeTrashItem");
-    const empty = vi.spyOn(store, "emptyTrash");
+    const purge = vi.spyOn(store.trashLifecycle, "purgeTrashItem");
+    const empty = vi.spyOn(store.trashLifecycle, "emptyTrash");
     const result = run({ action: "trash", ids: [a.id, b.id] });
     expect(result.ok).toBe(true);
-    expect(store.listTrash().map((item) => item.id).sort()).toEqual([a.id, b.id].sort());
+    expect(store.trashRepository.list().map((item) => item.id).sort()).toEqual([a.id, b.id].sort());
     expect(purge).not.toHaveBeenCalled();
     expect(empty).not.toHaveBeenCalled();
     // 软删保留正文：仍可读出内容，且回收站恢复能把它们放回原位置
     expect(store.readNote(a.id).bodyMissing).toBeFalsy();
-    store.restoreTrashItem(a.id);
+    store.trashLifecycle.restoreTrashItem(a.id);
     expect(store.listTreeNodes().some((node) => node.id === a.id)).toBe(true);
-    expect(store.listTrash().map((item) => item.id)).toEqual([b.id]);
+    expect(store.trashRepository.list().map((item) => item.id)).toEqual([b.id]);
   });
 
   it("分组不能批量删除（trash 只接受文档）⇒ unsupported，整批不执行", () => {
@@ -170,7 +170,7 @@ describe("batch_notes：trash = 移入回收站（软删，可恢复；无 purge
       { id: doc.id, ok: true },
       { id: group.id, ok: false, reason: "unsupported" },
     ]);
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 
   it("笔记本一律 notebook-not-batchable（防御）", () => {
@@ -179,7 +179,7 @@ describe("batch_notes：trash = 移入回收站（软删，可恢复；无 purge
     const result = run({ action: "trash", ids: [doc.id, notebook.id] });
     expect(result.ok).toBe(false);
     expect(result.results[1]).toEqual({ id: notebook.id, ok: false, reason: "notebook-not-batchable" });
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 
   it("部分不合法 ⇒ 整批不执行（合法项也不落地）", () => {
@@ -188,7 +188,7 @@ describe("batch_notes：trash = 移入回收站（软删，可恢复；无 purge
     const result = run({ action: "trash", ids: [doc.id, "ghost-id"] });
     expect(result.ok).toBe(false);
     expect(result.summary).toEqual({ total: 2, done: 1, failed: 1 });
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 
   it("space=quickNotes：小记进小记回收站并可恢复；内容文件保留、不调用 purge", () => {
@@ -282,7 +282,7 @@ describe("batch_notes：执行期异常 ⇒ 整批回滚（不产生半批）", 
       { id: b.id, ok: false, reason: "failed" },
     ]);
     // 事务回滚：第一条的软删也没有留下
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 });
 

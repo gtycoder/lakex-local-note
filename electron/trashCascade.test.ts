@@ -86,7 +86,7 @@ describe("261124 B4/B6/B7：恢复收尾与级联时间戳（审计④F1/F3/F4�
       db.prepare("UPDATE notes SET cloud_deleted=1 WHERE id IN (?,?,?)").run(f.docRoot, f.childDoc, f.grandDoc);
       db.prepare("UPDATE tree_nodes SET cloud_deleted=1 WHERE id IN (?,?,?,?)").run(f.groupA, f.groupB, f.docRoot, f.childDoc);
     });
-    f.store.restoreTrashItem(f.groupA);
+    f.store.trashLifecycle.restoreTrashItem(f.groupA);
     const rows = withRawDb((db) => db.prepare(
       "SELECT id, restore_pending_at, cloud_deleted FROM notes WHERE id IN (?,?,?)",
     ).all(f.docRoot, f.childDoc, f.grandDoc) as Array<{ id: string; restore_pending_at: string | null; cloud_deleted: number }>);
@@ -117,7 +117,7 @@ describe("261124 B4/B6/B7：恢复收尾与级联时间戳（审计④F1/F3/F4�
     const f = buildNestedFixture();
     f.store.deleteTreeNode(f.groupA);
     expect(f.store.searchNotes("孙文档")).toHaveLength(0);
-    f.store.restoreTrashItem(f.groupA);
+    f.store.trashLifecycle.restoreTrashItem(f.groupA);
     // 旧实现只对根 upsertSearch ⇒ 子树文档恢复后搜不到（移动有 reconcileIndex，桌面漏）
     expect(f.store.searchNotes("孙文档").map((r) => r.id)).toContain(f.grandDoc);
     expect(f.store.searchNotes("子文档").map((r) => r.id)).toContain(f.childDoc);
@@ -163,7 +163,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     expect(liveTreeIds).toContain(f.sibling);
 
     // 3) 回收站列表 = 完整多级子树（parent 链原样），根挂在回收站下
-    const trash = store.listTrash();
+    const trash = store.trashRepository.list();
     const byId = new Map(trash.map((item) => [item.id, item]));
     expect(byId.get(f.groupA)?.parentId).toBe(TRASH_NOTEBOOK_ID);
     expect(byId.get(f.groupB)?.parentId).toBe(f.groupA);
@@ -184,7 +184,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     }
 
     // 6) 整棵恢复：父子关系与 trashed 状态全部还原
-    store.restoreTrashItem(f.groupA);
+    store.trashLifecycle.restoreTrashItem(f.groupA);
     withRawDb((db) => {
       expect(nodeRow(db, f.groupA).parent_id).toBe(f.nb);
       expect(nodeRow(db, f.groupB).parent_id).toBe(f.groupA);
@@ -195,7 +195,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       for (const id of allNotes) expect(noteRow(db, id)?.trashed_at ?? null).toBeNull();
     });
     expect(store.bootstrap().notes.map((n) => n.id)).toEqual(expect.arrayContaining(allNotes));
-    expect(store.listTrash().map((item) => item.id)).not.toEqual(expect.arrayContaining(allNodes));
+    expect(store.trashRepository.list().map((item) => item.id)).not.toEqual(expect.arrayContaining(allNodes));
 
     store.close?.();
   });
@@ -216,8 +216,8 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       expect(nodeRow(db, f.groupB).trashed_at ?? null).toBeNull();
       expect(nodeRow(db, f.groupA).trashed_at ?? null).toBeNull();
     });
-    expect(store.listTrash().map((item) => item.id)).toEqual(expect.arrayContaining([f.docRoot, f.childDoc, f.grandDoc]));
-    store.restoreTrashItem(f.docRoot);
+    expect(store.trashRepository.list().map((item) => item.id)).toEqual(expect.arrayContaining([f.docRoot, f.childDoc, f.grandDoc]));
+    store.trashLifecycle.restoreTrashItem(f.docRoot);
     withRawDb((db) => {
       expect(nodeRow(db, f.docRoot).parent_id).toBe(f.groupB);
       expect(nodeRow(db, f.childDoc).parent_id).toBe(f.docRoot);
@@ -245,13 +245,13 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     // 启动快照：被删子树全部不出现；旁观（本 fixture 全在 NB 下 ⇒ 全部被删）
     expect(store.bootstrap().notes.map((n) => n.id)).not.toEqual(expect.arrayContaining(allNotes));
     // 回收站树：根是笔记本（parent=回收站），多级 parent 链保持
-    const trash = new Map(store.listTrash().map((item) => [item.id, item]));
+    const trash = new Map(store.trashRepository.list().map((item) => [item.id, item]));
     expect(trash.get(f.nb)?.parentId).toBe(TRASH_NOTEBOOK_ID);
     expect(trash.get(f.groupA)?.parentId).toBe(f.nb);
     expect(trash.get(f.docRoot)?.parentId).toBe(f.groupB);
     expect(trash.get(f.grandDoc)?.parentId).toBe(f.childDoc);
     // 恢复：笔记本回根层、整棵父子与 trashed 状态还原
-    store.restoreTrashItem(f.nb);
+    store.trashLifecycle.restoreTrashItem(f.nb);
     withRawDb((db) => {
       expect(nodeRow(db, f.nb).parent_id).toBeNull();
       expect(nodeRow(db, f.groupA).parent_id).toBe(f.nb);
@@ -260,14 +260,14 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       for (const id of allNotes) expect(noteRow(db, id)?.trashed_at ?? null).toBeNull();
     });
     expect(store.bootstrap().notes.map((n) => n.id)).toEqual(expect.arrayContaining(allNotes));
-    expect(store.listTrash()).toHaveLength(0);
+    expect(store.trashRepository.list()).toHaveLength(0);
   });
 
   it("彻底删除整本笔记本：多级子树全部物理清空（行+文件+逐条墓碑）", () => {
     const f = buildNestedFixture();
     const { store } = f;
     store.deleteTreeNode(f.nb);
-    store.purgeTrashItem(f.nb);
+    store.trashLifecycle.purgeTrashItem(f.nb);
     withRawDb((db) => {
       for (const id of [f.nb, f.groupA, f.groupB, f.docRoot, f.childDoc, f.grandDoc, f.sibling]) {
         expect(db.prepare("SELECT id FROM tree_nodes WHERE id=?").get(id)).toBeUndefined();
@@ -281,14 +281,14 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       expect(tomb.filter((t) => t.node_type === "note").map((t) => t.id).sort()).toEqual([f.docRoot, f.childDoc, f.grandDoc].sort());
     });
     for (const id of [f.docRoot, f.childDoc, f.grandDoc, f.sibling]) expect(fs.existsSync(bodyPath(id))).toBe(false);
-    expect(store.listTrash()).toHaveLength(0);
+    expect(store.trashRepository.list()).toHaveLength(0);
   });
 
   it("彻底删除回收站里的文档子树：只清该文档与其子文档，分组保留", () => {
     const f = buildNestedFixture();
     const { store } = f;
     store.deleteTreeNode(f.docRoot);
-    store.purgeTrashItem(f.docRoot);
+    store.trashLifecycle.purgeTrashItem(f.docRoot);
     withRawDb((db) => {
       for (const id of [f.docRoot, f.childDoc, f.grandDoc]) {
         expect(db.prepare("SELECT id FROM notes WHERE id=?").get(id)).toBeUndefined();
@@ -309,7 +309,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     store.deleteTreeNode(f.groupA);
     expect(fs.existsSync(bodyPath(f.grandDoc))).toBe(true);
 
-    store.purgeTrashItem(f.groupB);
+    store.trashLifecycle.purgeTrashItem(f.groupB);
     withRawDb((db) => {
       for (const id of [f.groupB, f.docRoot, f.childDoc, f.grandDoc]) {
         expect(db.prepare("SELECT id FROM tree_nodes WHERE id=?").get(id)).toBeUndefined();
@@ -350,7 +350,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       expect(nodeRow(db, f.grandDoc).parent_id).toBe(f.childDoc);
     });
     // 恢复父分组：flattenedSubtreeIds 会把「已先成回收站根」的子文档也收进来并归位到原父
-    store.restoreTrashItem(f.groupA);
+    store.trashLifecycle.restoreTrashItem(f.groupA);
     withRawDb((db) => {
       expect(nodeRow(db, f.groupA).parent_id).toBe(f.nb);
       expect(nodeRow(db, f.groupB).parent_id).toBe(f.groupA);
@@ -365,7 +365,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     const f = buildNestedFixture();
     const { store } = f;
     store.deleteTreeNode(f.groupA);
-    const result = store.emptyTrash();
+    const result = store.trashLifecycle.emptyTrash();
     expect(result.purged).toBeGreaterThanOrEqual(1);
     withRawDb((db) => {
       for (const id of [f.groupA, f.groupB, f.docRoot, f.childDoc, f.grandDoc]) {
@@ -375,7 +375,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
       // 旁观文档仍在
       expect(db.prepare("SELECT id FROM notes WHERE id=?").get(f.sibling)).toBeTruthy();
     });
-    expect(store.listTrash()).toHaveLength(0);
+    expect(store.trashRepository.list()).toHaveLength(0);
     for (const id of [f.docRoot, f.childDoc, f.grandDoc]) expect(fs.existsSync(bodyPath(id))).toBe(false);
   });
 });
@@ -419,7 +419,7 @@ describe("M-02 两路边集共享场景表对拍（core/trashSubtreeScenarios）
       try {
         if (rootTrashed) {
           // 回收站里的根：purge 的物理删除集合必须**恰好**是两路边集
-          store.purgeTrashItem(mapId(scenario.rootId));
+          store.trashLifecycle.purgeTrashItem(mapId(scenario.rootId));
           withRawDb((db) => {
             for (const sid of scenario.expect.allIds) {
               expect(db.prepare("SELECT id FROM tree_nodes WHERE id=?").get(mapId(sid)), sid + " 应被 purge").toBeUndefined();

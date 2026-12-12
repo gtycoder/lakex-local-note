@@ -96,7 +96,7 @@ describe("P1-6 父环防护（electron）", () => {
       insertCycle(store);
       store.deleteTreeNode("a");
       const t0 = Date.now();
-      const items = store.listTrash();
+      const items = store.trashRepository.list();
       expect(Date.now() - t0).toBeLessThan(2_000);
       expect(items.some((item) => item.id === "a")).toBe(true);
     } finally {

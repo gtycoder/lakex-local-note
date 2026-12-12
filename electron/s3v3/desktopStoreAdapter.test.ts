@@ -201,7 +201,7 @@ describe("DesktopStoreDevice（真实 Store）", () => {
     expect(await remote.list("objects/p1-")).toHaveLength(1);
 
     store.deleteNote("p1");
-    store.purgeTrashItem("p1");
+    store.trashLifecycle.purgeTrashItem("p1");
     await engine.sync({ firstEncounter: { mode: "smart" } });
     expect(await remote.list("objects/p1-")).toHaveLength(0);
     const idx = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!)) as { lake: { commit: string } };

@@ -168,7 +168,7 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
   });
   ipc.handle("test_s3_connection", () => testConnection(store));
   ipc.handle("get_s3_gc_settings", () => store.getS3GcSettings());
-  ipc.handle("get_trash_reminder", () => store.listTrashReminder(store.getS3GcSettings().trashAutoPurgeDays));
+  ipc.handle("get_trash_reminder", () => store.trashRepository.listReminder(store.getS3GcSettings().trashAutoPurgeDays));
   ipc.handle("run_data_health_check", () => store.runDataHealthCheck());
   /** 资源页「缺正文」→ 从云端拉回（显式动作；失败以 reason 回报，不抛）。
    *  **必须进维护域**：读清单 + 取对象都是出网往返，落地后还要改同步账本（v3 基线 / 归位记账）

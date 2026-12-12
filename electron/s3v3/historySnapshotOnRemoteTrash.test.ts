@@ -66,14 +66,14 @@ describe("task-73：被远端删除时本地编辑留历史快照（S72-F1）", 
       expect(histB.length, "被删侧本地编辑必须留历史快照（S72-F1）").toBeGreaterThanOrEqual(1);
       const preview = b.store.historyRepository.preview(histB[0].id);
       expect(preview?.html ?? "").toContain("B-edit-v2");   // 快照 = B 的编辑版本
-      expect(b.store.listTrash().some((t) => t.id === "h73-n1")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "h73-n1")).toBe(true);
 
       // 三端收敛：都在回收站；云端条目 trashed 且正文=B 编辑版本（删除压位置、内容保留）
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(b.device, "B", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(c.device, "C", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
-      for (const d of [a, b, c]) expect(d.store.listTrash().some((t) => t.id === "h73-n1")).toBe(true);
+      for (const d of [a, b, c]) expect(d.store.trashRepository.list().some((t) => t.id === "h73-n1")).toBe(true);
       const entry = (await readCloudIndex(remote)).notes.find((n) => n.id === "h73-n1")!;
       expect(entry.trashedAt ?? null).not.toBe(null);
       expect(a.store.readNote("h73-n1").content).toBe("<p>B-edit-v2</p>");
@@ -92,14 +92,14 @@ describe("task-73：被远端删除时本地编辑留历史快照（S72-F1）", 
       await sleep(10);
       b.store.saveNote("h73b-n1", "Doc", "<p>B-edit</p>");
       a.store.deleteNote("h73b-n1");
-      a.store.purgeTrashItem("h73b-n1");
+      a.store.trashLifecycle.purgeTrashItem("h73b-n1");
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(b.device, "B", remote).sync({ firstEncounter: { mode: "smart" } });
       const hist = b.store.historyRepository.listForNote("h73b-n1");
       expect(hist.length, "远端缺席 + 本地编辑必须留档（既有路径）").toBeGreaterThanOrEqual(1);
       expect(b.store.historyRepository.preview(hist[0].id)?.html ?? "").toContain("B-edit");
-      expect(b.store.listTrash().some((t) => t.id === "h73b-n1")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "h73b-n1")).toBe(true);
     } finally { a.store.close(); b.store.close(); }
   }, 180_000);
 
@@ -118,7 +118,7 @@ describe("task-73：被远端删除时本地编辑留历史快照（S72-F1）", 
       b.store.saveNote("h73c-n1", "Doc", "<p>B-edit</p>"); // B 编辑（此刻 B 还不知情，未过同步）
       await engineFor(b.device, "B", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });   // A：内容取 B 版、位置保留回收站、无本地独有内容 ⇒ 不留档
-      expect(a.store.listTrash().some((t) => t.id === "h73c-n1")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "h73c-n1")).toBe(true);
       expect(a.store.readNote("h73c-n1").content).toBe("<p>B-edit</p>");
       expect(a.store.historyRepository.listForNote("h73c-n1").length, "本地无独有编辑 ⇒ 不为删除侧另造快照").toBe(0);
     } finally { a.store.close(); b.store.close(); }

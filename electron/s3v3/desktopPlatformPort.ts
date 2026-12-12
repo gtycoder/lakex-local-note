@@ -130,7 +130,7 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
       store.deleteNote(noteId);
     },
     async restoreTrashItem(noteId: string): Promise<void> {
-      store.restoreTrashItem(noteId);
+      store.trashLifecycle.restoreTrashItem(noteId);
     },
     async applyNotesCloudDeleted(noteIds: string[]): Promise<void> {
       store.syncState.applyNotesCloudDeleted(noteIds);

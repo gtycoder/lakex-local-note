@@ -92,12 +92,12 @@ describe("日记 → 小记（正文原样承载 + 媒体搬运）", () => {
     // 纯文本镜像保留可搜内容
     expect(quick.previewText).toContain("今天写了点东西");
     // 原文软删进回收站（可恢复），原资产仍在（恢复后仍完整）
-    expect(store.listTrash().some((item) => item.id === noteId)).toBe(true);
+    expect(store.trashRepository.list().some((item) => item.id === noteId)).toBe(true);
     expect(fs.existsSync(path.join(assetDir(noteId), "photo.png"))).toBe(true);
     // 新小记是本地待上传（不会被当成已同步）
     expect(quickNotes.getPendingSyncSummary().items).toBeGreaterThanOrEqual(1);
     // 可恢复：恢复后回到日记空间
-    store.restoreTrashItem(noteId);
+    store.trashLifecycle.restoreTrashItem(noteId);
     expect(store.listTreeNodes().some((node) => node.id === noteId)).toBe(true);
   });
 
@@ -131,7 +131,7 @@ describe("日记 → 小记（正文原样承载 + 媒体搬运）", () => {
 
     expect(() => convertDiaryNoteToQuickNote(quickNotes, store, opened.noteId)).toThrow(/正文文件缺失|资源|missing/);
     expect(quickNotes.countQuickNotes()).toBe(0);
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
     expect(store.listTreeNodes().some((node) => node.id === opened.noteId)).toBe(true);
   });
 
@@ -229,6 +229,6 @@ describe("转换入口守卫与资产文件名（task-104）", () => {
     fs.writeFileSync(bodyPath(noteId), body, "utf8");
     expect(() => convertDiaryNoteToQuickNote(quickNotes, store, noteId)).toThrow(/资源文件缺失/);
     expect(quickNotes.countQuickNotes()).toBe(0);
-    expect(store.listTrash()).toEqual([]);
+    expect(store.trashRepository.list()).toEqual([]);
   });
 });

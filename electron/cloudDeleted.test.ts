@@ -77,7 +77,7 @@ describe("cloudDeleted：Store 标记位（notes/tree_nodes）", () => {
     store.createNoteInAtTopWithContent(nb.id, "Trashed", "body", [], "t1");
     store.deleteNote("t1");
     store.syncState.applyNotesCloudDeleted(["t1"]);
-    const item = store.listTrash().find((x) => x.id === "t1");
+    const item = store.trashRepository.list().find((x) => x.id === "t1");
     expect(item?.cloudDeleted).toBe(true);
     expect(item?.purged).toBe(false); // 独立于 purged：不抑制恢复
   });
@@ -88,7 +88,7 @@ describe("cloudDeleted：Store 标记位（notes/tree_nodes）", () => {
     const nb = store.createNotebook("NB");
     store.createNoteInAtTopWithContent(nb.id, "Restored", "body", [], "r1");
     store.deleteNote("r1");
-    store.restoreTrashItem("r1");
+    store.trashLifecycle.restoreTrashItem("r1");
     expect(store.syncState.listRestorePendingNoteIds()).toEqual(["r1"]);
     store.syncState.markNotesSynced(["r1"]);
     expect(store.syncState.listRestorePendingNoteIds()).toEqual([]);
@@ -138,7 +138,7 @@ describe("cloudDeleted：v3 desktop adapter（remotePurged → 本地标）", ()
     expect(store.syncState.listCloudDeletedNoteIds()).toEqual(["p1"]);
 
     store.deleteNote("p1");
-    store.purgeTrashItem("p1");
+    store.trashLifecycle.purgeTrashItem("p1");
     expect(store.hasNote("p1")).toBe(false);
     const after = (await adapter.loadState())!; // sidecar 仍带 p1
     expect(after.remotePurged).toContain("p1");
@@ -157,7 +157,7 @@ describe("cloudDeleted：v3 desktop adapter（remotePurged → 本地标）", ()
     const nb = store.createNotebook("NB");
     store.createNoteInAtTopWithContent(nb.id, "Restored", "body", [], "r1");
     store.deleteNote("r1");
-    store.restoreTrashItem("r1"); // 写 notes.restore_pending_at
+    store.trashLifecycle.restoreTrashItem("r1"); // 写 notes.restore_pending_at
     const adapter = new DesktopStoreDevice(store, root);
     await adapter.init();
     const state = (await adapter.loadState())!;
@@ -245,10 +245,10 @@ describe("cloudDeleted：端到端（v3 引擎 remotePurged → 桌面标 → �
     expect(store.hasNote("p1")).toBe(true);
     expect(store.listNotesForSync().find((n) => n.id === "p1")?.trashedAt).toBeTruthy();
     expect(store.syncState.listCloudDeletedNoteIds()).toContain("p1");
-    expect(store.listTrash().find((x) => x.id === "p1")?.cloudDeleted).toBe(true);
+    expect(store.trashRepository.list().find((x) => x.id === "p1")?.cloudDeleted).toBe(true);
 
     // A 显式恢复（不限制恢复）→ 重新上传成功后标记消失
-    store.restoreTrashItem("p1");
+    store.trashLifecycle.restoreTrashItem("p1");
     expect(store.syncState.listRestorePendingNoteIds()).toEqual(["p1"]);
     await engineA.sync();
     expect(store.syncState.listCloudDeletedNoteIds()).toEqual([]);

@@ -22,7 +22,7 @@ function createDesktopAdapter(): TreeBehaviorAdapter {
       store.deleteTreeNode(rootId);
     },
     async restoreTree(rootId) {
-      store.restoreTrashItem(rootId);
+      store.trashLifecycle.restoreTrashItem(rootId);
     },
     async notebookTreeIds(notebookId) {
       const nodes = store.listTreeNodes();

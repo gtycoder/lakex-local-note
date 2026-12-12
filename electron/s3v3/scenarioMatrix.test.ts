@@ -127,7 +127,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     // 用户删除组（进回收站）→ 同步 → 彻底删除 → 同步（删除传播可能跨一轮：给发起端最多 3 轮）
     a.store.deleteTreeNode(g.id);
     await a.engine.sync({ firstEncounter: { mode: "smart" } });
-    a.store.purgeTrashItem(g.id);
+    a.store.trashLifecycle.purgeTrashItem(g.id);
     for (let i = 0; i < 3; i += 1) await a.engine.sync({ firstEncounter: { mode: "smart" } });
 
     // 对端两轮 + 再各一轮：残留副本只能留在本地回收站，绝不回传索引、也不在本机重建
@@ -333,7 +333,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     const trashRoots = db.prepare("SELECT id FROM tree_nodes WHERE parent_id=? AND trashed_at IS NOT NULL AND deleted_at IS NULL").all(TRASH_NOTEBOOK_ID).length;
     expect(trashRoots).toBeGreaterThanOrEqual(2); // 组 + 子文档都是根（扁平化后的真实形态）
 
-    expect(() => a.store.emptyTrash()).not.toThrow();
+    expect(() => a.store.trashLifecycle.emptyTrash()).not.toThrow();
     expect(db.prepare("SELECT id FROM tree_nodes WHERE trashed_at IS NOT NULL AND deleted_at IS NULL").all().length).toBe(0);
     // 墓碑逐节点（组=folder、文档=note），不是只给根写
     const tombs = db.prepare("SELECT id, node_type FROM deleted_notes WHERE purged_at IS NOT NULL AND id IN (?,?)").all(g.id, "s17b-n1") as Array<{ id: string; node_type: string }>;
@@ -354,7 +354,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     await a.engine.sync({ firstEncounter: { mode: "smart" } });
     await a.engine.sync({ firstEncounter: { mode: "smart" } }); // 扁平化
 
-    a.store.restoreTrashItem(g.id);
+    a.store.trashLifecycle.restoreTrashItem(g.id);
     const db = rawDbOf(a.store);
     const rows = db.prepare("SELECT id,parent_id,trashed_at FROM tree_nodes WHERE deleted_at IS NULL AND id IN (?,?)").all(g.id, "s17c-n1") as Array<{ id: string; parent_id: string | null; trashed_at: string | null }>;
     const byId = new Map(rows.map((r) => [r.id, r] as const));
@@ -384,7 +384,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     // 把删除时刻改成 2 天前，触发 days=1 的自动过期路径
     const past = new Date(Date.now() - 2 * 24 * 3600_000).toISOString();
     db.prepare("UPDATE tree_nodes SET trashed_at=? WHERE trashed_at IS NOT NULL AND deleted_at IS NULL").run(past);
-    expect(() => a.store.autoPurgeExpiredTrash(1)).not.toThrow();
+    expect(() => a.store.trashLifecycle.autoPurgeExpiredTrash(1)).not.toThrow();
     expect(db.prepare("SELECT id FROM tree_nodes WHERE trashed_at IS NOT NULL AND deleted_at IS NULL").all().length).toBe(0);
   }, 150_000);
 
@@ -406,7 +406,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     // B 删除（进回收站）→ 同步 → purge → 同步：把「云端缺席」发布出去
     b.store.deleteTreeNode("s08-n1");
     for (let i = 0; i < 2; i += 1) await b.engine.sync({ firstEncounter: { mode: "smart" } });
-    b.store.purgeTrashItem("s08-n1");
+    b.store.trashLifecycle.purgeTrashItem("s08-n1");
     for (let i = 0; i < 2; i += 1) await b.engine.sync({ firstEncounter: { mode: "smart" } });
 
     // A 同步：整轮不得失败；删除压编辑 ⇒ 本地编辑进历史快照
@@ -416,18 +416,18 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     expect(hist.length, "被删侧本地编辑必须留历史快照").toBeGreaterThanOrEqual(1);
     expect(a.store.historyRepository.preview(hist[0].id)?.html ?? "").toContain("A-edit");
     // A 的副本只允许留在本地回收站（云端已删除·仅本地），不参与 S3
-    expect(a.store.listTrash().some((t) => t.id === "s08-n1")).toBe(true);
+    expect(a.store.trashRepository.list().some((t) => t.id === "s08-n1")).toBe(true);
 
     // 云端：purge = 缺席，索引不得再有该条目；A 不得重新发布复活
     expect((await remoteLakeNotes(remote)).some((n) => n.id === "s08-n1")).toBe(false);
     // B（发起 purge 侧）：回收站无条目
-    expect(b.store.listTrash().some((t) => t.id === "s08-n1")).toBe(false);
+    expect(b.store.trashRepository.list().some((t) => t.id === "s08-n1")).toBe(false);
 
     // 再各跑一轮仍稳定：不复活、不来回抖动
     await a.engine.sync({ firstEncounter: { mode: "smart" } });
     await b.engine.sync({ firstEncounter: { mode: "smart" } });
     expect((await remoteLakeNotes(remote)).some((n) => n.id === "s08-n1")).toBe(false);
-    expect(a.store.listTrash().some((t) => t.id === "s08-n1")).toBe(true);
+    expect(a.store.trashRepository.list().some((t) => t.id === "s08-n1")).toBe(true);
   }, 150_000);
 
 });

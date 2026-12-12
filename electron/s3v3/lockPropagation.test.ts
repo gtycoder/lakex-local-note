@@ -189,12 +189,12 @@ describe("task-47：编辑锁字段独立合并与发布（L1–L5）", () => {
       a.store.deleteNote("L5");
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(b.device, "B", remote).sync({ firstEncounter: { mode: "smart" } });
-      expect(a.store.listTrash().some((t) => t.id === "L5")).toBe(true);
-      expect(b.store.listTrash().some((t) => t.id === "L5")).toBe(true);
+      expect(a.store.trashRepository.list().some((t) => t.id === "L5")).toBe(true);
+      expect(b.store.trashRepository.list().some((t) => t.id === "L5")).toBe(true);
       // 回收站里正文仍在（软删语义），且锁字段未把同步搞崩
       expect(a.store.readNote("L5").content).toBe("<p>v0</p>");
       // B 恢复（显式恢复 = 唯一例外）→ 传播回 A
-      b.store.restoreTrashItem("L5");
+      b.store.trashLifecycle.restoreTrashItem("L5");
       await engineFor(b.device, "B", remote).sync({ firstEncounter: { mode: "smart" } });
       await engineFor(a.device, "A", remote).sync({ firstEncounter: { mode: "smart" } });
       expect(a.store.listTreeNodes().some((n) => n.id === "L5" && n.nodeType === "note")).toBe(true);

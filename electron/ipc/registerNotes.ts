@@ -355,12 +355,12 @@ export function registerNotesIpc(
   ipc.handle("move_tree_node_ordered", (id: string, parentId: string | null, orderedIds: string[]) => store.moveTreeNodeOrdered(id, parentId, orderedIds));
   ipc.handle("reorder_tree_nodes", (parentId: string | null, orderedIds: string[]) => store.reorderTreeNodes(parentId, orderedIds));
   ipc.handle("delete_tree_node", (id: string) => store.deleteTreeNode(id));
-  ipc.handle("list_trash", () => store.listTrash());
+  ipc.handle("list_trash", () => store.trashRepository.list());
   ipc.handle("restore_trash", (id: string) => {
     // 261006 B 方案：**恢复立刻生效、不等网络**（原先先 await 全量资产下载，慢网会让恢复像卡死）。
     // 缺失资源由渲染层随后调 ensure_trash_note_assets 在后台补拉（离线则直接 skipped、不出网）。
     // 落点回执（261124）：原位置不可用时 UI 必须告知落点，不许静默换家。
-    return store.restoreTrashItem(id);
+    return store.trashLifecycle.restoreTrashItem(id);
   });
   ipc.handle("ensure_trash_note_assets", async (id: string) => {
     // 预览 / 恢复后台补拉：按需拉该笔记**缺失**的资源（best-effort，不恢复）。
@@ -368,8 +368,8 @@ export function registerNotesIpc(
     for (const w of warnings) store.logScopes.sync.warn(`[assets] ${w}`);
     return { warnings, skipped: skipped ?? null };
   });
-  ipc.handle("purge_trash", (id: string) => store.purgeTrashItem(id));
-  ipc.handle("empty_trash", () => store.emptyTrash());
+  ipc.handle("purge_trash", (id: string) => store.trashLifecycle.purgeTrashItem(id));
+  ipc.handle("empty_trash", () => store.trashLifecycle.emptyTrash());
   ipc.handle("upload_resource", (input: ResourceUploadInput, noteId: string) => {
     // 桌面 IPC 传 Uint8Array；Web 客户端经 HTTP JSON 传 number[]（浏览器端插图/附件）。
     const bytes = toUint8Array(input?.bytes);
