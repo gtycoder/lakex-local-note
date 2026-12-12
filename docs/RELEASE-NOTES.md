@@ -1,5 +1,21 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.1
+
+**产品显示名统一（收尾）**：应用显示名统一为 `LakexLocalNote`；相关文档、构建与发布链路（macOS / Windows 安装包名、Android APK 名、更新清单与发版说明）同步到同一身份。本次不涉及协议、数据格式与迁移。
+
+## 身份统一
+
+- productName、安装包名与 APK 名统一为 `LakexLocalNote`（v1.8.0 发布时仍为 `LakexLocalNote Electron`）。
+- 文档、构建配置与发布链路同步：安装包 / APK 产物命名、更新清单（`latest.json`）与发版说明同源，不再出现两套显示名。
+- 不变项：npm 包名 `lakex-local-note-electron`、桌面 appId `com.lakexlocalnote.electron`、Android applicationId `com.lakexlocalnote.electron.android`、私有协议 `lakexlocalnote-electron://app`。
+
+## 质量
+
+- `tsc --noEmit` 与 `tsc -p tsconfig.electron.json` 双 0。
+- 全量 vitest **1174 文件 / 7695 例通过（0 failed）**。
+- 本次未改协议与数据结构（无迁移）。
+
 # LakexLocalNote v1.8.0
 
 **路线身份重命名 + 数据迁移**：Electron 路线统一为 `LakexLocalNote`（v1.8.0 发布时 productName 为 `LakexLocalNote Electron`，随后简化为 `LakexLocalNote`），包名、协议、Android applicationId 全部统一到 Electron 路线。
