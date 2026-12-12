@@ -72,8 +72,8 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
 
     const first = await store.runHistoryFallback();
     expect(first.created).toBeGreaterThanOrEqual(2);
-    expect(store.listNoteHistory(a.id)).toHaveLength(1);
-    expect(store.listNoteHistory(b.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(a.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(b.id)).toHaveLength(1);
 
     // 没有变化 ⇒ 一篇都不选（不是每轮都全量快照）
     const second = await store.runHistoryFallback();
@@ -86,8 +86,8 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
     const third = await store.runHistoryFallback();
     expect(third.changed).toBe(1);
     expect(third.created).toBe(1);
-    expect(store.listNoteHistory(a.id)).toHaveLength(2);
-    expect(store.listNoteHistory(b.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(a.id)).toHaveLength(2);
+    expect(store.historyRepository.listForNote(b.id)).toHaveLength(1);
 
     // 模拟重启：账本在 DB 里（不是内存 set），新一轮不会重复快照
     store.close();
@@ -101,12 +101,12 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
     const n = store.createNote("N");
     store.saveNote(n.id, "N", "<p>same</p>");
     expect((await store.runHistoryFallback()).created).toBeGreaterThanOrEqual(1);
-    expect(store.listNoteHistory(n.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(1);
     bumpMtime(n.id, 4000);
     const res = await store.runHistoryFallback();
     expect(res.changed).toBeGreaterThanOrEqual(1);
     expect(res.created).toBe(0);
-    expect(store.listNoteHistory(n.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(1);
   });
 
   it("单篇失败不阻断其余（失败计数、后续文档照常留档）", async () => {
@@ -122,8 +122,8 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
     const res = await store.runHistoryFallback();
     expect(res.failed).toBe(1);
     expect(res.created).toBeGreaterThanOrEqual(1);
-    expect(store.listNoteHistory(b.id)).toHaveLength(1);
-    expect(store.listNoteHistory(a.id)).toHaveLength(0);
+    expect(store.historyRepository.listForNote(b.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(a.id)).toHaveLength(0);
     spy.mockRestore();
   });
 
@@ -133,7 +133,7 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
     fs.rmSync(bodyPath(n.id));
     const res = await store.runHistoryFallback();
     expect(res.missingBody).toBeGreaterThanOrEqual(1);
-    expect(store.listNoteHistory(n.id)).toHaveLength(0);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(0);
   });
 
   it("回收站文档不生成兜底快照（不会白占磁盘）", async () => {
@@ -142,7 +142,7 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
     store.deleteTreeNode(n.id);
     bumpMtime(n.id, 5000);
     await store.runHistoryFallback();
-    expect(store.listNoteHistory(n.id)).toHaveLength(0);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(0);
   });
 
   it("P2-A 失败退避：写 fail_count/next_retry_at，退避期内跳过；到期后重试并清零", async () => {
@@ -244,9 +244,9 @@ describe("定时兜底历史快照（Batch4-C + P2-A）", () => {
       bumpMtime(n.id, 1000 * (i + 1));
       await store.runHistoryFallback();
     }
-    expect(store.listNoteHistory(n.id)).toHaveLength(4);
-    const cleanup = store.cleanupHistory();
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(4);
+    const cleanup = store.historyLifecycle.cleanupHistory();
     expect(cleanup.deletedSnapshots).toBeGreaterThanOrEqual(2);
-    expect(store.listNoteHistory(n.id)).toHaveLength(2);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(2);
   });
 });

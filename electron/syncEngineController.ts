@@ -127,7 +127,7 @@ export async function pushQuickNoteViaEngine(
  */
 function missingLocalNoteAssets(store: Store, noteId: string): string[] {
   try {
-    const refs = store.getCurrentContentRefs(noteId);
+    const refs = store.assetRepository.getCurrentContentRefs(noteId);
     if (refs.size === 0) return [];
     let disk: Set<string>;
     try { disk = new Set(fs.readdirSync(store.noteAssetsPathFor(noteId)).filter((f) => !f.includes(".tmp"))); }

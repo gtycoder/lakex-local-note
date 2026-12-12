@@ -74,7 +74,7 @@ describe("同步记录账本（桌面）", () => {
     const store = freshStore();
     const nb = store.createNotebook("NB");
     store.createNoteInAtTopWithContent(nb.id, "Doc r", "<p>local-lost</p>", [], "r");
-    const historyId = store.createHistorySnapshot("r", "<p>local-lost</p>", true);
+    const historyId = store.historyLifecycle.createHistorySnapshot("r", "<p>local-lost</p>", true);
     expect(historyId).not.toBeNull();
     store.saveNote("r", "Doc r", "<p>remote-won</p>");
     store.recordSyncConflictEvents([{ noteId: "r", space: "lake", kind: "remote_wins", at: new Date().toISOString(), title: "Doc r" }]);

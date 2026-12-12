@@ -175,7 +175,7 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   async writeBody(id: string, bytes: Uint8Array): Promise<void> { this.stagedBodies.set(id, bytes); }
   async deleteBody(id: string): Promise<void> { this.stagedBodies.delete(id); }
   async writeHistory(id: string, bytes: Uint8Array): Promise<string> {
-    try { this.store.createHistorySnapshot(id, new TextDecoder().decode(bytes), true); } catch { /* ignore */ }
+    try { this.store.historyLifecycle.createHistorySnapshot(id, new TextDecoder().decode(bytes), true); } catch { /* ignore */ }
     return id;
   }
   async archiveBody(id: string, bytes: Uint8Array | null): Promise<void> { if (bytes) await this.writeHistory(id, bytes); }

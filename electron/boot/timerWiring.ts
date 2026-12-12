@@ -35,7 +35,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
   // U1/Batch4-C：定时兜底快照（默认 10 分钟，0 = 关闭）+ 启动兜底清理（P5 低频巡检）
   // 启动兜底：清理一次过期快照（惰性清理在创建快照后也会触发，这里是兜底）
   try {
-    const r = deps.store.cleanupHistory();
+    const r = deps.store.historyLifecycle.cleanupHistory();
     deps.store.syncState.recordHistoryCleanup(r);
     if (r.deletedSnapshots > 0) log.history.info(`[history] 启动兜底清理：删除 ${r.deletedSnapshots} 份过期快照`);
   } catch (error) { console.warn("[history] 启动兜底清理失败:", error); }
@@ -75,7 +75,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
     if (cfg.cleanupIntervalHours > 0) {
       cleanupTimer = setInterval(() => {
         try {
-          const r = deps.store.cleanupHistory();
+          const r = deps.store.historyLifecycle.cleanupHistory();
           deps.store.syncState.recordHistoryCleanup(r);
           if (r.deletedSnapshots > 0) log.history.info(`[history] 定期清理：删除 ${r.deletedSnapshots} 份过期快照`);
         } catch (error) { console.warn("[history] 定期清理失败:", error); }

@@ -70,14 +70,14 @@ export const REPOSITORY_CAPABILITIES: readonly RepositoryCapability[] = [
   { capability: "移入回收站（树项）", mobile: { file: "mobile/data/trashRepository.ts", fn: "trashTreeItem" }, desktop: "deleteTreeNode", note: "名称不同：桌面 deleteTreeNode 覆盖文档与分组" },
   // ── 历史快照（mobile/data/historyRepository.ts）──
   { capability: "留档当前内容", mobile: { file: "mobile/data/historyRepository.ts", fn: "backupCurrentNote" }, desktop: null, note: "桌面无同名：最接近的是 createHistorySnapshot；backupDatabaseTo 是整库备份，语义不同" },
-  { capability: "清理历史", mobile: { file: "mobile/data/historyRepository.ts", fn: "cleanupHistory" }, desktop: "cleanupHistory", note: "同名" },
-  { capability: "创建历史快照", mobile: { file: "mobile/data/historyRepository.ts", fn: "createHistorySnapshot" }, desktop: "createHistorySnapshot", note: "同名（移动端前置 db）" },
-  { capability: "删除历史", mobile: { file: "mobile/data/historyRepository.ts", fn: "deleteHistory" }, desktop: "deleteHistory", note: "同名" },
+  { capability: "清理历史", mobile: { file: "mobile/data/historyRepository.ts", fn: "cleanupHistory" }, desktop: "historyLifecycle.cleanupHistory", note: "同名" },
+  { capability: "创建历史快照", mobile: { file: "mobile/data/historyRepository.ts", fn: "createHistorySnapshot" }, desktop: "historyLifecycle.createHistorySnapshot", note: "同名（移动端前置 db）" },
+  { capability: "删除历史", mobile: { file: "mobile/data/historyRepository.ts", fn: "deleteHistory" }, desktop: "historyLifecycle.deleteHistory", note: "同名" },
   { capability: "读历史设置", mobile: { file: "mobile/data/historyRepository.ts", fn: "getHistorySettings" }, desktop: "getHistorySettings", note: "同名" },
   { capability: "写历史设置", mobile: { file: "mobile/data/historyRepository.ts", fn: "saveHistorySettings" }, desktop: "saveHistorySettings", note: "同名" },
-  { capability: "文档历史列表", mobile: { file: "mobile/data/historyRepository.ts", fn: "listNoteHistory" }, desktop: "listNoteHistory", note: "同名" },
-  { capability: "读历史正文", mobile: { file: "mobile/data/historyRepository.ts", fn: "readHistory" }, desktop: "previewHistorySnapshot", note: "名称不同" },
-  { capability: "快照当前文档", mobile: { file: "mobile/data/historyRepository.ts", fn: "snapshotNote" }, desktop: "createHistorySnapshot", note: "名称不同：桌面用同一个方法承担这两份语义" },
+  { capability: "文档历史列表", mobile: { file: "mobile/data/historyRepository.ts", fn: "listNoteHistory" }, desktop: "historyRepository.listForNote", note: "同名" },
+  { capability: "读历史正文", mobile: { file: "mobile/data/historyRepository.ts", fn: "readHistory" }, desktop: "historyRepository.preview", note: "名称不同" },
+  { capability: "快照当前文档", mobile: { file: "mobile/data/historyRepository.ts", fn: "snapshotNote" }, desktop: "historyLifecycle.createHistorySnapshot", note: "名称不同：桌面用同一个方法承担这两份语义" },
   { capability: "历史资源引用", mobile: { file: "mobile/data/historyRepository.ts", fn: "historyAssetRefs" }, desktop: "getCurrentContentRefs", note: "名称不同；桌面另有 getProtectedRefs" },
   // ── 笔记本树（mobile/data/notebookTreeRepository.ts）──
   { capability: "笔记本树（含计数）", mobile: { file: "mobile/data/notebookTreeRepository.ts", fn: "listNotebookTree" }, desktop: null, note: "移动端专有聚合查询：桌面用 listTreeNodes（一次给全树）+ listFoldersForSync，由调用方自行聚合" },
@@ -92,5 +92,5 @@ export const DESKTOP_ONLY_CAPABILITIES: readonly { desktop: string; note: string
   { desktop: "updateNoteCaches / readNoteCaches / ensureNoteCaches", note: "markdown/纯文本缓存（移动端检索走自己的 searchIndex，不维护该缓存）" },
   { desktop: "renameAssetDisplay / orphanLifecycle.readAssetPreview / orphanLifecycle.previewNoteOrphan", note: "资产展示名与预览（移动端资产入口不同）；预览已拆到 OrphanLifecycle" },
   { desktop: "importRemoteNote / moveTreeNode", note: "同步内部使用（移动端同语义在 v3 设备存储 mobile/v3/mobileDeviceStore 内）" },
-  { desktop: "listNoteIdsWithHistory / getHistoryStats / syncState.getLastHistoryCleanup / markHistoryDirty / flushHistorySnapshots / syncState.recordHistoryCleanup", note: "桌面历史维护细节（移动端历史功能较薄）；账本两方法 C-06 后在 store.syncState（SyncStateBookkeeping）" },
+  { desktop: "assetRepository.listNoteIdsWithHistory / historyRepository.stats / syncState.getLastHistoryCleanup / markHistoryDirty / flushHistorySnapshots / syncState.recordHistoryCleanup", note: "桌面历史维护细节（移动端历史功能较薄）；账本两方法 C-06 后在 store.syncState（SyncStateBookkeeping）" },
 ];

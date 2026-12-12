@@ -756,10 +756,10 @@ describe("目录树操作", () => {
     const nb = store.createNotebook("待彻底删-带历史");
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>v1</p>");
-    store.createHistorySnapshot(note.id); // 版本1 快照
+    store.historyLifecycle.createHistorySnapshot(note.id); // 版本1 快照
     store.saveNote(note.id, "子笔记", "<p>v2</p>");
-    store.createHistorySnapshot(note.id); // 版本2 快照
-    expect(store.listNoteHistory(note.id).length).toBe(2);
+    store.historyLifecycle.createHistorySnapshot(note.id); // 版本2 快照
+    expect(store.historyRepository.listForNote(note.id).length).toBe(2);
     const histDir = path.join(dir, "history", note.id);
     expect(fs.existsSync(histDir)).toBe(true);
 
@@ -767,14 +767,14 @@ describe("目录树操作", () => {
     store.purgeTrashItem(nb.id);
 
     // DB 行清空（避免 note_history 表随删除累积膨胀）
-    expect(store.listNoteHistory(note.id).length).toBe(0);
+    expect(store.historyRepository.listForNote(note.id).length).toBe(0);
     // 磁盘 gzip 目录一并物理删除
     expect(fs.existsSync(histDir)).toBe(false);
     // 其他文档的历史不受影响
     const other = store.createNote("不受影响");
     store.saveNote(other.id, "不受影响", "<p>keep</p>");
-    store.createHistorySnapshot(other.id);
-    expect(store.listNoteHistory(other.id).length).toBe(1);
+    store.historyLifecycle.createHistorySnapshot(other.id);
+    expect(store.historyRepository.listForNote(other.id).length).toBe(1);
   });
 
   it("moveTreeNode 同步更新 notes 表（同步源一致性，移动才能跨端传播）", () => {
@@ -865,9 +865,9 @@ describe("文档历史（快照，纯本地）", () => {
     // 写入正文（含图片引用）
     const content = '<p><span>正文</span><img src="http://127.0.0.1:19876/' + id + '/1786123456789_abc12345.png"></p>';
     store.saveNote(id, "历史测试", content);
-    const sid = store.createHistorySnapshot(id);
+    const sid = store.historyLifecycle.createHistorySnapshot(id);
     expect(sid).toBeTruthy();
-    const list = store.listNoteHistory(id);
+    const list = store.historyRepository.listForNote(id);
     expect(list.length).toBe(1);
     expect(list[0].refCount).toBe(1);
     // 261019：快照正文含 JSON 类文档（usheet/bitable/board），扩展名用中性的 .body.gz（旧 *.lake.gz 仍按 file_path 可读）
@@ -875,69 +875,69 @@ describe("文档历史（快照，纯本地）", () => {
     // refs_json 记录图片
     expect(JSON.parse((store as any).db.prepare("SELECT refs_json FROM note_history WHERE id=?").get(list[0].id).refs_json)).toContain("1786123456789_abc12345.png");
     // 同内容再快照 → 24h 防抖跳过
-    expect(store.createHistorySnapshot(id)).toBeNull();
+    expect(store.historyLifecycle.createHistorySnapshot(id)).toBeNull();
     // 不同内容 → 新快照
     store.saveNote(id, "历史测试", "<p>新内容</p>");
-    expect(store.createHistorySnapshot(id)).toBeTruthy();
-    expect(store.listNoteHistory(id).length).toBe(2);
+    expect(store.historyLifecycle.createHistorySnapshot(id)).toBeTruthy();
+    expect(store.historyRepository.listForNote(id).length).toBe(2);
   });
 
   it("同内容永远去重：不再有 24h 窗口，force（手动/冲突留档）也一样跳过", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>X</p>");
     // 自动快照 X（force=false）
-    expect(store.createHistorySnapshot(id)).toBeTruthy();
-    expect(store.listNoteHistory(id).length).toBe(1);
+    expect(store.historyLifecycle.createHistorySnapshot(id)).toBeTruthy();
+    expect(store.historyRepository.listForNote(id).length).toBe(1);
     // 同 hash 再触发：无论 force=false 还是 true（手动「创建快照」旧实现传 force=true）都不新增
-    expect(store.createHistorySnapshot(id, undefined, false)).toBeNull();
-    expect(store.createHistorySnapshot(id, undefined, true)).toBeNull();
-    expect(store.listNoteHistory(id).length).toBe(1);
+    expect(store.historyLifecycle.createHistorySnapshot(id, undefined, false)).toBeNull();
+    expect(store.historyLifecycle.createHistorySnapshot(id, undefined, true)).toBeNull();
+    expect(store.historyRepository.listForNote(id).length).toBe(1);
     // 内容变了才新增
     store.saveNote(id, "历史测试", "<p>Y</p>");
-    expect(store.createHistorySnapshot(id)).toBeTruthy();
-    expect(store.listNoteHistory(id).length).toBe(2);
+    expect(store.historyLifecycle.createHistorySnapshot(id)).toBeTruthy();
+    expect(store.historyRepository.listForNote(id).length).toBe(2);
   });
 
   it("同秒不同内容快照文件名唯一：删一条不毁另一条（审计 F07）", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>原文</p>");
-    const h1 = store.createHistorySnapshot(id, "<p>内容1</p>", true);
-    const h2 = store.createHistorySnapshot(id, "<p>内容2</p>", true);
+    const h1 = store.historyLifecycle.createHistorySnapshot(id, "<p>内容1</p>", true);
+    const h2 = store.historyLifecycle.createHistorySnapshot(id, "<p>内容2</p>", true);
     expect(h1).toBeTruthy();
     expect(h2).toBeTruthy();
     const rows = (store as any).db.prepare("SELECT id, file_path FROM note_history WHERE note_id=? ORDER BY id").all(id) as Array<{ id: number; file_path: string }>;
     expect(rows.length).toBe(2);
     expect(rows[0].file_path).not.toBe(rows[1].file_path); // 文件身份不再撞车
     // 删 h1 后 h2 的文件仍在，且能恢复
-    store.deleteHistory(h1!);
+    store.historyLifecycle.deleteHistory(h1!);
     expect(fs.existsSync(path.join(dir, rows[1].file_path))).toBe(true);
-    store.restoreHistory(h2!);
+    store.historyLifecycle.restoreHistory(h2!);
     expect(store.readNote(id).content).toContain("内容2");
   });
 
   it("恢复前留档去重：当前内容 24h 内已有快照时恢复不新增重复", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>版本1</p>");
-    store.createHistorySnapshot(id); // 版本1 快照
+    store.historyLifecycle.createHistorySnapshot(id); // 版本1 快照
     store.saveNote(id, "历史测试", "<p>版本2</p>");
-    store.createHistorySnapshot(id); // 版本2 快照
-    const hist = store.listNoteHistory(id);
+    store.historyLifecycle.createHistorySnapshot(id); // 版本2 快照
+    const hist = store.historyRepository.listForNote(id);
     const v1 = hist[hist.length - 1]; // 最旧 = 版本1
-    store.restoreHistory(v1.id);
+    store.historyLifecycle.restoreHistory(v1.id);
     // 恢复前留档当前（版本2）：24h 内已有版本2 快照 → 去重，历史仍只有 2 份
-    expect(store.listNoteHistory(id).length).toBe(2);
+    expect(store.historyRepository.listForNote(id).length).toBe(2);
   });
 
   it("restoreHistory 恢复正文 + 更新缓存/FTS（P0-1：只标本地待上传）", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>版本1 含独特词：北斗七星</p>");
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     store.saveNote(id, "历史测试", "<p>版本2</p>");
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     // 恢复版本1
-    const hist = store.listNoteHistory(id);
+    const hist = store.historyRepository.listForNote(id);
     const v1 = hist[hist.length - 1]; // 最旧
-    store.restoreHistory(v1.id);
+    store.historyLifecycle.restoreHistory(v1.id);
     // 正文回滚
     expect(store.readNote(id).content).toContain("版本1 含独特词：北斗七星");
     // 缓存更新（可搜索）
@@ -945,7 +945,7 @@ describe("文档历史（快照，纯本地）", () => {
     // P0-1（S3-GC v4 §5.2）：恢复后保持恢复前 base，仅标 local 待上传
     expect(store.readNote(id).isDirty).toBe(true);
     // 恢复前留档：版本2 已在历史（去重后不新增重复快照，但版本2 快照本身可反悔）
-    const after = store.listNoteHistory(id);
+    const after = store.historyRepository.listForNote(id);
     expect(after.some((h) => h.contentHash !== v1.contentHash)).toBe(true);
   });
 
@@ -956,10 +956,10 @@ describe("文档历史（快照，纯本地）", () => {
     doc.tables[0].records.push({ id: "rec-1", values: { [primaryId]: "北斗七星持仓" }, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
     const withRecord = JSON.stringify(doc);
     store.saveNote(bitable.id, "多维表历史", withRecord);
-    store.createHistorySnapshot(bitable.id, withRecord, true);
+    store.historyLifecycle.createHistorySnapshot(bitable.id, withRecord, true);
     store.saveNote(bitable.id, "多维表历史", bitable.content); // 版本2：清空记录
-    const hist = store.listNoteHistory(bitable.id);
-    store.restoreHistory(hist[hist.length - 1].id);
+    const hist = store.historyRepository.listForNote(bitable.id);
+    store.historyLifecycle.restoreHistory(hist[hist.length - 1].id);
     expect(store.readNote(bitable.id).content).toContain("北斗七星持仓");
     const caches = store.readNoteCaches(bitable.id);
     expect(caches.markdown).toBeNull();
@@ -974,10 +974,10 @@ describe("文档历史（快照，纯本地）", () => {
     doc.elements = [{ id: "n1", type: "geometry", text: "北斗七星画板" }];
     const withShape = JSON.stringify(doc);
     store.saveNote(board.id, "画板历史", withShape);
-    store.createHistorySnapshot(board.id, withShape, true);
+    store.historyLifecycle.createHistorySnapshot(board.id, withShape, true);
     store.saveNote(board.id, "画板历史", board.content); // 版本2：清空画布
-    const hist = store.listNoteHistory(board.id);
-    store.restoreHistory(hist[hist.length - 1].id);
+    const hist = store.historyRepository.listForNote(board.id);
+    store.historyLifecycle.restoreHistory(hist[hist.length - 1].id);
     expect(store.readNote(board.id).content).toContain("北斗七星画板");
     const caches = store.readNoteCaches(board.id);
     expect(caches.markdown).toBeNull();
@@ -989,13 +989,13 @@ describe("文档历史（快照，纯本地）", () => {
   it("restoreHistory 只标本地待上传，不写任何同步基线（Del-6：v2 hash 账本已删）", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>版本1</p>");
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     store.saveNote(id, "历史测试", "<p>版本2</p>");
     const baselineFile = path.join(dir, "sync-v3", "baseline.json.gz");
     const baselineExisted = fs.existsSync(baselineFile);
     // 恢复版本1
-    const hist = store.listNoteHistory(id);
-    store.restoreHistory(hist[hist.length - 1].id);
+    const hist = store.historyRepository.listForNote(id);
+    store.historyLifecycle.restoreHistory(hist[hist.length - 1].id);
     expect(store.readNote(id).isDirty).toBe(true);
     // v3 基线只由「成功同步后 saveBaseline」写；恢复历史不得顺手写基线文件
     expect(fs.existsSync(baselineFile)).toBe(baselineExisted);
@@ -1004,13 +1004,13 @@ describe("文档历史（快照，纯本地）", () => {
   it("deleteHistory 删除快照文件 + DB 记录", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>a</p>");
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     store.saveNote(id, "历史测试", "<p>b</p>");
-    store.createHistorySnapshot(id);
-    const before = store.listNoteHistory(id);
+    store.historyLifecycle.createHistorySnapshot(id);
+    const before = store.historyRepository.listForNote(id);
     expect(before.length).toBe(2);
-    store.deleteHistory(before[0].id); // 删最新
-    expect(store.listNoteHistory(id).length).toBe(1);
+    store.historyLifecycle.deleteHistory(before[0].id); // 删最新
+    expect(store.historyRepository.listForNote(id).length).toBe(1);
     // 文件也删了
     expect(fs.existsSync(path.join(dir, before[0].filePath))).toBe(false);
   });
@@ -1021,11 +1021,11 @@ describe("文档历史（快照，纯本地）", () => {
     // 造 105 份快照（内容不同避免去重）
     for (let i = 0; i < 105; i++) {
       store.saveNote(id, "历史测试", `<p>内容${i}</p>`);
-      store.createHistorySnapshot(id);
+      store.historyLifecycle.createHistorySnapshot(id);
     }
-    expect(store.listNoteHistory(id).length).toBe(105);
-    store.cleanupHistory();
-    expect(store.listNoteHistory(id).length).toBeLessThanOrEqual(100);
+    expect(store.historyRepository.listForNote(id).length).toBe(105);
+    store.historyLifecycle.cleanupHistory();
+    expect(store.historyRepository.listForNote(id).length).toBeLessThanOrEqual(100);
     // 30 天兜底：造一条旧快照
     const oldContent = "<p>旧版本</p>";
     const oldHash = crypto.createHash("sha256").update(oldContent).digest("hex");
@@ -1036,8 +1036,8 @@ describe("文档历史（快照，纯本地）", () => {
     fs.writeFileSync(path.join(dir, oldPath), gz);
     (store as any).db.prepare("INSERT INTO note_history(note_id,file_path,content_hash,created_at,size,refs_json,ref_count) VALUES(?,?,?,?,?,?,?)")
       .run(id, oldPath, oldHash, "2020-01-01T00:00:00.000Z", gz.length, "[]", 0);
-    store.cleanupHistory();
-    expect(store.listNoteHistory(id).some((h) => h.contentHash === oldHash)).toBe(false);
+    store.historyLifecycle.cleanupHistory();
+    expect(store.historyRepository.listForNote(id).some((h) => h.contentHash === oldHash)).toBe(false);
   }, 15_000);
 
   it("B3：冲突归档快照（protectedUntil）不被自动清理，到期自动解除保护，手动删除随时可用", () => {
@@ -1047,37 +1047,37 @@ describe("文档历史（快照，纯本地）", () => {
     store.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
     // 普通快照 v1
     store.saveNote(id, "B3", "<p>v1</p>");
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     // 冲突归档快照 v2（protectedDays=30）
     store.saveNote(id, "B3", "<p>v2-superseded</p>");
-    const protectedId = store.createHistorySnapshot(id, undefined, false, 30);
+    const protectedId = store.historyLifecycle.createHistorySnapshot(id, undefined, false, 30);
     expect(protectedId).not.toBeNull();
-    const rows = store.listNoteHistory(id);
+    const rows = store.historyRepository.listForNote(id);
     expect(rows.length).toBe(2);
     const protectedRow = rows.find((h) => h.id === protectedId);
     expect(protectedRow).toBeTruthy();
     expect(protectedRow!.protectedUntil).not.toBeNull();
     expect(Date.parse(protectedRow!.protectedUntil as string) > Date.now()).toBe(true);
     // cleanup：maxSnapshots=1 → 普通快照被删，受保护的保留
-    store.cleanupHistory();
-    let after = store.listNoteHistory(id);
+    store.historyLifecycle.cleanupHistory();
+    let after = store.historyRepository.listForNote(id);
     expect(after.some((h) => h.id === protectedId)).toBe(true);
     // 到期解除：把 protected_until 拨回过去，再造一条更新快照 v3（无保护）——v2 不再是“最新保留”，
     // cleanup 应幂等清除其保护并删除（maxSnapshots=1 只留最新）。
     (store as any).db.prepare("UPDATE note_history SET protected_until=? WHERE id=?").run(new Date(Date.now() - 1000).toISOString(), protectedId);
     store.saveNote(id, "B3", "<p>v3-newer</p>");
-    const newerId = store.createHistorySnapshot(id) as number;
-    store.cleanupHistory();
-    after = store.listNoteHistory(id);
+    const newerId = store.historyLifecycle.createHistorySnapshot(id) as number;
+    store.historyLifecycle.cleanupHistory();
+    after = store.historyRepository.listForNote(id);
     expect(after.some((h) => h.id === protectedId)).toBe(false);
     expect(after.some((h) => h.id === newerId)).toBe(true);
     // 幂等性：再次 cleanup 无异常
-    expect(() => store.cleanupHistory()).not.toThrow();
+    expect(() => store.historyLifecycle.cleanupHistory()).not.toThrow();
     // 手动删除任何时候允许（另造一条受保护的验证）
     store.saveNote(id, "B3", "<p>v3</p>");
-    const pid = store.createHistorySnapshot(id, undefined, false, 30) as number;
-    expect(() => store.deleteHistory(pid)).not.toThrow();
-    expect(store.listNoteHistory(id).some((h) => h.id === pid)).toBe(false);
+    const pid = store.historyLifecycle.createHistorySnapshot(id, undefined, false, 30) as number;
+    expect(() => store.historyLifecycle.deleteHistory(pid)).not.toThrow();
+    expect(store.historyRepository.listForNote(id).some((h) => h.id === pid)).toBe(false);
   });
 
 
@@ -1091,8 +1091,8 @@ describe("文档历史（快照，纯本地）", () => {
     store.saveNote(id, "草稿保护", "<p>正文还没引用图</p>");
     // 收紧保留策略 ⇒ 本轮必有快照被删（cleanupUnreferencedAssetsForNote 的触发前提）
     store.saveHistorySettings({ maxSnapshots: 1, retentionDays: 0, cleanupIntervalHours: 0, snapshotIntervalMinutes: 0 });
-    store.createHistorySnapshot(id, "<p>旧快照1</p>", true);
-    store.createHistorySnapshot(id, "<p>旧快照2</p>", true);
+    store.historyLifecycle.createHistorySnapshot(id, "<p>旧快照1</p>", true);
+    store.historyLifecycle.createHistorySnapshot(id, "<p>旧快照2</p>", true);
     // 崩溃/强制退出前渲染层写下的草稿：引用了刚粘贴、还没保存进正文的图
     const journalDir = draftJournalDir(dir);
     fs.mkdirSync(journalDir, { recursive: true });
@@ -1102,13 +1102,13 @@ describe("文档历史（快照，纯本地）", () => {
       content: `<p><img src="http://127.0.0.1:19876/${id}/${pasted}"></p>`,
       updatedAt: new Date().toISOString(),
     }), "utf8");
-    const r = store.cleanupHistory();
+    const r = store.historyLifecycle.cleanupHistory();
     expect(r.deletedSnapshots).toBeGreaterThan(0);                     // 前提成立：确有快照被删
     expect(fs.existsSync(path.join(assetsDir, pasted))).toBe(true);    // 草稿引用的图必须还在
     // 草稿清掉后（= 已保存或已丢弃）恢复原语义：无引用 → 随下一轮清理删掉，不留永久孤儿
     fs.rmSync(draftFile);
-    store.createHistorySnapshot(id, "<p>旧快照3</p>", true);
-    store.cleanupHistory();
+    store.historyLifecycle.createHistorySnapshot(id, "<p>旧快照3</p>", true);
+    store.historyLifecycle.cleanupHistory();
     expect(fs.existsSync(path.join(assetsDir, pasted))).toBe(false);
   });
 
@@ -1123,7 +1123,7 @@ describe("文档历史（快照，纯本地）", () => {
     fs.writeFileSync(path.join(assetsDir, orphanName), "orphandata");
     // 正文只引用 refName，并做历史快照
     store.saveNote(id, "历史测试", `<p><img src="http://127.0.0.1:19876/${id}/${refName}"></p>`);
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     // 删除引用（正文不再引用 refName，但历史还引用）
     store.saveNote(id, "历史测试", "<p>无图</p>");
     const orphans = store.orphanLifecycle.listNoteOrphans(id);
@@ -1137,8 +1137,8 @@ describe("文档历史（快照，纯本地）", () => {
     expect(fs.existsSync(path.join(assetsDir, orphanName))).toBe(false);
     expect(fs.existsSync(path.join(assetsDir, refName))).toBe(true); // 历史保护保留
     // 删历史后 refName 变未保护可清
-    const hist = store.listNoteHistory(id);
-    for (const h of hist) store.deleteHistory(h.id);
+    const hist = store.historyRepository.listForNote(id);
+    for (const h of hist) store.historyLifecycle.deleteHistory(h.id);
     expect(store.orphanLifecycle.listNoteOrphans(id).find((o) => o.filename === refName)?.protectedByHistory).toBe(false);
   });
 
@@ -1168,7 +1168,7 @@ describe("文档历史（快照，纯本地）", () => {
     fs.writeFileSync(path.join(assetsDir, name), "docdata");
     // 先让正文引用它 + 存一份快照，再从正文移除 ⇒ 只剩历史引用（「历史保护」）
     store.saveNote(id, "历史保护测试", `<p>${name}</p>`);
-    store.createHistorySnapshot(id, `<p>${name}</p>`, true);
+    store.historyLifecycle.createHistorySnapshot(id, `<p>${name}</p>`, true);
     store.saveNote(id, "历史保护测试", "<p>正文已移除该附件</p>");
     expect(store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(false);
 
@@ -1289,7 +1289,7 @@ describe("文档历史（快照，纯本地）", () => {
     // 随后删引用 → refName 归入“历史保护”，orphanName 归入“未引用”
     const refContent = `<p><img src="http://127.0.0.1:19876/${id}/${refName}"></p>`;
     store.saveNote(id, "历史测试", refContent);
-    store.createHistorySnapshot(id, refContent, true);
+    store.historyLifecycle.createHistorySnapshot(id, refContent, true);
     store.saveNote(id, "历史测试", "<p>无图</p>");
     const all = store.orphanLifecycle.listRemovedAssets();
     const hist = all.find((e) => e.filename === refName);
@@ -1314,14 +1314,14 @@ describe("文档历史（快照，纯本地）", () => {
     const { id } = makeNote();
     const { id: id2 } = makeNote();
     // 初始无快照
-    expect(store.listNoteHistory(id).length).toBe(0);
+    expect(store.historyRepository.listForNote(id).length).toBe(0);
     // saveNote 落盘后 dirty；flush 产生快照
     store.saveNote(id, "历史测试", "<p>dirty 文档</p>");
     expect(store.flushHistorySnapshots()).toBe(1);
-    expect(store.listNoteHistory(id).length).toBe(1);
+    expect(store.historyRepository.listForNote(id).length).toBe(1);
     // flush 后清空：无新保存则不再产生
     expect(store.flushHistorySnapshots()).toBe(0);
-    expect(store.listNoteHistory(id).length).toBe(1);
+    expect(store.historyRepository.listForNote(id).length).toBe(1);
     // 两个文档都 dirty → flush 各快照一次
     store.saveNote(id2, "历史测试", "<p>dirty2</p>");
     store.saveNote(id, "历史测试", "<p>dirty1 again</p>");
@@ -1346,7 +1346,7 @@ describe("文档历史（快照，纯本地）", () => {
     fs.writeFileSync(path.join(assetsDir, orphanName), "orphandata");
     // 正文引用 refName + 快照（历史引用 refName）
     store.saveNote(id, "历史测试", `<p><img src="http://127.0.0.1:19876/${id}/${refName}"></p>`);
-    store.createHistorySnapshot(id);
+    store.historyLifecycle.createHistorySnapshot(id);
     // 删除正文对 refName 的引用并保存 → detectOrphans 执行
     store.saveNote(id, "历史测试", "<p>无图</p>");
     // refName 被历史引用 → 不登记孤儿；orphanName 未被引用 → 登记孤儿
@@ -1372,15 +1372,15 @@ describe("文档历史（快照，纯本地）", () => {
     const { id } = makeNote();
     for (let i = 0; i < 5; i++) {
       store.saveNote(id, "历史测试", `<p>c${i}</p>`);
-      store.createHistorySnapshot(id);
+      store.historyLifecycle.createHistorySnapshot(id);
     }
-    expect(store.listNoteHistory(id).length).toBe(5);
-    const r = store.cleanupHistory();
+    expect(store.historyRepository.listForNote(id).length).toBe(5);
+    const r = store.historyLifecycle.cleanupHistory();
     expect(r.deletedSnapshots).toBeGreaterThan(0);
-    expect(store.listNoteHistory(id).length).toBeLessThanOrEqual(3);
+    expect(store.historyRepository.listForNote(id).length).toBeLessThanOrEqual(3);
     // 统计
-    const stats = store.getHistoryStats();
-    expect(stats.snapshotCount).toBe(store.listNoteHistory(id).length);
+    const stats = store.historyRepository.stats();
+    expect(stats.snapshotCount).toBe(store.historyRepository.listForNote(id).length);
     expect(stats.totalBytes).toBeGreaterThan(0);
     // 清理结果记录
     store.syncState.recordHistoryCleanup({ deletedSnapshots: 2, freedBytes: 10 });
@@ -1392,13 +1392,13 @@ describe("文档历史（快照，纯本地）", () => {
   it("previewHistorySnapshot 解压快照返回纯文本；不存在的快照返回 null", () => {
     const { id } = makeNote();
     store.saveNote(id, "历史测试", "<p>预览内容 独特词预览AAA</p>");
-    const sid = store.createHistorySnapshot(id);
+    const sid = store.historyLifecycle.createHistorySnapshot(id);
     expect(sid).toBeTruthy();
-    const r = store.previewHistorySnapshot(sid!);
+    const r = store.historyRepository.preview(sid!);
     expect(r).toBeTruthy();
     expect(r!.plain).toContain("预览内容 独特词预览AAA");
     expect(r!.createdAt).toBeTruthy();
-    expect(store.previewHistorySnapshot(999999)).toBeNull();
+    expect(store.historyRepository.preview(999999)).toBeNull();
   });
 
   it("previewNoteOrphan 图片返回 data URL，文本返回内容", () => {
@@ -1423,12 +1423,12 @@ describe("文档历史（快照，纯本地）", () => {
     const nb = store.createNotebook("待彻底删");
     const note = store.createNoteIn(nb.id, "子笔记");
     store.saveNote(note.id, "子笔记", "<p>内容</p>");
-    store.createHistorySnapshot(note.id);
-    expect(store.listNoteHistory(note.id).length).toBe(1);
+    store.historyLifecycle.createHistorySnapshot(note.id);
+    expect(store.historyRepository.listForNote(note.id).length).toBe(1);
     store.deleteTreeNode(nb.id); // 软删除
-    expect(store.listNoteHistory(note.id).length).toBe(1); // 软删除保留历史
+    expect(store.historyRepository.listForNote(note.id).length).toBe(1); // 软删除保留历史
     store.purgeTrashItem(nb.id); // 彻底删除
-    expect(store.listNoteHistory(note.id).length).toBe(0); // 历史也删了
+    expect(store.historyRepository.listForNote(note.id).length).toBe(0); // 历史也删了
     expect(fs.existsSync(path.join(dir, "history", note.id))).toBe(false);
   });
 });
@@ -2234,7 +2234,7 @@ describe("关于页数据概览（getStorageOverview，只读）", () => {
     fs.mkdirSync(assetDir, { recursive: true });
     fs.writeFileSync(path.join(assetDir, "a.png"), Buffer.alloc(120));
     fs.writeFileSync(path.join(assetDir, "b.png"), Buffer.alloc(80));
-    const sid = store.createHistorySnapshot(note.id) as number;
+    const sid = store.historyLifecycle.createHistorySnapshot(note.id) as number;
     expect(sid).toBeGreaterThan(0);
     const o = store.getStorageOverview();
     expect(o.root).toBe(dir);
@@ -2259,7 +2259,7 @@ describe("A3 数据体检（runDataHealthCheck，只读）", () => {
   it("健康库：无缺失无漂移，计数正确", () => {
     const note = store.createNote("体检正常");
     store.saveNote(note.id, "体检正常", "<p>hello</p>");
-    store.createHistorySnapshot(note.id);
+    store.historyLifecycle.createHistorySnapshot(note.id);
     const r = store.runDataHealthCheck();
     expect(r.notesChecked).toBeGreaterThanOrEqual(1);
     expect(r.notesMissingFile).toEqual([]);
@@ -2292,7 +2292,7 @@ describe("A3 数据体检（runDataHealthCheck，只读）", () => {
   it("历史快照文件缺失被识别", () => {
     const note = store.createNote("快照缺失");
     store.saveNote(note.id, "快照缺失", "<p>v1</p>");
-    const sid = store.createHistorySnapshot(note.id) as number;
+    const sid = store.historyLifecycle.createHistorySnapshot(note.id) as number;
     const rows = (store as any).db.prepare("SELECT file_path FROM note_history WHERE id=?").get(sid) as { file_path: string };
     fs.rmSync(path.join(dir, rows.file_path), { force: true });
     const r = store.runDataHealthCheck();
@@ -2347,7 +2347,7 @@ describe("手动删数据（正文文件缺失）的处置", () => {
 describe("缺正文文档清单与彻底删除（资源页 261023）", () => {
   it("listMissingBodies：只列正文缺失的文档，带历史快照与可恢复性", () => {
     const withHistory = store.createNote("有历史");
-    store.createHistorySnapshot(withHistory.id, "<p>v1</p><p><br></p>");
+    store.historyLifecycle.createHistorySnapshot(withHistory.id, "<p>v1</p><p><br></p>");
     const plain = store.createNote("无历史");
     fs.rmSync(path.join(dir, noteBodyRelativePath("doc", withHistory.id)));
     fs.rmSync(path.join(dir, noteBodyRelativePath("doc", plain.id)));

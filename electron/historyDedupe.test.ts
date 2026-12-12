@@ -79,56 +79,56 @@ describe("历史快照去重（261106 定稿：同 note 同 hash 永远只留一
   it("根因回归：隔天（>24h）再触发同内容也不再新增（旧 hasRecentDuplicate 24h 窗口会重复）", () => {
     const n = store.createNote("A");
     store.saveNote(n.id, "A", "<p>v1</p>");
-    const first = store.createHistorySnapshot(n.id);
+    const first = store.historyLifecycle.createHistorySnapshot(n.id);
     expect(first).toBeTruthy();
     // 把已有快照「拨回」3 天前（旧实现 created_at > now-24h 判据会因此放行第二次）
     db().prepare("UPDATE note_history SET created_at=? WHERE id=?").run(
       new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
       first,
     );
-    expect(store.createHistorySnapshot(n.id)).toBeNull();
-    expect(store.listNoteHistory(n.id)).toHaveLength(1);
+    expect(store.historyLifecycle.createHistorySnapshot(n.id)).toBeNull();
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(1);
   });
 
   it("手动 + 兜底交叉：同一内容只留一条（兜底不重复、手动也不重复）", async () => {
     const n = store.createNote("A");
     store.saveNote(n.id, "A", "<p>v1</p>");
     // 手动创建（不再传 force）
-    expect(store.createHistorySnapshot(n.id)).toBeTruthy();
+    expect(store.historyLifecycle.createHistorySnapshot(n.id)).toBeTruthy();
     // 正文 mtime 变化，但内容没变 ⇒ 兜底不得给这篇新增（首轮还会给 seed 欢迎笔记留档，故按本 note 计数）
     bumpMtime(n.id, 4000);
     await store.runHistoryFallback();
-    expect(store.listNoteHistory(n.id)).toHaveLength(1);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(1);
     // 内容变化后：兜底留档一条；手动再点（同内容）仍不重复
     store.saveNote(n.id, "A", "<p>v2</p>");
     bumpMtime(n.id, 8000);
     await store.runHistoryFallback();
-    expect(store.listNoteHistory(n.id)).toHaveLength(2);
-    expect(store.createHistorySnapshot(n.id)).toBeNull();
-    expect(store.listNoteHistory(n.id)).toHaveLength(2);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(2);
+    expect(store.historyLifecycle.createHistorySnapshot(n.id)).toBeNull();
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(2);
   });
 
   it("force（历史接口兼容 / 冲突留档路径）同内容同样去重", () => {
     const n = store.createNote("A");
     store.saveNote(n.id, "A", "<p>same</p>");
-    expect(store.createHistorySnapshot(n.id, undefined, true)).toBeTruthy();
-    expect(store.createHistorySnapshot(n.id, undefined, true)).toBeNull();
-    expect(store.listNoteHistory(n.id)).toHaveLength(1);
+    expect(store.historyLifecycle.createHistorySnapshot(n.id, undefined, true)).toBeTruthy();
+    expect(store.historyLifecycle.createHistorySnapshot(n.id, undefined, true)).toBeNull();
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(1);
   });
 
   it("不同内容正常留两条；「当前」判据只标最新一条", () => {
     const n = store.createNote("A");
     store.saveNote(n.id, "A", "<p>v1</p>");
-    const h1 = store.createHistorySnapshot(n.id)!;
+    const h1 = store.historyLifecycle.createHistorySnapshot(n.id)!;
     store.saveNote(n.id, "A", "<p>v2</p>");
-    const h2 = store.createHistorySnapshot(n.id)!;
+    const h2 = store.historyLifecycle.createHistorySnapshot(n.id)!;
     expect(h1).not.toBe(h2);
-    const list = store.listNoteHistory(n.id);
+    const list = store.historyRepository.listForNote(n.id);
     expect(list).toHaveLength(2);
     expect(new Set(list.map((h) => h.contentHash)).size).toBe(2);
     // 同 hash 存量重复时，当前只落在最新的一条（这里用 v2 的两条模拟）
     const dupOfV2 = insertLegacyDuplicate(n.id, historyRows(n.id)[0], new Date(Date.now() + 60_000).toISOString());
-    const withDup = store.listNoteHistory(n.id);
+    const withDup = store.historyRepository.listForNote(n.id);
     expect(withDup).toHaveLength(3);
     const currentId = pickCurrentHistorySnapshotId(withDup, list[0].contentHash);
     expect(currentId).toBe(dupOfV2.id); // 最新一条
@@ -140,19 +140,19 @@ describe("历史快照去重（261106 定稿：同 note 同 hash 永远只留一
   it("cleanupHistory 不再自动收敛存量重复行（261106 用户定稿：不替历史数据做收敛，用户可自己删）", () => {
     const n = store.createNote("A");
     store.saveNote(n.id, "A", "<p>v1</p>");
-    store.createHistorySnapshot(n.id);
+    store.historyLifecycle.createHistorySnapshot(n.id);
     store.saveNote(n.id, "A", "<p>v2</p>");
-    store.createHistorySnapshot(n.id);
+    store.historyLifecycle.createHistorySnapshot(n.id);
     const v2 = historyRows(n.id)[0];
     // 模拟历史遗留的同 hash 重复行（旧代码可产生；现在不会新增，但存量不该被自动删）
     const dup = insertLegacyDuplicate(n.id, v2, new Date(Date.now() + 60_000).toISOString());
-    expect(store.listNoteHistory(n.id)).toHaveLength(3);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(3);
 
-    const cleanup = store.cleanupHistory();
+    const cleanup = store.historyLifecycle.cleanupHistory();
     // 保留策略（30 天/100 份）不会命中这些新 snapshot ⇒ 三行（含重复）都保留
     expect(cleanup.deletedSnapshots).toBe(0);
-    expect(store.listNoteHistory(n.id)).toHaveLength(3);
-    expect(store.listNoteHistory(n.id).some((h) => h.id === dup.id)).toBe(true);
+    expect(store.historyRepository.listForNote(n.id)).toHaveLength(3);
+    expect(store.historyRepository.listForNote(n.id).some((h) => h.id === dup.id)).toBe(true);
     expect(fs.existsSync(path.join(dir, dup.relPath))).toBe(true);
   });
 });

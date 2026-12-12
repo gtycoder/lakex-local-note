@@ -28,8 +28,8 @@ import { mergeSyncWarnings, syncWarningOfApplyFailure } from "../../src/core/syn
 export function localHistoryAssetRefs(store: Store): Set<string> {
   const refs = new Set<string>();
   try {
-    for (const noteId of store.listNoteIdsWithHistory()) {
-      for (const filename of store.getProtectedRefs(noteId)) refs.add(`assets/${noteId}/${filename}`);
+    for (const noteId of store.assetRepository.listNoteIdsWithHistory()) {
+      for (const filename of store.assetRepository.getProtectedRefs(noteId)) refs.add(`assets/${noteId}/${filename}`);
     }
   } catch { /* 历史库异常不应阻断清理；保守起见按空集处理（下一次清理再保护） */ }
   return refs;

@@ -70,8 +70,8 @@ describe("P0：全量重拉不删除本地独有数据（SD-01 回归）", () =>
 
     // 首轮同步之后才创建的本地文档（尚未上传）+ 一份历史快照
     store.createNoteInAtTopWithContent(nb.id, "LocalOnly", "<p>local-only-body</p>", [], "local-1");
-    store.createHistorySnapshot("local-1", "<p>local-only-body</p>", true);
-    expect(store.listNoteIdsWithHistory()).toContain("local-1");
+    store.historyLifecycle.createHistorySnapshot("local-1", "<p>local-only-body</p>", true);
+    expect(store.assetRepository.listNoteIdsWithHistory()).toContain("local-1");
 
     // 触发条件：baseline 丢失（损坏/被清理/换机只拷了工作区）
     await fs.rm(path.join(root, "sync-v3", "baseline.json.gz"), { force: true });
@@ -83,7 +83,7 @@ describe("P0：全量重拉不删除本地独有数据（SD-01 回归）", () =>
     expect(store.listTrash().map((t) => t.id)).toContain("local-1");
     expect(store.readNote("local-1").content).toContain("local-only-body");
     expect(await fs.stat(store.getNotePaths("local-1").lakePath)).toBeTruthy();
-    expect(store.listNoteIdsWithHistory()).toContain("local-1");
+    expect(store.assetRepository.listNoteIdsWithHistory()).toContain("local-1");
 
     // 2) 同步状态：remotePurged 标记 + 条目带 trashedAt（= 「云端已删除·仅本地」）
     const st = await adapter.loadState();

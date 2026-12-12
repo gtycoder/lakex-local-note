@@ -412,9 +412,9 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     // A 同步：整轮不得失败；删除压编辑 ⇒ 本地编辑进历史快照
     const ra = await a.engine.sync({ firstEncounter: { mode: "smart" } });
     expect(ra).toBeTruthy();
-    const hist = a.store.listNoteHistory("s08-n1");
+    const hist = a.store.historyRepository.listForNote("s08-n1");
     expect(hist.length, "被删侧本地编辑必须留历史快照").toBeGreaterThanOrEqual(1);
-    expect(a.store.previewHistorySnapshot(hist[0].id)?.html ?? "").toContain("A-edit");
+    expect(a.store.historyRepository.preview(hist[0].id)?.html ?? "").toContain("A-edit");
     // A 的副本只允许留在本地回收站（云端已删除·仅本地），不参与 S3
     expect(a.store.listTrash().some((t) => t.id === "s08-n1")).toBe(true);
 

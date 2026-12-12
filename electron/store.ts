@@ -37,7 +37,7 @@ import { searchTextForKind } from "../src/core/noteSearchText.js";
 import { countTextStats } from "../src/core/textStats.js";
 import { SearchRepository } from "./searchRepository.js";
 import type { SearchResult } from "../src/core/searchTypes.js";
-import { HistoryRepository, type HistorySnapshotPreview, type HistorySnapshotSummary } from "./historyRepository.js";
+import { HistoryRepository } from "./historyRepository.js";
 import { AiWritingRepository } from "./aiWritingRepository.js";
 import { TrashRepository } from "./trashRepository.js";
 import { TrashLifecycle } from "./trashLifecycle.js";
@@ -64,7 +64,7 @@ import type { DbLike } from "./dbLike.js";
 import { ResourceRepository } from "./resourceRepository.js";
 import { draftJournalDir, readDraftEntry } from "./draftJournal.js";
 import { RemoteImportRepository } from "./remoteImportRepository.js";
-import type { ResourceUploadOutput, HistorySettings, HistoryCleanupResult, S3Settings, SyncSettings, S3GcSettings, FileScanSettings, FileReconcileState, AutoBackupSettings, AutoBackupState } from "./storeTypes.js";
+import type { ResourceUploadOutput, HistorySettings, S3Settings, SyncSettings, S3GcSettings, FileScanSettings, FileReconcileState, AutoBackupSettings, AutoBackupState } from "./storeTypes.js";
 import type { UpdateSettings } from "../src/core/update/updateTypes.js";
 import { fileKindOf, renameFileCardDisplay, scanAssetCards } from "../src/core/fileCard.js";
 import { FALLBACK_NOTEBOOK_ID, FALLBACK_NOTEBOOK_TITLE, TRASH_NOTEBOOK_ID } from "../src/core/syncDecisions.js";
@@ -215,10 +215,10 @@ export class Store {
   /** 15 分钟自动快照的 dirty 集合（saveNote 落盘时标记，flush 后清空，内存态） */
   private historyDirty = new Set<string>();
   private searchRepository: SearchRepository;
-  private historyRepository: HistoryRepository;
+  readonly historyRepository: HistoryRepository;
   private trashRepository: TrashRepository;
   private trashLifecycle: TrashLifecycle;
-  private historyLifecycle: HistoryLifecycle;
+  readonly historyLifecycle: HistoryLifecycle;
   readonly orphanLifecycle: OrphanLifecycle;
   private diagnostics: Diagnostics;
   private syncReconciliation: SyncReconciliation;
@@ -229,7 +229,7 @@ export class Store {
   private aiWritingRepositoryInstance: AiWritingRepository | null = null;
   readonly noteExport: NoteExport;
   private schemaInit: SchemaInit;
-  private assetRepository: AssetRepository;
+  readonly assetRepository: AssetRepository;
   private noteQueries: NoteQueries;
   private noteMetadata: NoteMetadataRepository;
   private noteContent: NoteContentRepository;
@@ -1079,7 +1079,7 @@ export class Store {
     let created = 0;
     for (const noteId of pending) {
       try {
-        if (this.createHistorySnapshot(noteId)) created++;
+        if (this.historyLifecycle.createHistorySnapshot(noteId)) created++;
       } catch { /* 单篇失败不阻断其余 */ }
     }
     this.logScopes.history.info(`[perf] flush-snapshots ${Date.now() - t0}ms (pending=${pending.length}, created=${created})`);
@@ -1113,7 +1113,7 @@ export class Store {
     if (events.length === 0) return;
     const enriched = events.map((event) => {
       if (event.kind !== "remote_wins" || event.historyRef) return event;
-      const newest = this.listNoteHistory(event.noteId)[0];
+      const newest = this.historyRepository.listForNote(event.noteId)[0];
       return newest ? { ...event, historyRef: String(newest.id) } : event;
     });
     try {
@@ -1150,7 +1150,7 @@ export class Store {
     if (row.kind === "remote_wins") {
       const historyId = row.historyRef ? Number(row.historyRef) : NaN;
       if (!Number.isFinite(historyId)) throw new AppError("NotFound", "该同步记录没有可用的历史快照，无法恢复本地版本");
-      this.restoreHistory(historyId); // 快照过期/缺失 ⇒ 内部抛 NotFound
+      this.historyLifecycle.restoreHistory(historyId); // 快照过期/缺失 ⇒ 内部抛 NotFound
       this.syncConflicts.markResolved(id, "restored");
       return this.syncConflicts.get(id)!;
     }
@@ -1290,7 +1290,7 @@ export class Store {
       contentHash,
       assets,
       assetTotalBytes: assets.reduce((sum, a) => sum + a.size, 0),
-      history: this.listNoteHistory(id).map((h) => ({ id: h.id, createdAt: h.createdAt, size: h.size, contentHash: h.contentHash })),
+      history: this.historyRepository.listForNote(id).map((h) => ({ id: h.id, createdAt: h.createdAt, size: h.size, contentHash: h.contentHash })),
     };
   }
 
@@ -1336,60 +1336,6 @@ export class Store {
     throw new AppError("InvalidInput", "该文档不是表格或多维表，无法导出 CSV");
   }
 
-
-  // ===== 文档历史（快照，纯本地不参与同步） =====
-
-  /** 创建历史快照。content 缺省时读磁盘 .lake；protectedDays>0 时写 protected_until（冲突归档保护，B3）。
-   * 返回快照 id；同 hash 且 24h 内已有则跳过返回 null。 */
-  createHistorySnapshot(noteId: string, content?: string, force = false, protectedDays?: number): number | null {
-    return this.historyLifecycle.createHistorySnapshot(noteId, content, force, protectedDays);
-  }
-
-  /** 列出文档历史快照（新→旧）。 */
-  listNoteHistory(noteId: string): HistorySnapshotSummary[] {
-    return this.historyRepository.listForNote(noteId);
-  }
-
-  /** 快照预览：解压历史快照正文 → 纯文本。 */
-  previewHistorySnapshot(historyId: number): HistorySnapshotPreview | null {
-    return this.historyRepository.preview(historyId);
-  }
-
-
-  /** 恢复历史版本（恢复前留档 + 解压写回 + 标 local 待上传；语义详见 historyLifecycle）。 */
-  restoreHistory(historyId: number): void {
-    this.historyLifecycle.restoreHistory(historyId);
-  }
-
-  /** 手动删除单个历史快照（文件 + DB）。调用方随后刷新孤儿列表（顺序 §5）。 */
-  deleteHistory(historyId: number): void {
-    this.historyLifecycle.deleteHistory(historyId);
-  }
-
-  /** 惰性清理：每文档超上限删最旧 + 天数兜底；删除后重算引用，无引用资源物理删（方案 A）。 */
-  cleanupHistory(): HistoryCleanupResult {
-    return this.historyLifecycle.cleanupHistory();
-  }
-
-  /** 历史占用统计（U6/P4：设置面板展示"快照总数 + 占用字节"）。 */
-  getHistoryStats(): { snapshotCount: number; totalBytes: number } {
-    return this.historyRepository.stats();
-  }
-
-  /** 公共引用集（当前正文 ∪ 历史 refs）：历史/孤儿/S3 keep 三处复用。 */
-  getProtectedRefs(noteId: string): Set<string> {
-    return this.assetRepository.getProtectedRefs(noteId);
-  }
-
-  /** 所有存在历史快照的 noteId（S3 GC keep 集历史引用保护用）。 */
-  listNoteIdsWithHistory(): string[] {
-    return this.assetRepository.listNoteIdsWithHistory();
-  }
-
-  /** 当前正文引用集（上传资格判定用）。 */
-  getCurrentContentRefs(noteId: string): Set<string> {
-    return this.assetRepository.getCurrentContentRefs(noteId);
-  }
 
 
   deleteNote(id: string) {

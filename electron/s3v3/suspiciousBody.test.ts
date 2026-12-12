@@ -57,7 +57,7 @@ describe("P1-4 正文突变保护（桌面端到端）", () => {
     expect(remote.objects.has(oldBodyKey)).toBe(true); // 旧正文对象也还在
     expect(corrupted.warningDetails.some((w) => w.kind === "body_suspicious_external_change" && w.noteId === "n1")).toBe(true);
     // 本地字节已留档为历史快照（用户可从历史恢复）
-    expect(a.store.listNoteHistory("n1").length).toBeGreaterThan(0);
+    expect(a.store.historyRepository.listForNote("n1").length).toBeGreaterThan(0);
 
     // 正常编辑（App 内保存：bump updatedAt + 写合法正文）⇒ 不再被判可疑，照常上传
     a.store.saveNote("n1", "Doc1", "<p>用户改过的正文</p>");

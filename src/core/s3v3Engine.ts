@@ -960,7 +960,7 @@ export class S3v3SyncEngine {
    * 用于崩溃/半途失败留下的孤儿（如「声明已写、pointer 未切」）。不进入日常同步。
    *
    * 护栏（对齐旧协议 s3Maintenance 的 keep 集 / 窗口口径，补齐 v3 parity F3/F4）：
-   * 1) `extraKeep`：本机历史快照引用的资产（桌面 `store.getProtectedRefs`）必须保留——
+   * 1) `extraKeep`：本机历史快照引用的资产（桌面 `store.assetRepository.getProtectedRefs`）必须保留——
    *    否则清理会删掉历史面板仍在引用的图片/附件；
    * 2) 上一版索引：每空间额外保留「未被当前 pointer 引用、lastModified 最新」的 1 个 index，
    *    给「他端还在读旧索引」留出容错（索引是内容寻址对象，保留不会污染当前世界）；

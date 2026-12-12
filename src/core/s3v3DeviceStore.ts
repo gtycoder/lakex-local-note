@@ -26,7 +26,7 @@ import type { PendingDelete } from "./s3v3Gate.js";
  */
 
 /** 冲突留档保护窗口（天；B3/261026）：适配器写历史快照时落 protected_until，历史清理不会先清它。
- * 移动端 MobileDeviceStore 使用；桌面 v3 归档路径沿用 store.createHistorySnapshot 的既有行为（不传保护窗口）。
+ * 移动端 MobileDeviceStore 使用；桌面 v3 归档路径沿用 store.historyLifecycle.createHistorySnapshot 的既有行为（不传保护窗口）。
  * 原在 v2 同步引擎端口模块，D-7 收口时随设备存储契约迁到此处。 */
 export const HISTORY_SNAPSHOT_PROTECT_DAYS = 30;
 
