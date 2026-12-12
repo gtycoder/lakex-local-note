@@ -52,7 +52,7 @@ import { NoteExport } from "./noteExport.js";
 import { SchemaInit } from "./schemaInit.js";
 import type { TrashItem, TrashReminderItem } from "./trashRepository.js";
 export type { TrashItem, TrashReminderItem };
-import { AssetRepository, type OrphanAsset } from "./assetRepository.js";
+import { AssetRepository } from "./assetRepository.js";
 import { NoteQueries } from "./noteQueries.js";
 import type { NoteSummary, SummaryRow, SyncFolder, SyncNote, TreeNode } from "./noteQueries.js";
 import { NoteMetadataRepository } from "./noteMetadataRepository.js";
@@ -219,7 +219,7 @@ export class Store {
   private trashRepository: TrashRepository;
   private trashLifecycle: TrashLifecycle;
   private historyLifecycle: HistoryLifecycle;
-  private orphanLifecycle: OrphanLifecycle;
+  readonly orphanLifecycle: OrphanLifecycle;
   private diagnostics: Diagnostics;
   private syncReconciliation: SyncReconciliation;
   /** Batch4-B：文件↔元数据对账报告的只读提供者（由 main 注入后台对账器；未启用 = null）。 */
@@ -1355,11 +1355,6 @@ export class Store {
     return this.historyRepository.preview(historyId);
   }
 
-  /** 孤儿文件预览：读取 note-assets/{noteId}/{filename} 内容。
-   * 图片返回 base64 data URL；文本返回前 64KB；其他返回 null。 */
-  previewNoteOrphan(noteId: string, filename: string): { kind: "image" | "text"; data: string; size: number } | null {
-    return this.orphanLifecycle.previewNoteOrphan(noteId, filename);
-  }
 
   /** 恢复历史版本（恢复前留档 + 解压写回 + 标 local 待上传；语义详见 historyLifecycle）。 */
   restoreHistory(historyId: number): void {
@@ -1396,16 +1391,6 @@ export class Store {
     return this.assetRepository.getCurrentContentRefs(noteId);
   }
 
-  /** 文档级孤儿列表（实时）：磁盘文件 − (当前正文引用 ∪ 历史 refs) */
-  listNoteOrphans(noteId: string): Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean }> {
-    return this.orphanLifecycle.listNoteOrphans(noteId);
-  }
-
-  /** 清理文档级孤儿：只删非 protectedByHistory 的文件（被历史引用的跳过）。
-   * filenames 缺省清全部可清。 */
-  cleanNoteOrphans(noteId: string, filenames?: string[]): { count: number; freedBytes: number } {
-    return this.orphanLifecycle.cleanNoteOrphans(noteId, filenames);
-  }
 
   deleteNote(id: string) {
     this.deleteTreeNode(id);
@@ -1528,48 +1513,6 @@ export class Store {
     return `http://127.0.0.1:${currentAssetServerPort()}/${noteId}/${filename}`;
   }
 
-  /** 单条删除未引用资源（与 cleanOrphanAssets 同规则：清理前按当前正文/历史引用再校验）。 */
-  deleteOrphanAsset(id: number): { deleted: boolean; freedBytes: number } {
-    return this.orphanLifecycle.deleteOrphanAsset(id);
-  }
-
-  /** 读取孤儿文件预览（仅图片返回 dataUrl；其它类型/过大返回 supported=false）。 */
-  readOrphanPreview(id: number): { filename: string; mimeType: string; supported: boolean; dataUrl?: string } {
-    return this.orphanLifecycle.readOrphanPreview(id);
-  }
-
-  /** 按 noteId+filename 直接读取 note-assets 下文件预览（未引用资源/历史保护文件共用；路径双段校验）。 */
-  readAssetPreview(noteId: string, filename: string): { filename: string; mimeType: string; supported: boolean; dataUrl?: string } {
-    return this.orphanLifecycle.readAssetPreview(noteId, filename);
-  }
-
-  /** 读取 note-assets 下文件原始字节（多模态 AI 用：图片 / PDF）。 */
-  readAssetBytes(noteId: string, filename: string): { bytes: Buffer; size: number; mimeType: string } | null {
-    return this.orphanLifecycle.readAssetBytes(noteId, filename);
-  }
-
-  /** 全局“未引用/被移除资源”汇总（orphan 可删 / history 受保护；设置页聚合）。 */
-  listRemovedAssets(): Array<{
-    noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number;
-    size: number; mimeType: string; noteTitle: string; noteState: "active" | "trash" | "missing"; detectedAt?: string;
-    /** 登记在、磁盘文件已不在（设置页「缺失」分类）。 */
-    fileMissing: boolean;
-  }> {
-    return this.orphanLifecycle.listRemovedAssets();
-  }
-
-  listOrphanAssets(): OrphanAsset[] {
-    return this.orphanLifecycle.listOrphanAssets();
-  }
-
-  /** 某笔记当前登记的孤儿文件名集合（供“孤儿不同步上传”过滤与 UI 幂等）。 */
-  orphanFilenamesForNote(noteId: string): Set<string> {
-    return this.orphanLifecycle.orphanFilenamesForNote(noteId);
-  }
-
-  cleanOrphanAssets(): { count: number; freedBytes: number } {
-    return this.orphanLifecycle.cleanOrphanAssets();
-  }
 
   /** 关于页「数据与存储」概览（只读）：库内计数 + 资源目录浅两层遍历（不做全盘扫描）。
    * 小记在独立库（quick-notes/metadata.sqlite3），计数由调用方补（见 registerSystemInfo）。 */

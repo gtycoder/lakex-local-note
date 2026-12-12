@@ -65,6 +65,9 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("save_sync_settings", [{ enabled: "yes" }])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("save_draft_journal", [{ noteId: "n1", updatedAt: "2026-01-01", content: "x" }])).not.toThrow();
     expect(() => validateIpcArgs("save_draft_journal", [{ noteId: "n1", updatedAt: "2026-01-01", content: 1 }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("export_notes_batch", [{ ids: ["n1"], boardImages: { n1: { format: "png", bytes: [1, 2] } } }])).not.toThrow();
+    expect(() => validateIpcArgs("export_notes_batch", [{ ids: ["n1"], boardImages: { n1: { format: "gif", bytes: [1] } } }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("export_notes_batch", [{ ids: ["n1"], boardImages: { n1: { format: "png", bytes: "x" } } }])).toThrow(IpcInputError);
   });
 
   it("树/历史/AI 设置通道也执行形状校验", () => {

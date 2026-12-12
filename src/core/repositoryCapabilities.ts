@@ -52,7 +52,7 @@ export const REPOSITORY_CAPABILITIES: readonly RepositoryCapability[] = [
   { capability: "已删除态判定", mobile: { file: "mobile/data/noteRepository.ts", fn: "noteGoneState" }, desktop: null, core: "core/syncDecisions.ts", note: "判据在 core（isGoneNote），两端共用；桌面经 Store 内联使用" },
   { capability: "可写态判定", mobile: { file: "mobile/data/noteRepository.ts", fn: "noteWriteState" }, desktop: null, core: "core/noteSaveDecision.ts", note: "判据在 core，两端共用" },
   { capability: "孤儿资源探测", mobile: { file: "mobile/data/noteRepository.ts", fn: "detectOrphans" }, desktop: null, note: "桌面拆在 electron/orphanLifecycle.ts + Store.listNoteOrphans / cleanNoteOrphans（名称与形态都不同）" },
-  { capability: "笔记孤儿文件名", mobile: { file: "mobile/data/noteRepository.ts", fn: "orphanFilenamesForNote" }, desktop: "orphanFilenamesForNote", note: "同名同义" },
+  { capability: "笔记孤儿文件名", mobile: { file: "mobile/data/noteRepository.ts", fn: "orphanFilenamesForNote" }, desktop: "orphanLifecycle.orphanFilenamesForNote", note: "同名同义；桌面已拆到 OrphanLifecycle 协作者" },
   { capability: "回收站列表", mobile: { file: "mobile/data/noteRepository.ts", fn: "listTrashed" }, desktop: "listTrash", note: "名称不同；桌面另有 listTrashReminder（清理提醒）" },
   // ── 目录树（mobile/data/treeRepository.ts）──
   { capability: "新建分组", mobile: { file: "mobile/data/treeRepository.ts", fn: "createGroup" }, desktop: "createGroup", note: "同签名（移动端前置 db 参数）" },
@@ -90,7 +90,7 @@ export const DESKTOP_ONLY_CAPABILITIES: readonly { desktop: string; note: string
   { desktop: "getNoteDigest / getNoteInfo / getNotePaths / hasNote / hasTreeNode", note: "属性、路径、存在性查询（移动端用 noteGoneState + 本地查询替代）" },
   { desktop: "setNoteEditLocked", note: "文档锁定（移动端不提供）" },
   { desktop: "updateNoteCaches / readNoteCaches / ensureNoteCaches", note: "markdown/纯文本缓存（移动端检索走自己的 searchIndex，不维护该缓存）" },
-  { desktop: "renameAssetDisplay / readAssetPreview / previewNoteOrphan", note: "资产展示名与预览（移动端资产入口不同）" },
+  { desktop: "renameAssetDisplay / orphanLifecycle.readAssetPreview / orphanLifecycle.previewNoteOrphan", note: "资产展示名与预览（移动端资产入口不同）；预览已拆到 OrphanLifecycle" },
   { desktop: "importRemoteNote / moveTreeNode", note: "同步内部使用（移动端同语义在 v3 设备存储 mobile/v3/mobileDeviceStore 内）" },
   { desktop: "listNoteIdsWithHistory / getHistoryStats / syncState.getLastHistoryCleanup / markHistoryDirty / flushHistorySnapshots / syncState.recordHistoryCleanup", note: "桌面历史维护细节（移动端历史功能较薄）；账本两方法 C-06 后在 store.syncState（SyncStateBookkeeping）" },
 ];

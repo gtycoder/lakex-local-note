@@ -389,7 +389,15 @@ const RULES: Record<string, Validator> = {
     const input = recordArg(args, 0, "批量导出请求");
     if (!Array.isArray(input.ids) || input.ids.length === 0 || input.ids.some((id) => typeof id !== "string")) fail("导出 id 列表格式无效");
     optionalStringField(input, "dirPath", "导出目录", 10_000);
-    if (input.boardImages !== undefined && (!input.boardImages || typeof input.boardImages !== "object" || Array.isArray(input.boardImages))) fail("画板图像格式无效");
+    if (input.boardImages !== undefined) {
+      if (!input.boardImages || typeof input.boardImages !== "object" || Array.isArray(input.boardImages)) fail("画板图像格式无效");
+      for (const item of Object.values(input.boardImages as Record<string, unknown>)) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) fail("画板图像条目格式无效");
+        const entry = item as Record<string, unknown>;
+        if (entry.format !== "png" && entry.format !== "svg") fail("画板图像格式无效");
+        if (!(entry.bytes instanceof Uint8Array) && !Array.isArray(entry.bytes)) fail("画板图像字节格式无效");
+      }
+    }
   },
   write_batch_export_file: (args) => {
     const input = recordArg(args, 0, "批量写文件请求");

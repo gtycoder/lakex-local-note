@@ -388,11 +388,11 @@ export function registerNotesIpc(
     assetUrl: (noteId, filename) => store.assetUrlFor(noteId, filename),
     registerOrphan: (noteId, filename, size, mimeType) => store.registerAssetOrphan(noteId, filename, size, mimeType),
   }, request));
-  ipc.handle("list_orphan_assets", () => store.listOrphanAssets());
-  ipc.handle("clean_orphan_assets", () => store.cleanOrphanAssets());
-  ipc.handle("delete_orphan_asset", (id: number) => store.deleteOrphanAsset(Number(id)));
-  ipc.handle("read_orphan_preview", (id: number) => store.readOrphanPreview(Number(id)));
-  ipc.handle("list_removed_assets", () => store.listRemovedAssets());
+  ipc.handle("list_orphan_assets", () => store.orphanLifecycle.listOrphanAssets());
+  ipc.handle("clean_orphan_assets", () => store.orphanLifecycle.cleanOrphanAssets());
+  ipc.handle("delete_orphan_asset", (id: number) => store.orphanLifecycle.deleteOrphanAsset(Number(id)));
+  ipc.handle("read_orphan_preview", (id: number) => store.orphanLifecycle.readOrphanPreview(Number(id)));
+  ipc.handle("list_removed_assets", () => store.orphanLifecycle.listRemovedAssets());
   /**
    * AI 写作 Phase 1（261116）：列出某篇文档 note-assets 目录里的图片（只回 filename/size/mimeType）。
    * 与 Android AssetSyncPlugin.listImageAssets 同口径：**不算 sha256**（附件多时选择器会卡），
@@ -416,7 +416,7 @@ export function registerNotesIpc(
     out.sort((a, b) => a.filename.localeCompare(b.filename));
     return out;
   });
-  ipc.handle("read_asset_preview", (noteId: string, filename: string) => store.readAssetPreview(noteId, filename));
+  ipc.handle("read_asset_preview", (noteId: string, filename: string) => store.orphanLifecycle.readAssetPreview(noteId, filename));
   /** 附件操作（桌面本地优先：文件本来就在磁盘）：用系统默认应用打开 / 在文件夹中显示。
    * 路径安全：noteId + filename 双段校验（isSafePathSegment），只允许 note-assets 目录内。 */
   ipc.handle("open_attachment", async (noteId: string, filename: string) => {

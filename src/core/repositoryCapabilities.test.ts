@@ -27,7 +27,7 @@ const srcRead = (rel: string) => readFileSync(path.join(ROOT, "src", rel), "utf8
 /** 桌面实现面 = electron/store.ts 的 Store 类方法名 + 协作类（C-06 抽出的 SyncStateBookkeeping 等）方法名；
  *  登记可用「协作类.方法」（如 syncState.recordHistoryCleanup）指明表面路径，存在性比对取末段。 */
 const storeMethods = new Set(
-  ["store.ts", "syncStateBookkeeping.ts"].flatMap((f) =>
+  ["store.ts", "syncStateBookkeeping.ts", "orphanLifecycle.ts"].flatMap((f) =>
     [...readFileSync(path.join(ROOT, "electron", f), "utf8").matchAll(/^  (?:async )?([a-zA-Z][A-Za-z0-9_]*)\(/gm)].map((m) => m[1]),
   ),
 );

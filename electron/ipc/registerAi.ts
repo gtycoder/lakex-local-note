@@ -89,7 +89,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     const controller = new AbortController();
     inflight.set(id, controller);
     try {
-      const resolved = await resolveAiMessages(assertMessages(messages), store, registeredLocalFileReader);
+      const resolved = await resolveAiMessages(assertMessages(messages), store.orphanLifecycle, registeredLocalFileReader);
       // 「深度思考」开关（261116 用户裁决）：只在 provider 支持 thinking 时生效，否则忽略（不伪造参数）。
       const thinkingOverride = parseThinkingOverride(requestOptions as AiChatRequestOptions | undefined);
       // 思考内容与正文同一条通道：reasoning:true 的增量只给「已深度思考」卡片（不进上下文）。

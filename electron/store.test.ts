@@ -1126,20 +1126,20 @@ describe("文档历史（快照，纯本地）", () => {
     store.createHistorySnapshot(id);
     // 删除引用（正文不再引用 refName，但历史还引用）
     store.saveNote(id, "历史测试", "<p>无图</p>");
-    const orphans = store.listNoteOrphans(id);
+    const orphans = store.orphanLifecycle.listNoteOrphans(id);
     const refOrphan = orphans.find((o) => o.filename === refName);
     const plainOrphan = orphans.find((o) => o.filename === orphanName);
     expect(refOrphan?.protectedByHistory).toBe(true);   // 被历史保护
     expect(plainOrphan?.protectedByHistory).toBe(false); // 未引用可清
     // 清理未引用的
-    const r = store.cleanNoteOrphans(id, [orphanName]);
+    const r = store.orphanLifecycle.cleanNoteOrphans(id, [orphanName]);
     expect(r.count).toBe(1);
     expect(fs.existsSync(path.join(assetsDir, orphanName))).toBe(false);
     expect(fs.existsSync(path.join(assetsDir, refName))).toBe(true); // 历史保护保留
     // 删历史后 refName 变未保护可清
     const hist = store.listNoteHistory(id);
     for (const h of hist) store.deleteHistory(h.id);
-    expect(store.listNoteOrphans(id).find((o) => o.filename === refName)?.protectedByHistory).toBe(false);
+    expect(store.orphanLifecycle.listNoteOrphans(id).find((o) => o.filename === refName)?.protectedByHistory).toBe(false);
   });
 
   // 2026-10-06 用户实测：设置·资源页 5 条未引用资源里有 2 条"文件缺失"（登记在、磁盘没了）。
@@ -1152,12 +1152,12 @@ describe("文档历史（快照，纯本地）", () => {
     const name = "1786123456789_aa11bb22.png";
     fs.writeFileSync(path.join(assetsDir, name), "orphandata");
     store.saveNote(id, "漂移测试", "<p>无图</p>");           // 磁盘有、正文未引用 → 登记为孤儿
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
 
-    const r = store.cleanNoteOrphans(id, [name]);
+    const r = store.orphanLifecycle.cleanNoteOrphans(id, [name]);
     expect(r.count).toBe(1);
     expect(fs.existsSync(path.join(assetsDir, name))).toBe(false);
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(false);   // ← 关键
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(false);   // ← 关键
   });
 
   it("历史保护的文件被手动删除后仍要列出并标缺失（用户 261006：删了磁盘文件后「缺失」里什么都没有）", () => {
@@ -1170,10 +1170,10 @@ describe("文档历史（快照，纯本地）", () => {
     store.saveNote(id, "历史保护测试", `<p>${name}</p>`);
     store.createHistorySnapshot(id, `<p>${name}</p>`, true);
     store.saveNote(id, "历史保护测试", "<p>正文已移除该附件</p>");
-    expect(store.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(false);
 
     fs.rmSync(path.join(assetsDir, name));                  // 用户从磁盘删掉它
-    const row = store.listRemovedAssets().find((e) => e.filename === name);
+    const row = store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name);
     expect(row).toBeDefined();                              // 仍然列出来（此前会整条消失）
     expect(row?.status).toBe("history");
     expect(row?.fileMissing).toBe(true);                    // ⇒ 进「缺失」
@@ -1185,14 +1185,14 @@ describe("文档历史（快照，纯本地）", () => {
     const out = await store.uploadResource({ bytes: png, filename: "贴图.png" }, id);
     const name = out.url.split("/").pop() ?? out.filename;
     // 用户场景：刚传上来、马上又在正文里删掉（还没保存）⇒ 落盘那一刻就已登记，"可删"里当场可见
-    const row = store.listRemovedAssets().find((e) => e.filename === name);
+    const row = store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name);
     expect(row?.status).toBe("orphan");
     expect(row?.noteState).toBe("active");
     expect(row?.orphanId).toBeDefined();
 
     // 正文引用它并保存 ⇒ detectOrphans 撤登记，资源页里消失（同一判据：当前正文 ∪ 历史 ∪ 草稿）
     store.saveNote(id, "带图文档", `<p>asset://${name}</p>`);
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
   });
 
   it("回收站里的文档：它的附件在 listRemovedAssets 里以「历史保护」列出（恢复要用，只读）", () => {
@@ -1202,10 +1202,10 @@ describe("文档历史（快照，纯本地）", () => {
     const name = "1786999999999_cc33dd44.jpg";
     fs.writeFileSync(path.join(assetsDir, name), "imgdata");
     store.saveNote(id, "待删多维表", `<p>附件：${name}</p>`);            // 正文引用它 ⇒ 不是孤儿
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
 
     store.applyRemoteMoveToTrash(id, new Date().toISOString(), null);      // 进回收站
-    const row = store.listRemovedAssets().find((e) => e.filename === name);
+    const row = store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name);
     expect(row?.status).toBe("history");        // 保护：恢复后还要用 ⇒ 不给删
     expect(row?.noteState).toBe("trash");
     expect(row?.orphanId).toBeUndefined();      // 不是"可删"，UI 上不给勾选框
@@ -1218,10 +1218,10 @@ describe("文档历史（快照，纯本地）", () => {
     const name = "1786123456789_ff66aa77.png";
     fs.writeFileSync(path.join(assetsDir, name), "orphandata");
     store.saveNote(id, "缺失标记", "<p>无图</p>");
-    expect(store.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(false);
 
     fs.rmSync(path.join(assetsDir, name));            // 外部删除：登记仍在、磁盘没了
-    expect(store.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(true);
+    expect(store.orphanLifecycle.listRemovedAssets().find((e) => e.filename === name)?.fileMissing).toBe(true);
   });
 
   it("反向对账：detectOrphans 会撤掉「登记还在、文件已不在」的行（外部删除 / 历史漂移自愈）", () => {
@@ -1231,15 +1231,15 @@ describe("文档历史（快照，纯本地）", () => {
     const name = "1786123456789_cc33dd44.png";
     fs.writeFileSync(path.join(assetsDir, name), "orphandata");
     store.saveNote(id, "自愈测试", "<p>无图</p>");
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
 
     fs.rmSync(path.join(assetsDir, name));                    // 模拟漂移：文件没了、登记还在
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
 
     // ⚠️ save 对「标题+正文都没变」会短路（hasNoteSaveChanges）⇒ 这里直接调对账单元。
     // 真实场景：该笔记任何一次真编辑触发的保存都会走到这段反向对账。
     (store as unknown as { orphanLifecycle: { detectOrphans(noteId: string, content: string): void } }).orphanLifecycle.detectOrphans(id, "<p>无图</p>");
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
   });
 
   it("删文件必须同步撤登记：cleanupUnreferencedAssetsForNote 也撤登记", () => {
@@ -1249,11 +1249,11 @@ describe("文档历史（快照，纯本地）", () => {
     const name = "1786123456789_ee55ff66.png";
     fs.writeFileSync(path.join(assetsDir, name), "orphandata");
     store.saveNote(id, "自动清理测试", "<p>无图</p>");
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(true);
 
     (store as unknown as { orphanLifecycle: { cleanupUnreferencedAssetsForNote(noteId: string): void } }).orphanLifecycle.cleanupUnreferencedAssetsForNote(id);
     expect(fs.existsSync(path.join(assetsDir, name))).toBe(false);
-    expect(store.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === name)).toBe(false);
   });
 
   it("cleanNoteOrphans：草稿唯一引用的资源受保护，不被删除（审计 F10）", () => {
@@ -1267,13 +1267,13 @@ describe("文档历史（快照，纯本地）", () => {
     journal.write({ noteId: id, title: "草稿保护", content: `<p><img src="http://127.0.0.1:19876/${id}/${draftName}"></p>`, updatedAt: new Date().toISOString() });
     expect(readDraftEntry(draftJournalDir(dir), id)?.content).toContain(draftName);
     // 展示仍按「当前正文 ∪ 历史」：草稿图显示为孤儿（protectedByHistory=false）
-    expect(store.listNoteOrphans(id).find((o) => o.filename === draftName)?.protectedByHistory).toBe(false);
+    expect(store.orphanLifecycle.listNoteOrphans(id).find((o) => o.filename === draftName)?.protectedByHistory).toBe(false);
     // 但删除判定走完整保护集（含草稿）⇒ 不删
-    expect(store.cleanNoteOrphans(id, [draftName]).count).toBe(0);
+    expect(store.orphanLifecycle.cleanNoteOrphans(id, [draftName]).count).toBe(0);
     expect(fs.existsSync(path.join(assetsDir, draftName))).toBe(true);
     // 显式丢弃草稿后才可删
     journal.remove(id);
-    expect(store.cleanNoteOrphans(id, [draftName]).count).toBe(1);
+    expect(store.orphanLifecycle.cleanNoteOrphans(id, [draftName]).count).toBe(1);
     expect(fs.existsSync(path.join(assetsDir, draftName))).toBe(false);
   });
 
@@ -1291,7 +1291,7 @@ describe("文档历史（快照，纯本地）", () => {
     store.saveNote(id, "历史测试", refContent);
     store.createHistorySnapshot(id, refContent, true);
     store.saveNote(id, "历史测试", "<p>无图</p>");
-    const all = store.listRemovedAssets();
+    const all = store.orphanLifecycle.listRemovedAssets();
     const hist = all.find((e) => e.filename === refName);
     const plain = all.find((e) => e.filename === orphanName);
     expect(hist?.status).toBe("history");          // 受历史引用保护
@@ -1300,15 +1300,15 @@ describe("文档历史（快照，纯本地）", () => {
     expect(plain?.status).toBe("orphan");           // 未引用可删
     expect(plain?.orphanId).toBeGreaterThan(0);
     // 预览按 noteId+filename（历史保护文件也能看）
-    const pv = store.readAssetPreview(id, refName);
+    const pv = store.orphanLifecycle.readAssetPreview(id, refName);
     expect(pv.supported).toBe(true);
     expect(pv.dataUrl).toContain("base64,");
     // 单条删除只作用于 orphan
-    const del = store.deleteOrphanAsset(plain!.orphanId!);
+    const del = store.orphanLifecycle.deleteOrphanAsset(plain!.orphanId!);
     expect(del.deleted).toBe(true);
     expect(fs.existsSync(path.join(assetsDir, orphanName))).toBe(false);
     expect(fs.existsSync(path.join(assetsDir, refName))).toBe(true); // 历史保护未动
-    expect(store.listRemovedAssets().some((e) => e.filename === orphanName)).toBe(false);
+    expect(store.orphanLifecycle.listRemovedAssets().some((e) => e.filename === orphanName)).toBe(false);
   });
   it("U1：saveNote 标记 dirty，flushHistorySnapshots 只快照 dirty 文档且清空", () => {
     const { id } = makeNote();
@@ -1356,7 +1356,7 @@ describe("文档历史（快照，纯本地）", () => {
     expect(filenames).toContain(orphanName);
     // 全局清理不误删被历史引用的资源
     const before = fs.existsSync(path.join(assetsDir, refName));
-    store.cleanOrphanAssets();
+    store.orphanLifecycle.cleanOrphanAssets();
     expect(fs.existsSync(path.join(assetsDir, refName))).toBe(before);
     expect(fs.existsSync(path.join(assetsDir, orphanName))).toBe(false);
   });
@@ -1409,14 +1409,14 @@ describe("文档历史（快照，纯本地）", () => {
     const txtName = "1786123456789_def67890.txt";
     fs.writeFileSync(path.join(assetsDir, imgName), Buffer.from("89504e470d0a1a0a", "hex"));
     fs.writeFileSync(path.join(assetsDir, txtName), "hello text content");
-    const img = store.previewNoteOrphan(id, imgName);
+    const img = store.orphanLifecycle.previewNoteOrphan(id, imgName);
     expect(img?.kind).toBe("image");
     expect(img?.data.startsWith("data:image/png;base64,")).toBe(true);
-    const txt = store.previewNoteOrphan(id, txtName);
+    const txt = store.orphanLifecycle.previewNoteOrphan(id, txtName);
     expect(txt?.kind).toBe("text");
     expect(txt?.data).toContain("hello text content");
     // 不存在的返回 null
-    expect(store.previewNoteOrphan(id, "nope.png")).toBeNull();
+    expect(store.orphanLifecycle.previewNoteOrphan(id, "nope.png")).toBeNull();
   });
 
   it("purgeTrashItem 彻底删除连历史快照一起物理删", () => {
@@ -1444,21 +1444,21 @@ describe("孤儿资源", () => {
 
     // 1) 未引用 → 登记孤儿
     store.saveNote(id, "t", "<p>不引用</p>");
-    let orphans = store.listOrphanAssets();
+    let orphans = store.orphanLifecycle.listOrphanAssets();
     expect(orphans.some((o) => o.noteId === id && o.filename === name)).toBe(true);
 
     // 2) 引用 → 撤销孤儿
     const url = `http://127.0.0.1:19876/${id}/${name}`;
     store.saveNote(id, "t", `<img src="${url}">`);
-    orphans = store.listOrphanAssets();
+    orphans = store.orphanLifecycle.listOrphanAssets();
     expect(orphans.some((o) => o.noteId === id && o.filename === name)).toBe(false);
 
     // 3) 再成孤儿 → cleanOrphanAssets 删除文件与记录
     store.saveNote(id, "t", "<p>不引用</p>");
-    const cleaned = store.cleanOrphanAssets();
+    const cleaned = store.orphanLifecycle.cleanOrphanAssets();
     expect(cleaned.count).toBeGreaterThan(0);
     expect(fs.existsSync(path.join(dir2, name))).toBe(false);
-    expect(store.listOrphanAssets().length).toBe(0);
+    expect(store.orphanLifecycle.listOrphanAssets().length).toBe(0);
   });
 });
 
@@ -1828,7 +1828,7 @@ describe("同步状态 / 导入", () => {
     // ① 资产引用提取是全文本正则 ⇒ 画板 JSON 里的文件名同样被声明（manifest.assets / GC keep 集 / 孤儿判定无需按 kind 分支）
     expect(extractAssetRefs(body)).toContain(written.filename);
     // ② 被正文引用的资产不进「孤儿/待清理」清单
-    expect(store.listRemovedAssets().filter((a) => a.filename === written.filename)).toHaveLength(0);
+    expect(store.orphanLifecycle.listRemovedAssets().filter((a) => a.filename === written.filename)).toHaveLength(0);
     // ③ 正文里没有内联 base64（提升后的形态）
     expect(store.readNote(board.id).content).not.toContain("data:image");
   });
@@ -1901,19 +1901,19 @@ describe("审计修复回归（#2/#3/#12/#17/#18）", () => {
     fs.mkdirSync(assetDir, { recursive: true });
     fs.writeFileSync(path.join(assetDir, filename), "data");
     store.saveNote(note.id, "孤儿", "<p>无引用</p>");
-    expect(store.listOrphanAssets().length).toBe(1);
+    expect(store.orphanLifecycle.listOrphanAssets().length).toBe(1);
     // 把文件替换成目录 → unlinkSync 抛错 → 记录必须保留可重试
     fs.rmSync(path.join(assetDir, filename));
     fs.mkdirSync(path.join(assetDir, filename));
-    const r1 = store.cleanOrphanAssets();
+    const r1 = store.orphanLifecycle.cleanOrphanAssets();
     expect(r1.count).toBe(0);
-    expect(store.listOrphanAssets().length).toBe(1);
+    expect(store.orphanLifecycle.listOrphanAssets().length).toBe(1);
     // 恢复为可删文件 → 清理成功
     fs.rmdirSync(path.join(assetDir, filename));
     fs.writeFileSync(path.join(assetDir, filename), "data");
-    const r2 = store.cleanOrphanAssets();
+    const r2 = store.orphanLifecycle.cleanOrphanAssets();
     expect(r2.count).toBe(1);
-    expect(store.listOrphanAssets().length).toBe(0);
+    expect(store.orphanLifecycle.listOrphanAssets().length).toBe(0);
   });
 
   it("importRemoteNote 拒绝恶意 note.id / asset.filename 且不写半成品（#3/#17）", () => {
@@ -1950,13 +1950,13 @@ describe("孤儿登记对账（写时登记/保存对账 + 导入对账）", () 
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     const out = await store.uploadResource({ bytes: new Uint8Array(png), filename: "hello.png" }, id);
     // 写盘瞬间已登记孤儿（正文尚未引用）——杜绝未登记就被同步上传的窄窗口
-    expect(store.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(true);
+    expect(store.orphanLifecycle.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(true);
     // 保存时正文引用 → 撤销孤儿
     store.saveNote(id, "t", `<p>引用 <img src="${out.url}"></p>`);
-    expect(store.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(false);
+    expect(store.orphanLifecycle.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(false);
     // 不再引用 → 重新登记（回收站语义）
     store.saveNote(id, "t", "<p>不再引用</p>");
-    expect(store.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(true);
+    expect(store.orphanLifecycle.listOrphanAssets().some((o) => o.noteId === id && o.filename === out.filename)).toBe(true);
   });
 
   it("importRemoteNote 导入后按正文对账：远端已无的旧文件标记孤儿、被引用的撤销（#11）", () => {
@@ -1973,7 +1973,7 @@ describe("孤儿登记对账（写时登记/保存对账 + 导入对账）", () 
       Buffer.from(`<p>引用 ${keepName}</p>`),
       [{ filename: keepName, bytes: Buffer.from("keep") }]
     );
-    let orphans = store.listOrphanAssets().filter((o) => o.noteId === id);
+    let orphans = store.orphanLifecycle.listOrphanAssets().filter((o) => o.noteId === id);
     expect(orphans.some((o) => o.filename === staleName)).toBe(true);
     expect(orphans.some((o) => o.filename === keepName)).toBe(false);
     // 第二次导入：正文不再引用 keepName（远端集合缩小）→ keepName 也变孤儿
@@ -1982,7 +1982,7 @@ describe("孤儿登记对账（写时登记/保存对账 + 导入对账）", () 
       Buffer.from("<p>都不引用了</p>"),
       []
     );
-    orphans = store.listOrphanAssets().filter((o) => o.noteId === id);
+    orphans = store.orphanLifecycle.listOrphanAssets().filter((o) => o.noteId === id);
     expect(orphans.some((o) => o.filename === keepName)).toBe(true);
     expect(orphans.some((o) => o.filename === staleName)).toBe(true);
     // 文件仍在磁盘（回收站语义，不硬删）
