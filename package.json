@@ -117,6 +117,10 @@
   "build": {
     "appId": "com.lakexlocalnotes.desktop",
     "productName": "LakexLocalNotes",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
     "files": [
       "dist/**/*",
       "dist-electron/**/*",

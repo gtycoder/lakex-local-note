@@ -42,7 +42,7 @@ const ROOT = path.resolve(HERE, "..");
 
 interface PackageJson {
   main?: string;
-  build?: { files?: string[]; asarUnpack?: string[] };
+  build?: { files?: string[]; asarUnpack?: string[]; electronLanguages?: string[] };
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as PackageJson;
@@ -86,6 +86,10 @@ describe("package.json 打包清单 = 契约常量（A-8/A-9）", () => {
     for (const entry of ELECTRON_ASAR_UNPACK) {
       expect(pkg.build?.files, entry + " 必须同时在 files 里（否则 asar 里没有可解包的文件）").toContain(entry);
     }
+  });
+
+  it("Electron locale 只保留中英文（体积优化；新增语言必须显式登记）", () => {
+    expect(pkg.build?.electronLanguages).toEqual(["zh-CN", "en-US"]);
   });
 
   it("正向条目只允许「产物目录」或「已登记的源树直接进包文件」", () => {
