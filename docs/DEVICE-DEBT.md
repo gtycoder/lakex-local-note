@@ -39,7 +39,7 @@
 
 - **清单获取**：原生 `Update.check` → 200 + `latest.json`（v1.3.6 / 11306）✓；UI「立即检查」→「已是最新版本」（1.3.6 == 1.3.6 判定正确）✓。**观察**：状态文案版本标签显示「（0.0.0）」（`appInfo` 未加载时的占位？登记给产品看一眼）；另一次复测遇到 GitHub 连接 10s 超时 → UI 正确报「检查更新超时，请稍后重试」（网络抖动，行为正确）。
 - **sha256 校验**：真 APK 放 `cache/updates/`（路径门禁拒绝其它目录的包 —— 门禁本身也验到了）；错 sha256 → `sha256_mismatch` + 回报实算哈希 ✓（反例拒绝）。
-- **证书指纹**：真 sha256 + debug 签名包 → `cert_mismatch` + 回报 `signerSha256`（debug 证书 ≠ release 证书 `A8BA87…`）✓ —— release 证书锁定生效。
+- **证书指纹**：真 sha256 + debug 签名包 → `cert_mismatch` + 回报 `signerSha256`（debug 证书 ≠ release 证书；单一来源 `src/core/update/updateManifest.ts`）✓ —— release 证书锁定生效。
 - **不可自动**：真实下载 → 系统安装器 → 覆盖升级（release 包 `debuggable=false` 连不上 CDP）= §3#4 真机项。
 
 ## 3. 真机专属（本机无真机 ⇒ 显式登记「不可行 + 需真机」）

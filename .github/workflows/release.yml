@@ -148,6 +148,7 @@ jobs:
       - name: Report Android build failure
         if: failure()
         working-directory: android
+        shell: bash
         run: |
           {
             echo "### Android assemble failure";
@@ -155,6 +156,15 @@ jobs:
             tail -200 assemble.log 2>/dev/null || echo "（assemble.log 不存在：失败发生在 assembleRelease 之前）";
             echo '\`\`\`';
           } >> "$GITHUB_STEP_SUMMARY"
+          # 匿名无法下载 job 日志（GitHub 日志 API 要 admin 权限）⇒ 把失败关键行塞进 annotation（run 页面公开可见），
+          # 避免「流水线红了但看不到 gradle 报错」。上限 6000 字符，换行压成 |。
+          {
+            echo "== df(h) =="; df -h . 2>/dev/null | tail -2 || true
+            echo "== free =="; free -m 2>/dev/null | head -3 || true
+            echo "== assemble.log tail =="; tail -25 assemble.log 2>/dev/null || echo "(no assemble.log)"
+          } > /tmp/android-diag.txt
+          msg=$(tr '\n' '|' < /tmp/android-diag.txt | cut -c1-6000)
+          echo "::error title=Android assemble failure::${msg}"
       - name: Verify APK is release-signed
         working-directory: android
         shell: bash

@@ -9,9 +9,16 @@ export const UPDATE_MANIFEST_URL =
 
 export const RELEASE_PAGE_BASE = "https://github.com/gtycoder/lakex-local-note/releases/tag/";
 
-/** Android release 证书 SHA-256（与 GitHub 发布一致，2026-11-09 核对）。 */
+/**
+ * Android release 证书 SHA-256（与 GitHub 发布的 APK 一致）。
+ *
+ * 261213：独立仓库换用新 release keystore（证书 DN = CN=LakexLocalNote Electron Temp），
+ * 旧仓库指纹 A8BA87… 不再匹配；不更新会导致站内更新在「校验签名证书」处 cert_mismatch。
+ * 已装旧包的用户需手动安装一次新 APK（旧包内的 pin 无法远程更新），之后自动更新恢复。
+ * 换 keystore 必须同步本单一来源（核对方式：apksigner verify --print-certs）。
+ */
 export const ANDROID_RELEASE_CERT_SHA256 =
-  "A8BA87F7F7A5E06871CBCF4EEF1078A03801E2B5B6DD3C8255516AB5CF212E35";
+  "316196CE66D5B10AC41FC2D9DB858CAA72520015FDDAAE98F90E93653442CACF";
 
 export type UpdateOs = "macos" | "windows" | "android";
 export type UpdateArch = "x64" | "arm64";
