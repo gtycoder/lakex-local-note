@@ -38,6 +38,7 @@ import { appDirOf } from "./buildTarget.js";
 import { markNativeSha256Installed, markUserDataPathApplied, assertNativeSha256Installed, assertUserDataPathApplied } from "./boot/startupOrder.js";
 import { readStartupSignals, rollbackInterruptedWorkspaceSwap, openStoreWithStartupProbe, backfillS3Seed } from "./boot/startupDecision.js";
 import { enterStartupRecovery } from "./boot/recoveryWiring.js";
+import { startEventLoopLagMonitor } from "./boot/eventLoopLag.js";
 import { openQuickNotesWorkspace } from "./boot/quickNotesWiring.js";
 import { startFileReconciler } from "./boot/fileReconcileWiring.js";
 import { startAutoBackup } from "./boot/backupWiring.js";
@@ -343,6 +344,7 @@ if (!app.requestSingleInstanceLock()) {
     installCrashLogging(userDataDir);
     createBootWindow(bootSplashDeps());
     logStartupInfo();
+    startEventLoopLagMonitor({ warn: (message) => log.app.warn(message) });
     log.app.info("app ready: initLogger done" + formatLogFields({ bootMs: Date.now() - BOOT_STARTED_AT }));
     // C+D：崩溃标记/安全模式/换位回滚 + 条件深检 + 完整性预检 + Store 打开 + 恢复决策
     //（boot/startupDecision；P1-5：**先做完整性预检，再建 Store**，坏库不进普通启动）。
