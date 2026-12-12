@@ -28,7 +28,7 @@ export function registerSyncConflictIpc(ipc: IpcRegistrar, deps: SyncConflictIpc
       acked = deps.store.syncConflicts.ackAll();
     } else {
       if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new IpcInputError("同步记录 id 列表无效");
-      acked = deps.store.ackSyncConflicts(ids as string[]);
+      acked = deps.store.syncConflicts.ack(ids as string[]);
     }
     return { acked, unacked: deps.store.syncConflicts.list(1).unacked };
   });
@@ -36,7 +36,7 @@ export function registerSyncConflictIpc(ipc: IpcRegistrar, deps: SyncConflictIpc
   ipc.handle("restore_sync_conflict", (id: unknown) => {
     const fail = (reason: RestoreFailureReason, message: string) => ({ ok: false as const, reason, message });
     if (typeof id !== "string" || !id) return fail("not-found", "同步记录 ID 无效");
-    const row = deps.store.getSyncConflict(id);
+    const row = deps.store.syncConflicts.get(id);
     if (!row) return fail("not-found", "同步记录不存在");
     // 幂等：已恢复过直接返回成功。
     if (row.resolvedAt) return { ok: true as const, noteId: row.noteId, restoredFromHistory: row.resolution === "restored" && row.kind === "remote_wins" };

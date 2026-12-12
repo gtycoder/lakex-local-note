@@ -63,6 +63,6 @@ describe("同步记录账本：引擎→端口（桌面 A/B）", () => {
     expect(restored.resolution).toBe("restored");
     expect(b.store.readNote("doc-c").content).toBe("<p>B-local</p>");
     expect(b.store.listNoteSummaries().find((note) => note.id === "doc-c")?.isDirty).toBe(true);
-    expect(b.store.getSyncConflict(row!.id)?.ackedAt).toBeTruthy();
+    expect(b.store.syncConflicts.get(row!.id)?.ackedAt).toBeTruthy();
   }, 120_000);
 });

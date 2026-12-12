@@ -1127,14 +1127,6 @@ export class Store {
     return { items: rows, unacked };
   }
 
-  getSyncConflict(id: string): SyncConflictRow | null {
-    return this.syncConflicts.get(id);
-  }
-
-  ackSyncConflicts(ids: readonly string[]): number {
-    return this.syncConflicts.ack(ids);
-  }
-
   /**
    * 恢复动作（可挽回）：用历史快照/回收站副本恢复该篇 → 标 resolved='restored'（同时算 ack）。
    * restoreHistory 已把行标 is_dirty=1 + updated_at（下次同步 local-wins 重新上传，与「恢复是唯一显式例外」一致）。

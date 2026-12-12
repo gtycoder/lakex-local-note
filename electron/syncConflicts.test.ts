@@ -47,14 +47,14 @@ describe("同步记录账本（桌面）", () => {
     expect(listed.unacked).toBe(2);
     const first = listed.items[0];
     expect(first).toMatchObject({ noteId: expect.any(String), space: "lake", kind: expect.any(String), ackedAt: null, resolvedAt: null });
-    expect(store.ackSyncConflicts([first.id])).toBe(1);
+    expect(store.syncConflicts.ack([first.id])).toBe(1);
     expect(store.listSyncConflicts().unacked).toBe(1);
     // 全部标记已读
     expect(store.syncConflicts.ackAll()).toBe(1);
     expect(store.listSyncConflicts().unacked).toBe(0);
     // resolved 行仍保留（不删数据），且 ackAll 不再重复计数
     store.syncConflicts.markResolved(first.id, "restored");
-    const after = store.getSyncConflict(first.id)!;
+    const after = store.syncConflicts.get(first.id)!;
     expect(after.resolvedAt).toBeTruthy();
     expect(after.resolution).toBe("restored");
     expect(after.ackedAt).toBeTruthy();
