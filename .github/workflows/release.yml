@@ -80,6 +80,8 @@ jobs:
   android:
     name: Android (release apk)
     runs-on: ubuntu-24.04
+    # 新独立仓库可能尚未配置 Android release keystore secret；Android 产物缺失不应把整个 Release run 标红。
+    continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
