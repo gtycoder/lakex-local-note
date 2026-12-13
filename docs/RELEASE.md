@@ -180,7 +180,7 @@ codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 产物命名统一为「产品名 + 版本」：
 
 - macOS：`LakexLocalNote-<version>-arm64.dmg` / `-arm64.zip`、`-x64.dmg` / `-x64.zip`
-- Windows：`LakexLocalNote Setup <version>.exe`（electron-builder NSIS 默认命名）
+- Windows：`LakexLocalNote.Setup.<version>.exe`（`build.win.artifactName` 显式点分隔；**不要带空格**——GitHub Release 会把空格归一成点，更新清单 URL 会 404）
 - Android：`LakexLocalNote-<version>-android-release.apk`（release 变体，release keystore 签，`debuggable=false`）
 
 ### 3. 发版步骤

@@ -226,6 +226,14 @@ async function main() {
   const downloadBase = `https://github.com/${args.repo}/releases/download/${args.tag}`;
   const assets = [];
   for (const item of picked) {
+    // GitHub Release 会把资产名里的空格归一成点（"X Setup 1.0.4.exe" → "X.Setup.1.0.4.exe"），
+    // 而清单 URL 按本地文件名拼 ⇒ %20 路径 404（v1.8.2–v1.8.4 的 Windows 站内更新真实踩中）。
+    // 产物名唯一来源是 electron-builder 的 artifactName（win 已显式点分隔）⇒ 这里只做守卫，不允许带空白。
+    if (/\s/.test(item.filename)) {
+      fail(
+        `产物名含空白字符：${item.filename}（GitHub Release 会把空格归一成点，清单 URL 会 404；请在 electron-builder artifactName 或 CI 改名步骤里去掉空格）`,
+      );
+    }
     const file = path.join(distDir, item.filename);
     const info = await stat(file);
     if (info.size <= 0) fail(`产物是空文件：${item.filename}`);
@@ -233,7 +241,6 @@ async function main() {
       os: item.os,
       arch: item.arch,
       filename: item.filename,
-      // Release 资产名可能带空格（Windows NSIS 默认 "… Setup 1.0.4.exe"）⇒ 必须 URL 编码。
       url: `${downloadBase}/${encodeURIComponent(item.filename)}`,
       sha256: await sha256File(file),
       size: info.size,

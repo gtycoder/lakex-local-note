@@ -145,6 +145,9 @@
       "icon": "build/icon.icns",
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
+    "win": {
+      "artifactName": "${productName}.Setup.${version}.${ext}"
+    },
     "directories": {
       "output": "release"
     },
