@@ -1,33 +1,39 @@
 /**
  * 左侧常驻活动轨（261213 用户定稿）。
  *
- * 形态：38px 图标轨（`--lake-rail-width`，材料/层级沿用壳层既有 .activity-rail 规则）。
- *  · 元素 = 五个一级空间 + 回收站 + 资源 + 偏好设置；**顺序设备本地自定义**（拖动交换 / ⌥↑⌥↓）。
- *  · 设置里关闭的 AI 写作 / 日记不渲染；其余元素恒显示。
- *  · 文档空间（知识库）里**整条轨 = 目录栏召唤区**（宿主传 hover handlers；旧左缘跟手把手已删除）。
- * 交互：单击切空间；选中态 = kit `.ln-iconbtn.is-selected` + aria-current；提示 = 既有 Tooltip（含 ⌘ 提示）。
- * 拖动：指针按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture——会重定向子按钮 click），
- *      指针越过的元素中点即插入位（实时换位，松手落盘 localStorage）；拖动期间吞掉随后那次 click。
- * 判据单一来源 = spaceNav（元素/默认顺序/归一化）+ railOrderStore（设备本地存储）。
+ * 形态：38px 图标轨（`--lake-rail-width`），**分上下两区**：上区贴顶、下区贴底（中间弹性留白）。
+ *  · 默认上区 = 知识库/小记/标签/AI 写作/日记；默认下区 = 偏好设置/回收站/资源（用户 261213 定稿）。
+ *  · 顺序**设备本地自定义**：区内拖动换位、**跨区拖动交换**、⌥↑⌥↓（可在边界跨区）；落 localStorage。
+ *  · 设置里关闭的 AI 写作 / 日记不渲染（仍保留在分区里的位置）。
+ *  · 文档空间（知识库）里整条轨 = 目录浮层召唤区（宿主传 hover handlers）。
+ * 交互：单击切空间；选中态 = kit `.ln-iconbtn.is-selected` + aria-current；提示 = Tooltip（含 ⌘ 提示）。
+ * 拖动：按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture）；指针越过元素中点即插入；
+ *      跨过两区之间的留白中线即换区；拖动期间取消召唤、松手吞掉随后那次 click。
+ * 判据单一来源 = spaceNav（元素/默认两区/归一化/移动）+ railOrderStore（设备本地存储）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Tooltip } from "../components/ui/Tooltip";
 import { useHiddenDesktopSpaces } from "../hooks/useHiddenDesktopSpaces";
-import { useRailOrder } from "../hooks/useRailOrder";
-import { getRailOrder, setRailOrder } from "../lib/railOrderStore";
+import { useRailZones } from "../hooks/useRailOrder";
+import { getRailZones, setRailZones } from "../lib/railOrderStore";
 import type { DesktopWorkspace } from "./desktopTypes";
 import {
   DESKTOP_RAIL_ITEMS,
-  moveRailItem,
-  normalizeRailOrder,
+  moveRailItemInZones,
+  normalizeRailZones,
+  railZoneOf,
+  sameRailZones,
   type DesktopRailItemId,
   type DesktopRailItemMeta,
+  type DesktopRailZone,
 } from "./spaceNav";
 import { isDesktopHideableSpace } from "./spaceVisibility";
 
 /** 拖动判定阈值（px）：小于它仍算点击（切空间）。 */
 const DRAG_THRESHOLD_PX = 6;
+/** 两区之间有留白（弹性 spacer）；指针落在其上下多少像素内视为「跨区目标」。 */
+const ZONE_GAP_HIT_PX = 24;
 
 export interface DesktopRailHoverHandlers {
   onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -46,23 +52,26 @@ export interface DesktopActivityRailProps {
 }
 
 export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpenSettings, hover, onReorderStart }: DesktopActivityRailProps) {
-  const order = useRailOrder();
-  // 261114：设置里关闭的 AI 写作 / 日记不再出现在轨上（与快捷键失效同一判据）。
+  const zones = useRailZones();
+  // 261114：设置里关闭的 AI 写作 / 日记不再出现在轨上（与快捷键失效同一判据）；仍保留分区里的位置。
   const { isVisible } = useHiddenDesktopSpaces();
-  const visibleItems = useMemo<DesktopRailItemMeta[]>(() => {
+  const toVisibleItems = useCallback((ids: DesktopRailItemId[]): DesktopRailItemMeta[] => {
     const list: DesktopRailItemMeta[] = [];
-    for (const id of order) {
+    for (const id of ids) {
       if (isDesktopHideableSpace(id) && !isVisible(id)) continue;
       const meta = DESKTOP_RAIL_ITEMS.find((item) => item.id === id);
       if (meta) list.push(meta);
     }
     return list;
-  }, [isVisible, order]);
+  }, [isVisible]);
+  const topItems = useMemo(() => toVisibleItems(zones.top), [toVisibleItems, zones.top]);
+  const bottomItems = useMemo(() => toVisibleItems(zones.bottom), [toVisibleItems, zones.bottom]);
 
-  const navRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef(new Map<DesktopRailItemId, HTMLButtonElement>());
-  const visibleIdsRef = useRef<DesktopRailItemId[]>([]);
-  visibleIdsRef.current = visibleItems.map((item) => item.id);
+  const topIdsRef = useRef<DesktopRailItemId[]>([]);
+  const bottomIdsRef = useRef<DesktopRailItemId[]>([]);
+  topIdsRef.current = topItems.map((item) => item.id);
+  bottomIdsRef.current = bottomItems.map((item) => item.id);
   const onReorderStartRef = useRef(onReorderStart);
   onReorderStartRef.current = onReorderStart;
 
@@ -76,13 +85,29 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
     window.removeEventListener("pointercancel", onDragEnd);
   }, []);
 
-  const commitOrder = useCallback((fromId: DesktopRailItemId, insertBeforeId: DesktopRailItemId | null) => {
-    // 直接读存储里的当前顺序：拖动中顺序每帧都在变，不能依赖闭包里的旧值。
-    const current = normalizeRailOrder(getRailOrder());
-    const next = moveRailItem(current, fromId, insertBeforeId);
-    if (next.every((id, index) => id === current[index])) return;
-    setRailOrder(next);
+  const commitZones = useCallback((id: DesktopRailItemId, targetZone: DesktopRailZone, insertBeforeId: DesktopRailItemId | null) => {
+    // 直接读存储里的当前分区：拖动中顺序每帧都在变，不能依赖闭包里的旧值。
+    const current = normalizeRailZones(getRailZones());
+    const next = moveRailItemInZones(current, id, targetZone, insertBeforeId);
+    if (sameRailZones(current, next)) return;
+    setRailZones(next);
   }, []);
+
+  function rectOf(id: DesktopRailItemId): DOMRect | null {
+    return itemRefs.current.get(id)?.getBoundingClientRect() ?? null;
+  }
+
+  /** 两区之间留白的中线：指针在这条线之上 = 上区，之下 = 下区。 */
+  function zoneBoundaryY(): number {
+    const topIds = topIdsRef.current;
+    const bottomIds = bottomIdsRef.current;
+    const lastTop = topIds.length > 0 ? rectOf(topIds[topIds.length - 1]) : null;
+    const firstBottom = bottomIds.length > 0 ? rectOf(bottomIds[0]) : null;
+    if (lastTop && firstBottom) return (lastTop.bottom + firstBottom.top) / 2;
+    if (lastTop) return lastTop.bottom + ZONE_GAP_HIT_PX;
+    if (firstBottom) return firstBottom.top - ZONE_GAP_HIT_PX;
+    return Number.POSITIVE_INFINITY;
+  }
 
   function onDragMove(event: PointerEvent) {
     const drag = dragRef.current;
@@ -94,16 +119,16 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       setDraggingId(drag.id);
       onReorderStartRef.current?.();
     }
-    const ids = visibleIdsRef.current;
+    const targetZone: DesktopRailZone = event.clientY < zoneBoundaryY() ? "top" : "bottom";
+    const zoneIds = targetZone === "top" ? topIdsRef.current : bottomIdsRef.current;
     let insertBeforeId: DesktopRailItemId | null = null;
-    for (const id of ids) {
+    for (const id of zoneIds) {
       if (id === drag.id) continue;
-      const el = itemRefs.current.get(id);
-      if (!el) continue;
-      const rect = el.getBoundingClientRect();
+      const rect = rectOf(id);
+      if (!rect) continue;
       if (event.clientY < rect.top + rect.height / 2) { insertBeforeId = id; break; }
     }
-    commitOrder(drag.id, insertBeforeId);
+    commitZones(drag.id, targetZone, insertBeforeId);
   }
 
   function onDragEnd() {
@@ -138,18 +163,44 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   const onItemKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>, id: DesktopRailItemId) => {
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
-    const ids = visibleIdsRef.current;
-    const index = ids.indexOf(id);
-    if (index < 0) return;
-    const targetIndex = event.key === "ArrowUp" ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= ids.length) return;
-    const insertBeforeId = event.key === "ArrowUp" ? ids[targetIndex] : (ids[targetIndex + 1] ?? null);
-    commitOrder(id, insertBeforeId);
-  }, [commitOrder]);
+    const current = normalizeRailZones(getRailZones());
+    const zone = railZoneOf(current, id);
+    if (!zone) return;
+    const up = event.key === "ArrowUp";
+    const zoneIds = zone === "top" ? topIdsRef.current : bottomIdsRef.current;
+    const index = zoneIds.indexOf(id);
+    // 区内换位优先；到边界才跨区（下区首项↑ → 上区末尾；上区末项↓ → 下区开头）。
+    if (up && index > 0) { commitZones(id, zone, zoneIds[index - 1]); return; }
+    // 向下 = 移到「下一项之后」（insertBefore 下一项的下一项；null = 本区末尾），否则会原地不动。
+    if (!up && index >= 0 && index < zoneIds.length - 1) { commitZones(id, zone, zoneIds[index + 2] ?? null); return; }
+    if (up && zone === "bottom") { commitZones(id, "top", null); return; }
+    if (!up && zone === "top") { commitZones(id, "bottom", bottomIdsRef.current[0] ?? null); }
+  }, [commitZones]);
+
+  const renderItem = (item: DesktopRailItemMeta) => {
+    const active = item.id === desktopWorkspace;
+    const dragging = draggingId === item.id;
+    return (
+      <Tooltip key={item.id} label={item.hint ? `${item.label}（${item.hint}）` : item.label}>
+        <button
+          type="button"
+          ref={(el) => { if (el) itemRefs.current.set(item.id, el); else itemRefs.current.delete(item.id); }}
+          className={"ln-iconbtn ln-iconbtn--accent activity-rail__btn" + (active ? " is-selected" : "") + (dragging ? " is-dragging" : "")}
+          aria-label={item.label}
+          aria-current={active ? "page" : undefined}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          onPointerDown={(event) => onItemPointerDown(event, item.id)}
+          onClick={(event) => onItemClick(event, item)}
+          onKeyDown={(event) => onItemKeyDown(event, item.id)}
+        >
+          <item.Icon size={17} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
+  };
 
   return (
     <nav
-      ref={navRef}
       className="activity-rail"
       aria-label="一级空间"
       data-dragging={draggingId ? "true" : undefined}
@@ -157,27 +208,9 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       onPointerLeave={hover?.onPointerLeave}
       onPointerCancel={hover?.onPointerCancel}
     >
-      {visibleItems.map((item) => {
-        const active = item.id === desktopWorkspace;
-        const dragging = draggingId === item.id;
-        return (
-          <Tooltip key={item.id} label={item.hint ? `${item.label}（${item.hint}）` : item.label}>
-            <button
-              type="button"
-              ref={(el) => { if (el) itemRefs.current.set(item.id, el); else itemRefs.current.delete(item.id); }}
-              className={"ln-iconbtn ln-iconbtn--accent activity-rail__btn" + (active ? " is-selected" : "") + (dragging ? " is-dragging" : "")}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-              onPointerDown={(event) => onItemPointerDown(event, item.id)}
-              onClick={(event) => onItemClick(event, item)}
-              onKeyDown={(event) => onItemKeyDown(event, item.id)}
-            >
-              <item.Icon size={17} aria-hidden="true" />
-            </button>
-          </Tooltip>
-        );
-      })}
+      {topItems.map(renderItem)}
+      <div className="activity-rail__spacer" aria-hidden="true" />
+      {bottomItems.map(renderItem)}
     </nav>
   );
 }

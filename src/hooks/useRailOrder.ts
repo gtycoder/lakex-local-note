@@ -1,8 +1,8 @@
-/** 活动轨顺序：订阅设备本地存储（useRailOrder(). 与 railOrderStore 同一份缓存/订阅）。 */
+/** 活动轨上下两区顺序：订阅设备本地存储（useRailZones 与 railOrderStore 同一份缓存/订阅）。 */
 import { useSyncExternalStore } from "react";
-import { getRailOrder, subscribeRailOrder } from "../lib/railOrderStore";
-import type { DesktopRailItemId } from "../desktop/spaceNav";
+import { getRailZones, subscribeRailZones } from "../lib/railOrderStore";
+import type { DesktopRailZones } from "../desktop/spaceNav";
 
-export function useRailOrder(): readonly DesktopRailItemId[] {
-  return useSyncExternalStore(subscribeRailOrder, getRailOrder, getRailOrder);
+export function useRailZones(): DesktopRailZones {
+  return useSyncExternalStore(subscribeRailZones, getRailZones, getRailZones);
 }
