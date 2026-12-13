@@ -79,7 +79,12 @@ const UNSTABLE = /:(?:560|760):/;
  *  - settings-about：关于页依赖清单异步加载，几何在加载完成前后不同。
  * 与窄窗名单同理：基线照常采集/入库，严格比对跳过并点名；等把「异步内容加载完成」钉进 pin() 再撤。
  */
-const FLAKY_ASYNC = /^(?:note-info|settings-about):1315:/;
+/**
+ * 261213：四类「小记内核预览」态跨实例不稳定 —— 预览内容由内核从正文重建时会**新生成块 UUID**，
+ * 元素数/几何完全一致、只有行 key（含 UUID）不同（实测 r1 vs r2 两实例：quicknotes 3 态 + hover-card；
+ * 判据 snapdiff 只报 ~旧UUID / +新UUID，值相同）。基线照常采集，严格比对跳过并点名。
+ */
+const FLAKY_ASYNC = /^(?:note-info|settings-about|quicknotes|hover-card|rm-quicknotes):1315:/;
 const unstable = (name) => UNSTABLE.test(name) || FLAKY_ASYNC.test(name);
 /** 带了 --states 就是"只验这几个态"：没采的态不在作用域内，不能报成差异
  *  （态自包含之后，改一处界面只需验 1~2 态；见 README「快照重烤的快速路径」）。 */

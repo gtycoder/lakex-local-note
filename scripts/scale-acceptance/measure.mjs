@@ -313,10 +313,9 @@ async function measureRun(index) {
     run.storage.assetFilesOk = run.storage.storage?.assetFiles === expectedAssetFiles
       || (expectedAssetFiles === 0 && run.storage.storage?.assetFiles > 0);
     const resourceStart = Date.now();
-    await cdp.evaluate(`(()=>{document.querySelector('[aria-label="切换空间"]')?.click();return true})()`);
-    await waitFor(cdp, "!!document.querySelector('.top-menu--workspace')", 5_000);
-    const resourceClicked = await cdp.evaluate(`(()=>{const item=[...document.querySelectorAll('.top-menu--workspace button')].find(button=>button.innerText.trim()==='资源');item?.click();return !!item})()`);
-    if (!resourceClicked) throw new Error("顶栏空间菜单里找不到「资源」入口");
+    // 261213：空间入口 = 左侧活动轨（顶栏空间菜单已删除）。
+    const resourceClicked = await cdp.evaluate(`(()=>{const btn=document.querySelector('.activity-rail button[aria-label="资源"]');btn?.click();return !!btn})()`);
+    if (!resourceClicked) throw new Error("活动轨里找不到「资源」入口");
     await waitFor(
       cdp,
       "!!(document.body.innerText.includes('可删') && document.body.innerText.includes('清理选中'))",
@@ -327,9 +326,7 @@ async function measureRun(index) {
 
     // ===== 设置页（偏好设置 + 资源相关分组可见）=====
     const settingsStart = Date.now();
-    await cdp.evaluate(`(()=>{document.querySelector('[aria-label="切换空间"]')?.click();return true})()`);
-    await waitFor(cdp, "!!document.querySelector('.top-menu--workspace')", 5_000);
-    await cdp.evaluate(`(()=>{const item=[...document.querySelectorAll('.top-menu--workspace button')].find(button=>button.innerText.includes('偏好设置'));item?.click();return !!item})()`);
+    await cdp.evaluate(`(()=>{document.querySelector('.activity-rail button[aria-label="偏好设置"]')?.click();return true})()`);
     await waitFor(cdp, "!!document.querySelector('.settings-panel')", 30_000);
     run.settings.ms = Date.now() - settingsStart;
     run.settings.navItems = await cdp.evaluate("[...document.querySelectorAll('.settings-nav-item')].map(item=>item.innerText.trim())");

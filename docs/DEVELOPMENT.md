@@ -37,7 +37,7 @@ Node < 24、端口 1421 被占、dev Electron(9222) 已在跑、从旧副本 `pr
 
 「打不开」排查顺序：① `npm run dev:doctor`；② 有残留 → `npm run dev:clean` 再起；
 ③ 确认没在 `private/` 的旧副本里（那份 node_modules 是旧的、共享 dev userData，会把库写坏；
-该副本的 dev 脚本已改成直接报错指路）；④ 仍不行看 `~/Library/Application Support/lakex-local-notes-dev/logs/lakex-local-notes.log` 尾部。
+该副本的 dev 脚本已改成直接报错指路）；④ 仍不行看 `~/Library/Application Support/lakex-local-note-electron-dev/logs/lakex-local-note-electron.log` 尾部。
 注意：两次 `npm run dev` 共用同一 userData，第二实例只会聚焦已有窗口（单实例锁），不会开第二个窗口。
 
 - Vite dev server：`http://127.0.0.1:1421/`
@@ -47,10 +47,10 @@ Node < 24、端口 1421 被占、dev Electron(9222) 已在跑、从旧副本 `pr
 
 **杀进程时绝不能用 `pkill -f "Electron"`**——Trae CN（用户的 IDE）也是 Electron 应用，会被误杀。正确方式：
 ```bash
-kill $(ps aux | grep "lakex-local-notes" | grep -v grep | awk '{print $2}')
+kill $(ps aux | grep "lakex-local-note-electron" | grep -v grep | awk '{print $2}')
 ```
 
-**dev 与打包版 userData 隔离**（dev=`lakex-local-notes-dev`，打包版=`lakex-local-notes`），单实例锁按
+**dev 与打包版 userData 隔离**（dev=`lakex-local-note-electron-dev`，打包版=`lakex-local-note-electron`），单实例锁按
 userData 各自独立，**可同时运行**；同一 userData 内第二实例会被单实例锁直接退出。
 
 ## 三、构建与打包
@@ -70,11 +70,11 @@ PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH" node node_modules/vite/bin/vi
 **打包版注意事项**：
 - 未签名/未公证：首次打开需右键 → 打开（或系统设置 → 隐私与安全性）
 - 默认 Electron 图标（尚未做应用图标）
-- **userData 隔离**：dev 用 `~/Library/Application Support/lakex-local-notes-dev`（可重建），打包版默认
-  `~/Library/Application Support/lakex-local-notes`（正式数据，**禁止随意触碰**）。
+- **userData 隔离**：dev 用 `~/Library/Application Support/lakex-local-note-electron-dev`（可重建），打包版默认
+  `~/Library/Application Support/lakex-local-note-electron`（正式数据，**禁止随意触碰**）。
 - **打包版测试隔离**（避免打开正式数据）：任意模式都支持 `LAKE_USER_DATA` 覆盖，例如：
   ```bash
-  LAKE_USER_DATA="$HOME/Library/Application Support/lakex-local-notes-test" \
+  LAKE_USER_DATA="$HOME/Library/Application Support/lakex-local-note-electron-test" \
     "release/mac-arm64/LakexLocalNote.app/Contents/MacOS/LakexLocalNote"
   ```
   不设 `LAKE_USER_DATA` 时打包版才走正式数据路径。

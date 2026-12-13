@@ -5,7 +5,8 @@ const nav = {
   // 截图就会落到别的视图（表现为大面积假差异，曾误报 74%）。改为**按 DOM 取第 i 个按钮的中心**。
   rail: async (page, i) => {
     const p = await page.evaluate(`(() => {
-      const els = [...document.querySelectorAll(".activity-button")];
+      // 261213：活动轨已恢复为一级空间入口（旧 .activity-button 是更早的活动栏，已随清死 CSS 删除）。
+      const els = [...document.querySelectorAll(".activity-rail button")];
       const el = els[${i}]; if (!el) return null;
       const r = el.getBoundingClientRect();
       return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
@@ -13,55 +14,37 @@ const nav = {
     if (p) await page.click(p[0], p[1]);
     await page.sleep(900);
   },
+  /** 261213：设置入口 = 左侧活动轨的「偏好设置」项（顶栏空间菜单已删除）。 */
   openSettings: async (page) => {
     for (let a = 0; a < 3; a++) {
-      // 261006：原先写死坐标 (178,19)，布局演进后该点落在 DIV.tabbar-leading（容器）上 ⇒ 菜单根本不开。
-      // 改为按**可访问名**找工作区触发器（title="空间：资料库"），再点击其中心。
-      // 空间视图是 keep-alive 的（每个空间各有一套顶栏）⇒ 必须按**可见性**挑，否则会点中隐藏视图里的按钮
-      // ⚠️ 必须限定在**可见**的工作区视图里：隐藏视图（.workspace-view--hidden）里的同款触发器 rect 非零，
-      // 只按 width>0 会点到隐藏按钮 ⇒ 菜单根本不开（261006 我手工验时又踩了一次，与那条注释同源）。
-      const trig = await page.evaluate(`(() => {
-        const scope = document.querySelector('.workspace-view:not(.workspace-view--hidden)') || document;
-        const el = [...scope.querySelectorAll('[title^="空间"], [aria-label^="空间"]')]
-          .find(e => e.getBoundingClientRect().width > 0);
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
+      const p = await page.evaluate(`(() => {
+        const el = [...document.querySelectorAll('.activity-rail button')].find(e => (e.getAttribute('aria-label') || '') === '偏好设置' && e.getBoundingClientRect().width > 0);
+        if (!el) return null; const r = el.getBoundingClientRect();
         return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
       })()`);
-      if (!trig) throw new Error("no workspace trigger");
-      await page.click(trig[0], trig[1]); await page.sleep(420);
-      const s = await page.evaluate(`(() => { const el = [...document.querySelectorAll('button,[role=menuitem]')].find(e => (e.textContent||'').includes('偏好设置') && e.getBoundingClientRect().width > 0); if(!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x+r.width/2), Math.round(r.y+r.height/2)]; })()`);
-      if (s) { await page.click(s[0], s[1]); await page.sleep(650); return; }
+      if (!p) throw new Error("no 偏好设置 rail item");
+      await page.click(p[0], p[1]); await page.sleep(650);
+      if (await page.evaluate("Boolean(document.querySelector('.settings-panel'))")) return;
       await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await page.sleep(600);
     }
-    throw new Error("no 偏好设置 menu item");
+    throw new Error("no settings panel");
   },
-  /** 切到「工作空间」菜单里的空间（回收站 / 资源…）：点顶栏触发器 → 点同名菜单项 → 等壳类生效。
-   *  261006：资源从设置弹窗里提出来成了空间，快照装置原先用 settingsNav("资源") 已不适用。 */
+  /** 261213：空间入口 = 左侧活动轨（按 aria-label 匹配，不依赖自定义顺序/索引）。
+   *  回收站 / 资源都是轨上的固定项；点完等壳类生效。 */
   openSpace: async (page, label) => {
     for (let a = 0; a < 3; a++) {
-      const trig = await page.evaluate(`(() => {
-        const scope = document.querySelector('.workspace-view:not(.workspace-view--hidden)') || document;
-        const el = [...scope.querySelectorAll('[title^="空间"], [aria-label^="空间"]')]
-          .find(e => e.getBoundingClientRect().width > 0);
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
-      })()`);
-      if (!trig) throw new Error("no workspace trigger");
-      await page.click(trig[0], trig[1]); await page.sleep(420);
-      const s = await page.evaluate(`(() => {
+      const p = await page.evaluate(`(() => {
         const want = ${JSON.stringify(label)};
-        const el = [...document.querySelectorAll('.top-menu button,[role=menuitemradio]')]
-          .find(e => (e.textContent || '').trim().startsWith(want) && e.getBoundingClientRect().width > 0);
+        const el = [...document.querySelectorAll('.activity-rail button')]
+          .find(e => (e.getAttribute('aria-label') || '') === want && e.getBoundingClientRect().width > 0);
         if (!el) return null;
         const r = el.getBoundingClientRect();
         return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
       })()`);
-      if (!s) throw new Error("no 空间 menu item: " + label);
-      await page.click(s[0], s[1]);
+      if (!p) throw new Error("no rail item: " + label);
+      await page.click(p[0], p[1]);
       for (let i = 0; i < 12; i++) {
         await page.sleep(250);
         const cls = await page.evaluate(`(() => { const el = document.querySelector('.app-shell'); return el ? el.className : ''; })()`);

@@ -65,7 +65,7 @@ export interface EditorTabProps extends Omit<EditorHostProps, "onCapture"> {
   /** 标题只读（锁定 / 云端已删除 / 日记的日期标题）。 */
   titleReadOnly?: boolean;
   /** 提交新标题（上层走 renameTreeNode ⇒ 目录树 / 标签页 / 搜索同步刷新）。 */
-  onRenameTitle?: (title: string) => void;
+  onRenameTitle?: (title: string) => void | boolean | Promise<void | boolean>;
   /** 面包屑（261008）：本栏文档所属**笔记本名**；null = 不渲染面包屑（如非文档栏 / 无路径）。 */
   pathTitle?: string | null;
   /** 面包屑右端「更多」的锚点。**只在单栏时渲染该按钮**（分屏下按用户定稿隐藏）。 */

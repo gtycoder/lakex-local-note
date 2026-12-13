@@ -358,6 +358,9 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
               outlineEnhance={outlineEnhance}
               onChange={() => onContentChange(activeTab.noteId)}
               prefs={editorPrefs}
+              // 261213：日记也是 Lake 文档 ⇒ 正文开头展示标题（标题就是日期，只读；改名入口不开放）。
+              title={activeTab.title}
+              titleReadOnly
               pathTitle={null}
               onEditorReady={onEditorReady}
               onReloadNote={onReloadNote}

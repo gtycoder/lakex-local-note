@@ -15,7 +15,7 @@ describe("关于页 IPC 白名单与版本读取", () => {
     expect(resolveDataFolder(UD, WS, "assets").dir).toBe(path.join(WS, "note-assets"));
     expect(resolveDataFolder(UD, WS, "history").dir).toBe(path.join(WS, "history"));
     expect(resolveDataFolder(UD, WS, "quickNotes").dir).toBe(path.join(WS, "quick-notes"));
-    expect(resolveDataFolder(UD, WS, "logs").revealTarget).toBe(path.join(UD, "logs", "lakex-local-notes.log"));
+    expect(resolveDataFolder(UD, WS, "logs").revealTarget).toBe(path.join(UD, "logs", "lakex-local-note-electron.log"));
   });
 
   it("未知 kind 一律拒绝（渲染层不得传任意路径）", () => {

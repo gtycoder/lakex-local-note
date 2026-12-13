@@ -13,6 +13,7 @@
 import { app } from "electron";
 import path from "node:path";
 import fs from "node:fs";
+import { LOG_FILE_NAME } from "../logFileName.js";
 
 /** dev = 未打包（菜单 isDev / 日志档位 / dev S3 seed 分支共用同一判据）。 */
 export const isDev = !app.isPackaged;
@@ -85,7 +86,7 @@ export function vendorCdnDir(appDir: string): string {
 
 /** 主日志文件（与 docs/LOGGING.md 同名；恢复页与安全模式诊断共用这一份路径）。 */
 export function logFilePath(): string {
-  return path.join(userDataDir(), "logs", "lakex-local-note-electron.log");
+  return path.join(userDataDir(), "logs", LOG_FILE_NAME);
 }
 
 /** 窗口几何持久化文件（boot 窗口与主窗口共用）。 */

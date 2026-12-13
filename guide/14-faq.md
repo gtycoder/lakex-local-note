@@ -5,7 +5,7 @@
 ## 数据与备份
 
 **我的数据存在哪？**
-桌面：`~/Library/Application Support/lakex-local-notes/`（开发版是 `lakex-local-notes-dev/`）。菜单「帮助 → 打开数据目录」可直接打开。Android 在应用私有目录里。卸载默认会删除数据，但 Android 10+ 从系统卸载对话框卸载时可勾「保留应用数据」（同签名同来源重装数据还在；长按图标拖走 / adb 卸载不弹此选项）；不勾或 Android 9 及以下则全删，重要数据请先导出便携包。
+桌面：`~/Library/Application Support/lakex-local-note-electron/`（开发版是 `lakex-local-note-electron-dev/`；旧目录 `lakex-local-notes[-dev]` 首启自动复制）。菜单「帮助 → 打开数据目录」可直接打开。Android 在应用私有目录里。卸载默认会删除数据，但 Android 10+ 从系统卸载对话框卸载时可勾「保留应用数据」（同签名同来源重装数据还在；长按图标拖走 / adb 卸载不弹此选项）；不勾或 Android 9 及以下则全删，重要数据请先导出便携包。
 
 **怎么整体备份？**
 桌面「设置 → 备份与恢复 → 整库备份到…」导出数据库、全部笔记与资源、历史快照和小记。也可以只导出单篇文档。

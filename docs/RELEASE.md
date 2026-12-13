@@ -143,7 +143,7 @@ codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 ## 六、当前进度（2026-08-03）
 
 - [x] 应用图标（`build/icon.icns`，程序化设计：湖蓝 + 文档页 + 波浪）
-- [x] electron-builder 配置（appId `com.lakexlocalnote.electron.desktop`、mac target dmg+zip、win target nsis、icon）
+- [x] electron-builder 配置（appId `com.lakexlocalnote.electron`、mac target dmg+zip、win target nsis、icon）
 - [x] GitHub Actions 发版（macOS dmg/zip + Windows exe + Android apk → GitHub Release）
 - [ ] 用户注册 Apple Developer Program（一.1）
 - [ ] 生成 Developer ID Application 证书（一.2）
@@ -173,7 +173,7 @@ codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 | Job | Runner | 产物 |
 | --- | --- | --- |
 | macOS | `macos-15` | x64 + arm64 的 `*.dmg` / `*.zip`（ad-hoc 签名，未公证） |
-| Windows | `windows-latest` | NSIS 安装包 `*.exe`（未签名） |
+| Windows | `windows-latest` | NSIS 安装包 `*.exe`（未签名；job 级 `continue-on-error`：失败不阻断 Release，但该次产物里没有 exe） |
 | Android | `ubuntu-24.04` | `LakexLocalNote-<version>-android-release.apk`（release 变体，release keystore 签） |
 | Publish | `ubuntu-24.04` | GitHub Release；配置 `GITEE_TOKEN` 时向 Gitee 发行版同步 **APK** |
 
@@ -186,15 +186,16 @@ codesign -dv --verbose=4 "release/mac-arm64/LakexLocalNote.app"
 ### 3. 发版步骤
 
 ```bash
-cd lakex-local-notes
+cd "$(git rev-parse --show-toplevel)"   # 仓库根（clone 目录名不必是 lakex-local-notes）
 
 # 0) 首次 clone 才需要（remote 配置不入库）
 npm run setup:remotes
 
 # 1) 版本号必须与 tag 一致（electron-builder 产物名取自 package.json）
 npm version patch --no-git-tag-version   # 或手动改 package.json
-git commit -am "chore: release v0.1.2"
-git tag v0.1.2                           # 注解 tag 更稳（git tag -a）
+git commit -am "chore(release): v0.1.2"   # 与历史发版提交信息一致
+# 注解 tag（release job 与更新清单都依赖它；不要用轻量 tag）
+git tag -a v0.1.2 -m "v0.1.2"
 
 # 2) 推代码与 tag：一次推 Gitee + GitHub；只有 tag 会触发打包
 git push origin master v0.1.2

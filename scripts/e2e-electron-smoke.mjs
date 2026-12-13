@@ -47,8 +47,11 @@ const baseline = await evaluate(`JSON.stringify({
   toolbarButtons: document.querySelectorAll('.ne-ui-toolbar button').length,
   drawnixJs: performance.getEntriesByType('resource').map(e => e.name).filter(n => /drawnix|plait/i.test(n) && (n.endsWith('.js') || n.includes('.js?'))),
   status: document.querySelector('.document-statusbar')?.innerText || '',
-  workspace: document.querySelector('[aria-label="工作空间"]')?.innerText || '',
   activityRail: Boolean(document.querySelector('.activity-rail')),
+  railWidth: Math.round(document.querySelector('.activity-rail')?.getBoundingClientRect().width ?? -1),
+  railToken: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--activity-rail-width'), 10),
+  railButtons: [...document.querySelectorAll('.activity-rail button')].map((b) => b.getAttribute('aria-label')),
+  currentSpaceLabel: Boolean(document.querySelector('.toolbar__current-space')),
   tabBarHeight: Math.round(document.querySelector('.tab-bar')?.getBoundingClientRect().height ?? -1),
   topbarToken: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--topbar-height'), 10)
 })`);
@@ -70,12 +73,9 @@ const sync = await evaluate(`JSON.stringify({ open: Boolean(document.querySelect
 await screenshot("03-sync-popover");
 await evaluate(`(()=>{document.querySelector('.sync-status-button')?.click(); return true})()`);
 
-// 260923：空间 ⊕ 工作空间已合一到顶栏菜单；触发器不再叫 [aria-label="工作空间"]（该 aria-label 现在在菜单容器上）
-// ⇒ 用触发器的现行 aria-label（DesktopTopBar.tsx 的 toolbar__workspace）。
-await evaluate(`(()=>{document.querySelector('[aria-label="切换空间"]')?.click(); return true})()`);
-await wait(120);
-const workspaceMenu = await evaluate(`JSON.stringify({ open: Boolean(document.querySelector('.top-menu--workspace')), items: [...document.querySelectorAll('.top-menu--workspace button')].map(x=>x.innerText) })`);
-await evaluate(`(()=>{ const item = [...document.querySelectorAll('.top-menu--workspace button')].find(x => x.innerText.includes('偏好设置')); item?.click(); return true })()`);
+// 261213：一级空间入口 = 左侧活动轨；「偏好设置」也是轨上的固定项（顶栏空间菜单已删除）。
+await evaluate(`(()=>{document.querySelector('.activity-rail button[aria-label="偏好设置"]')?.click(); return true})()`);
+await wait(650);
 for (let attempt = 0; attempt < 12; attempt += 1) {
   if (await evaluate(`document.activeElement?.matches('.settings-nav-search input')`)) break;
   await wait(80);
@@ -84,10 +84,13 @@ const settings = await evaluate(`JSON.stringify({ open: Boolean(document.querySe
 const appearance = await evaluate(`(()=>{ const item=[...document.querySelectorAll('.settings-nav-item')].find(x=>x.innerText.trim()==='外观'); item?.click(); return JSON.stringify({customUi:document.body.innerText.includes('自定义 UI'), codeSnippet:document.body.innerText.includes('代码片段'), themeButtons:document.querySelectorAll('.settings-choice').length}); })()`);
 await evaluate(`(()=>{document.querySelector('.settings-close, .settings-panel [aria-label="关闭"]')?.click(); return true})()`);
 
-const result = { baseline: JSON.parse(baseline), search: JSON.parse(search), sync: JSON.parse(sync), workspaceMenu: JSON.parse(workspaceMenu), settings: JSON.parse(settings), appearance: JSON.parse(appearance) };
-// 260923：活动栏已随 UI 重设计下线（App.tsx「活动栏不再渲染」）⇒ 原「rail 宽 = 38」断言失效，改为两条活契约：
-// ① 不再渲染 .activity-rail；② 顶栏实际高度必须等于 --topbar-height 令牌（防几何漂移，见 PANEL-CONTRACT §1）。
-if (result.baseline.activityRail) throw new Error("活动栏已下线，不应再渲染 .activity-rail");
+const result = { baseline: JSON.parse(baseline), search: JSON.parse(search), sync: JSON.parse(sync), settings: JSON.parse(settings), appearance: JSON.parse(appearance) };
+// 261213：活动轨恢复为一级空间入口（38px）⇒ 恢复「轨存在 + 宽 = 令牌」断言；
+// 顶栏不再显示当前空间说明（入口只在活动轨），顶栏实际高度必须等于 --topbar-height 令牌。
+if (!result.baseline.activityRail) throw new Error("活动轨未渲染");
+if (result.baseline.railWidth !== result.baseline.railToken) throw new Error("活动轨宽与 --activity-rail-width 令牌不一致：" + result.baseline.railWidth + " vs " + result.baseline.railToken);
+if (!result.baseline.railButtons.includes("知识库") || !result.baseline.railButtons.includes("偏好设置")) throw new Error("活动轨缺少一级空间/设置入口：" + JSON.stringify(result.baseline.railButtons));
+if (result.baseline.currentSpaceLabel) throw new Error("顶栏不应再显示当前空间说明（入口只在活动轨）");
 if (result.baseline.tabBarHeight !== result.baseline.topbarToken) throw new Error("顶栏高度与 --topbar-height 令牌不一致：" + result.baseline.tabBarHeight + " vs " + result.baseline.topbarToken);
 if (result.baseline.drawnixJs.length !== 0) throw new Error("普通文本启动不应加载 Drawnix JS");
 if (!result.baseline.status.includes("字数") || !result.baseline.status.includes("图片")) throw new Error("底部文档状态条缺少统计");

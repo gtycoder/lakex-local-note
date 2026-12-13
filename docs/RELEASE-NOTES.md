@@ -1,5 +1,32 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.7
+
+**桌面外壳改版 + 文档标题**：一级空间入口改为左侧常驻活动轨（整条轨可召唤目录、可拖动/跨区排序）；Lake 文档正文开头默认展示文档标题（可直接改名）；另修复 Tooltip 定位与主日志路径分叉。
+
+## 桌面 · 一级空间活动轨
+
+- 左侧 **38px 常驻活动轨**：上区 = 知识库 / 小记 / 标签 / AI 写作 / 日记（⌘1–5），下区贴底 = 偏好设置 / 回收站 / 资源；顶栏左侧不再有空间下拉与空间说明（只保留同步状态）。
+- 轨元素可**拖动**或 `⌥↑⌥↓` 调整顺序与上下分区（跨区拖动交换；设备本地 `lakex-local-notes-v3.rail-order`，不进同步）；设置里关闭的空间不渲染，但保留其分区位置。
+- **整条轨 = 目录浮层召唤区**：文档空间且目录未固定时，指针停在轨上 240ms 即浮出目录（旧的左缘隐形热区/跟手把手已删除）；固定态不误触，拖动排序时自动取消召唤。
+- 轨元素悬停显示多行说明气泡（标题 + ⌘ 快捷键 + 单击切换 / 拖动调整说明），按下即收起。
+
+## 桌面 · 文档标题
+
+- Lake 文档正文最开头常驻显示文档标题（元数据标题，**不写进 Lake 正文、不进正文 hash**）；点标题可直接改名：`Enter`/失焦提交、`Esc` 放弃；改名后目录树 / 标签页 / 搜索同步刷新。
+- 锁定、回收站、日记（标题即日期）等只读场景只展示标题，不提供输入。
+
+## 修复
+
+- **Tooltip 水平定位 bug**：镜像锚点展开 `DOMRect` 得到空对象导致 `left=NaN`、气泡停在测量位（-9999px）；改为逐字段拷贝并补原型 getter 回归。
+- **恢复页/数据目录日志路径分叉**：实际日志名与展示名不一致（`lakex-local-notes.log` vs `lakex-local-note-electron.log`），恢复页给出的路径可能不存在；统一为 `lakex-local-note-electron.log` 单一来源。
+- 活动轨遮挡目录悬停热区（取消固定后目录栏唤不出来）——随「整条轨召唤」一并解决。
+
+## 质量
+
+- tsc 双 0；全量 vitest **1180 文件 / 7724 例 0 failed（35 skipped）**；双端 build；`check:bundle`（desktop 579.3KB/592K、mobile 329.6KB/345K）/ `check:arch` / `ui-metrics` / `cssLayers` / `geometrySources` / `zOrder` / `check:core` / `check:mobileui` 全过。
+- 桌面 `check:stylesnap` 基线重烤（42 态采集；28 个严格态在新实例分批复检 0 差异；14 个窄窗/异步态按既有名单跳过：含小记内核预览随机块 UUID 4 态）。
+- Android 产物 `versionName 1.8.7` / `versionCode 11807`；macOS/Windows 仍为未签名产物（首次打开需右键/仍要运行）。
 # LakexLocalNote v1.8.6
 
 **Android 发版流水线抗抖动 + 补发 APK**：v1.8.5 的 Android 构建因 Maven 源（google / mavenCentral）冷缓存下的偶发下载失败（HTTP 层，非代码或依赖不兼容；同依赖的 v1.8.4 一次通过）未能产出 APK；本版提高 assemble 重试与超时，并在失败时把 gradle 根因写进 run 页面公开 annotation。

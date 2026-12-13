@@ -73,11 +73,12 @@ export function useTreeActions({
     }
   }, [createNoteIn, createUsheetIn, createBitableIn, createBoardIn, createInkIn, newNotePosition]);
 
-  const renameTreeNode = useCallback(async (id: string, title: string) => {
+  /** 改名；返回 false = 被拒/失败（正文开头的标题输入据此回退，不显示未落库文字）。 */
+  const renameTreeNode = useCallback(async (id: string, title: string): Promise<boolean> => {
     // 261109 用户定稿：日记条目**标题只能是日期** ⇒ 拒绝任何改名（标题就是日期，改了就不再是日记）。
     if (isDiaryEntryNode(treeNodes as unknown as DiaryTreeNode[], id)) {
       setError("日记标题就是日期，不能改");
-      return;
+      return false;
     }
     try {
       const renamed = await native.renameTreeNode(id, title);
@@ -86,7 +87,8 @@ export function useTreeActions({
         setNotes(patchNoteById(renamed.noteFileId, { title: renamed.title, updatedAt: renamed.updatedAt }));
         setOpenTabs(patchTabById(renamed.noteFileId, { title: renamed.title }));
       }
-    } catch (reason) { setError(getNativeErrorMessage(reason)); }
+      return true;
+    } catch (reason) { setError(getNativeErrorMessage(reason)); return false; }
   }, []);
 
   const moveTreeNode = useCallback(async (id: string, targetId: string, position: "before" | "inside" | "after") => {

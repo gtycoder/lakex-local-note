@@ -615,7 +615,7 @@ export function App() {
   const { copyMarkdownById, exportNoteById, copyPathsById, setNodeIcon, copyMarkdownFromCache, exportAs, copyNotePaths } = useNoteActions({ showNotice, setError, setTreeNodes });
 
   const {
-    refreshTree,
+    refreshTree, renameTreeNode,
     sidebarSelect, sidebarCreate, sidebarRename, sidebarMove,
     sidebarRequestDelete, sidebarSetIcon, sidebarOpenHistory, sidebarOpenSearch, sidebarPendingRenameConsumed,
   } = useTreeActions({
@@ -926,6 +926,8 @@ export function App() {
           onPointerEnter: railReveal.onRailPointerEnter,
           onPointerLeave: railReveal.onRailPointerLeave,
           onPointerCancel: railReveal.onRailPointerCancel,
+          // 轨上按下（切空间/开始拖动）：取消驻留计时，别在按住时弹目录。
+          onPointerDown: railReveal.cancelRailReveal,
         } : undefined}
         onReorderStart={() => { railReveal.cancelRailReveal(); hideSidebarPreview(); }}
       />
@@ -957,8 +959,14 @@ export function App() {
             splitPair={splitPair}
             onRenameTitle={(noteId, title) => {
               // renameTreeNode 收的是目录节点 id；标签页持有的是笔记 id（历史/远端导入可能不同），先按 noteFileId 反查。
+              // 返回 false 时正文标题输入会回退（失败已由 useTreeActions 统一提示）。
               const node = sidebarTreeNodes.find((item) => item.noteFileId === noteId);
-              sidebarRename(node?.id ?? noteId, title);
+              if (!node) {
+                // 目录树还没刷新到这篇文档时不要拿 noteId 去冒充当 node id（会落到"节点不存在"分支，甚至改错目标）。
+                setError("目录树尚未刷新，请稍后重试");
+                return false;
+              }
+              return renameTreeNode(node.id, title);
             }}
             onExitSplit={exitSplit}
             onSwapSplit={swapSplit}

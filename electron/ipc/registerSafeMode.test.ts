@@ -28,7 +28,7 @@ function harness() {
   const onExit = vi.fn();
   const options: SafeModeIpcOptions = {
     userDataDir: dir,
-    logPath: path.join(dir, "logs", "lakex-local-notes.log"),
+    logPath: path.join(dir, "logs", "lakex-local-note-electron.log"),
     appVersion: "1.2.3",
     platform: "darwin",
     state: () => ({ active: true, since: "2026-11-05T00:00:00.000Z", reason: "上次运行累计捕获 2 次未捕获异常" }),
@@ -78,7 +78,7 @@ describe("registerSafeModeIpc（P2-C 退出失败保留状态）", () => {
     const snapshot = h.call("get_safe_mode_state") as { active: boolean; reason?: string; logPath: string };
     expect(snapshot.active).toBe(true);
     expect(snapshot.reason).toContain("未捕获异常");
-    expect(snapshot.logPath).toContain("lakex-local-notes.log");
+    expect(snapshot.logPath).toContain("lakex-local-note-electron.log");
     const copied = h.call("copy_safe_mode_diagnostics") as { ok: boolean; text: string };
     expect(copied.ok).toBe(true);
     expect(clipboardMock.writeText).toHaveBeenCalledWith(expect.stringContaining("安全模式诊断"));

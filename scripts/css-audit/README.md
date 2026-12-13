@@ -207,8 +207,8 @@ node scripts/css-audit/check-stylesnap.mjs --from .css-audit/snap/base.json --wr
 
 `shotset` 的屏幕靠 `nav.rail(i)` 切视图。它原先用**写死坐标** `(19, 54/86)` 点活动栏，
 而按钮实际在 `y=2/34` ⇒ 点击落空或点错按钮，截图落到别的视图（曾因此报出 74% 的"差异"，实为状态漂移）。
-现在改为**按 DOM 取第 i 个 `.activity-button` 的中心**。排查这类问题用 `probe-list.mjs`：
-`node drive.mjs 9222 probe-list.mjs ".activity-button"` 直接列出全部匹配元素的几何。
+现在改为**按 DOM 取第 i 个活动轨按钮（`.activity-rail button`）的中心**。排查这类问题用 `probe-list.mjs`：
+`node drive.mjs 9222 probe-list.mjs ".activity-rail button"` 直接列出全部匹配元素的几何。
 
 ## 状态矩阵
 

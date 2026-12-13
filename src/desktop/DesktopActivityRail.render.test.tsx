@@ -100,7 +100,7 @@ function press(id: string, clientY: number) {
   act(() => { button(id).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientY })); });
 }
 function dragTo(clientY: number) {
-  act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY })); });
+  act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY, buttons: 1 })); });
 }
 function release() {
   act(() => { window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
@@ -212,8 +212,31 @@ describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () 
     }
   });
 
+  it("手抖越过 6px 但顺序未变 ⇒ 仍按点击切空间（不吞主入口点击）", () => {
+    render();
+    mockRects();
+    press("知识库", 5);
+    dragTo(12);
+    expect(getRailZones().top[0]).toBe("library");
+    release();
+    act(() => { button("知识库").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(onSwitchWorkspace).toHaveBeenCalledWith("library");
+  });
+
+  it("松手落在窗口外（blur / buttons=0）：拖动自动收尾，不会悬停即重排", () => {
+    render();
+    mockRects();
+    press("知识库", 5);
+    dragTo(650);
+    expect(rail().getAttribute("data-dragging")).toBe("true");
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(rail().getAttribute("data-dragging")).toBeNull();
+    const after = getRailZones();
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: 10, buttons: 0 })); });
+    expect(getRailZones()).toEqual(after);
+  });
   it("只有传入 hover handlers 时才接指针（文档空间）；事件透传给宿主", () => {
-    const hover = { onPointerEnter: hoverEnter, onPointerLeave: hoverLeave, onPointerCancel: vi.fn() };
+    const hover = { onPointerEnter: hoverEnter, onPointerLeave: hoverLeave, onPointerCancel: vi.fn(), onPointerDown: vi.fn() };
     render({ hover });
     act(() => { rail().dispatchEvent(new MouseEvent("pointerover", { bubbles: true })); });
     expect(hoverEnter).toHaveBeenCalled();

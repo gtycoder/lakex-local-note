@@ -52,7 +52,8 @@ await wait(300);
 await evaluate(`(()=>{ document.querySelectorAll('[data-tree-node-id].type-notebook, [data-tree-node-id].type-group').forEach((row)=>{ if(!row.querySelector('.tree-chevron.open')) row.click(); }); return true; })()`);
 await wait(300);
 if (!(await evaluate('document.querySelectorAll("[data-tree-node-id].type-note").length >= 2'))) {
-  const activity = await evaluate('document.querySelectorAll(".activity-button")[0]?.getBoundingClientRect()?.toJSON()');
+  // 261213：活动轨恢复（旧 .activity-button 已删）。
+  const activity = await evaluate('document.querySelectorAll(".activity-rail button")[0]?.getBoundingClientRect()?.toJSON()');
   if (activity) {
     const x = activity.x + activity.width / 2;
     const y = activity.y + activity.height / 2;

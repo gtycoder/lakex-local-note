@@ -7,7 +7,7 @@ init 说明：`impeccable init` 的实时问答工具在当前模式不可用，
 本文结论来自仓库既有事实（README.md / AGENTS.md / HANDOFF.md / docs/ 与源码）；
 曾标注「（推断）」的条目已按代码/实测校正或删除。若与实际不符，请直接改本文。
 
-工作区布局：本文件位于应用仓库 `lakex-local-notes/`（独立 git 仓库），即本项目根。
+工作区布局：本文件位于应用仓库 `lakex-local-note/`（独立 git 仓库），即本项目根。
 其父目录 `local-lake/` 只是容器，里面的兄弟目录（siyuan-master / lake-main / lake-editor-main /
 lakex-doc-react-main / yuque-developer-docs）是只读参考资料。
 -->
@@ -40,7 +40,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 ## Operating Context
 
-- 桌面端 = Electron 44.9 桌面应用（macOS arm64 优先）；移动端 = Vite + Capacitor 8 Android（正式端之一）。
+- 桌面端 = Electron 45.7 桌面应用（macOS arm64 优先）；移动端 = Vite + Capacitor 8 Android（正式端之一）。
 - 数据后端：桌面 better-sqlite3 + 文件系统；移动 sql.js / Capacitor SQLite。
 - 资源：图片/附件按笔记分目录 `note-assets/{noteId}/`，本地 HTTP 资源服务（:19876）供编辑器与「复制到微信」使用（webp→png）；Lake 编辑器约 35 个 CDN 资源全量本地镜像，保证离线。
 - S3：七牛 Kodo（S3 兼容 API），同步并发上限 **12**（261026 用户批准 8→12，见 AGENTS §3#13）；协议、GC 与保留链见 `docs/SYNC-PROTOCOL.md`（§13/§14），存储分层见 `docs/STORAGE-LAYERS.md`。
@@ -53,7 +53,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 已实现（261109）：应用内更新中心（检查更新 / 更新日志 / 自动下载；仅稳定版、不做静默安装；规格见 `docs/UPDATE-CENTER.md`）。
 
-技术栈（由现有代码回答，不再单列 ## Stack）：Electron 44.9 + React 18.3 + TypeScript 5.9 + better-sqlite3 13（N-API）+ vendored 的 `@dlient/lakex-doc-react`（内核 v1.99.0，已 pin）+ Drawnix 画板 + sharp + @aws-sdk/client-s3；移动端 Vite + Capacitor 8（Android）。准确版本以 `package.json` 为准。
+技术栈（由现有代码回答，不再单列 ## Stack）：Electron 45.7 + React 18.3 + TypeScript 6.0 + better-sqlite3 13（N-API）+ vendored 的 `@dlient/lakex-doc-react`（内核 v1.99.0，已 pin）+ Drawnix 画板 + sharp + @aws-sdk/client-s3；移动端 Vite + Capacitor 8（Android）。准确版本以 `package.json` 为准。
 
 约束与红线：
 
@@ -67,7 +67,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 ## Brand Commitments
 
-- 名称：LakexLocalNote（桌面）/ LakexLocalNote（Android）；应用 id `com.lakexlocalnote.electron.desktop` / `com.lakexlocalnote.electron.android`。
+- 名称：LakexLocalNote（桌面）/ LakexLocalNote（Android）；应用 id `com.lakexlocalnote.electron` / `com.lakexlocalnote.electron.android`。
 - 界面语言：简体中文（`<html lang="zh-CN">`）。
 - 气质：务实、工程师导向、自觉拒绝炫技；界面不做装饰性加载提示（DESIGN「Voice & Copy」）。
 - 现有资源：`build/icon.icns`、`build/icon.png`。
@@ -82,7 +82,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 ## Evidence on Hand
 
-- 真实代码与测试：`lakex-local-notes/`（vitest 约 4900 例、多份 e2e 脚本，真实 Electron 实测记录见 `HANDOFF.md`）。
+- 真实代码与测试：`lakex-local-note/`（vitest 约 7700 例、多份 e2e 脚本，真实 Electron 实测记录见 `HANDOFF.md`）。
 - 架构/协议文档：`docs/ARCHITECTURE.md`、`docs/SYNC-PROTOCOL.md`、`docs/STORAGE-LAYERS.md`、`docs/LAKEX-CONTRACT.md`、`docs/TAG-SYSTEM-DESIGN.md`（标签语义另见 `AGENTS.md` §4）、`docs/MOBILE-*.md` 等。
 - 只读参考仓库：`siyuan-master`（思源 v3.8.0，AGPL-3.0，样式/同步参考，移植需留 NOTICE）、`lake-main`（lakejs 社区版，仅机制字典）、`lake-editor-main`（第三方 VSCode 插件）、`yuque-developer-docs`（语雀官方文档本地副本，内核资料第一顺位）。
 - 缺面：没有用户研究、真实客户/案例、基准数据出处；后续工作**不得**编造 testimonials、客户、定价或部署声明。

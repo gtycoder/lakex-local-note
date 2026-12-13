@@ -1,11 +1,11 @@
 /**
  * 桌面一级导航的单一来源（261213 活动轨改版）。
  *
- * 入口 = 左侧常驻活动轨（DesktopActivityRail）；顶栏左侧只显示「当前空间」不再带菜单。
+ * 入口 = 左侧常驻活动轨（DesktopActivityRail）；顶栏左侧不再显示空间说明（只留同步段），也无空间菜单。
  * ⌘1–5 → 空间的映射也在这里（useDesktopLifecycle 只 import 它注册 keydown，轨只显示提示）。
  * 可关闭空间（AI 写作 / 日记）由 spaceVisibility 的判据过滤，不在这里另立名单。
  *
- * 轨**分上下两区**（261213 用户定稿）：上区默认五个一级空间、下区默认回收站/资源/偏好设置；
+ * 轨**分上下两区**（261213 用户定稿）：上区默认五个一级空间、下区默认设置/回收站/资源；
  * 两区都贴各自边（上区顶部、下区底部），元素顺序**设备本地自定义**，且**可跨区拖动交换**。
  * 判据/归一化 = 本文件的 DEFAULT_RAIL_ZONES / normalizeRailZones / moveRailItemInZones。
  */
@@ -80,18 +80,6 @@ export const DESKTOP_SPACE_SHORTCUTS: Readonly<Record<string, DesktopPrimarySpac
   "4": "ai-writing",
   "5": "diary",
 };
-
-const NAV_ITEMS: readonly DesktopNavItem[] = [...DESKTOP_PRIMARY_NAV, ...DESKTOP_TOOL_NAV];
-
-/** 按 id 取导航元信息（顶栏「当前空间」、轨按钮共用）；未知 id 回落知识库。 */
-export function desktopNavItem(id: DesktopWorkspace): DesktopNavItem {
-  return NAV_ITEMS.find((item) => item.id === id) ?? DESKTOP_PRIMARY_NAV[0];
-}
-
-/** 按 id 取活动轨元素元信息（含 settings）；未知 id 返回 null。 */
-export function railItemMeta(id: DesktopRailItemId): DesktopRailItemMeta | null {
-  return DESKTOP_RAIL_ITEMS.find((item) => item.id === id) ?? null;
-}
 
 function collectRailIds(raw: unknown, into: DesktopRailItemId[], seen: Set<DesktopRailItemId>, known: Set<DesktopRailItemId>): void {
   if (!Array.isArray(raw)) return;

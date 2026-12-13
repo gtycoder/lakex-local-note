@@ -108,11 +108,9 @@ async function openDoc(label) {
 }
 async function openSettings(label) {
   const page = pageRef;
-  const trig = await page.evaluate('(function () { var scope = document.querySelector(".workspace-view:not(.workspace-view--hidden)") || document; var el = [].slice.call(scope.querySelectorAll("[title^=空间], [aria-label^=空间]")).find(function (e) { return e.getBoundingClientRect().width > 0; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
-  if (!trig) throw new Error("no space trigger");
-  await page.click(trig[0], trig[1]); await page.sleep(450);
-  const s = await page.evaluate('(function () { var el = [].slice.call(document.querySelectorAll("button,[role=menuitem]")).find(function (e) { return (e.textContent || "").indexOf("偏好设置") >= 0 && e.getBoundingClientRect().width > 0; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
-  if (!s) throw new Error("no 偏好设置");
+  // 261213：设置入口 = 左侧活动轨「偏好设置」（顶栏空间菜单已删除）。
+  const s = await page.evaluate('(function () { var el = [].slice.call(document.querySelectorAll(".activity-rail button")).find(function (e) { return (e.getAttribute("aria-label") || "") === "偏好设置" && e.getBoundingClientRect().width > 0; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
+  if (!s) throw new Error("no 偏好设置 rail item");
   await page.click(s[0], s[1]); await page.sleep(900);
   if (label) {
     const n = await page.evaluate('(function () { var el = [].slice.call(document.querySelectorAll(".settings-nav-item")).find(function (e) { return (e.textContent || "").trim() === ' + JSON.stringify(label) + '; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');

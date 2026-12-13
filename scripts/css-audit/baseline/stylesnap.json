@@ -1,172 +1,172 @@
 {
  "states": {
   "plain:1315:light": {
-   "n": 2523,
-   "hash": "qhij6n"
+   "n": 2506,
+   "hash": "vhvbgu"
   },
   "plain:760:light": {
-   "n": 2487,
-   "hash": "12bvzbw"
+   "n": 2460,
+   "hash": "1sckup9"
   },
   "plain:1315:dark": {
-   "n": 2523,
-   "hash": "1jbxvuw"
+   "n": 2506,
+   "hash": "1uxzqq5"
   },
   "plain:760:dark": {
-   "n": 2487,
-   "hash": "13vak6z"
+   "n": 2460,
+   "hash": "zfx9mn"
   },
   "drag:1315:light": {
-   "n": 2525,
-   "hash": "1gark5l"
+   "n": 2508,
+   "hash": "3sr6wb"
   },
   "drag:1315:dark": {
-   "n": 2525,
-   "hash": "rkeuj0"
+   "n": 2508,
+   "hash": "1tpcse0"
   },
   "outline-docked:760:light": {
-   "n": 2487,
-   "hash": "12bvzbw"
+   "n": 2460,
+   "hash": "1sckup9"
   },
   "hover-row:1315:light": {
-   "n": 2523,
-   "hash": "3n886h"
+   "n": 2506,
+   "hash": "dn1jlv"
   },
   "hover-tab:1315:light": {
-   "n": 2523,
-   "hash": "1rgxgki"
+   "n": 2506,
+   "hash": "1dqkq9a"
   },
   "hover-rail:760:light": {
-   "n": 2487,
-   "hash": "1hwnqk2"
+   "n": 2460,
+   "hash": "22xyz9"
   },
   "menus:1315:light": {
-   "n": 2607,
-   "hash": "i9ojvv"
+   "n": 2590,
+   "hash": "bp2z32"
   },
   "note-info:1315:light": {
-   "n": 2597,
-   "hash": "41dg0l"
+   "n": 2580,
+   "hash": "jce8e9"
   },
   "search:1315:light": {
-   "n": 2547,
-   "hash": "4tjgyw"
+   "n": 2530,
+   "hash": "1uvur5z"
   },
   "settings:1315:light": {
-   "n": 2643,
-   "hash": "wfec9u"
+   "n": 2626,
+   "hash": "1gqlwpi"
   },
   "settings-editor:1315:light": {
-   "n": 2758,
-   "hash": "1xapzce"
+   "n": 2741,
+   "hash": "1jsqytv"
   },
   "settings-data:1315:light": {
-   "n": 2758,
-   "hash": "1xapzce"
+   "n": 2741,
+   "hash": "1jsqytv"
   },
   "settings-trash:1315:light": {
-   "n": 2758,
-   "hash": "1xapzce"
+   "n": 2741,
+   "hash": "1jsqytv"
   },
   "resources:1315:light": {
-   "n": 2561,
-   "hash": "1w92fsp"
+   "n": 2564,
+   "hash": "1t90inx"
   },
   "settings-about:1315:light": {
-   "n": 2820,
-   "hash": "1ee04jd"
+   "n": 2803,
+   "hash": "1m6pbxe"
   },
   "search-empty:1315:light": {
-   "n": 2547,
-   "hash": "4tjgyw"
+   "n": 2530,
+   "hash": "1uvur5z"
   },
   "focus-create:1315:light": {
-   "n": 2528,
-   "hash": "twx9t8"
+   "n": 2511,
+   "hash": "1cfy1jq"
   },
   "hover-card:1315:light": {
-   "n": 2523,
-   "hash": "qhij6n"
+   "n": 2681,
+   "hash": "7t6jaq"
   },
   "outline-open:1315:light": {
-   "n": 2530,
-   "hash": "td4cwc"
+   "n": 2517,
+   "hash": "igfqrl"
   },
   "quicknotes:1315:light": {
-   "n": 2523,
-   "hash": "qhij6n"
+   "n": 2681,
+   "hash": "nteeej"
   },
   "plain:560:light": {
-   "n": 2451,
-   "hash": "6hx4ie"
+   "n": 2430,
+   "hash": "1bcc8d7"
   },
   "plain:560:dark": {
-   "n": 2451,
-   "hash": "rsxj19"
+   "n": 2430,
+   "hash": "iurj49"
   },
   "settings:1315:dark": {
-   "n": 2758,
-   "hash": "1lec14r"
+   "n": 2741,
+   "hash": "qu7we5"
   },
   "plain:1315:warm": {
-   "n": 2523,
-   "hash": "s0km7f"
+   "n": 2506,
+   "hash": "rgeykk"
   },
   "plain:560:warm": {
-   "n": 2451,
-   "hash": "46z4kj"
+   "n": 2430,
+   "hash": "1x9tcjk"
   },
   "hover-row:1315:warm": {
-   "n": 2523,
-   "hash": "5vbde5"
+   "n": 2506,
+   "hash": "1g8nh94"
   },
   "menus:1315:warm": {
-   "n": 2607,
-   "hash": "xwvf3x"
+   "n": 2590,
+   "hash": "27kh6r"
   },
   "search:1315:warm": {
-   "n": 2547,
-   "hash": "1uojv8"
+   "n": 2530,
+   "hash": "m2tkz2"
   },
   "settings:1315:warm": {
-   "n": 2758,
-   "hash": "1l4n6qw"
+   "n": 2741,
+   "hash": "1ugsesx"
   },
   "quicknotes:1315:warm": {
-   "n": 2523,
-   "hash": "s0km7f"
+   "n": 2681,
+   "hash": "n7rpts"
   },
   "outline-open:1315:warm": {
-   "n": 2530,
-   "hash": "c96nga"
+   "n": 2517,
+   "hash": "mbukvl"
   },
   "rm:1315:light": {
-   "n": 2523,
-   "hash": "jx7ya1"
+   "n": 2506,
+   "hash": "dn3req"
   },
   "rm:1315:dark": {
-   "n": 2523,
-   "hash": "c4zydj"
+   "n": 2506,
+   "hash": "pgx4gq"
   },
   "rm:760:light": {
-   "n": 2487,
-   "hash": "53mqkz"
+   "n": 2460,
+   "hash": "rjvmoa"
   },
   "rm-quicknotes:1315:light": {
-   "n": 2523,
-   "hash": "jx7ya1"
+   "n": 2681,
+   "hash": "rndbay"
   },
   "rt:1315:light": {
-   "n": 2523,
-   "hash": "qhij6n"
+   "n": 2506,
+   "hash": "vhvbgu"
   },
   "board:1315:light": {
-   "n": 2581,
-   "hash": "17b72z3"
+   "n": 2564,
+   "hash": "1mu11rf"
   },
   "board:1315:dark": {
-   "n": 2581,
-   "hash": "1289x7x"
+   "n": 2564,
+   "hash": "1j6jgo9"
   }
  }
 }

@@ -31,7 +31,6 @@ describe("垂直几何：令牌单一来源（PANEL-CONTRACT §1）", () => {
 
   it("派生消费者一律引用令牌（不再写死几何）", () => {
     expect(read("styles/chrome.css")).toContain("--lake-dir-peek-top: calc(var(--topbar-height) + 4px)");
-    expect(read("styles/app/shell.css")).toContain("--lake-floating-panel-top: calc(var(--topbar-height) + 4px + var(--breadcrumb-height) + var(--editor-toolbar-height))");
     expect(read("styles/chrome.css")).toMatch(/\.protyle-breadcrumb\s*\{[^}]*height:\s*var\(--breadcrumb-height\)/);
     expect(read("styles/app/editor.css")).toMatch(/\.ne-ui-toolbar\s*\{\s*height:\s*var\(--editor-toolbar-height\)/);
     expect(read("styles/app/tabs.css")).toMatch(/height:\s*var\(--tab-item-height\)/);

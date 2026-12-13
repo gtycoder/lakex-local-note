@@ -9,7 +9,7 @@
  * 约定（docs/LOGGING.md）：
  * - 耗时一律 [perf] <label> <ms>ms key=value（perfMessage，跨进程同一来源 src/core/logFormat.ts）；
  * - 错误一律带 error="Name: message" + 前 3 帧调用栈；不记录正文内容/密钥；
- * - 落盘目录 userData/logs/lakex-local-notes.log，10MB 轮转（electron-log 默认保留一份 .old）。
+ * - 落盘目录 userData/logs/lakex-local-note-electron.log，10MB 轮转（electron-log 默认保留一份 .old）。
  *
  * 渲染层：不 import 本模块；console.* 由 main.ts 的 console-message 转发（按级别映射 + CSP 折叠）。
  */
@@ -18,6 +18,7 @@ import { app } from "electron";
 import electronLog from "electron-log/main";
 import { formatLogFields, joinConsoleArgs, type LogFields } from "../src/core/logFormat.js";
 import { resolveLogLevels, type LogLevelConfig } from "./logLevels.js";
+import { LOG_FILE_NAME } from "./logFileName.js";
 
 /** 是否运行在真实 Electron 主进程（vitest 里 process.versions.electron 不存在） */
 const isElectronMain = typeof process !== "undefined" && !!process.versions?.electron;
@@ -46,7 +47,7 @@ export function initLogger(options: { isPackaged?: boolean } = {}): LogLevelConf
   if (!isElectronMain) return activeLevels;
   electronLog.initialize();
   electronLog.transports.file.resolvePathFn = () =>
-    path.join(app.getPath("userData"), "logs", "lakex-local-notes.log");
+    path.join(app.getPath("userData"), "logs", LOG_FILE_NAME);
   electronLog.transports.file.maxSize = LOG_FILE_MAX_BYTES;
   electronLog.transports.file.format = lineFormat();
   electronLog.transports.file.level = activeLevels.file;

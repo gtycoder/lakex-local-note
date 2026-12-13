@@ -147,13 +147,13 @@ describe("诊断文本（复制诊断）", () => {
       appVersion: "9.9.9",
       platform: "darwin",
       dataDir: "/data",
-      logPath: "/data/logs/lakex-local-notes.log",
+      logPath: "/data/logs/lakex-local-note-electron.log",
       now: new Date("2026-11-05T03:00:00.000Z"),
     });
     expect(text).toContain("LakexLocalNote 安全模式诊断");
     expect(text).toContain("版本：9.9.9");
     expect(text).toContain("数据目录：/data");
-    expect(text).toContain("日志：/data/logs/lakex-local-notes.log");
+    expect(text).toContain("日志：/data/logs/lakex-local-note-electron.log");
     expect(text).toContain("进入原因：上次运行累计捕获 2 次未捕获异常");
     expect(text).toContain("上次崩溃：2026-11-05T00:00:00.000Z · 累计 2 次");
     expect(text).toContain("堆栈：");

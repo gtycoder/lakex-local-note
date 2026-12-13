@@ -35,7 +35,7 @@ async function waitForCdp() {
 }
 async function waitForLog(pattern, timeout = 15_000) {
   const started = Date.now();
-  const logPath = path.join(dataDir, "logs", "lakex-local-notes.log");
+  const logPath = path.join(dataDir, "logs", "lakex-local-note-electron.log");
   while (Date.now() - started < timeout) {
     const text = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
     if (pattern.test(text)) return text;

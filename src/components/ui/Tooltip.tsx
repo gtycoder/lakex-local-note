@@ -203,7 +203,7 @@ export function Tooltip({ label, children, delayMs = TOOLTIP_DELAY_MS, hint, det
           {hint || (details && details.length > 0) ? (
             <div className="ln-tip ln-tip--tooltip ln-tip--stack" role="tooltip" aria-hidden={false}>
               <span className="ln-tip__title">{label}{hint ? <span className="ln-tip__hint">{hint}</span> : null}</span>
-              {(details ?? []).map((line) => <span className="ln-tip__line" key={line}>{line}</span>)}
+              {(details ?? []).map((line, index) => <span className="ln-tip__line" key={line + ":" + index}>{line}</span>)}
             </div>
           ) : (
             <div className="ln-tip ln-tip--tooltip" role="tooltip" aria-hidden={false}>{label}</div>

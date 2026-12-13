@@ -24,11 +24,11 @@
 
 ### 2.1 桌面磁盘（工作区）
 
-工作区根 = `app.getPath("userData")/workspace-default`（开发版 userData = `lakex-local-notes-dev`；正文路径单一来源 `src/core/noteBodyPaths.ts`）。
+工作区根 = `app.getPath("userData")/workspace-default`（开发版 userData = `lakex-local-note-electron-dev`；正文路径单一来源 `src/core/noteBodyPaths.ts`）。
 
 ```text
 userData/
-├── logs/lakex-local-notes.log       # 日志（不属于工作区）
+├── logs/lakex-local-note-electron.log       # 日志（不属于工作区）
 └── workspace-default/               # 工作区根（boot/paths.ts：metadata/正文/资产/sync-v3/quick-notes 都在它下面）
     ├── metadata.sqlite3             # 主库（WAL）：元数据 + 本地账本（见 §2.2）
     ├── sync-v3/baseline.json.gz     # 设备同步基线（每篇 contentHash）—— L3 账本，绝不上传

@@ -93,6 +93,31 @@ describe("文档标题（放弃 / 只读 / 外部同步）", () => {
     expect(input().value).toBe("原标题");
   });
 
+  it("最长长度受 MAX_TITLE_LENGTH 约束；输入法合成期的 Enter/Esc 不提交/不放弃", () => {
+    render(<DocumentTitle title="原标题" onCommit={onCommit} />);
+    expect(input().maxLength).toBe(500);
+    act(() => input().focus());
+    typeInto("候选词");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+    Object.defineProperty(enter, "isComposing", { value: true });
+    act(() => { input().dispatchEvent(enter); });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input());
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    Object.defineProperty(esc, "isComposing", { value: true });
+    act(() => { input().dispatchEvent(esc); });
+    expect(input().value).toBe("候选词");
+  });
+
+  it("上层拒绝改名（返回 false）时回退显示当前标题", async () => {
+    onCommit.mockResolvedValue(false);
+    render(<DocumentTitle title="原标题" onCommit={onCommit} />);
+    act(() => input().focus());
+    typeInto("会被拒绝的名字");
+    await act(async () => { input().blur(); await Promise.resolve(); });
+    expect(onCommit).toHaveBeenCalledWith("会被拒绝的名字");
+    expect(input().value).toBe("原标题");
+  });
   it("只读态（锁定 / 回收站 / 日记日期）只展示、无输入框", () => {
     render(<DocumentTitle title="2026-12-13" readOnly onCommit={onCommit} />);
     expect(host.querySelector("h1.doc-title--readonly")?.textContent).toBe("2026-12-13");
@@ -129,5 +154,7 @@ describe("文档标题接线棘轮", () => {
     const app = read("App.tsx");
     expect(app).toContain("onRenameTitle={(noteId, title) => {");
     expect(app).toContain("sidebarTreeNodes.find((item) => item.noteFileId === noteId)");
+    expect(app).toContain("return renameTreeNode(node.id, title)");
+    expect(app).toContain("目录树尚未刷新，请稍后重试");
   });
 });

@@ -1,6 +1,6 @@
 /** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出）。
  *  261213 用户定稿：一级空间入口搬到左侧常驻活动轨（DesktopActivityRail）；
- *  顶栏左侧只显示「当前空间」（图标 + 名，不再带 ▾ / 不再弹菜单）。 */
+ *  顶栏左侧不再显示空间说明（261213 第四轮删除图标+名称，只留同步段）。 */
 import { Columns2, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Menu } from "../components/ui/Overlay";

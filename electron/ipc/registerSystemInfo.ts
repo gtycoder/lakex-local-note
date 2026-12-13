@@ -3,6 +3,7 @@ import path from "node:path";
 import { app, shell } from "electron";
 import type { IpcRegistrar } from "./registrar.js";
 import { IpcInputError } from "../ipcLimits.js";
+import { LOG_FILE_NAME } from "../logFileName.js";
 
 /** 关于页「数据与存储」概览（只读）。渲染层不拼路径：目录定位只接受下面这组白名单 kind。 */
 export interface SystemInfo {
@@ -39,7 +40,7 @@ export function resolveDataFolder(userData: string, workspaceRoot: string, kind:
   switch (kind) {
     case "data": return { dir: userData, revealTarget: userData };
     case "workspace": return { dir: workspaceRoot, revealTarget: workspaceRoot };
-    case "logs": return { dir: path.join(userData, "logs"), revealTarget: path.join(userData, "logs", "lakex-local-notes.log") };
+    case "logs": return { dir: path.join(userData, "logs"), revealTarget: path.join(userData, "logs", LOG_FILE_NAME) };
     case "assets": return { dir: path.join(workspaceRoot, "note-assets"), revealTarget: path.join(workspaceRoot, "note-assets") };
     case "history": return { dir: path.join(workspaceRoot, "history"), revealTarget: path.join(workspaceRoot, "history") };
     case "backups": return { dir: path.join(userData, "backups"), revealTarget: path.join(userData, "backups") };

@@ -44,7 +44,7 @@ LakexLocalNote is a personal notes app that keeps its data with you: notes, Shee
 
 **Five top-level spaces** (same names on both ends; switch on desktop with `⌘1`–`⌘5`): Knowledge base, Quick note, Tags, AI Writing, Diary (the closable AI Writing / Diary come last).
 
-- Desktop: Electron 44 + React 18, macOS first
+- Desktop: Electron 45 + React 18, macOS first
 - Mobile: Vite + Capacitor, with Android as a production target
 - Editors: Yuque Lakex (rich text), Univer (Sheets), in-house Bitable, Drawnix (Board), Ink pad
 - Sync: local-first + tombstone-authoritative deletion (deletion overrides edits) + pull before push; conflicts are not merged — the overwritten side keeps a history snapshot
@@ -82,9 +82,9 @@ LakexLocalNote is a personal notes app that keeps its data with you: notes, Shee
 
 ## Tech Stack
 
-- Desktop: Electron 44.9, React 18.3, TypeScript 5.9, Vite 8, better-sqlite3 13
+- Desktop: Electron 45.7, React 18.3, TypeScript 6.0, Vite 8, better-sqlite3 13 (exact versions: `package.json`)
 - Mobile: Capacitor 8 (Android), Vite, native Kotlin plugins (files / secure storage / shortcuts / share / camera)
-- Editors: `@dlient/lakex-doc-react` (imported privately in-repo; contains the Yuque Lakex kernel v1.99.0, included with the repository and build artifacts in vendored form), `@univerjs/*` 1.0.3 (exact pin), Drawnix, perfect-freehand
+- Editors: `@dlient/lakex-doc-react` (imported privately in-repo; contains the Yuque Lakex kernel v1.99.0, included with the repository and build artifacts in vendored form), `@univerjs/*` 1.6.1 (exact pin), Drawnix, perfect-freehand
 - Sync: `@aws-sdk/client-s3`, Qiniu Kodo (S3-compatible)
 - Others: sharp (image conversion), unpdf (PDF text), write-excel-file (Excel export)
 
@@ -112,16 +112,16 @@ LakexLocalNote is a personal notes app that keeps its data with you: notes, Shee
 
 **App Identity**
 
-- Desktop appId: `com.lakexlocalnote.electron.desktop`
+- Desktop appId: `com.lakexlocalnote.electron`; Android `com.lakexlocalnote.electron.android`
 - Android applicationId / package name: `com.lakexlocalnote.electron.android`
 
 **Local Data Directories**
 
 | Purpose | Path |
 | --- | --- |
-| Development data | `~/Library/Application Support/lakex-local-notes-dev` |
-| Production data | `~/Library/Application Support/lakex-local-notes` |
-| Logs | `logs/lakex-local-notes.log` under the corresponding data directory |
+| Development data | `~/Library/Application Support/lakex-local-note-electron-dev` |
+| Production data | `~/Library/Application Support/lakex-local-note-electron` (copied once from legacy `lakex-local-notes` on first launch) |
+| Logs | `logs/lakex-local-note-electron.log` under the corresponding data directory |
 | Android data | App-private directory (SQLite + body files) |
 
 > ⚠️ The production data directory belongs to you alone; for development and testing, override it with `LAKE_USER_DATA` to a separate directory and **do not touch the production data**.
@@ -263,7 +263,7 @@ CI releases produce `assembleRelease` APKs **signed with the release keystore** 
 - This project's own code is **AGPL-3.0-only** (see `LICENSE` in the repository root); third-party components and exceptions are listed in `NOTICE`
 - The Yuque Lakex editor kernel is a closed-source third-party artifact **included in this repository in vendored form**; the kernel is not covered by this project's copyright and cannot be relicensed by this project under AGPL. This project has not obtained authorization from Yuque / Ant Group; public distribution is at the distributor's risk, and the resources will be removed at the rights holder's request (see `NOTICE`)
 - Some interface layouts and theme tokens were adapted from **SiYuan (AGPL-3.0)**; the related rules are folded into `src/styles/compat.css` / `kit.css`, and the attribution is kept in the app's Settings → About and in file headers
-- Sheets: [Univer](https://github.com/dream-num/univer) (Apache-2.0, exact pin 1.0.3)
+- Sheets: [Univer](https://github.com/dream-num/univer) (Apache-2.0, exact pin 1.6.1)
 - Board: [Drawnix](https://github.com/plait-board/drawnix)
 - Icons: [Lucide](https://lucide.dev) (ISC); a few icons come from IconPark (Apache-2.0, see `NOTICE` / `LICENSES`)
 - Fonts: MiSans (Xiaomi, MiSans font license) · JetBrains Mono (SIL OFL 1.1)

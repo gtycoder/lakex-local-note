@@ -125,7 +125,7 @@ describe("恢复页 HTML（buildRecoveryPageHtml）", () => {
     detail: "完整性检查未通过（quick_check=broken，外键违反 2 处）",
     dataDir: "/tmp/userData",
     workspacePath: "/tmp/userData/workspace-default",
-    logPath: "/tmp/userData/logs/lakex-local-notes.log",
+    logPath: "/tmp/userData/logs/lakex-local-note-electron.log",
     backupDir: "/tmp/userData/backups",
     crashMarker: { time: "2026-11-05T00:00:00.000Z", reason: "Error: boom", stack: "at foo", occurrences: 3 },
   };
@@ -135,7 +135,7 @@ describe("恢复页 HTML（buildRecoveryPageHtml）", () => {
     expect(html).toContain("本地数据库完整性检查未通过");
     expect(html).toContain("quick_check=broken");
     expect(html).toContain("/tmp/userData");
-    expect(html).toContain("/tmp/userData/logs/lakex-local-notes.log");
+    expect(html).toContain("/tmp/userData/logs/lakex-local-note-electron.log");
     expect(html).toContain("/tmp/userData/workspace-default");
     expect(html).toContain("/tmp/userData/backups");
     for (const action of ["backup", "cloud-restore", "restore-backup", "open-data", "quit"]) {

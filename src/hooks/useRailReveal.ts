@@ -31,7 +31,7 @@ export function useRailReveal({ enabled, showSidebarPreview, hideSidebarPreview,
 
   const onRailPointerEnter = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!enabled || sidebarRenderMode === "docked") return;
-    // 从目录浮层移回轨上时：浮层还在，不需要重新计时。
+    // 每次进入轨都重新武装驻留计时（浮层已开时 showSidebarPreview 幂等；按下触发 pointerdown 会取消计时）。
     if (event.buttons !== 0) return;
     cancelRailReveal();
     timer.current = window.setTimeout(() => {

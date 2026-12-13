@@ -59,7 +59,7 @@ CI 在发版 job 生成，作为 GitHub Release 资产；应用读取
 
 - 版本比较：桌面用 semver；Android 以 `versionCode` 为主（回退 semver）。
 - 资产选择：桌面按 `process.platform` + `process.arch`；Android 只取 `os=android`。
-- 校验：https、sha256 64 hex、size>0、version/semver 合法；下载后必须校验 sha256（Android 另验 APK 签名证书指纹 = `A8:BA:87:F7:...:2E:35`）。
+- 校验：https、sha256 64 hex、size>0、version/semver 合法；下载后必须校验 sha256（Android 另验 APK 签名证书指纹 = `31:61:96:CE:66:D5:B1:0A:C4:1F:C2:D9:DB:85:8C:AA:72:52:00:15:FD:DA:AE:98:F9:0E:93:65:34:42:CA:CF`；单一来源 `src/core/update/updateManifest.ts` 的 `ANDROID_RELEASE_CERT_SHA256`，换 keystore 必须同步）。
 
 ## 4. 设置默认值（两端同口径，设备本地）
 

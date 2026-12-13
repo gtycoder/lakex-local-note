@@ -32,13 +32,15 @@ import { isDesktopHideableSpace } from "./spaceVisibility";
 
 /** 拖动判定阈值（px）：小于它仍算点击（切空间）。 */
 const DRAG_THRESHOLD_PX = 6;
-/** 两区之间有留白（弹性 spacer）；指针落在其上下多少像素内视为「跨区目标」。 */
+/** 某一区为空时，两区边界（另一侧末项底边）上下多少像素内仍按该区目标处理。 */
 const ZONE_GAP_HIT_PX = 24;
 
 export interface DesktopRailHoverHandlers {
   onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerCancel: () => void;
+  /** 轨上按下（含图标拖动开始前）：宿主取消驻留召唤 / 收起正在浮出的目录。 */
+  onPointerDown: () => void;
 }
 
 export interface DesktopActivityRailProps {
@@ -78,19 +80,24 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   const [draggingId, setDraggingId] = useState<DesktopRailItemId | null>(null);
   const dragRef = useRef<{ id: DesktopRailItemId; startY: number; active: boolean } | null>(null);
   const suppressClickRef = useRef(false);
+  /** 本次拖动是否真的改变了顺序：只移动几像素（点抖动）不应吞掉随后的切空间点击。 */
+  const reorderedRef = useRef(false);
 
   const detachDragListeners = useCallback(() => {
     window.removeEventListener("pointermove", onDragMove);
     window.removeEventListener("pointerup", onDragEnd);
     window.removeEventListener("pointercancel", onDragEnd);
+    window.removeEventListener("blur", onDragEnd);
   }, []);
 
-  const commitZones = useCallback((id: DesktopRailItemId, targetZone: DesktopRailZone, insertBeforeId: DesktopRailItemId | null) => {
+  /** 返回 true = 顺序真的变了（拖动结束据此决定是否吞掉 click）。 */
+  const commitZones = useCallback((id: DesktopRailItemId, targetZone: DesktopRailZone, insertBeforeId: DesktopRailItemId | null): boolean => {
     // 直接读存储里的当前分区：拖动中顺序每帧都在变，不能依赖闭包里的旧值。
     const current = normalizeRailZones(getRailZones());
     const next = moveRailItemInZones(current, id, targetZone, insertBeforeId);
-    if (sameRailZones(current, next)) return;
+    if (sameRailZones(current, next)) return false;
     setRailZones(next);
+    return true;
   }, []);
 
   function rectOf(id: DesktopRailItemId): DOMRect | null {
@@ -112,10 +119,11 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   function onDragMove(event: PointerEvent) {
     const drag = dragRef.current;
     if (!drag) return;
+    // 松手落在窗口外 / 系统没派发 pointerup ⇒ 下一次 move 的 buttons=0 就是收尾信号，避免"悬停即重排"。
+    if (event.buttons === 0) { onDragEnd(); return; }
     if (!drag.active) {
       if (Math.abs(event.clientY - drag.startY) < DRAG_THRESHOLD_PX) return;
       drag.active = true;
-      suppressClickRef.current = true;
       setDraggingId(drag.id);
       onReorderStartRef.current?.();
     }
@@ -128,20 +136,19 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       if (!rect) continue;
       if (event.clientY < rect.top + rect.height / 2) { insertBeforeId = id; break; }
     }
-    commitZones(drag.id, targetZone, insertBeforeId);
+    if (commitZones(drag.id, targetZone, insertBeforeId)) reorderedRef.current = true;
   }
 
   function onDragEnd() {
     detachDragListeners();
     const drag = dragRef.current;
+    const didReorder = Boolean(drag?.active && reorderedRef.current);
     dragRef.current = null;
+    reorderedRef.current = false;
     setDraggingId(null);
-    if (drag?.active) {
-      // 松手后的合成 click 不能切空间；下一个微任务再解锁，保证别的事件正常。
-      window.setTimeout(() => { suppressClickRef.current = false; }, 0);
-    } else {
-      suppressClickRef.current = false;
-    }
+    // 只有"真的换了位"才吞掉松手后的合成 click；只是手抖越过阈值（顺序没变）仍按点击切空间。
+    suppressClickRef.current = didReorder;
+    if (didReorder) window.setTimeout(() => { suppressClickRef.current = false; }, 0);
   }
 
   useEffect(() => detachDragListeners, [detachDragListeners]);
@@ -149,9 +156,12 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   const onItemPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, id: DesktopRailItemId) => {
     if (event.button !== 0) return;
     dragRef.current = { id, startY: event.clientY, active: false };
+    reorderedRef.current = false;
     window.addEventListener("pointermove", onDragMove);
     window.addEventListener("pointerup", onDragEnd);
     window.addEventListener("pointercancel", onDragEnd);
+    // 窗口失焦（⌘Tab / 系统弹窗）收不到 pointerup ⇒ 兜底收尾，避免拖动卡死。
+    window.addEventListener("blur", onDragEnd);
   }, [detachDragListeners]);
 
   const onItemClick = useCallback((event: ReactMouseEvent<HTMLButtonElement>, item: DesktopRailItemMeta) => {
@@ -215,6 +225,7 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       onPointerEnter={hover?.onPointerEnter}
       onPointerLeave={hover?.onPointerLeave}
       onPointerCancel={hover?.onPointerCancel}
+      onPointerDown={hover?.onPointerDown}
     >
       {topItems.map(renderItem)}
       <div className="activity-rail__spacer" aria-hidden="true" />

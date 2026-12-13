@@ -48,11 +48,11 @@ electron/preload.cjs            原生 CJS，contextBridge 暴露 window.lakeNat
 
 ## 二、数据与存储
 
-**本地是真相，S3 只是镜像**（AGENTS §3#1）。桌面开发数据目录 `~/Library/Application Support/lakex-local-notes-dev`，正式目录同名去 `-dev`（禁止触碰）。
+**本地是真相，S3 只是镜像**（AGENTS §3#1）。桌面开发数据目录 `~/Library/Application Support/lakex-local-note-electron-dev`，正式目录同名去 `-dev`（禁止触碰）。
 
 ```text
 userData/
-├── logs/lakex-local-notes.log
+├── logs/lakex-local-note-electron.log
 ├── sync-v3/baseline.json.gz        设备同步基线（每篇 contentHash；绝不上传）
 ├── sync-v3/state.json              设备同步状态（删除意图/恢复标记/待补资产账本等）
 └── workspace-default/

@@ -42,7 +42,7 @@ LakexLocalNote 是一个自持数据的个人笔记应用：笔记、表格、�
 
 **五个一级空间**（两端同名，桌面 `⌘1`–`⌘5` 切换）：知识库、小记、标签、AI 写作、日记（可关闭的 AI 写作 / 日记排最后）。
 
-- 桌面端：Electron 44 + React 18，macOS 优先
+- 桌面端：Electron 45 + React 18，macOS 优先
 - 移动端：Vite + Capacitor，Android 为正式端之一
 - 编辑器：语雀 Lakex（富文本）、Univer（表格）、自研多维表、Drawnix（画板）、手写板
 - 同步：本地优先 + 墓碑权威（删除压编辑）+ 先拉后推；冲突不合并，被覆盖方留历史快照
@@ -80,9 +80,9 @@ LakexLocalNote 是一个自持数据的个人笔记应用：笔记、表格、�
 
 ## 技术栈
 
-- 桌面：Electron 44.9、React 18.3、TypeScript 5.9、Vite 8、better-sqlite3 13
+- 桌面：Electron 45.7、React 18.3、TypeScript 6.0、Vite 8、better-sqlite3 13（精确版本以 `package.json` 为准）
 - 移动：Capacitor 8（Android）、Vite、原生 Kotlin 插件（文件 / 安全存储 / 快捷键 / 分享 / 相机）
-- 编辑器：`@dlient/lakex-doc-react`（本地私有引入，内含语雀 Lakex 内核 v1.99.0；以 vendored 形式随仓库及构建产物包含）、`@univerjs/*` 1.0.3（精确锁）、Drawnix、perfect-freehand
+- 编辑器：`@dlient/lakex-doc-react`（本地私有引入，内含语雀 Lakex 内核 v1.99.0；以 vendored 形式随仓库及构建产物包含）、`@univerjs/*` 1.6.1（精确锁）、Drawnix、perfect-freehand
 - 同步：`@aws-sdk/client-s3`、七牛 Kodo（S3 兼容）
 - 其它：sharp（图片转换）、unpdf（PDF 文本）、write-excel-file（Excel 导出）
 
@@ -110,16 +110,16 @@ LakexLocalNote 是一个自持数据的个人笔记应用：笔记、表格、�
 
 **应用标识**
 
-- 桌面 appId：`com.lakexlocalnote.electron.desktop`
+- 桌面 appId：`com.lakexlocalnote.electron`；Android `com.lakexlocalnote.electron.android`
 - Android applicationId / 包名：`com.lakexlocalnote.electron.android`
 
 **本地数据目录**
 
 | 用途 | 路径 |
 | --- | --- |
-| 开发数据 | `~/Library/Application Support/lakex-local-notes-dev` |
-| 正式数据 | `~/Library/Application Support/lakex-local-notes` |
-| 日志 | 对应数据目录下 `logs/lakex-local-notes.log` |
+| 开发数据 | `~/Library/Application Support/lakex-local-note-electron-dev` |
+| 正式数据 | `~/Library/Application Support/lakex-local-note-electron`（首启从旧目录 `lakex-local-notes` 一次性复制） |
+| 日志 | 对应数据目录下 `logs/lakex-local-note-electron.log` |
 | Android 数据 | 应用私有目录（SQLite + 正文文件） |
 
 > ⚠️ 正式数据目录只属于你本人；开发/测试请用 `LAKE_USER_DATA` 覆盖到独立目录，**不要触碰正式数据**。
@@ -261,7 +261,7 @@ CI 发版产出 `assembleRelease` 的**正式 release keystore 签名** APK（v1
 - 本项目自有代码采用 **AGPL-3.0-only**（见根目录 `LICENSE`）；第三方组件与例外见 `NOTICE`
 - 语雀 Lakex 编辑器内核为闭源第三方产物，**以 vendored 形式包含在本仓库中**；该内核不属于本项目版权，不能由本项目按 AGPL 再授权。本项目未取得语雀/蚂蚁的授权，公开分发风险由分发者承担；权利人要求时将移除相关资源（见 `NOTICE`）
 - 部分界面版式与主题令牌参考自 **SiYuan（思源笔记，AGPL-3.0）**；相关规则收编在 `src/styles/compat.css` / `kit.css`，署名保留在应用设置页「关于」与文件头
-- 表格：[Univer](https://github.com/dream-num/univer)（Apache-2.0，1.0.3 精确锁）
+- 表格：[Univer](https://github.com/dream-num/univer)（Apache-2.0，1.6.1 精确锁）
 - 画板：[Drawnix](https://github.com/plait-board/drawnix)
 - 图标：[Lucide](https://lucide.dev)（ISC）；个别图标源自 IconPark（Apache-2.0，见 `NOTICE` / `LICENSES`）
 - 字体：MiSans（小米，MiSans 字体许可）· JetBrains Mono（SIL OFL 1.1）

@@ -93,7 +93,7 @@ interface MultiTabEditorProps {
   /** 外部改动正文后重载该文档 tab（附件重命名用） */
   onReloadNote?: (noteId: string) => void;
   /** 文档正文开头标题改名（261213）：上层走 renameTreeNode ⇒ 目录树 / 标签页 / 搜索同步。 */
-  onRenameTitle?: (noteId: string, title: string) => void;
+  onRenameTitle?: (noteId: string, title: string) => void | boolean | Promise<void | boolean>;
   /** 「正文缺失」面板：打开该文档的历史版本（由上层接 HistoryPanel）。 */
   onOpenHistory?: (noteId: string) => void;
   /** 「正文缺失」面板：重新读取（同步把正文拉回来之后用）。 */
