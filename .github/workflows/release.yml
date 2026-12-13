@@ -121,6 +121,11 @@ jobs:
         run: |
           npx vite build --config vite.mobile.config.ts
           npx cap sync android
+      - name: Use mirrors for Maven Central in CI
+        run: |
+          # GitHub runner 出口 IP 访问 repo.maven.apache.org 会 429；Maven Central 用 Google 官方镜像，
+          # 阿里云/华为云作补充，避免 assembleRelease 被限流打穿。
+          sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }|g" android/build.gradle android/settings.gradle
       - name: Assemble release APK
         working-directory: android
         env:
