@@ -31,7 +31,7 @@
 - `check:bundle`：desktop app-js 272.0KB/307.2K、mobile entry 45.9KB/46.0K、mobile CSS 140.5KB/141.3K；`check:arch` 桌面首屏 581.5KB/592.0K；`ui-metrics` / `cssLayers` / `core` / `mobileui` 通过。
 - 桌面 `check:stylesnap` 42 态重新采集：28 个严格态新实例复检 **0 差异**（14 态按既有名单跳过：8 窄窗 + note-info/settings-about + 小记内核预览随机 UUID 4 态）。
 - 移动 `check:mobilesnap` 在 `lake_gate` + 固定夹具上重烤：**10 态 0 差异**。
-- Android 产物 `versionName 1.8.8` / `versionCode 11812`；macOS / Windows 仍为未签名产物。
+- Android 产物 `versionName 1.8.12` / `versionCode 11812`；macOS / Windows 仍为未签名产物。
 
 # LakexLocalNote v1.8.7
 
