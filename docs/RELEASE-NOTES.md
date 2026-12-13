@@ -1,5 +1,26 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.6
+
+**Android 发版流水线抗抖动 + 补发 APK**：v1.8.5 的 Android 构建因 Maven 源（google / mavenCentral）冷缓存下的偶发下载失败（HTTP 层，非代码或依赖不兼容；同依赖的 v1.8.4 一次通过）未能产出 APK；本版提高 assemble 重试与超时，并在失败时把 gradle 根因写进 run 页面公开 annotation。
+
+## Android 发版流水线
+
+- v1.8.5 的 Android 构建在 `assembleRelease` 失败（3 次重试均失败）：诊断 annotation 显示 Gradle HTTP 资源下载栈，`df` 显示 86G 可用、`free` 显示 14.7G 可用 ⇒ 排除磁盘 / 内存，判定为 Maven 源冷缓存下偶发 429 / 5xx / 连接重置。
+- 本版 `assembleRelease` 重试 3 → **5 次**，退避 **30 / 60 / 90 / 120 秒**，每次尝试保留 `assemble-<n>.log`。
+- 失败诊断升级：Report 步骤优先抓根因段（`What went wrong` / `Could not GET|resolve` / `Received status code` / `Execution failed for task`）写进公开可读的 `::error::` annotation。
+- HTTP 连接 / 读超时放宽到 **60s / 120s**（`android/gradle.properties`）。
+- 目标：补发本版 Android APK（`versionName 1.8.6` / `versionCode 11806`）。
+
+## Windows 站内更新修复（v1.8.5 已生效）
+
+- 安装包名改为 `LakexLocalNote.Setup.<ver>.exe`（点分隔），与 GitHub 资产名一致，修复旧清单 URL 带 `%20` 的 404；旧版 Windows 安装包读「最新」`latest.json`，无需先升级。
+
+## 质量
+
+- SEC-03 静态门禁 **12 项通过**；`release.yml` YAML 解析通过；`git diff --check` 0。
+- 本批仅 CI / 构建配置变更，代码零改动（协议、数据结构与功能不变）。
+
 # LakexLocalNote v1.8.5
 
 **Windows 站内更新修复**：Windows 安装包名改为 `LakexLocalNote.Setup.<ver>.exe`（去空格）；旧命名会被 GitHub Release 归一成点分隔，导致更新清单 URL 带 `%20` 而 404。
