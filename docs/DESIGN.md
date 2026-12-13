@@ -247,6 +247,8 @@ components:
 
 左侧**常驻 38px 图标轨**（宽 = `--lake-rail-width`，材料/层级沿用壳层 `.activity-rail`）。上组 = 知识库 / 小记 / 标签 / AI 写作 / 日记（顺序 = ⌘1–5；设置里关闭的空间不渲染）；下组贴底 = 回收站 / 资源 / 偏好设置。按钮 = kit `.ln-iconbtn`（悬停用 `--accent` 变体；选中 = `is-selected` + `aria-current="page"`），图标 lucide 描边 1.75，提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧只读展示当前空间名，不再有空间下拉**；⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
 
+**轨 = 目录浮层召唤区**：文档空间里指针停在轨上 `RAIL_REVEAL_DWELL_MS`（240ms）即浮出目录浮层（左缘跟手把手已删除；其他空间不触发）。**元素顺序设备本地自定义**：拖动交换 / `⌥↑⌥↓` 换位，落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（不进 S3；默认顺序 = 五个一级空间 → 回收站 → 资源 → 偏好设置）。
+
 分组用**表面差 + 一条细线**，不用卡片堆叠；同一屏内不出现两层以上嵌套卡片。
 
 ## Elevation & Depth

@@ -5,7 +5,7 @@
  * 与全局浮层；**本文件只留组合与布局，不留域逻辑**（域逻辑在下述 hook 或 core）。
  * hook 分工：状态 useWorkspaceState/useDesktopShell · 保存 useSavePipeline(±Glue) · 标签 useTabLifecycle/
  * useDocumentTabs/useTabSessionPersistence · 树 useTreeActions · 日记 useDiarySpaceHandlers ·
- * 左缘把手 useEdgeReveal · 同步 useSyncController/useSyncProgress/useSyncRefresh · 快捷键 useWindowShortcuts。
+ * 活动轨召唤 useRailReveal · 同步 useSyncController/useSyncProgress/useSyncRefresh · 快捷键 useWindowShortcuts。
  * 单一来源指针：浮层走 components/ui/Overlay、确认走 useConfirm、gone 判据走 isGoneNote（useTabLifecycle）、
  * 保存失败/退出闸走 core/unloadGuard.blockingDirtyTabs（HANDOFF §7#12b）、空间可见性走 core/hiddenSpaces。
  * ⚠️ hooks 顺序红线：`if (!workspace) return` 之上的 hook/effect **不得后移**（首渲染提前 return、随后多跑一个
@@ -13,13 +13,13 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCloudActive } from "./core/cloudState";
-import { ChevronDown, PanelLeft, XSquare } from "lucide-react";
+import { ChevronDown, XSquare } from "lucide-react";
 import { Menu } from "./components/ui/Overlay";
 import { usePopoverPosition } from "./hooks/usePopoverPosition";
 import { TabItemVisual } from "./features/editor/TabItemVisual";
 import { TabContextMenu } from "./features/editor/TabContextMenu";
 import { Sidebar } from "./components/app/Sidebar";
-import { SIDEBAR_CORRIDOR_SELECTORS, isInSidebarCorridor } from "./components/model/sidebarHoverMachine";
+import { SIDEBAR_CORRIDOR_SELECTORS, isInSidebarCorridor } from "./components/model/sidebarCorridor";
 import { useWindowShortcuts } from "./hooks/useWindowShortcuts";
 import { useTopMenus } from "./hooks/useTopMenus";
 import { DesktopStatusBar } from "./components/app/DesktopStatusBar";
@@ -27,7 +27,7 @@ import { SafeModeBanner } from "./components/app/SafeModeBanner";
 import { NamePromptDialog } from "./components/app/NamePromptDialog";
 import { getDocumentStatus } from "./components/model/documentStatusModel";
 import { useDiarySpaceHandlers } from "./hooks/useDiarySpaceHandlers";
-import { useEdgeReveal } from "./hooks/useEdgeReveal";
+import { useRailReveal } from "./hooks/useRailReveal";
 import { clearScrollMemory } from "./features/editor/editorViewport";
 import { prefetchEditorKernel, prefetchEditorKernelNow } from "./features/editor/kernelPrefetch";
 
@@ -752,7 +752,7 @@ export function App() {
     };
     const onPointerMove = (event: PointerEvent) => {
       if (sidebarResizingRef.current) return;
-      // 热区（0..8px）也算"留在目录里"：贴边面板虽然会盖住它，但鼠标在面板内边缘来回时不该被自动收起。
+      // 活动轨（261213 起整条轨是召唤区）与目录面板都算"留在目录里"：从面板移回轨上不该被自动收起。
       const inCorridor = isInSidebarCorridor(SIDEBAR_CORRIDOR_SELECTORS.map((selector) => isInside(event.clientX, event.clientY, selector)));
       if (inCorridor) {
         clearSidebarPreviewTimer();
@@ -764,10 +764,11 @@ export function App() {
     return () => window.removeEventListener("pointermove", onPointerMove, true);
   }, [sidebarMode, clearSidebarPreviewTimer, hideSidebarPreview]);
 
-  // ── 左缘触发把手（260922 用户定稿：隐形 8px 热区 + 跟手把手）：状态机 + 定时器/监听器清理
-  // 在 hooks/useEdgeReveal（D-05 纯搬家）；这里只接线（热区 JSX 在下方渲染区）。──
-  const { edgeHotzoneRef, dispatchEdge, hideEdgeHandle } = useEdgeReveal({
-    showSidebarPreview, hideSidebarPreview, toggleSidebarDock, sidebarRenderMode,
+  // ── 左侧活动轨 = 目录栏召唤区（261213 用户定稿：删除左缘跟手把手；文档空间里整条轨都能唤出悬浮目录）
+  // 只有文档空间（知识库）接指针；拖动排序开始时取消驻留 + 收起正在浮出的目录。──
+  const railReveal = useRailReveal({
+    enabled: desktopWorkspace === "library",
+    showSidebarPreview, hideSidebarPreview, sidebarRenderMode,
   });
 
   // 切换标签时，大纲数据会在编辑器注册后异步更新；期间禁止壳层 grid 动画，
@@ -920,38 +921,14 @@ export function App() {
         desktopWorkspace={desktopWorkspace}
         onSwitchWorkspace={(workspace) => { void switchDesktopWorkspace(workspace); }}
         onOpenSettings={() => { setSettingsCategory("editor"); setSettingsOpen(true); }}
+        // 261213：文档空间里整条轨 = 目录浮层召唤区（不再有左缘跟手把手）；其它空间不接指针。
+        hover={desktopWorkspace === "library" ? {
+          onPointerEnter: railReveal.onRailPointerEnter,
+          onPointerLeave: railReveal.onRailPointerLeave,
+          onPointerCancel: railReveal.onRailPointerCancel,
+        } : undefined}
+        onReorderStart={() => { railReveal.cancelRailReveal(); hideSidebarPreview(); }}
       />
-      {/* 整边触发（左）：隐形 8px 热区 + 跟手把手 —— 知识库空间（260922） */}
-      {desktopWorkspace === "library" && (
-        <div
-          ref={edgeHotzoneRef}
-          className="edge-hotzone edge-hotzone-l"
-          title="目录：悬停展开，点击固定或取消"
-          onPointerEnter={(e) => dispatchEdge({ type: "enter" }, e.clientY)}
-          onPointerMove={(e) => dispatchEdge({ type: "move" }, e.clientY)}
-          onPointerLeave={(e) => {
-            // 把手先收（不带条件）：只要指针离开热区/把手就退场——否则移到正文后把手会赖着不走。
-            // React在指针离开窗口时可能给Window；contains只能接收DOM节点。
-            const to = e.relatedTarget;
-            const staysInShell = to instanceof Node && Boolean(e.currentTarget.closest(".app-shell")?.contains(to));
-            dispatchEdge({ type: "leave", staysInShell }, e.clientY);
-          }}
-          onClick={() => dispatchEdge({ type: "click" }, 0)}
-          // 指针被系统/手势取消时不会有 pointerleave ⇒ 主动收把手（见下方 blur/visibility 清理）。
-          onPointerCancel={() => hideEdgeHandle()}
-        >
-          {/* 跟手把手：默认不可见；指针进热区才浮出。点击 = 固定/取消固定。 */}
-          <span
-            className="edge-hotzone-handle"
-            aria-hidden="true"
-            title="点击固定/取消固定目录"
-            onClick={(e) => { e.stopPropagation(); dispatchEdge({ type: "click" }, 0); }}
-          >
-            <PanelLeft size={15} className="edge-hotzone-handle__icon" />
-            <span className="edge-hotzone-handle__label">目录</span>
-          </span>
-        </div>
-      )}
       {/* 一级空间入口 = 左侧常驻活动轨（见上方 DesktopActivityRail）；顶栏不再渲染空间菜单，⌘1–5 仍可用 */}
       {/* keep-alive：Sidebar 常驻，小记/回收站空间由 shell class 隐藏（避免切回时重建目录树） */}
       <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} search={search} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onSearch={setSearch} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}

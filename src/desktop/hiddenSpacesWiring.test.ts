@@ -17,7 +17,7 @@ const EDITOR_SECTION = read("../components/app/settings/sections/EditorSection.t
 describe("桌面空间关闭接线护栏", () => {
   it("活动轨只过滤可关闭项（知识库/小记/标签恒显示）；顶栏空间菜单已删除", () => {
     expect(RAIL).toContain("useHiddenDesktopSpaces()");
-    expect(RAIL).toContain("!isDesktopHideableSpace(item.id) || isVisible(item.id)");
+    expect(RAIL).toContain("if (isDesktopHideableSpace(id) && !isVisible(id)) continue;");
     expect(TOPBAR).not.toContain("DesktopWorkspaceMenuItems");
   });
 

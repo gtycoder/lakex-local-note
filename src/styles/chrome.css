@@ -249,34 +249,11 @@
   border-radius: var(--lake-radius-md) var(--lake-radius-md) 0 0;
 }
 
-/* ── 整边触发区（左）：只做「隐形热区」，不画缩略图（260922 用户定稿）──
- * 热区宽度 = 「跟手把手」的召唤精度，上限由块手柄槽决定（正文左内距 56px、手柄命中区 34px、图标 24px）：
- *  · 段落：手柄命中区 [22,56]（图标 ≈[27,51]）⇒ 热区 ≤22px 都碰不到；
- *  · 标题 H1–H6（默认 folding）：内核 offset=20 把命中区推到 [2,36]（图标 ≈[7,31]），
- *    标题折叠钮 20px 在 [36,56]（紧贴正文）⇒ 任何 ≤22px 的热区都碰不到折叠钮。
- * 热区 z-index 110 > 手柄 100 ⇒ 重叠区命中归热区（点一下 = 固定/取消固定目录）。
- * 260923：用户反馈 8px 偏窄 ⇒ 先放宽到 12px、随后定为 10px。
- * 10px 时**段落与标题图标都不重叠**（段落图标 [31,55]、标题图标 [11,35]，热区只到 x=10）。
- * ⚠️ 上界：~16px 起标题图标被吃掉大半；≥22px 起连段落手柄也被吃（旧 39px 版还会把手柄整个盖住）。 */
+/* 261213 用户定稿：删除左缘跟手把手/隐形热区 —— 文档空间里**整条左侧活动轨**就是目录浮层召唤区
+ * （接线 = hooks/useRailReveal；轨元素见 .activity-rail）。 */
 .app-shell {
   position: relative;
 }
-.edge-hotzone {
-  position: absolute;
-  /* 与浮层同源：整边热区从编辑器工具条下缘起（不越过工具条），底到窗口底（260922）。 */
-  top: var(--lake-floating-panel-top);
-  bottom: 0;
-  width: 10px;
-  /* 110：要在块手柄（vendor `position:fixed; z-index:100`）之上——否则"跟手把手"会被手柄盖住。
-     仍低于目录浮层/大纲/顶栏（全部见 themes/base.css 的 --lake-z-*）⇒ 面板一出现就把热区压住。 */
-  z-index: var(--lake-z-edge-hotzone);
-  cursor: default;
-  background: transparent;
-}
-/* 261213：活动轨恢复后，热区不能再贴窗口左缘（会整条被 38px 轨盖住 ⇒ 悬停唤不出目录栏）。
-   搬到轨右缘，与浮动目录面板的 left（= --activity-rail-width）对齐。 */
-.edge-hotzone-l { left: var(--activity-rail-width); }
-
 /* ── 目录「悬浮」= 半幅浮卡（260922 用户定稿）──
  * 为什么不跟工具栏做高度适配：peek 是**临时**的（用完就收）——做成固定高度的浮卡，就不必关心
  * 「只读没有工具条 / 表格工具条 / 画板」这些随文档类型变的高度。
@@ -297,10 +274,8 @@
   width: var(--sidebar-width);
   max-width: none;
   background: var(--lake-bg-panel);
-  /* ⚠️ 必须贴左缘（left: 0）：因为热区是窗口最左 0..8px。
-     曾经写 left: 8px（离边留白）⇒ 面板浮出时指针还停在 0..8 的缝里、不在面板内，
-     被 App 的「指针不在 .sidebar 里就收起」守卫立刻收掉；而指针没离开热区 ⇒ pointerenter 不再触发、
-     驻留计时也不会重新武装 ⇒ 那一轮再也唤不出面板（用户 260922 实测的 bug）。贴边后面板天然盖住热区。 */
+  /* 261213：面板从活动轨右缘浮出（轨宽 = 召唤区宽度）；与 spaceNav/rail 的 geometry 同源。
+     旧版必须贴窗口左缘是因为召唤热区在 0..8px；现在召唤区 = 整条活动轨，面板紧贴轨右侧即可。 */
   left: var(--activity-rail-width, 0px);
   top: var(--lake-dir-peek-top);
   bottom: auto;
@@ -313,55 +288,6 @@
   box-shadow: var(--lake-shadow-card);
 }
 
-/* ── 左缘「跟手把手」(260922)：隐形热区里浮出的小把手 ──
- * 默认完全不可见（热区 8px、无图形）；指针进入热区才淡入，Y 跟随指针（var 由 App 直接写，避免重渲染）。
- * 点击 = 固定/取消固定；面板一浮出（sidebar-floating/docked）立刻把把手压掉——把手只负责"召唤"。
- * ⚠️ 宽度压在 30px 内：块手柄簇占块左缘外 54px，把手再宽就会挡"伸手去抓手柄"。 */
-.edge-hotzone .edge-hotzone-handle {
-  position: fixed;
-  /* 与热区同源：从轨右缘浮出（不是窗口左缘）。 */
-  left: var(--activity-rail-width, 0px);
-  top: var(--edge-handle-y, 50%);
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 28px;
-  height: 56px;
-  border: 0.5px solid var(--lake-border-strong);
-  border-left: 0;
-  border-radius: 0 var(--lake-radius-md) var(--lake-radius-md) 0;
-  color: var(--lake-text-3);
-  background: color-mix(in srgb, var(--lake-bg-panel) 92%, transparent);
-  box-shadow: var(--lake-shadow-card);
-  font-size: var(--lake-font-size-nano);
-  line-height: 1;
-  opacity: 0;
-  pointer-events: none;
-  cursor: pointer;
-  user-select: none;
-  /* 入场：从窗口外滑进来一点点 + 轻微缩放（比单纯淡入更有"召唤"感）。 */
-  transform: translate(-6px, -50%) scale(.96);
-  /* 261006：原先还动画 top/width（布局属性，会造成 thrash）；现在只动画 transform/opacity/颜色。
-     hover 的加宽改为瞬时生效，观感更利落，也不再触发布局。 */
-  transition: opacity var(--lake-motion-panel) var(--lake-ease-standard), transform var(--lake-motion-panel) var(--lake-ease-standard);
-}
-.edge-hotzone.is-active .edge-hotzone-handle {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate(0, -50%) scale(1);
-}
-/* hover：稍微长胖一点 + 主色，明确"可以点" */
-.edge-hotzone .edge-hotzone-handle:hover { width: 34px; color: var(--lake-accent-text); border-color: var(--lake-accent); }
-/* 面板已经出来了 ⇒ 把手退场（它只负责把面板叫出来）。 */
-.app-shell.sidebar-floating .edge-hotzone .edge-hotzone-handle,
-.app-shell.sidebar-docked .edge-hotzone .edge-hotzone-handle { opacity: 0; pointer-events: none; }
-.edge-hotzone-handle__icon { opacity: .9; }
-.edge-hotzone-handle__label { letter-spacing: .04em; }
-/* 固定态：目录已在栅格列里，热区没有召唤用途；隐藏它，避免压在目录左缘拦截点击。 */
-.app-shell.sidebar-docked .edge-hotzone-l { display: none; }
 
 /* 目录栏 📌（固定/悬浮） */
 .dock-icon-btn.pin-btn.is-active {

@@ -15,9 +15,8 @@ import type { NoteKind } from "../core/noteKind";
 
 export const SIDEBAR_HOVER_HIDE_DELAY_MS = 220;
 
-/** 左缘触发把手（260922）：指针进入隐形热区后，先浮出把手，**驻留**这么久才浮出目录面板预览。
- *  避免"只是从屏幕左缘划过"就弹面板；把手本身跟手（Y 跟随指针）。 */
-export const EDGE_HANDLE_DWELL_MS = 240;
+/** 活动轨召唤目录（261213）：指针停在轨上这么久才浮出目录浮层，避免点图标时闪一下目录。 */
+export const RAIL_REVEAL_DWELL_MS = 240;
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 /** 空间（一级入口）。`ai-writing` = AI 写作（261109 桌面本地会话）；`diary` = 日记（数据仍是普通 Lake 文档，docs/DIARY.md）。 */

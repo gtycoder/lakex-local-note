@@ -15,7 +15,6 @@ const read = (rel: string) => readFileSync(path.join(HERE, rel), "utf8");
 
 const SHELL_TOKENS = [
   "lake-z-block-handle",
-  "lake-z-edge-hotzone",
   "lake-z-editor-sticky",
   "lake-z-statusbar",
   "lake-z-statusbar-popover",
@@ -27,7 +26,6 @@ const SHELL_TOKENS = [
 
 /** [消费者文件, 令牌引用, 被替换掉的字面量] —— 这些文件的对应规则必须已令牌化。 */
 const CONSUMERS: [string, string, string][] = [
-  ["chrome.css", "var(--lake-z-edge-hotzone)", "110"],
   ["compat.css", "var(--lake-z-topbar)", "400"],
   ["app/shell.css", "var(--lake-z-editor-sticky)", "150"],
   ["app/shell.css", "var(--lake-z-sidebar)", "250"],
@@ -39,8 +37,7 @@ const CONSUMERS: [string, string, string][] = [
 
 /** 顺序契约：左必须严格小于右（对应真实遮挡：右盖左）。 */
 const ORDER: [string, string][] = [
-  ["lake-z-block-handle", "lake-z-edge-hotzone"], // 热区须盖住内核块手柄
-  ["lake-z-edge-hotzone", "lake-z-sidebar"], // 目录浮层一出现就压住热区
+  ["lake-z-block-handle", "lake-z-sidebar"], // 目录浮层须盖住内核块手柄（261213 起无独立热区）
   ["lake-z-editor-sticky", "lake-z-statusbar"],
   ["lake-z-statusbar", "lake-z-statusbar-popover"],
   ["lake-z-statusbar-popover", "lake-z-sidebar"],

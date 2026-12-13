@@ -20,7 +20,7 @@
  *   3) contrast     全仓**自有**文字的对比度（WCAG：正文 4.5 / 大字 3.0），背景取最近的不透明祖先。
  *                   **261012 起不再只扫组件族**（旧口径只扫 ln-/config-/bt-/tree/tab/toolbar/statusbar 外层，
  *                   漏掉状态栏内层"无类名 span"这类真实命中）；排除项：有效透明度 ≤0.05 的子树（父级 opacity:0，
- *                   如 docked 下的 .edge-hotzone-handle）、1×1 的 sr-only 文本、内核与第三方（.ne-* / univer / drawnix）。
+ *                   如 .sidebar.sidebar-collapsed）、1×1 的 sr-only 文本、内核与第三方（.ne-* / univer / drawnix）。
  *   4) focus        非 button/input/[role=button] 的 [tabindex] 元素聚焦后的环是否仍走令牌（style=auto 即 UA 默认环）
  *   5) pageOverflowX / fixedOutside：整页横向溢出、固定层越界
  *
@@ -52,7 +52,7 @@ const PROBE = '(function () {' +
   ' var vis = function (el) { var r = el.getBoundingClientRect(); var cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" && parseFloat(cs.opacity) > 0.05; };' +
   ' var inScroll = function (el) { var n = el.parentElement; for (var d = 0; d < 8 && n; d++) { var oy = getComputedStyle(n).overflowY; if (oy === "auto" || oy === "scroll") return true; n = n.parentElement; } return false; };' +
   ' var hasEllipsisAncestor = function (el) { var n = el.parentElement; for (var d = 0; d < 4 && n; d++) { if (getComputedStyle(n).textOverflow === "ellipsis") return true; n = n.parentElement; } return false; };' +
-  // 对比度专用（261012）：祖先透明度必须参与（父级 opacity:0 的子树不可见，只看自身会误报，如 docked 下的 .edge-hotzone-handle）；
+  // 对比度专用（261012）：祖先透明度必须参与（父级 opacity:0 的子树不可见，只看自身会误报，如 .sidebar.sidebar-collapsed）；
   // 内核/第三方（lakex/univer/drawnix）不属我们的设计系统，一律排除。
   ' var effOpacity = function (el) { var o = 1, n = el, d = 0; while (n && d < 10) { o *= parseFloat(getComputedStyle(n).opacity); if (o <= 0.05) return o; n = n.parentElement; d++; } return o; };' +
   ' var notOurs = function (el) { return el.closest(".ne-engine") || el.closest(".ne-ui") || el.closest(".ne-overlay-container") || el.closest("[class*=univer]") || el.closest("[class*=drawnix]"); };' +

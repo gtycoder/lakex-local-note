@@ -215,8 +215,10 @@
   padding: calc(var(--topbar-height) + 4px) 3px 8px;
 }
 
-/* 轨上的空白把「工作空间 + 设置」推到底部（上组 = 五个一级空间）。 */
-.activity-rail__spacer { flex: 1 1 auto; }
+/* 261213：轨元素顺序设备本地自定义（拖动 / ⌥↑⌥↓）⇒ 不再有固定分组/垫底占位。 */
+.activity-rail__btn { cursor: grab; }
+.activity-rail__btn.is-dragging { opacity: .6; cursor: grabbing; }
+.activity-rail[data-dragging="true"] .activity-rail__btn { cursor: grabbing; }
 
 /* ── 侧栏卡片几何（260915 窄窗彻底统一 · 组 6：侧栏壳层）── */
 .sidebar {
