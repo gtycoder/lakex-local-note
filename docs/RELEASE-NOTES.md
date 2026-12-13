@@ -1,5 +1,26 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.5
+
+**Windows 站内更新修复**：Windows 安装包名改为 `LakexLocalNote.Setup.<ver>.exe`（去空格）；旧命名会被 GitHub Release 归一成点分隔，导致更新清单 URL 带 `%20` 而 404。
+
+## Windows 站内更新
+
+- 根因：electron-builder NSIS 默认产物名 `LakexLocalNote Setup <ver>.exe`（含空格），GitHub Release 会把资产名中的空格归一成点（`LakexLocalNote.Setup.<ver>.exe`），而更新清单按本地文件名拼 URL（`%20`）⇒ Windows 站内更新必然 404（v1.8.2 起已存在）。
+- 修复：`package.json` 的 `build.win.artifactName = ${productName}.Setup.${version}.${ext}`（点分隔，产物名唯一来源）。
+- 旧版 Windows 安装包读取的是「最新」`latest.json` ⇒ 本版发布后修复**即时生效**，无需先升级到本版。
+
+## 更新清单护栏
+
+- `scripts/generate-update-manifest.mjs` 新增守卫：产物名含空白字符时直接失败并给出原因（防同类回归）。
+- 新增 `scripts/generate-update-manifest.test.ts` **2 例**：用真实 CLI 跑「点分隔 / 空格」两种产物目录，分别断言成功与失败。
+
+## 质量
+
+- `tsc --noEmit` 与 `tsc -p tsconfig.electron.json` 双 0。
+- 全量 vitest **1175 文件 / 7697 例通过（0 failed）**，含新增 2 例。
+- Android 产物 `versionName 1.8.5` / `versionCode 11805`。
+
 # LakexLocalNote v1.8.4
 
 **补发 Android APK + 站内更新证书更正**：修复 v1.8.3 Android 构建的 CI 环境性失败并增强失败诊断；更新中心证书 pin 更正为新 release keystore；v1.8.2 及更早的 Android 安装包需手动安装一次本版。
