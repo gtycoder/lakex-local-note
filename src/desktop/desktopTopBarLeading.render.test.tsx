@@ -2,7 +2,7 @@
 /**
  * DT-09 行为护栏：桌面顶栏左侧 4 份 → **1 个渲染点**。
  *
- * 261213 起空间入口搬到左侧常驻活动轨（DesktopActivityRail）；顶栏左侧只剩「当前空间（只读）+ 同步」。
+ * 261213 起空间入口搬到左侧常驻活动轨（DesktopActivityRail）；顶栏左侧只保留同步段（空间说明已删除）。
  * 本用例锁三件事：
  *  ① 每个空间渲染点复用**同一个**顶栏元素（App 里只构造一份）；DOM 份数 = 空间数，内容都跟活动空间走；
  *  ② 只有「活动空间那一份」接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点）；挂到隐藏副本会量到 0 尺寸；
@@ -24,17 +24,8 @@ const nativeMock = vi.hoisted(() => ({
 }));
 vi.mock("../lib/native", () => ({ native: nativeMock }));
 
-// 261109：+「日记」（⌘4）与「AI 写作」（⌘5）的空间槽位；顶栏内容 = 当前空间（只读）。
+// 261109：+「日记」与「AI 写作」的空间槽位；顶栏内容 = 同步段（空间说明见活动轨）。
 const SLOTS: DesktopWorkspace[] = ["library", "quick-notes", "diary", "ai-writing", "tags", "trash", "resources"];
-const SPACE_LABEL: Record<DesktopWorkspace, string> = {
-  diary: "日记",
-  library: "知识库",
-  "quick-notes": "小记",
-  "ai-writing": "AI 写作",
-  tags: "标签",
-  trash: "回收站",
-  resources: "资源",
-};
 const SYNC: SyncStatus = { phase: "idle", message: "", lastSyncedAt: null, pendingChanges: 0 };
 const PENDING: SyncPendingSummary = {
   documents: 0, folders: 0, resources: 0, quickNotes: 0, tags: 0, total: 0, generatedAt: "2026-10-28T00:00:00.000Z",
@@ -137,16 +128,18 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     }
   });
 
-  it("单一渲染点复用：每个空间一份顶栏，只读当前空间名（无空间菜单触发器）", async () => {
+  it("单一渲染点复用：每个空间一份顶栏，只含同步段（空间说明已删除）", async () => {
     const host = await mountShell();
     try {
       for (const active of SLOTS) {
         await host.render(active);
-        const label = SPACE_LABEL[active];
-        expect(host.container.querySelectorAll(".toolbar__current-space").length, "顶栏份数：" + active).toBe(SLOTS.length);
+        expect(host.container.querySelectorAll(".tabbar-leading").length, "顶栏份数：" + active).toBe(SLOTS.length);
+        expect(host.container.querySelectorAll(".toolbar__current-space").length, "空间说明已删除").toBe(0);
+        expect(host.container.querySelectorAll(".toolbar__workspace").length).toBe(0);
+        expect(host.container.querySelectorAll(".toolbar__space-ico").length).toBe(0);
         expect(host.container.querySelectorAll(".toolbar__menu-wrap").length, "空间菜单触发器已删除").toBe(0);
-        expect(host.container.querySelectorAll(".toolbar__workspace").length).toBe(SLOTS.length);
-        expect(SLOTS.map((slot) => slotOf(host.container, slot)?.querySelector(".toolbar__text")?.textContent)).toEqual(SLOTS.map(() => label));
+        // 每个槽位仍是一份完整的顶栏副本（只剩同步按钮）。
+        expect(SLOTS.map((slot) => slotOf(host.container, slot)?.querySelectorAll("button").length)).toEqual(SLOTS.map(() => 1));
       }
     } finally {
       await host.unmount();

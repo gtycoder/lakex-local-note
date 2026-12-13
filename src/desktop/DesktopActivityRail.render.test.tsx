@@ -194,6 +194,24 @@ describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () 
     expect(onSwitchWorkspace).toHaveBeenCalledWith("quick-notes");
   });
 
+  it("悬停气泡：标题 + ⌘ 快捷键 + 单击/拖动说明（复用公共 .ln-tip）", async () => {
+    vi.useFakeTimers();
+    try {
+      render();
+      act(() => { button("知识库").dispatchEvent(new MouseEvent("pointerover", { bubbles: true, cancelable: true, relatedTarget: null })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(320); });
+      const tip = document.querySelector<HTMLElement>('[role="tooltip"]');
+      expect(tip).not.toBeNull();
+      expect(tip!.className).toContain("ln-tip--stack");
+      expect(tip!.textContent).toContain("知识库");
+      expect(tip!.textContent).toContain("⌘1");
+      expect(tip!.textContent).toContain("单击 切换空间");
+      expect(tip!.textContent).toContain("调整位置与分区");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("只有传入 hover handlers 时才接指针（文档空间）；事件透传给宿主", () => {
     const hover = { onPointerEnter: hoverEnter, onPointerLeave: hoverLeave, onPointerCancel: vi.fn() };
     render({ hover });

@@ -592,6 +592,10 @@
   /* fallback 写 .15s 而不是裸毫秒值：kit 层一律走令牌（M-03）；等价时长，--lake-motion-quick 到位后自动让位。 */
   animation: ln-tip-in var(--lake-motion-quick, .15s) var(--lake-ease-standard);
 }
+/* 261213「标题 + 多行说明」气泡（活动轨悬停说明）：仍复用 .ln-tip 单一表面，只加排版。 */
+.ln-tip--stack { max-width: 300px; padding: 6px 10px; white-space: pre-wrap; }
+.ln-tip__title { display: block; }
+.ln-tip__line { display: block; opacity: .78; }
 @keyframes ln-tip-in {
   from { opacity: 0; transform: scale(.96); }
   to { opacity: 1; transform: none; }

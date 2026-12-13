@@ -144,6 +144,27 @@ describe("Tooltip 延迟与显隐", () => {
     act(() => { window.dispatchEvent(new Event("scroll")); });
     expect(tip()).toBeNull();
   });
+
+  it("hint/details：同一 .ln-tip 表面渲染标题+快捷键+多行说明；按下 trigger 立即收起", async () => {
+    render(
+      <Tooltip label="知识库" hint="⌘1" details={["单击 切换空间", "拖动或 ⌥↑⌥↓ 调整位置与分区"]}>
+        <button type="button">知识库</button>
+      </Tooltip>,
+    );
+    const trigger = button();
+    firePointer(trigger, "pointerover");
+    await advance(TOOLTIP_DELAY_MS);
+    expect(tip()).not.toBeNull();
+    expect(tip()!.className).toContain("ln-tip");
+    expect(tip()!.className).toContain("ln-tip--stack");
+    expect(tip()!.textContent).toContain("知识库");
+    expect(tip()!.textContent).toContain("⌘1");
+    expect(tip()!.textContent).toContain("单击 切换空间");
+    expect(tip()!.textContent).toContain("调整位置与分区");
+
+    act(() => { trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true })); });
+    expect(tip()).toBeNull();
+  });
 });
 
 describe("Tooltip 无障碍与表面", () => {
@@ -219,6 +240,38 @@ describe("Tooltip 定位（上方优先 / 放不下翻下方 / 水平居中）",
       trigger.getBoundingClientRect = () => rect(0, 20);
       act(() => { window.dispatchEvent(new Event("resize")); });
       expect(surface.style.bottom).toBe(viewport - 26 - 30 + "px");
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", w);
+      Object.defineProperty(HTMLElement.prototype, "offsetHeight", h);
+    }
+  });
+
+  it("mirrorAnchor 逐字段拷贝：DOMRect 原型 getter 不能靠展开（否则 left=NaN 永远停在 -9999）", async () => {
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 120 });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 30 });
+    try {
+      render(<Tooltip label="定位"><button type="button">P</button></Tooltip>);
+      const trigger = button();
+      // 模拟真实 DOMRect：字段是原型 getter，`{ ...rect }` 只会得到 {}。
+      class ProtoRect {
+        top = 700;
+        bottom = 720;
+        get left(): number { return 400; }
+        get right(): number { return 420; }
+        get x(): number { return 400; }
+        get y(): number { return this.top; }
+        get width(): number { return 20; }
+        get height(): number { return this.bottom - this.top; }
+      }
+      trigger.getBoundingClientRect = () => new ProtoRect() as unknown as DOMRect;
+      firePointer(trigger, "pointerover");
+      await advance(TOOLTIP_DELAY_MS);
+
+      const surface = tip()!.closest<HTMLElement>(".ln-tooltip-layer")!;
+      // 水平居中：400 + 20/2 - 120/2 = 350；若 left 算成 NaN，浏览器会保留旧的 -9999 内联值。
+      expect(surface.style.left).toBe("350px");
     } finally {
       Object.defineProperty(HTMLElement.prototype, "offsetWidth", w);
       Object.defineProperty(HTMLElement.prototype, "offsetHeight", h);

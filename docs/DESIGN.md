@@ -245,7 +245,7 @@ components:
 
 ### Navigation（一级空间活动轨，261213 用户裁决）
 
-左侧**常驻 38px 图标轨**（宽 = `--lake-rail-width`，材料/层级沿用壳层 `.activity-rail`）。上组 = 知识库 / 小记 / 标签 / AI 写作 / 日记（顺序 = ⌘1–5；设置里关闭的空间不渲染）；下组贴底 = 回收站 / 资源 / 偏好设置。按钮 = kit `.ln-iconbtn`（悬停用 `--accent` 变体；选中 = `is-selected` + `aria-current="page"`），图标 lucide 描边 1.75，提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧只读展示当前空间名，不再有空间下拉**；⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
+左侧**常驻 38px 图标轨**（宽 = `--lake-rail-width`，材料/层级沿用壳层 `.activity-rail`）。上组 = 知识库 / 小记 / 标签 / AI 写作 / 日记（顺序 = ⌘1–5；设置里关闭的空间不渲染）；下组贴底 = 回收站 / 资源 / 偏好设置。按钮 = kit `.ln-iconbtn`（悬停用 `--accent` 变体；选中 = `is-selected` + `aria-current="page"`），图标 lucide 描边 1.75，提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧不显示空间说明**（261213 用户定稿：图标+名称整块删除，只保留同步状态）；空间入口只在活动轨，⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置与分区），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
 
 **轨分上下两区**：上区贴顶（默认五个一级空间）、下区贴底（默认 **设置 / 回收站 / 资源**，261213 用户定稿），中间弹性留白。**元素顺序与分区都设备本地自定义**：区内拖动换位、**跨区拖动交换**（越过留白中线即换区）/ `⌥↑⌥↓`（到边界跨区），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = `{ top, bottom }`；不进 S3）。
 

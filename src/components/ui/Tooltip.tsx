@@ -37,6 +37,10 @@ export interface TooltipProps {
   children: ReactNode;
   /** 显示延时（ms），默认 300；测试用它压时间。 */
   delayMs?: number;
+  /** 标题右侧的快捷键/补充提示（复用 .ln-tip__hint，样式不另造）。 */
+  hint?: string;
+  /** 多行说明（如「单击 切换空间」「拖动或 ⌥↑⌥↓ 调整位置」）；传了就用加宽的多行气泡。 */
+  details?: readonly string[];
 }
 
 interface MirroredAnchor {
@@ -49,7 +53,14 @@ function mirrorAnchor(el: HTMLElement): MirroredAnchor {
     getBoundingClientRect(): DOMRect {
       const rect = el.getBoundingClientRect();
       const height = window.innerHeight;
-      return { ...rect, top: height - rect.bottom, bottom: height - rect.top } as DOMRect;
+      const top = height - rect.bottom;
+      const bottom = height - rect.top;
+      // ⚠️ 不能写 { ...rect }：DOMRect 的 left/top/… 是**原型上的 getter**，展开只得到 {}
+      // ⇒ 水平居中算成 NaN、气泡永久停在测量位（left:-9999px）。必须逐字段拷贝。
+      return {
+        x: rect.left, y: top, top, bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height,
+        toJSON: () => ({}),
+      } as DOMRect;
     },
   };
 }
@@ -76,7 +87,7 @@ function assignRef<T>(ref: Ref<T> | null | undefined, value: T | null): void {
   else if (ref && typeof ref === "object") (ref as { current: T | null }).current = value;
 }
 
-export function Tooltip({ label, children, delayMs = TOOLTIP_DELAY_MS }: TooltipProps) {
+export function Tooltip({ label, children, delayMs = TOOLTIP_DELAY_MS, hint, details }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -166,6 +177,11 @@ export function Tooltip({ label, children, delayMs = TOOLTIP_DELAY_MS }: Tooltip
     "aria-label": ariaLabel,
     onPointerEnter: (event: React.PointerEvent<HTMLElement>) => { childProps.onPointerEnter?.(event); scheduleShow(); },
     onPointerLeave: (event: React.PointerEvent<HTMLElement>) => { childProps.onPointerLeave?.(event); hide(); },
+    // 按下触发元素就收起（点击/拖动期间不该压着一个气泡）。
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      (childProps as { onPointerDown?: (event: React.PointerEvent<HTMLElement>) => void }).onPointerDown?.(event);
+      hide();
+    },
     onFocus: (event: React.FocusEvent<HTMLElement>) => { childProps.onFocus?.(event); scheduleShow(); },
     onBlur: (event: React.FocusEvent<HTMLElement>) => { childProps.onBlur?.(event); hide(); },
     // 计时器还没到点时按 Esc 也要取消（trigger 聚焦态；已显示时由 Overlay/本组件的 document 监听处理）。
@@ -184,7 +200,14 @@ export function Tooltip({ label, children, delayMs = TOOLTIP_DELAY_MS }: Tooltip
           surfaceRef={surfaceRef}
           style={toSurfaceStyle(style)}
         >
-          <div className="ln-tip ln-tip--tooltip" role="tooltip" aria-hidden={false}>{label}</div>
+          {hint || (details && details.length > 0) ? (
+            <div className="ln-tip ln-tip--tooltip ln-tip--stack" role="tooltip" aria-hidden={false}>
+              <span className="ln-tip__title">{label}{hint ? <span className="ln-tip__hint">{hint}</span> : null}</span>
+              {(details ?? []).map((line) => <span className="ln-tip__line" key={line}>{line}</span>)}
+            </div>
+          ) : (
+            <div className="ln-tip ln-tip--tooltip" role="tooltip" aria-hidden={false}>{label}</div>
+          )}
         </Overlay>
       )}
     </>

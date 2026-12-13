@@ -8,7 +8,6 @@ import { Tooltip } from "../components/ui/Tooltip";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { SyncStatusPopover } from "../components/app/SyncStatusPopover";
 import { topBarLeadingSlotView, useDesktopWorkspaceSlot } from "./desktopWorkspaceSlot";
-import { desktopNavItem } from "./spaceNav";
 import type { DesktopWorkspace } from "./desktopTypes";
 import type { SyncStatus, SyncPendingSummary } from "../lib/types";
 
@@ -27,7 +26,7 @@ export interface DesktopTopBarLeadingProps {
   onOpenNote: (noteId: string) => void;
 }
 
-/** 顶栏左侧：当前空间（261213 起**只读展示**；切换入口 = 左侧常驻活动轨）+ 存储/同步段。
+/** 顶栏左侧：只保留存储/同步段（261213 用户定稿：空间说明整块删除；空间入口 = 左侧常驻活动轨）。
  *  同一个悬浮弹窗（复用 SyncStatusPopover）：云同步已启用且配置有效 = 云端同步内容；
  *  否则 = 本地空间图标 + 「当前仅本地」内容 + 「去设置云同步」入口。
  *
@@ -42,13 +41,8 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   } = props;
   const slot = useDesktopWorkspaceSlot();
   const { visible, sharedRefs } = topBarLeadingSlotView(desktopWorkspace, slot);
-  const space = desktopNavItem(desktopWorkspace);
   return (
     <>
-      <div className="toolbar__item toolbar__workspace toolbar__current-space">
-        <span className="toolbar__space-ico" aria-hidden="true"><space.Icon size={12} /></span>
-        <span className="toolbar__text">{space.label}</span>
-      </div>
       <SyncStatusPopover
         buttonRef={sharedRefs ? syncBtnRef : undefined}
         visible={visible}

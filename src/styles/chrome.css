@@ -90,7 +90,7 @@
   .document-statusbar, .document-notice-toast { backdrop-filter: none; }
 }
 
-/* ── 顶栏：工作空间触发按钮与右侧图标按钮（同一类 .toolbar__item） ───────── */
+/* ── 顶栏：右侧图标按钮（同一类 .toolbar__item） ───────── */
 .toolbar__item {
   display: inline-flex;
   white-space: nowrap;
@@ -113,52 +113,6 @@
 .toolbar__item:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
 .toolbar__item:disabled { opacity: .4; cursor: default; }
 .toolbar__text { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-/* S1+A：工作空间钮内嵌当前空间图标（18px 软底方块） */
-.toolbar__workspace {
-  gap: 6px;
-  padding-left: 5px;
-  /* 261110 用户试调：空间切换触发器的文字跟菜单项一起抬到 14（仅这一处；顶栏其它 .toolbar__item 不动）。 */
-  font-size: var(--lake-font-size-body);
-}
-.toolbar__space-ico {
-  width: 18px;
-  height: 18px;
-  border-radius: var(--lake-radius-2xs);
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 auto;
-  color: var(--lake-accent-text);
-  background: var(--lake-accent-tint);
-}
-/* 261213：空间入口搬到左侧活动轨；顶栏左侧只读展示「当前空间」（沿用 .toolbar__item 几何，
-   但关掉按钮的悬停/指针语义 —— 它不是可点控件）。 */
-.toolbar__current-space { cursor: default; }
-.toolbar__current-space:hover { background: transparent; }
-
-/* 合一菜单：空间分组标签 / 分隔 / 勾选 */
-.top-menu__label {
-  padding: 6px 10px 4px;
-  font-size: var(--lake-font-size-nano);
-  font-weight: var(--lake-font-weight-semibold);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--lake-text-4);
-  user-select: none;
-}
-.top-menu__sep {
-  height: 1px;
-  margin: 5px 4px;
-  background: var(--lake-border-2);
-}
-.top-menu__check {
-  margin-left: auto;
-  color: var(--lake-accent-text);
-  flex: 0 0 auto;
-}
-.top-menu--workspace {
-  min-width: 220px;
-}
 
 /* 壳：回收站空间 —— 与小记同款：藏目录/大纲，正文铺满 */
 .app-shell.trash-space-active .sidebar { display: none; }
