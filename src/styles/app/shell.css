@@ -207,9 +207,15 @@
   flex-direction: column;
   align-items: center;
   align-self: stretch;
+  gap: 2px;
   min-width: var(--activity-rail-width);
-  padding: 0 3px 6px;
+  /* 261213 活动轨恢复：顶栏是窗口级浮层（含 macOS 红绿灯）⇒ 轨内容从顶栏下缘开始，
+     顶部 4px 与正文/目录卡的拼接缝对齐（与 .workspace 的 topbar + 4 同源）。 */
+  padding: calc(var(--topbar-height) + 4px) 3px 8px;
 }
+
+/* 轨上的空白把「工作空间 + 设置」推到底部（上组 = 五个一级空间）。 */
+.activity-rail__spacer { flex: 1 1 auto; }
 
 /* ── 侧栏卡片几何（260915 窄窗彻底统一 · 组 6：侧栏壳层）── */
 .sidebar {
@@ -407,22 +413,6 @@
   /* 视口外行的**占位高度必须等于真实行高**：真实 note 行 = 27px（内含上下各 2px 内距 ⇒ 内容盒 23）。
      原来写 auto 28px（= 占位 32px）⇒ 滚动进入视口时 32 → 27 会有 5px 跳动（261111 用户报「目录栏跳动」的第二个来源）。 */
   contain-intrinsic-size: auto 23px;
-}
-
-/* 工作空间菜单位于窗口级顶栏下方；打开时禁用侧栏的原生命中，
- * 避免 macOS/Electron 合成层在菜单与 sidebar-header 重叠处抢走物理鼠标事件。 */
-@media (min-width: 761px) {
-  .app-shell.workspace-menu-open .sidebar,
-  .app-shell.workspace-menu-open .activity-rail {
-    pointer-events: none;
-  }
-}
-
-@media (min-width: 761px) {
-  .app-shell.workspace-menu-open .sidebar::before {
-    -webkit-app-region: no-drag;
-    pointer-events: none;
-  }
 }
 
 /* ===== 小记：复用笔记空间的“抠出编辑区”壳层（共用作用域）=====

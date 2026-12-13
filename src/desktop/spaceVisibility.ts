@@ -4,7 +4,7 @@
  */
 import type { DesktopWorkspace } from "./desktopTypes";
 
-/** 可关闭（隐藏一级入口）的空间；顺序与空间菜单/⌘ 键一致（可关闭的两项排最后）。 */
+/** 可关闭（隐藏一级入口）的空间；顺序与活动轨/⌘ 键一致（可关闭的两项排最后）。 */
 export const DESKTOP_HIDEABLE_SPACES = ["ai-writing", "diary"] as const;
 export type DesktopHideableSpace = (typeof DESKTOP_HIDEABLE_SPACES)[number];
 

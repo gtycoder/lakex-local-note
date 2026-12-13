@@ -31,7 +31,7 @@ electron/preload.cjs            原生 CJS，contextBridge 暴露 window.lakeNat
         ↓
 渲染进程 src/
 ├── App.tsx（编排：标签页/空间切换/侧栏/状态栏/同步面板入口）
-├── desktop/                   桌面壳：DesktopTopBar / DesktopOverlays / DesktopLibrary / useDesktopShell
+├── desktop/                   桌面壳：DesktopTopBar / DesktopActivityRail（一级空间轨）/ DesktopOverlays / DesktopLibrary / useDesktopShell
 ├── hooks/                     保存/标签/同步/快捷键等编排 hook（useSavePipeline / useDocumentTabs / …）
 ├── components/app/            shell 级常驻面板与空间工作区（Sidebar / SearchPanel / SettingsPanel / …）
 ├── components/model/          跨域纯决策（settingsSearch / treeDrag / sidebarInteraction …）

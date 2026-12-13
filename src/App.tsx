@@ -79,6 +79,7 @@ import { DesktopQuickNotes } from "./desktop/DesktopQuickNotes";
 // AI 写作空间按需加载（261109 发版前 review P2-4）：静态 import 会把入口 +28KB、首屏余量压到 13.9KB。
 const AiWritingWorkspace = lazy(() => import("./features/aiWriting/AiWritingWorkspace").then((m) => ({ default: m.AiWritingWorkspace })));
 import { useDesktopShell } from "./desktop/useDesktopShell";
+import { DesktopActivityRail } from "./desktop/DesktopActivityRail";
 import { DesktopSplitButton, DesktopTopBarLeading, DesktopTopBarSearch } from "./desktop/DesktopTopBar";
 import { DesktopWorkspaceSlotProvider } from "./desktop/desktopWorkspaceSlot";
 import { BrandLaunchMark } from "./components/app/BrandLaunchMark";
@@ -97,17 +98,15 @@ export function App() {
     workspace, setWorkspace, notes, setNotes, treeNodes, setTreeNodes, openTabs, setOpenTabs,
     activeNoteId, setActiveNoteId, splitPair, setSplitPair, search, setSearch, conflictSnapshotNotice, setConflictSnapshotNotice,
     activeHistoryCount, setActiveHistoryCount,
-    workspaceMenuRef, moreMenuRef, wsMenuWrapRef, moreMenuWrapRef, syncBtnRef,
+    moreMenuRef, moreMenuWrapRef, syncBtnRef,
     sync, setSync, cloudEnabled, setCloudEnabled, cloudConfigured, setCloudConfigured,
     setS3Settings, pendingSummary, setPendingSummary, draftEntries, setDraftEntries,
     syncAnchorRect, setSyncAnchorRect, pendingRenameId, setPendingRenameId,
     settings, setSettings, pinnedNoteIds, setPinnedNoteIds, tocEnabled, outlineEnhance, wideMode,
     quickNotesDirty, setQuickNotesDirty, openTabsRef, quickNotesRef, noteReloadGuardRef, editorsRef,
   } = useWorkspaceState();
-  const { topMenuOpen, setTopMenuOpen, workspaceMenuOpen, setWorkspaceMenuOpen, closeMenus } = useTopMenus({
-    workspaceTriggerRef: wsMenuWrapRef,
+  const { topMenuOpen, setTopMenuOpen, closeMenus } = useTopMenus({
     moreTriggerRef: moreMenuWrapRef,
-    workspaceMenuRef,
     moreMenuRef,
   });
   const [infoNote, setInfoNote] = useState<TreeNode | null>(null);
@@ -883,9 +882,7 @@ export function App() {
       cloudEnabled={cloudEnabled}
       cloudConfigured={cloudConfigured}
       conflictSnapshots={conflictSnapshotNotice}
-      wsMenuWrapRef={wsMenuWrapRef}
       syncBtnRef={syncBtnRef}
-      onToggleWorkspaceMenu={() => { setWorkspaceMenuOpen((o) => !o); setTopMenuOpen(false); }}
       onSync={() => { void runSync(); }}
       onOpenSettings={() => { setSettingsCategory("sync"); setSettingsOpen(true); }}
       onOpenHistory={(noteId: string) => { setHistoryNoteId(noteId); setHistoryOpen(true); }}
@@ -912,12 +909,18 @@ export function App() {
 
   // ===== 渲染：壳层布局与空间分发 =====
   return (
-    <div className={`app-shell ${shellPlatformClass} sidebar-${sidebarRenderMode} outline-${effectiveOutlineMode} ${workspaceMenuOpen ? "workspace-menu-open" : ""} ${focusMode ? "focus-mode" : ""} ${desktopWorkspace === "quick-notes" ? "quick-notes-active" : ""} ${desktopWorkspace === "ai-writing" ? "ai-writing-active" : ""} ${desktopWorkspace === "diary" ? "diary-space-active" : ""} ${desktopWorkspace === "trash" ? "trash-space-active" : ""} ${desktopWorkspace === "resources" ? "resources-space-active" : ""} ${desktopWorkspace === "tags" ? "tags-space-active" : ""} ${sidebarResizing ? "sidebar-resizing" : ""} ${outlineResizing ? "outline-resizing" : ""} activity-rail-hidden`} style={shellStyle}>
+    <div className={`app-shell ${shellPlatformClass} sidebar-${sidebarRenderMode} outline-${effectiveOutlineMode} ${focusMode ? "focus-mode" : ""} ${desktopWorkspace === "quick-notes" ? "quick-notes-active" : ""} ${desktopWorkspace === "ai-writing" ? "ai-writing-active" : ""} ${desktopWorkspace === "diary" ? "diary-space-active" : ""} ${desktopWorkspace === "trash" ? "trash-space-active" : ""} ${desktopWorkspace === "resources" ? "resources-space-active" : ""} ${desktopWorkspace === "tags" ? "tags-space-active" : ""} ${sidebarResizing ? "sidebar-resizing" : ""} ${outlineResizing ? "outline-resizing" : ""}`} style={shellStyle}>
       {/* 单例控制器只配一个应用级宿主，keep-alive 编辑器/历史/小记共享。 */}
       <ImageLightbox />
       <AttachmentPreview />
       {/* 261006：全局把原生 title 提示换成自绘 .ln-tip（一处实现覆盖全仓 168 处）。 */}
       <NativeTitleTips />
+      {/* 261213 用户定稿：一级空间入口 = 左侧常驻活动轨（顶栏不再有空间下拉；菜单里的工作空间也一并在轨上）。 */}
+      <DesktopActivityRail
+        desktopWorkspace={desktopWorkspace}
+        onSwitchWorkspace={(workspace) => { void switchDesktopWorkspace(workspace); }}
+        onOpenSettings={() => { setSettingsCategory("editor"); setSettingsOpen(true); }}
+      />
       {/* 整边触发（左）：隐形 8px 热区 + 跟手把手 —— 知识库空间（260922） */}
       {desktopWorkspace === "library" && (
         <div
@@ -949,7 +952,7 @@ export function App() {
           </span>
         </div>
       )}
-      {/* 空间切换已并入顶栏工作空间菜单（S1+A）；活动栏不再渲染（壳层导航，功能见菜单 ⌘1–3） */}
+      {/* 一级空间入口 = 左侧常驻活动轨（见上方 DesktopActivityRail）；顶栏不再渲染空间菜单，⌘1–5 仍可用 */}
       {/* keep-alive：Sidebar 常驻，小记/回收站空间由 shell class 隐藏（避免切回时重建目录树） */}
       <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} search={search} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onSearch={setSearch} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
         tagFilter={{ tags: tagSpace.tagOptions, selection: tagSelection, visibleIds: tagVisibleIds, onChange: setTagSelection }}
@@ -981,7 +984,7 @@ export function App() {
             editorPrefs={editorPrefs}
             notePathTitle={notePathTitle}
             moreMenuWrapRef={moreMenuWrapRef}
-            onToggleMoreMenu={() => { setTopMenuOpen((o) => !o); setWorkspaceMenuOpen(false); }}
+            onToggleMoreMenu={() => { setTopMenuOpen((o) => !o); }}
             lockedNoteIds={lockedNoteIds}
             cloudDeletedNoteIds={cloudDeletedNoteIds}
             onToggleNoteLock={() => { void toggleNoteLock(); }}
@@ -1294,17 +1297,9 @@ export function App() {
         confirmDelete={confirmDelete}
         onConfirmDelete={(id) => void deleteTreeNode(id)}
         onCancelDelete={() => setConfirmDelete(null)}
-        workspaceMenuOpen={workspaceMenuOpen}
-        wsMenuWrapRef={wsMenuWrapRef}
-        workspaceMenuRef={workspaceMenuRef}
         moreMenuWrapRef={moreMenuWrapRef}
         moreMenuRef={moreMenuRef}
         topMenuOpen={topMenuOpen}
-        onCloseWorkspaceMenu={() => setWorkspaceMenuOpen(false)}
-        desktopWorkspace={desktopWorkspace}
-        // 261006：菜单里选完空间要**关菜单**（原先不关，遮着刚切过去的内容；回收站/资源/小记都受影响）
-        onSwitchWorkspace={(w) => { setWorkspaceMenuOpen(false); void switchDesktopWorkspace(w); }}
-        onOpenSettingsFromMenu={(category) => { setSettingsCategory(category); setSettingsOpen(true); setWorkspaceMenuOpen(false); }}
         focusMode={focusMode}
         onToggleFocusMode={() => { setFocusMode((value) => !value); setTopMenuOpen(false); }}
         activeNoteId={activeNoteId}

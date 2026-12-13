@@ -4,8 +4,8 @@
  * 背景：四个空间（知识库 / 小记 / 回收站 / 资源）是 keep-alive 的，每个空间各有一份顶栏左侧
  * （`DesktopTopBarLeading`）⇒ DOM 里同时存在 4 份**完全相同**的按钮组，只有「活动空间那一份」不同：
  * ① 只有它能展开同步浮窗（其余副本藏在 `workspace-view--hidden` 里，浮窗必须收起）；
- * ② 只有它接管 App 的共享 ref（`wsMenuWrapRef` / `syncBtnRef` —— 工作空间菜单定位、外点判定、
- *    同步 toast 锚点都读这两个 ref；挂到隐藏副本上会量到 0 尺寸、锚点全错）。
+ * ② 只有它接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点读它；挂到隐藏副本上会量到 0 尺寸、锚点全错）。
+ *    261213：空间入口搬到左侧活动轨、工作空间菜单删除 ⇒ 这里只剩同步 ref 一个共享引用。
  *
  * 改造前是 App 里 4 份 JSX、每份手写 `visible=` + 三元 ref（只有这两个参数有差别）。现在 App 只构造
  * **一个**顶栏元素、四处复用；每个渲染点用 `DesktopWorkspaceSlotProvider` 声明自己属于哪个空间，

@@ -59,8 +59,8 @@ export function EditorSection({ c }: { c: SettingsPanelContext }) {
                   </Field>
                 </Group>
                 <Group title="空间" icon={<LayoutGrid size={16} />}>
-                  <Switch itemId="space-ai-writing" name="AI 写作空间" desc="关闭 = 从空间菜单与 ⌘4 隐藏（仅本机生效）；会话保留，可随时开启。" checked={!isHidden("ai-writing")} onChange={(checked) => toggle("ai-writing", checked)} />
-                  <Switch itemId="space-diary" name="日记空间" desc="关闭 = 从空间菜单与 ⌘5 隐藏（仅本机生效）；日记保留，可随时开启。知识库 / 小记 / 标签固定显示。" checked={!isHidden("diary")} onChange={(checked) => toggle("diary", checked)} />
+                  <Switch itemId="space-ai-writing" name="AI 写作空间" desc="关闭 = 从左侧空间轨与 ⌘4 隐藏（仅本机生效）；会话保留，可随时开启。" checked={!isHidden("ai-writing")} onChange={(checked) => toggle("ai-writing", checked)} />
+                  <Switch itemId="space-diary" name="日记空间" desc="关闭 = 从左侧空间轨与 ⌘5 隐藏（仅本机生效）；日记保留，可随时开启。知识库 / 小记 / 标签固定显示。" checked={!isHidden("diary")} onChange={(checked) => toggle("diary", checked)} />
                 </Group>
                 <Group title="启动" icon={<Home size={16} />}>
                   <Field itemId="editor-default-space" name="默认空间" desc="启动时进入的空间，仅存本机；随时 ⌘1–5 切换。">

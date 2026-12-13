@@ -15,8 +15,6 @@ const TrashPanel = lazy(() => import("../components/app/TrashPanel").then((m) =>
 const HistoryPanel = lazy(() => import("../components/app/HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
 import { SyncToast, type SyncToastData } from "../components/app/SyncToast";
 import { SettingsPanel, type SettingsCategory } from "../components/app/SettingsPanel";
-import { DesktopWorkspaceMenuItems } from "./DesktopTopBar";
-import type { DesktopWorkspace } from "./desktopTypes";
 import type { AppSettings } from "../lib/settings";
 import type { DraftJournalEntry, S3Settings, TreeNode } from "../lib/types";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
@@ -39,16 +37,9 @@ export interface DesktopOverlaysProps {
   onConfirmDelete: (id: string) => void;
   onCancelDelete: () => void;
 
-  workspaceMenuOpen: boolean;
-  onCloseWorkspaceMenu: () => void;
-  wsMenuWrapRef: RefObject<HTMLDivElement>;
-  workspaceMenuRef: RefObject<HTMLDivElement>;
   moreMenuWrapRef: RefObject<HTMLDivElement>;
   moreMenuRef: RefObject<HTMLDivElement>;
   topMenuOpen: boolean;
-  desktopWorkspace: DesktopWorkspace;
-  onSwitchWorkspace: (workspace: DesktopWorkspace) => void;
-  onOpenSettingsFromMenu: (category: SettingsCategory) => void;
 
   focusMode: boolean;
   onToggleFocusMode: () => void;
@@ -109,9 +100,7 @@ export interface DesktopOverlaysProps {
 export function DesktopOverlays(props: DesktopOverlaysProps) {
   const {
     confirmDelete, onConfirmDelete, onCancelDelete,
-    workspaceMenuOpen, onCloseWorkspaceMenu, wsMenuWrapRef, workspaceMenuRef, moreMenuWrapRef, moreMenuRef, topMenuOpen,
-    desktopWorkspace, onSwitchWorkspace,
-    onOpenSettingsFromMenu,
+    moreMenuWrapRef, moreMenuRef, topMenuOpen,
     focusMode, onToggleFocusMode, activeNoteId, activeKind, lockedNoteIds, onToggleNoteLock, onOpenAiAssistant,
     onExportAs, onCopyMarkdown, onCopyPaths, onCloseTopMenu,
     draftEntries, onRestoreDraft, onDiscardDraft, onCloseDrafts,
@@ -126,19 +115,13 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
   // 顶栏两个下拉改**测量式**定位（DT-03）：表面先挂到屏外量真实宽高，再按既有几何口径
   // （gap/margin 6、下方优先、放不下翻上、最后夹进视口）落位。旧实现喂 220x260 / 236x200
   // 估算尺寸，行集随 activeKind 变化时必然错（贴底被裁或提前翻转）。
-  const workspaceMenuPos = usePopoverPosition({ open: workspaceMenuOpen, anchor: wsMenuWrapRef.current, gap: 6, margin: 6 });
   const moreMenuPos = usePopoverPosition({ open: topMenuOpen, anchor: moreMenuWrapRef.current, gap: 6, margin: 6 });
-  const workspaceSurfaceRef = useMemo(
-    () => mergeSurfaceRef(workspaceMenuRef, workspaceMenuPos.surfaceRef),
-    [workspaceMenuRef, workspaceMenuPos.surfaceRef],
-  );
   const moreSurfaceRef = useMemo(
     () => mergeSurfaceRef(moreMenuRef, moreMenuPos.surfaceRef),
     [moreMenuRef, moreMenuPos.surfaceRef],
   );
-  // 261208 D1：两个下拉改成「常驻组件 + 传 open」⇒ 关闭时靠 Overlay 的 150ms 退场再卸载。
+  // 261208 D1：下拉改成「常驻组件 + 传 open」⇒ 关闭时靠 Overlay 的 150ms 退场再卸载。
   // usePopoverPosition 在 open 落下时把 style 归零，退场相位里要用最后一次算好的坐标（否则表面会跳到文档流位置）。
-  const workspaceMenuStyle = useHeldValue(workspaceMenuPos.style);
   const moreMenuStyle = useHeldValue(moreMenuPos.style);
 
   return (
@@ -150,14 +133,6 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
       )}
       {/* 顶栏下拉用 portal 渲染到 body 根部，避免被 app-shell 内部堆叠上下文/overflow 覆盖。
           261208 D1：常驻挂载（open 传参），关闭时先播 150ms 退场再卸载。 */}
-      <Menu open={workspaceMenuOpen} surfaceClassName="top-menu top-menu--workspace" label="工作空间" onDismiss={onCloseWorkspaceMenu} surfaceRef={workspaceSurfaceRef}
-        style={workspaceMenuStyle}>
-        <DesktopWorkspaceMenuItems
-          desktopWorkspace={desktopWorkspace}
-          onSwitchWorkspace={onSwitchWorkspace}
-          onOpenSettings={() => onOpenSettingsFromMenu("editor")}
-        />
-      </Menu>
       <Menu open={topMenuOpen} surfaceClassName="top-menu top-menu--more" label="文档操作" onDismiss={onCloseTopMenu} surfaceRef={moreSurfaceRef}
         style={moreMenuStyle}>
         <button className="ln-menu__item" role="menuitem" onClick={onOpenAiAssistant}>

@@ -1,5 +1,5 @@
 /**
- * 桌面：订阅「已关闭空间」并按 React 渲染（空间菜单 / ⌘ 快捷键 / 默认空间 / 设置页共用）。
+ * 桌面：订阅「已关闭空间」并按 React 渲染（左侧活动轨 / ⌘ 快捷键 / 默认空间 / 设置页共用）。
  * 写入口只有 `toggle`（设置页开关），存储与订阅在 `lib/hiddenSpacesStore`。
  */
 import { useCallback, useMemo, useSyncExternalStore } from "react";

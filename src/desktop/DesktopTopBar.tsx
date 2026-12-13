@@ -1,70 +1,53 @@
 /** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出）。
- *  260922 S1+A：工作空间钮内嵌「当前空间」图标（18px 软底），点开合一菜单（空间 + 工作空间）。 */
-import { Check, ChevronDown, Columns2, Feather, Files, NotebookPen, Paperclip, Search, Settings, Sparkles, Tag, Trash } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type Ref, type RefObject } from "react";
+ *  261213 用户定稿：一级空间入口搬到左侧常驻活动轨（DesktopActivityRail）；
+ *  顶栏左侧只显示「当前空间」（图标 + 名，不再带 ▾ / 不再弹菜单）。 */
+import { Columns2, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Menu } from "../components/ui/Overlay";
 import { Tooltip } from "../components/ui/Tooltip";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { SyncStatusPopover } from "../components/app/SyncStatusPopover";
 import { topBarLeadingSlotView, useDesktopWorkspaceSlot } from "./desktopWorkspaceSlot";
-import { useHiddenDesktopSpaces } from "../hooks/useHiddenDesktopSpaces";
-import { isDesktopHideableSpace } from "./spaceVisibility";
+import { desktopNavItem } from "./spaceNav";
 import type { DesktopWorkspace } from "./desktopTypes";
 import type { SyncStatus, SyncPendingSummary } from "../lib/types";
 
 export interface DesktopTopBarLeadingProps {
   desktopWorkspace: DesktopWorkspace;
   /** 共享 ref：由组件按所在槽位判断是否接管（只有活动空间那一份挂，见 desktopWorkspaceSlot）。 */
-  wsMenuWrapRef?: RefObject<HTMLDivElement>;
   syncBtnRef?: RefObject<HTMLButtonElement>;
   sync: SyncStatus;
   pendingSummary: SyncPendingSummary;
   cloudEnabled: boolean;
   cloudConfigured: boolean;
   conflictSnapshots: Array<{ noteId: string; title: string }>;
-  onToggleWorkspaceMenu: () => void;
   onSync: () => void;
   onOpenSettings: () => void;
   onOpenHistory: (noteId: string) => void;
   onOpenNote: (noteId: string) => void;
 }
 
-const SPACE_META: Record<DesktopWorkspace, { label: string; Icon: typeof Files }> = {
-  // 261110 用户定稿：桌面一级空间「文档」改名「知识库」，与移动端第 2 格同名（原文案「知识库」→「文档」→「知识库」）。
-  library: { label: "知识库", Icon: Files },
-  "quick-notes": { label: "小记", Icon: Feather },
-  "ai-writing": { label: "AI 写作", Icon: Sparkles },
-  diary: { label: "日记", Icon: NotebookPen },
-  tags: { label: "标签", Icon: Tag },
-  trash: { label: "回收站", Icon: Trash },
-  resources: { label: "资源", Icon: Paperclip },
-};
-
-/** 顶栏左侧：当前空间（空间图标 + 名 + ▾；点开合一菜单）+ 存储/同步段。
+/** 顶栏左侧：当前空间（261213 起**只读展示**；切换入口 = 左侧常驻活动轨）+ 存储/同步段。
  *  同一个悬浮弹窗（复用 SyncStatusPopover）：云同步已启用且配置有效 = 云端同步内容；
  *  否则 = 本地空间图标 + 「当前仅本地」内容 + 「去设置云同步」入口。
  *
- *  DT-09：四个空间共用**同一个**渲染点（App 里只构造一份元素）。本组件按
+ *  DT-09：多个空间共用**同一个**渲染点（App 里只构造一份元素）。本组件按
  *  `DesktopWorkspaceSlotProvider` 声明的槽位推导 `visible` 与共享 ref 归属，
  *  保证 keep-alive 下只有活动副本可见且接管 ref（见 desktopWorkspaceSlot）。 */
 export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   const {
-    desktopWorkspace, wsMenuWrapRef, syncBtnRef, sync,
+    desktopWorkspace, syncBtnRef, sync,
     pendingSummary, cloudEnabled, cloudConfigured, conflictSnapshots,
-    onToggleWorkspaceMenu, onSync, onOpenSettings, onOpenHistory, onOpenNote,
+    onSync, onOpenSettings, onOpenHistory, onOpenNote,
   } = props;
   const slot = useDesktopWorkspaceSlot();
   const { visible, sharedRefs } = topBarLeadingSlotView(desktopWorkspace, slot);
-  const space = SPACE_META[desktopWorkspace] ?? SPACE_META.library;
+  const space = desktopNavItem(desktopWorkspace);
   return (
     <>
-      <div className="toolbar__menu-wrap" data-top-menu-trigger="workspace" ref={sharedRefs ? (wsMenuWrapRef as Ref<HTMLDivElement> | undefined) : undefined}>
-        <Tooltip label={`空间：${space.label}`}>
-          <button className="toolbar__item toolbar__workspace" onClick={onToggleWorkspaceMenu} aria-label="切换空间">
-            <span className="toolbar__space-ico" aria-hidden="true"><space.Icon size={12} /></span>
-            <span className="toolbar__text">{space.label}</span><ChevronDown size={13} />
-          </button>
-        </Tooltip>
+      <div className="toolbar__item toolbar__workspace toolbar__current-space">
+        <span className="toolbar__space-ico" aria-hidden="true"><space.Icon size={12} /></span>
+        <span className="toolbar__text">{space.label}</span>
       </div>
       <SyncStatusPopover
         buttonRef={sharedRefs ? syncBtnRef : undefined}
@@ -87,53 +70,6 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   );
 }
 
-export interface DesktopWorkspaceMenuProps {
-  desktopWorkspace: DesktopWorkspace;
-  onSwitchWorkspace: (workspace: DesktopWorkspace) => void;
-  onOpenSettings: () => void;
-}
-
-/** 合一菜单条目（空间 ⊕ 工作空间）；由 DesktopOverlays 的 top-menu 渲染。 */
-export function DesktopWorkspaceMenuItems({ desktopWorkspace, onSwitchWorkspace, onOpenSettings }: DesktopWorkspaceMenuProps) {
-  // 261114：设置里关闭的日记 / AI 写作空间从菜单隐藏（隐藏后其快捷键一并失效 = ⌘4 AI 写作 / ⌘5 日记；
-  // 知识库/小记/标签恒显示，⌘3 = 标签、不可关闭）。快捷键映射单一来源 = useDesktopLifecycle.ts
-  // （⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记），本菜单只负责把提示显示出来。
-  const { isVisible: isSpaceShown } = useHiddenDesktopSpaces();
-  // 用户 261006：回收站与资源下沉到「工作空间」，与偏好设置并列、且**都不再给快捷键**
-  // （当年去掉的是 ⌘3 回收站的绑定与提示；261114 起 ⌘3 = 标签）。上半「空间」= 五个一级空间
-  // （知识库/小记/标签/AI 写作/日记，带 ⌘1–⌘5，映射见 useDesktopLifecycle.ts）。
-  const spaces: Array<{ id: DesktopWorkspace; label: string; Icon: typeof Files; hint?: string }> = [
-    { id: "library", label: "知识库", Icon: Files, hint: "⌘1" },
-    { id: "quick-notes", label: "小记", Icon: Feather, hint: "⌘2" },
-    // P1 一级入口：标签空间 = 只读聚合视图 + 就地元数据管理（不是新数据空间）。
-    { id: "tags", label: "标签", Icon: Tag, hint: "⌘3" },
-    // 261109：AI 写作空间（桌面本地会话；不进 S3）
-    { id: "ai-writing", label: "AI 写作", Icon: Sparkles, hint: "⌘4" },
-    // 261114 用户点单：可关闭的两项（AI 写作 / 日记）排到最后 ⇒ 关掉后 1–3 连续。
-    { id: "diary", label: "日记", Icon: NotebookPen, hint: "⌘5" },
-  ];
-  const tools: Array<{ id: DesktopWorkspace; label: string; Icon: typeof Files }> = [
-    { id: "trash", label: "回收站", Icon: Trash },
-    { id: "resources", label: "资源", Icon: Paperclip },
-  ];
-  const renderItem = ({ id, label, Icon, hint }: { id: DesktopWorkspace; label: string; Icon: typeof Files; hint?: string }) => (
-    <button className="ln-menu__item" key={id} role="menuitemradio" aria-checked={desktopWorkspace === id} onClick={() => onSwitchWorkspace(id)}>
-      <Icon size={15} />
-      <span>{label}{hint && <small>{hint}</small>}</span>
-      {desktopWorkspace === id && <Check size={14} className="top-menu__check" aria-hidden="true" />}
-    </button>
-  );
-  return (
-    <>
-      <div className="top-menu__label" role="presentation">空间</div>
-      {spaces.filter((space) => !isDesktopHideableSpace(space.id) || isSpaceShown(space.id)).map(renderItem)}
-      <div className="top-menu__sep" role="separator" />
-      <div className="top-menu__label" role="presentation">工作空间</div>
-      {tools.map(renderItem)}
-      <button className="ln-menu__item" role="menuitem" onClick={onOpenSettings}><Settings size={15} /><span>偏好设置</span></button>
-    </>
-  );
-}
 
 export interface DesktopTopBarSearchProps {
   onOpenSearch: () => void;

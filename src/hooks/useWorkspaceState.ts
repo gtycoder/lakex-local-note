@@ -30,9 +30,7 @@ export function useWorkspaceState() {
   const [pinnedNoteIds, setPinnedNoteIds] = useState<Set<string>>(() => new Set());
   const [quickNotesDirty, setQuickNotesDirty] = useState(false);
 
-  const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
-  const wsMenuWrapRef = useRef<HTMLDivElement>(null);
   const moreMenuWrapRef = useRef<HTMLDivElement>(null);
   const syncBtnRef = useRef<HTMLButtonElement>(null);
   const openTabsRef = useRef<OpenTab[]>([]);
@@ -50,7 +48,7 @@ export function useWorkspaceState() {
     workspace, setWorkspace, notes, setNotes, treeNodes, setTreeNodes, openTabs, setOpenTabs,
     activeNoteId, setActiveNoteId, splitPair, setSplitPair, search, setSearch, conflictSnapshotNotice, setConflictSnapshotNotice,
     activeHistoryCount, setActiveHistoryCount,
-    workspaceMenuRef, moreMenuRef, wsMenuWrapRef, moreMenuWrapRef, syncBtnRef,
+    moreMenuRef, moreMenuWrapRef, syncBtnRef,
     sync, setSync, cloudEnabled, setCloudEnabled, cloudConfigured, setCloudConfigured,
     s3Settings, setS3Settings, pendingSummary, setPendingSummary, draftEntries, setDraftEntries,
     syncAnchorRect, setSyncAnchorRect, pendingRenameId, setPendingRenameId,
