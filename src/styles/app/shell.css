@@ -207,7 +207,8 @@
   flex-direction: column;
   align-items: center;
   align-self: stretch;
-  gap: 2px;
+  /* 261213 用户反馈：图标上下间隙加大（2 → 6），避免 5 个空间挤成一条。 */
+  gap: 6px;
   min-width: var(--activity-rail-width);
   /* 261213 活动轨恢复：顶栏是窗口级浮层（含 macOS 红绿灯）⇒ 轨内容从顶栏下缘开始，
      顶部 4px 与正文/目录卡的拼接缝对齐（与 .workspace 的 topbar + 4 同源）。 */

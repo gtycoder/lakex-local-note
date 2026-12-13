@@ -273,7 +273,9 @@
   cursor: default;
   background: transparent;
 }
-.edge-hotzone-l { left: 0; }
+/* 261213：活动轨恢复后，热区不能再贴窗口左缘（会整条被 38px 轨盖住 ⇒ 悬停唤不出目录栏）。
+   搬到轨右缘，与浮动目录面板的 left（= --activity-rail-width）对齐。 */
+.edge-hotzone-l { left: var(--activity-rail-width); }
 
 /* ── 目录「悬浮」= 半幅浮卡（260922 用户定稿）──
  * 为什么不跟工具栏做高度适配：peek 是**临时**的（用完就收）——做成固定高度的浮卡，就不必关心
@@ -317,7 +319,8 @@
  * ⚠️ 宽度压在 30px 内：块手柄簇占块左缘外 54px，把手再宽就会挡"伸手去抓手柄"。 */
 .edge-hotzone .edge-hotzone-handle {
   position: fixed;
-  left: 0;
+  /* 与热区同源：从轨右缘浮出（不是窗口左缘）。 */
+  left: var(--activity-rail-width, 0px);
   top: var(--edge-handle-y, 50%);
   transform: translateY(-50%);
   display: flex;
@@ -357,7 +360,8 @@
 .app-shell.sidebar-docked .edge-hotzone .edge-hotzone-handle { opacity: 0; pointer-events: none; }
 .edge-hotzone-handle__icon { opacity: .9; }
 .edge-hotzone-handle__label { letter-spacing: .04em; }
-.app-shell.sidebar-docked .edge-hotzone-l { left: 0; }
+/* 固定态：目录已在栅格列里，热区没有召唤用途；隐藏它，避免压在目录左缘拦截点击。 */
+.app-shell.sidebar-docked .edge-hotzone-l { display: none; }
 
 /* 目录栏 📌（固定/悬浮） */
 .dock-icon-btn.pin-btn.is-active {

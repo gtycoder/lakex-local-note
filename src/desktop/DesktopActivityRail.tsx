@@ -46,7 +46,6 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       {primary.map(renderItem)}
       <div className="activity-rail__spacer" aria-hidden="true" />
       {DESKTOP_TOOL_NAV.map(renderItem)}
-      <span className="activity-rail__sep" aria-hidden="true" />
       <Tooltip label="偏好设置">
         <button type="button" className="ln-iconbtn ln-iconbtn--accent activity-rail__btn" aria-label="偏好设置" onClick={onOpenSettings}>
           <Settings size={17} aria-hidden="true" />
