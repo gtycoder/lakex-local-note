@@ -955,6 +955,11 @@ export function App() {
             topbarLeading={topBarLeading}
             topbarTrailing={topBarTrailing}
             splitPair={splitPair}
+            onRenameTitle={(noteId, title) => {
+              // renameTreeNode 收的是目录节点 id；标签页持有的是笔记 id（历史/远端导入可能不同），先按 noteFileId 反查。
+              const node = sidebarTreeNodes.find((item) => item.noteFileId === noteId);
+              sidebarRename(node?.id ?? noteId, title);
+            }}
             onExitSplit={exitSplit}
             onSwapSplit={swapSplit}
             wideMode={wideMode}

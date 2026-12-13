@@ -56,6 +56,8 @@ export interface DesktopLibraryProps {
   onEditorCapture?: EditorCaptureRegistrar;
   /** 外部改动正文后重载该文档 tab（附件重命名用） */
   onReloadNote: (noteId: string) => void;
+  /** 正文开头标题改名（261213）：复用目录树 renameTreeNode（树/标签页/搜索一起刷新）。 */
+  onRenameTitle: (noteId: string, title: string) => void;
   onCreateNote: () => void;
   /**
    * 增强大纲：作为「编辑区内部的一块」渲染在 .document-pane 里（260922 A 方案）。
@@ -74,7 +76,7 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
     onTabChange, onTabClose, onTabsReorder, onTogglePin, onContentChange,
     splitPair, onActivateSplit, onCloseSplit, onExitSplit, onSwapSplit,
     onEditorReady,
-  onEditorCapture, onReloadNote, onCreateNote, onOpenTrash, outlineSlot,
+  onEditorCapture, onReloadNote, onCreateNote, onOpenTrash, outlineSlot, onRenameTitle,
     visible = true,
   } = props;
 
@@ -118,6 +120,7 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
         onEditorReady={onEditorReady}
         onEditorCapture={onEditorCapture}
         onReloadNote={onReloadNote}
+        onRenameTitle={onRenameTitle}
         onOpenHistory={props.onOpenHistory}
         onRetryBody={props.onRetryBody}
         emptyAction={<button className="ln-btn ln-btn--primary" onClick={onCreateNote}>新建文档</button>}

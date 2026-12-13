@@ -46,6 +46,7 @@ import { attachFileCardClick, createCardHoverResidueCleaner, resolveCardAsset, f
 import { openAssetEntry } from "../attachment/openAssetEntry";
 import { CardContextMenu, TextContextMenu, cutCardElement } from "./CardContextMenu";
 import { AssetRenameDialog } from "./AssetRenameDialog";
+import { DocumentTitle } from "./DocumentTitle";
 import { installMediaCardCategoryRouter } from "./mediaCardRouting";
 import { readEditorScroll, rememberEditorScroll } from "./editorViewport";
 import { rlog } from "../../lib/log";
@@ -59,6 +60,12 @@ export interface EditorTabProps extends Omit<EditorHostProps, "onCapture"> {
   prefs?: LakeEditorPrefs;
   /** 只读锁：true 时重建为 Lake 原生 Viewer（真只读，含画板/表格/代码块） */
   readOnly: boolean;
+  /** 文档标题（261213）：正文最开头展示的名称（来自标签元数据，可直接改）。 */
+  title?: string;
+  /** 标题只读（锁定 / 云端已删除 / 日记的日期标题）。 */
+  titleReadOnly?: boolean;
+  /** 提交新标题（上层走 renameTreeNode ⇒ 目录树 / 标签页 / 搜索同步刷新）。 */
+  onRenameTitle?: (title: string) => void;
   /** 面包屑（261008）：本栏文档所属**笔记本名**；null = 不渲染面包屑（如非文档栏 / 无路径）。 */
   pathTitle?: string | null;
   /** 面包屑右端「更多」的锚点。**只在单栏时渲染该按钮**（分屏下按用户定稿隐藏）。 */
@@ -89,7 +96,7 @@ const OUTGOING_DISPOSE_FALLBACK_MS = 1400;
 /** 切换后「钉住锚点」的窗口：内核虚拟渲染/图片水合在这段时间里还会改版式，偏离就立刻纠回 */
 const ANCHOR_PIN_WINDOW_MS = 1200;
 
-export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, pathTitle = null, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
+export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, title, titleReadOnly = false, onRenameTitle, pathTitle = null, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorMountRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<LakeEditorInstance | null>(null);
@@ -1138,6 +1145,10 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
             </div>
           )}
         </nav>
+      )}
+      {/* 261213：文档名默认展示在正文最开头（元数据标题，不进 Lake 正文）。 */}
+      {title !== undefined && (
+        <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} />
       )}
       <div ref={editorMountRef} className="lake-editor-main" />
       {/* 语雀链接卡浮动工具条：转为链接/标题/卡片、打开链接、编辑标题（hover/选中时出现在卡上方）。 */}

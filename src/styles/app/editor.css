@@ -2,6 +2,31 @@
    260916 第二档 S3：自 src/styles.css 按职责拆出（脚本：scripts/css-audit/split-app-layer.mjs，可重跑）。
    本层由 src/styles.css 的 @import 编排，整体仍在 b3 之前 —— 层间先后不得改变（见 docs/scripts/css-audit/README.md §6）。 */
 
+
+/* 261213：文档名默认展示在正文最开头（标题 = 元数据，不进 Lake 正文；编辑提交走 renameTreeNode）。
+   只读态（锁定 / 回收站 / 日记日期）只展示，不提供输入。56px 与正文左内距同源（见上方 .ne-engine）。 */
+.doc-title {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 18px 56px 6px;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-h1);
+  font-weight: var(--lake-font-weight-semibold);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.doc-title__input {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.doc-title__input::placeholder { color: var(--lake-text-4); }
+.doc-title__input:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: 2px; border-radius: var(--lake-radius-sm); }
 /* 编辑器正文不单独设字体：vendor style.css 的内置栈会让拉丁字符命中苹方（观感像云端 Web 而非
    原生应用），统一由全局 --lake-font-family 覆盖（macOS=SF Pro+苹方，Windows=Segoe UI+雅黑 UI，
    见 styles/app/base.css 顶部），此处不再重复声明。 */
