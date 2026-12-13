@@ -1,8 +1,8 @@
 # LakexLocalNote 发布说明
 
-# LakexLocalNote v1.8.11
+# LakexLocalNote v1.8.12
 
-> v1.8.8 的 tag 已推送，但 Release workflow 在 Android `assembleRelease` 因 Maven Central 429 失败，**未产出 GitHub Release**。v1.8.9 已发布，但移动端「小记」图标路径取整时相邻数字粘连，图标不可见；v1.8.10 修复图标并成功发布 macOS/Windows，**Android 仍因 Maven Central 429 未产出 APK**。v1.8.11 代码与 v1.8.10 相同，CI 改用 Google 官方 Maven Central 镜像（仓库内也加了镜像前置），重新发版补齐 APK。
+> v1.8.8 的 tag 已推送，但 Release workflow 在 Android `assembleRelease` 因 Maven Central 429 失败，**未产出 GitHub Release**。v1.8.9 已发布，但移动端「小记」图标路径取整时相邻数字粘连，图标不可见；v1.8.10 修复图标并成功发布 macOS/Windows，**Android 仍因 Maven Central 429 未产出 APK**。v1.8.11 的 CI 只替换了根 `build.gradle`，Capacitor 在 `node_modules` 内的 `build.gradle` 仍直连 Maven Central，Android 再次 429；v1.8.12 的 CI 遍历替换所有 Gradle 文件（含 Capacitor 模块）为 Google 官方 Maven Central 镜像，重新发版补齐 APK。代码与 v1.8.10 相同。
 
 **清透质感 + 五空间新图标 + 活动轨拖动跟手**：桌面与移动端统一改为「清透材质 / 融合一体化」；五个一级空间图标改用思源原始图标 + 语雀页面原始小记图标；桌面活动轨拖动改为指针跟手的幽灵 + 占位 + 平滑让位。
 
@@ -31,7 +31,7 @@
 - `check:bundle`：desktop app-js 272.0KB/307.2K、mobile entry 45.9KB/46.0K、mobile CSS 140.5KB/141.3K；`check:arch` 桌面首屏 581.5KB/592.0K；`ui-metrics` / `cssLayers` / `core` / `mobileui` 通过。
 - 桌面 `check:stylesnap` 42 态重新采集：28 个严格态新实例复检 **0 差异**（14 态按既有名单跳过：8 窄窗 + note-info/settings-about + 小记内核预览随机 UUID 4 态）。
 - 移动 `check:mobilesnap` 在 `lake_gate` + 固定夹具上重烤：**10 态 0 差异**。
-- Android 产物 `versionName 1.8.8` / `versionCode 11811`；macOS / Windows 仍为未签名产物。
+- Android 产物 `versionName 1.8.8` / `versionCode 11812`；macOS / Windows 仍为未签名产物。
 
 # LakexLocalNote v1.8.7
 

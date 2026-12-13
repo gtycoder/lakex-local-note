@@ -123,9 +123,10 @@ jobs:
           npx cap sync android
       - name: Use mirrors for Maven Central in CI
         run: |
-          # GitHub runner 出口 IP 访问 repo.maven.apache.org 会 429；Maven Central 用 Google 官方镜像，
-          # 阿里云/华为云作补充，避免 assembleRelease 被限流打穿。
-          sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }|g" android/build.gradle android/settings.gradle
+          # GitHub runner 出口 IP 访问 repo.maven.apache.org 会 429；Maven Central 用 Google 官方镜像。
+          # 注意 Capacitor 自己的 build.gradle（node_modules 内）也声明了 mavenCentral()，必须一起替换，
+          # 否则 :capacitor-android 的 classpath 仍会直连 Maven Central 并 429。
+          find android node_modules/@capacitor node_modules/@capacitor-community -name '*.gradle' -type f -print0             | xargs -0 sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }|g"
       - name: Assemble release APK
         working-directory: android
         env:
