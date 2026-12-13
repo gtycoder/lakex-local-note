@@ -46,7 +46,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-app {
   display: flex; flex-direction: column; height: var(--mb-app-h, 100%); position: relative; overflow: hidden;
   background:
-    radial-gradient(130% 64% at 18% -12%, var(--mb-canvas-glow), transparent 58%),
+    radial-gradient(120% 70% at 12% -18%, var(--mb-canvas-glow), transparent 56%),
+    radial-gradient(90% 55% at 110% -6%, var(--mb-canvas-glow-2), transparent 60%),
     linear-gradient(180deg, var(--mb-canvas-1) 0%, var(--mb-canvas-2) 100%);
 }
 
@@ -86,6 +87,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .toolbar.mobile-topbar { background: transparent; border-bottom: 0; }
 .mobile-topbar.is-scrolled {
   background: var(--mb-glass-bg-bar);
+  background-image: var(--mb-sheen);
   -webkit-backdrop-filter: var(--mb-blur-bar);
   backdrop-filter: var(--mb-blur-bar);
   box-shadow: var(--mb-shadow-bar);
@@ -95,10 +97,13 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
  * 改成**与画布同色的实底**：滚动时照样压住下方内容，但整块与页面连成一片（没有 band、没有渐隐）。 */
 .mobile-topbar--home { background: transparent; }
 .mobile-topbar--home.is-scrolled {
-  background: var(--mb-canvas-1);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
+  /* 261213 清透材质：首页顶栏滚动态改回「清透条」——半透明 + 轻微模糊 + 发丝线，
+     不再用整块画布实色（旧口径 261115 怕出现灰带；新材质透明度更低、带高光，不会形成灰带）。 */
+  background: var(--mb-glass-bg-bar);
+  background-image: var(--mb-sheen);
+  -webkit-backdrop-filter: var(--mb-blur-bar);
+  backdrop-filter: var(--mb-blur-bar);
+  box-shadow: var(--mb-shadow-bar);
 }
 /* 261209 用户点单：顶栏滚动后**不再**给栏下 14px 渐隐（文档页/首页都不出现渐变带）。 */
 /* 滚动后居中的当前页小标题（16/600）。默认不占位；DOM 由顶栏接线补，未接线时不显示。 */
@@ -443,7 +448,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   display: flex; flex-direction: column;
   /* v2：设置屏同样铺外壳光场（与 .mobile-app 同一套）；列表/内容层改透明让光场透出。 */
   background:
-    radial-gradient(130% 64% at 18% -12%, var(--mb-canvas-glow), transparent 58%),
+    radial-gradient(120% 70% at 12% -18%, var(--mb-canvas-glow), transparent 56%),
+    radial-gradient(90% 55% at 110% -6%, var(--mb-canvas-glow-2), transparent 60%),
     linear-gradient(180deg, var(--mb-canvas-1) 0%, var(--mb-canvas-2) 100%);
   color: var(--lake-text-1, var(--lake-text-1));
   border-radius: 0 var(--lake-radius-xl) var(--lake-radius-xl) 0;
@@ -484,9 +490,18 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
    背景不能 inherit —— 首页 .mobile-scroll 没有底色，滚动内容会从 sticky 页头下发透出来。
    顶部几何走契约：该页头 data-edge="nested"（首页顶栏之下）⇒ inset=0，padding-top = calc(12px + 0) = 12px，
    不再需要本地覆盖安全区。属**新增页面形态**，不是覆盖叠层。 */
-/* v2：标签页 sticky 页头改玻璃底（与滚动后顶栏同档），不再铺平色窗底。 */
-.mobile-page-head {
-  background: var(--mb-glass-bg-bar);
+/* 261213 用户点单「融合一体化」：标签/子页的 sticky 页头不再是一块独立玻璃条 + 硬发丝线，
+   改成**从画布顶色向下渐隐**的一层薄纱：顶部与外壳渐变同色，底部自然化进内容，滚动内容从下沿
+   隐约透出。blur 也一起去掉（blur + 透明下沿会形成一条模糊带，反而更割裂）。 */
+/* 261213 用户点单「彻底融合」：页头不再铺任何颜色（连 45% 的画布色薄纱也不留）——
+   静止时它与顶栏看到的是同一块外壳渐变，两者像素级同色；只有内容滚到页头下面时才靠 blur 托住标题。
+   选择器带双类：压过页头同时挂着的 .mb-glass（kit 层后加载，同特异性会覆盖 background-image/backdrop-filter）。 */
+.mobile-settings-head.mobile-page-head {
+  background: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  border-bottom: 0;
 }
 
 /* 261106 task-77/79：标签详情页副标题（N 篇文档、M 条小记）——在页头下方、**块外**；
@@ -601,6 +616,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 /* 底部胶囊栏（思源 .mobile-bottom-bar：fixed 居中，圆角胶囊，宽度自适应） */
 .mobile-bottom-bar {
   position: fixed; left: 0; right: 0;
+  border: 0.5px solid var(--mb-glass-border);
   bottom: calc(var(--mobile-status-height) + var(--mobile-bar-gap) + var(--mobile-bottom-safe-area) - var(--mobile-capsule-drop));
   z-index: 3; margin: 0 auto;
   display: flex; align-items: center; gap: 0; padding: 0;
@@ -611,7 +627,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   border-radius: calc(var(--mobile-bottom-bar-height) / 2);
   /* v2 柔光纸面：形态/尺寸/命中不变，只换材质 —— 玻璃底 + 浮起阴影 + 第二档模糊。 */
   background: var(--mb-glass-bg);
-  box-shadow: var(--mb-shadow-float);
+  background-image: var(--mb-sheen);
+  box-shadow: inset 0 0.5px 0 var(--mb-glass-highlight), var(--mb-shadow-float);
   transition: opacity var(--mobile-duration-panel) var(--mobile-ease-panel), transform var(--mobile-duration-panel) var(--mobile-ease-panel), visibility var(--mobile-duration-panel);
 }
 
@@ -676,10 +693,13 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   /* 261103 六批 A1：横屏刘海不压抽屉内容（竖屏 inset=0，规则无副作用）。 */
   padding-left: var(--mobile-left-safe-area);
   display: flex; flex-direction: column; overflow: hidden;
-  background: var(--lake-bg-panel);
+  background-color: var(--mb-glass-bg);
+  background-image: var(--mb-sheen);
+  -webkit-backdrop-filter: var(--mb-blur-float);
+  backdrop-filter: var(--mb-blur-float);
   color: var(--lake-text-2);
   border-radius: 0 var(--lake-radius-xl) var(--lake-radius-xl) 0;
-  box-shadow: 0 12px 40px -12px var(--lake-scrim);
+  box-shadow: inset 0 0.5px 0 var(--mb-glass-highlight), 0 12px 40px -12px var(--lake-scrim);
   transform: translateX(-100%); transition: transform var(--mobile-duration-panel) var(--mobile-ease-out) 0ms;
   will-change: transform;
   scrollbar-width: none;
@@ -1004,8 +1024,14 @@ body.lake-mobile .ne-ui-boundary-popover:has(.ne-ui-search-card-menu) { top: 120
   align-items: start;
   height: calc(var(--mobile-bottom-bar-height) + var(--mobile-bottom-safe-area));
   padding: 0 2px var(--mobile-bottom-safe-area);
-  border-top: 0.5px solid var(--lake-border-1);
-  background: var(--lake-bg-panel);
+  /* 261213 融合一体化：底栏不再用「面板色 + 顶部硬线」切一条横带，改成透明玻璃 + 顶部微高光，
+     与页面光场连成一体；栅格/高度/命中不变。 */
+  border-top: 0;
+  background: var(--mb-glass-bg);
+  background-image: var(--mb-sheen);
+  -webkit-backdrop-filter: var(--mb-blur-float);
+  backdrop-filter: var(--mb-blur-float);
+  box-shadow: inset 0 0.5px 0 var(--mb-glass-highlight);
   box-sizing: border-box;
 }
 .mb-home-dock__item {
@@ -1019,19 +1045,10 @@ body.lake-mobile .ne-ui-boundary-popover:has(.ne-ui-search-card-menu) { top: 120
   isolation: isolate;
 }
 .mb-home-dock__item:active { color: var(--lake-text-1); }
-/* 261111 用户点单（参照小米商店底栏）：选中项 = **浅色胶囊底**。
-   只加一层背景（不加位移/缩放/阴影），五格几何与底栏高度都不动；颜色走语义令牌，
-   选中口径与桌面一致（底 = --lake-bg-selected，字/图标 = --lake-fg-selected）。
-   胶囊在格内上下/左右内缩，左右内缩取「格宽 1/6」≈ 13px（参照图胶囊约占格宽 2/3）。 */
-.mb-home-dock__item.is-active::before {
-  content: "";
-  position: absolute;
-  inset: 6px 13px;
-  z-index: -1;
-  border-radius: 999px;
-  background: var(--lake-bg-selected);
-}
-.mb-home-dock__item.is-active { color: var(--lake-fg-selected); }
+/* 261213 用户裁决（第二轮）：选中态走**更克制**的方向 —— 去掉格内背景，
+   只保留「图标/文字主题色 + 底部极短指示线」。五格几何/底栏高度/点击命中都不动；
+   指示线贴底、带一点同色微光，在玻璃底上也能一眼看出当前空间，但不抢内容。 */
+.mb-home-dock__item.is-active { color: var(--lake-accent-text); }
 .mb-home-dock__item > svg { flex: 0 0 auto; }
 .mb-home-dock__label {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

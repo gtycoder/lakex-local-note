@@ -6,14 +6,16 @@
  *  · 顺序**设备本地自定义**：区内拖动换位、**跨区拖动交换**、⌥↑⌥↓（可在边界跨区）；落 localStorage。
  *  · 设置里关闭的 AI 写作 / 日记不渲染（仍保留在分区里的位置）。
  *  · 文档空间（知识库）里整条轨 = 目录浮层召唤区（宿主传 hover handlers）。
- * 交互：单击切空间；选中态 = kit `.ln-iconbtn.is-selected` + aria-current；提示 = Tooltip（含 ⌘ 提示）。
- * 拖动：按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture）；指针越过元素中点即插入；
- *      跨过两区之间的留白中线即换区；拖动期间取消召唤、松手吞掉随后那次 click。
+ * 交互：单击切空间；选中态 = 主题色（不垫色块）+ aria-current；提示 = Tooltip（含 ⌘ 提示）。
+ * 拖动：按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture）；指针处渲染跟手幽灵，
+ *      原按钮留主题色占位；指针越过元素中点即插入、跨过两区留白中线即换区；重排用 FLIP 180ms
+ *      平滑让位；拖动期间取消召唤、松手吞掉随后那次 click（仅真换位时）。
  * 判据单一来源 = spaceNav（元素/默认两区/归一化/移动）+ railOrderStore（设备本地存储）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Tooltip } from "../components/ui/Tooltip";
+import { SpaceGlyph } from "./SpaceGlyph";
 import { useHiddenDesktopSpaces } from "../hooks/useHiddenDesktopSpaces";
 import { useRailZones } from "../hooks/useRailOrder";
 import { getRailZones, setRailZones } from "../lib/railOrderStore";
@@ -82,6 +84,17 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   const suppressClickRef = useRef(false);
   /** 本次拖动是否真的改变了顺序：只移动几像素（点抖动）不应吞掉随后的切空间点击。 */
   const reorderedRef = useRef(false);
+  /** 拖动幽灵的位置（视口坐标）；用 ref 直写 left/top，避免每帧 setState 重渲染。 */
+  const dragPointRef = useRef({ x: 0, y: 0 });
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  /** 重排 FLIP：记录变更前每个按钮的视口 top，变更后按差值做一次位移动画（跟手但不瞬移）。 */
+  const flipTopsRef = useRef<Map<DesktopRailItemId, number> | null>(null);
+  const placeGhost = useCallback(() => {
+    const el = ghostRef.current;
+    if (!el) return;
+    el.style.left = `${dragPointRef.current.x}px`;
+    el.style.top = `${dragPointRef.current.y}px`;
+  }, []);
 
   const detachDragListeners = useCallback(() => {
     window.removeEventListener("pointermove", onDragMove);
@@ -96,6 +109,9 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
     const current = normalizeRailZones(getRailZones());
     const next = moveRailItemInZones(current, id, targetZone, insertBeforeId);
     if (sameRailZones(current, next)) return false;
+    const tops = new Map<DesktopRailItemId, number>();
+    itemRefs.current.forEach((el, itemId) => tops.set(itemId, el.getBoundingClientRect().top));
+    flipTopsRef.current = tops;
     setRailZones(next);
     return true;
   }, []);
@@ -121,12 +137,14 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
     if (!drag) return;
     // 松手落在窗口外 / 系统没派发 pointerup ⇒ 下一次 move 的 buttons=0 就是收尾信号，避免"悬停即重排"。
     if (event.buttons === 0) { onDragEnd(); return; }
+    dragPointRef.current = { x: event.clientX, y: event.clientY };
     if (!drag.active) {
       if (Math.abs(event.clientY - drag.startY) < DRAG_THRESHOLD_PX) return;
       drag.active = true;
       setDraggingId(drag.id);
       onReorderStartRef.current?.();
     }
+    placeGhost();
     const targetZone: DesktopRailZone = event.clientY < zoneBoundaryY() ? "top" : "bottom";
     const zoneIds = targetZone === "top" ? topIdsRef.current : bottomIdsRef.current;
     let insertBeforeId: DesktopRailItemId | null = null;
@@ -152,6 +170,24 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
   }
 
   useEffect(() => detachDragListeners, [detachDragListeners]);
+  // 幽灵是拖动开始后才挂载的：挂载当帧先放到当前指针位置，后续由 pointermove 直写 left/top。
+  useLayoutEffect(() => { if (draggingId) placeGhost(); }, [draggingId, placeGhost]);
+  // 顺序变化后用 FLIP 补一段位移：按钮从旧 top 平滑滑到新 top，而不是瞬间跳格。
+  useLayoutEffect(() => {
+    const tops = flipTopsRef.current;
+    flipTopsRef.current = null;
+    if (!tops || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    itemRefs.current.forEach((el, id) => {
+      const before = tops.get(id);
+      if (before == null) return;
+      const delta = before - el.getBoundingClientRect().top;
+      if (Math.abs(delta) < 1) return;
+      el.animate(
+        [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+        { duration: 180, easing: "cubic-bezier(.2,0,0,1)" },
+      );
+    });
+  }, [topItems, bottomItems]);
 
   const onItemPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, id: DesktopRailItemId) => {
     if (event.button !== 0) return;
@@ -211,11 +247,17 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
           onClick={(event) => onItemClick(event, item)}
           onKeyDown={(event) => onItemKeyDown(event, item.id)}
         >
-          <item.Icon size={17} aria-hidden="true" />
+          {item.glyph
+            ? <SpaceGlyph name={item.glyph} size={17} />
+            : item.Icon ? <item.Icon size={17} aria-hidden="true" /> : null}
         </button>
       </Tooltip>
     );
   };
+
+  const draggingItem = draggingId
+    ? DESKTOP_RAIL_ITEMS.find((item) => item.id === draggingId) ?? null
+    : null;
 
   return (
     <nav
@@ -230,6 +272,13 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
       {topItems.map(renderItem)}
       <div className="activity-rail__spacer" aria-hidden="true" />
       {bottomItems.map(renderItem)}
+      {draggingItem && (
+        <div ref={ghostRef} className="activity-rail__ghost" aria-hidden="true">
+          {draggingItem.glyph
+            ? <SpaceGlyph name={draggingItem.glyph} size={17} />
+            : draggingItem.Icon ? <draggingItem.Icon size={17} /> : null}
+        </div>
+      )}
     </nav>
   );
 }

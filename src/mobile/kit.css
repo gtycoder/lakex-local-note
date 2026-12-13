@@ -17,7 +17,7 @@
 .mb-flex1 { flex: 1 1 auto; min-width: 0; }
 
 /* 玻璃材质原语（261107）：只收口「模糊」这一档；背景/阴影/圆角因 bar/float/head 三种形态不同，留在各自规则。 */
-.mb-glass { --mb-blur: var(--mb-blur-float); -webkit-backdrop-filter: var(--mb-blur); backdrop-filter: var(--mb-blur); }
+.mb-glass { --mb-blur: var(--mb-blur-float); -webkit-backdrop-filter: var(--mb-blur); backdrop-filter: var(--mb-blur); background-image: var(--mb-sheen); }
 .mb-glass--bar { --mb-blur: var(--mb-blur-bar); }
 
 /* ── 按钮（.mb-btn；261110 对齐桌面 4 语义 + 危险 + 链接模型，移动端独立实现）──────

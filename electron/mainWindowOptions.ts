@@ -24,8 +24,8 @@ export const TITLE_BAR_OVERLAY_HEIGHT = TOPBAR_HEIGHT + TOPBAR_SEAM;
  * - `symbolColor` = 窗口控制符号色（`--lake-text-1`，与顶栏图标 .toolbar__item 同色）。
  *  运行时按渲染层上报的主题色阶二选一（`applyTheme` → IPC set-title-bar-overlay）。 */
 export const TITLE_BAR_OVERLAY_COLORS: Readonly<Record<"light" | "dark", { color: string; symbolColor: string }>> = {
-  light: { color: "#e9edf3", symbolColor: "#1f2329" },   // = light.css --lake-bg-window / --lake-text-1
-  dark: { color: "#191a1d", symbolColor: "#e7e8ea" },    // = dark.css --lake-bg-window / --lake-text-1
+  light: { color: "#eef3f9", symbolColor: "#1f2329" },   // = light.css --lake-bg-window / --lake-text-1
+  dark: { color: "#14161b", symbolColor: "#e7e8ea" },    // = dark.css --lake-bg-window / --lake-text-1
 };
 
 /** win32 窗口控制按钮 overlay 完整选项：主题色阶 → 配色；高度恒为可见头区。 */

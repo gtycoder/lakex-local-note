@@ -11,7 +11,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, CloudUpload, List, LayoutGrid, ArrowUpDown, BookMarked, Feather, ListFilter, NotebookPen, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Sparkles, Tag, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, ChevronRight, CloudUpload, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
+import { SpaceIcon } from "./SpaceIcon";
 import type { TreeNode } from "../../lib/types";
 import type { LocalNoteSummary } from "../data/noteRepository";
 const NotebookGrid = lazy(() => import("./NotebookGrid").then((m) => ({ default: m.NotebookGrid })));
@@ -162,12 +163,12 @@ const VIEW_KEY = "lakex-local-notes-mobile.libraryView";
  * 首层五空间（261110 底部 Dock）：顺序 = HOME_TABS，图标 + 文字同一个来源。
  * 与桌面五空间 1:1（知识库 / 小记 / 标签 / AI（移动为助手，已有会话历史）/ 日记）。
  */
-const HOME_TAB_META: Record<HomeTab, { label: string; Icon: typeof Feather }> = {
-  quick: { label: "小记", Icon: Feather },
-  library: { label: "知识库", Icon: BookMarked },
-  diary: { label: "日记", Icon: NotebookPen },
-  ai: { label: "AI", Icon: Sparkles },
-  tags: { label: "标签", Icon: Tag },
+const HOME_TAB_META: Record<HomeTab, { label: string }> = {
+  quick: { label: "小记" },
+  library: { label: "知识库" },
+  diary: { label: "日记" },
+  ai: { label: "AI" },
+  tags: { label: "标签" },
 };
 
 
@@ -1043,7 +1044,7 @@ export function HomePage(props: HomePageProps) {
                   aria-current={active ? "page" : undefined}
                   onClick={() => switchTab(id)}
                 >
-                  <meta.Icon size={22} aria-hidden="true" />
+                  <SpaceIcon name={id} size={22} />
                   <span className="mb-home-dock__label">{meta.label}</span>
                 </button>
               );

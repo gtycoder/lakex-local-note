@@ -75,20 +75,22 @@
   --lake-text-4: #71777d;   /* vs #1e1e1e 3.7:1、vs #2c2c2c 3.1:1 —— 元信息/占位（有意 3:1 档；261118 复检：#6e747a 对块面 2.95:1 越界） */
   --lake-text-on-accent: #ffffff;
 
-  /* ── 移动材质（261117 思源化：平涂 + 发丝线，去 v2 玻璃/渐变/光晕）──────── */
-  --mb-canvas-1: #1e1e1e;
-  --mb-canvas-2: #1e1e1e;
-  --mb-canvas-glow: transparent;
+  /* ── 移动材质 v3「清透」（261213）——深色 = 深蓝黑渐变 + 半透明深面；OLED 纯黑档仍平涂（见上）── */
+  --mb-canvas-1: #1d212a;
+  --mb-canvas-2: #0f1115;
+  --mb-canvas-glow: color-mix(in srgb, var(--lake-accent) 15%, transparent);
+  --mb-canvas-glow-2: color-mix(in srgb, var(--lake-accent) 8%, transparent);
   --mb-accent: var(--lake-accent);
   --mb-accent-ink: var(--lake-accent-ink);
   --mb-accent-soft: color-mix(in srgb, var(--mb-accent) 24%, var(--lake-bg-panel));
-  --mb-glass-bg: #1e1e1e;
-  --mb-glass-bg-bar: rgba(30,30,30,.96);
-  --mb-glass-border: rgba(255,255,255,.10);
-  --mb-glass-highlight: transparent;
-  --mb-shadow-card: 0 1px 2px rgba(0,0,0,.40), 0 2px 8px -4px rgba(0,0,0,.55);
-  --mb-shadow-float: 0 8px 24px rgba(0,0,0,.70);
-  --mb-shadow-bar: inset 0 -0.5px 0 rgba(255,255,255,.08);
+  --mb-glass-bg: rgba(28,31,38,.68);
+  --mb-glass-bg-bar: rgba(28,31,38,.78);
+  --mb-sheen: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,0) 42%);
+  --mb-glass-border: rgba(255,255,255,.09);
+  --mb-glass-highlight: rgba(255,255,255,.06);
+  --mb-shadow-card: 0 1px 2px rgba(0,0,0,.30), 0 8px 22px -16px rgba(0,0,0,.55);
+  --mb-shadow-float: 0 10px 30px -14px rgba(0,0,0,.65);
+  --mb-shadow-bar: inset 0 -0.5px 0 rgba(255,255,255,.07);
 
   /* 边框（思源 midnight --b3-border-color = #484848） */
   --lake-border-1: #484848;

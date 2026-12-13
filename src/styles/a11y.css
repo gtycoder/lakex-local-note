@@ -46,3 +46,18 @@
   .tree-row.dragging,
   .tree-row.drop-inside { transform: none; }
 }
+
+/* 261213 清透材质：系统「降低透明度」时把玻璃面退回实色。
+ * 只覆盖材质令牌（所有面都引用它们）⇒ 不需要逐条 !important，也不与 tokens.css 的既有兜底打架。 */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme] {
+    --lake-material-bar: var(--lake-bg-panel);
+    --lake-material-panel: var(--lake-bg-panel);
+    --lake-material-float: var(--lake-bg-panel);
+    --lake-material-border: var(--lake-border-1);
+    --lake-material-highlight: transparent;
+    --lake-material-shadow: var(--lake-shadow-card);
+    --lake-material-blur: none;
+  }
+}

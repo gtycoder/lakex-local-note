@@ -55,11 +55,13 @@
   flex-direction: column;
   padding: 0;
   overflow: hidden;
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-lg);
   color: var(--lake-text-1);
-  background: var(--lake-bg-panel);
+  background: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
   box-shadow: var(--lake-shadow-dialog);
+  backdrop-filter: var(--lake-material-blur);
   z-index: var(--lake-z-overlay-dialog);
 }
 /* 261115 A02 试点：原生模态 `<dialog>`（见 Overlay.NativeDialog）。
@@ -170,20 +172,24 @@
   flex-direction: column;
   min-width: 206px;
   padding: var(--lake-space-sm);
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-md);
-  background: var(--lake-bg-panel);
-  box-shadow: var(--lake-shadow-popover);
+  background: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  box-shadow: var(--lake-material-shadow);
   color: var(--lake-text-1);
+  backdrop-filter: var(--lake-material-blur);
 }
 .ln-popover {
   position: fixed;
   z-index: var(--lake-z-overlay-menu);
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-md);
-  background: var(--lake-bg-panel);
-  box-shadow: var(--lake-shadow-popover);
+  background: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  box-shadow: var(--lake-material-shadow);
   color: var(--lake-text-1);
+  backdrop-filter: var(--lake-material-blur);
 }
 
 /* .floating-dialog = 设置 / 回收站 / 历史 的面板容器（与 .ln-dialog 是两套历史实现，
@@ -193,9 +199,11 @@
 .settings-panel,
 .search-panel,
 .note-info-dialog {
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-lg);
-  background: var(--lake-bg-panel);
+  background: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  backdrop-filter: var(--lake-material-blur);
 }
 .floating-dialog,
 .note-info-dialog { box-shadow: var(--lake-shadow-dialog); }
@@ -221,11 +229,13 @@
 .ln-menu,
 .ln-popover {
   z-index: var(--lake-z-overlay-menu);
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-md);
-  background: var(--lake-bg-panel);
-  box-shadow: var(--lake-shadow-popover);
+  background: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  box-shadow: var(--lake-material-shadow);
   color: var(--lake-text-1);
+  backdrop-filter: var(--lake-material-blur);
 }
 .top-menu,
 .context-menu,

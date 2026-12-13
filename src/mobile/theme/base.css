@@ -17,3 +17,22 @@
   outline: 2px solid var(--lake-accent);
   outline-offset: 2px;
 }
+
+/* 261213 清透材质：系统「降低透明度」时退回实色/无渐变（只换令牌，不逐条 !important）。
+ * 与桌面 src/styles/a11y.css 的同名块同口径；OLED 纯黑档仍是平涂，不受影响。 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --mb-canvas-1: var(--lake-bg-window);
+    --mb-canvas-2: var(--lake-bg-window);
+    --mb-canvas-glow: transparent;
+    --mb-glass-bg: var(--lake-bg-panel);
+    --mb-glass-bg-bar: var(--lake-bg-panel);
+    --mb-glass-border: var(--lake-border-1);
+    --mb-glass-highlight: transparent;
+    --mb-shadow-card: var(--lake-shadow-card);
+    --mb-shadow-float: var(--lake-shadow-popover);
+    --mb-shadow-bar: inset 0 -0.5px 0 var(--lake-border-1);
+    --mb-blur-bar: none;
+    --mb-blur-float: none;
+  }
+}

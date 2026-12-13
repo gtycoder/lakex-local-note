@@ -5,7 +5,12 @@
 [data-theme="warm"] {
   color-scheme: light;
   /* 表面（三级，暖灰） */
-  --lake-bg-window: #ece9e3;
+  --lake-bg-window: #f0ece5;
+  /* 261213 清透材质：暖档 = 米白纸面渐变 + 极浅橙光晕（暖色身份不丢）。 */
+  --lake-bg-window-1: #faf7f1;
+  --lake-bg-window-2: #eee8df;
+  --lake-bg-window-glow: color-mix(in srgb, var(--lake-accent) 11%, transparent);
+  --lake-bg-window-glow-2: color-mix(in srgb, var(--lake-accent-tint) 58%, transparent);
   --lake-bg-panel: #ffffff;
   --lake-bg-canvas: #ffffff;
   --lake-bg-block: #f4f3f0;
@@ -24,9 +29,9 @@
   --lake-text-4: #8b93a1;   /* vs #fff 3.1:1 */
   --lake-text-on-accent: #ffffff;
   /* 边框 */
-  --lake-border-1: #dcd5ca;
-  --lake-border-2: #eae5dd;
-  --lake-border-strong: #c7bcac;
+  --lake-border-1: #e2dcd2;
+  --lake-border-2: #efeae3;
+  --lake-border-strong: #cec3b3;
   /* 主色（橙：与浅/深同一组值；暖色只靠暖中性面区分） */
   --lake-accent: #d45500;
   --lake-accent-ink: #b34900;
@@ -52,10 +57,19 @@
   --lake-focus-halo: rgba(28,31,36,.20);
   /* 阴影 */
   /* 261105：浮层仅保留近/远两层偏移阴影，去掉零偏移描边与大范围灰雾；卡片档不变。 */
-  --lake-shadow-card: 0 1px 2px rgba(28,31,36,.04), 0 6px 16px -8px rgba(28,31,36,.10);
-  --lake-shadow-popover: 0 4px 12px -4px rgba(28,31,36,.12), 0 12px 28px -12px rgba(28,31,36,.16);
-  --lake-shadow-dialog: 0 8px 20px -8px rgba(28,31,36,.16), 0 20px 48px -20px rgba(28,31,36,.20);
+  --lake-shadow-card: 0 1px 2px rgba(28,31,36,.03), 0 8px 22px -14px rgba(28,31,36,.09);
+  --lake-shadow-popover: 0 4px 14px -6px rgba(28,31,36,.09), 0 18px 38px -22px rgba(28,31,36,.14);
+  --lake-shadow-dialog: 0 10px 26px -12px rgba(28,31,36,.13), 0 30px 60px -32px rgba(28,31,36,.18);
   --lake-shadow-knob: 0 1px 2px rgba(28,31,36,.20);
+  /* ── 清透材质（261213）：暖白半透明功能层；正文仍为不透明暖白纸面。 ── */
+  --lake-material-bar: rgba(255,253,249,.74);
+  --lake-material-panel: rgba(255,253,249,.80);
+  --lake-material-float: rgba(255,253,249,.96);
+  --lake-material-border: rgba(43,35,24,.08);
+  --lake-material-highlight: rgba(255,255,255,.62);
+  --lake-material-shadow: 0 1px 2px rgba(28,31,36,.03), 0 12px 32px -18px rgba(28,31,36,.13);
+  --lake-material-blur: blur(22px) saturate(145%);
+  --lake-material-sheen: linear-gradient(180deg, rgba(255,255,255,.44), rgba(255,255,255,0) 42%);
 
 
   /* ---- 过渡桥接：lakex 编辑器外围（设计 MIGRATION §3 批准的变量映射；选区色刻意不动） ---- */

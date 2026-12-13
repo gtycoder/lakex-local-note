@@ -72,9 +72,9 @@ describe("垂直几何：令牌单一来源（PANEL-CONTRACT §1）", () => {
   it("侧栏面板材质单一来源 = compat.css 平面版（261125 用户裁决 S-02，零视觉变化）", () => {
     const compat = read("styles/compat.css");
     const shell = read("styles/app/shell.css");
-    // 用户看图选定 A 平面版 = 面 panel / 无边 / 无影 / radius-md（即现状生效值）。
+    // 261213 清透材质：目录与正文同纸面 = background canvas / 无边 / 无影 / radius-md。
     expect(compat).toMatch(
-      /\.sidebar\.sidebar-docked \{[^}]*background: var\(--lake-bg-panel\);[^}]*border: 0;[^}]*box-shadow: none;[^}]*border-radius: var\(--lake-radius-md\);/,
+      /\.sidebar\.sidebar-docked \{[^}]*background: var\(--lake-bg-canvas\);[^}]*border: 0;[^}]*box-shadow: none;[^}]*border-radius: var\(--lake-radius-md\);/,
     );
     // 「卡片派」副本（0.5px 边 + radius-card + 双层阴影）与同值重复项已删，禁止回流。
     expect(shell).not.toMatch(/\.sidebar\.sidebar-docked \{[^}]*(border|box-shadow|border-radius)/);

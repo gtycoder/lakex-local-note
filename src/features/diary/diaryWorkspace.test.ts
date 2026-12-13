@@ -26,8 +26,8 @@ describe("日记空间接线", () => {
   it("① 空间注册：类型联合 + 活动轨导航（日记 / ⌘5 / NotebookPen）", () => {
     expect(TYPES).toContain('"diary"');
     // 261213：一级空间导航单一来源 = spaceNav（活动轨渲染它；顶栏不再有空间菜单）。
-    expect(SPACE_NAV).toContain('{ id: "diary", label: "日记", Icon: NotebookPen, hint: "⌘5" }');
-    expect(SPACE_NAV).toContain("NotebookPen");
+    expect(SPACE_NAV).toContain('{ id: "diary", label: "日记", glyph: "diary", hint: "⌘5" }');
+    expect(SPACE_NAV).toContain('glyph: "diary"');
   });
 
   it("② App：lazy 挂载 + keep-alive 分区 + shell class；⌘1–5 快捷键收敛在 hook 一张表", () => {

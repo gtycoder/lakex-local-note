@@ -151,7 +151,9 @@
  * margin 的唯一来源 = styles/app/shell.css 的 .sidebar.sidebar-docked —— 勿在本文件再写 margin
  *（261017 踩过：本文件后加载会压掉那边的值）。 */
 .sidebar.sidebar-docked {
-  background: var(--lake-bg-panel);
+  /* 261213 用户点单：目录**不要着色**，应与主区域（正文纸面）同色；不再透出窗口渐变。
+     面/边/影/圆角仍以本规则为唯一来源（边 0 / 无影 / radius-md）。 */
+  background: var(--lake-bg-canvas);
   border: 0;
   box-shadow: none;
   border-radius: var(--lake-radius-md);
@@ -159,8 +161,8 @@
 
 [data-theme="dark"] .sidebar.sidebar-docked,
 [data-theme="dark"] .outline-sidebar__content {
-  background: var(--lake-bg-panel);
-  border-color: var(--lake-border-2);
+  background: var(--lake-bg-canvas);
+  border-color: transparent;
 }
 .app-shell.quick-notes-active .workspace,
 .app-shell.quick-notes-active .document-pane,

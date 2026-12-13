@@ -220,6 +220,8 @@
 .activity-rail__btn { cursor: grab; }
 .activity-rail__btn.is-dragging { opacity: .6; cursor: grabbing; }
 .activity-rail[data-dragging="true"] .activity-rail__btn { cursor: grabbing; }
+/* 261213：活动轨选中态（实心图标 + 主题色）规则在 chrome.css 的 shell 层 —— 本文件属 legacy 层，
+   写这里会被 kit 的 .ln-iconbtn--accent.is-selected 压掉。 */
 
 /* ── 侧栏卡片几何（260915 窄窗彻底统一 · 组 6：侧栏壳层）── */
 .sidebar {
@@ -464,7 +466,12 @@
 
 .app-shell {
   color: var(--lake-text-1);
-  background: var(--lake-bg-window);
+  /* 261213 清透材质：外壳 = 极浅纸面渐变 + 主色光晕（只铺这一层）。正文/表格/侧栏面板仍为不透明纸面，
+     半透明只出现在功能层，长文阅读对比度不赌。 */
+  background:
+    radial-gradient(120% 78% at 12% -20%, var(--lake-bg-window-glow), transparent 58%),
+    radial-gradient(90% 62% at 108% -8%, var(--lake-bg-window-glow-2), transparent 62%),
+    linear-gradient(180deg, var(--lake-bg-window-1) 0%, var(--lake-bg-window-2) 100%);
   /* 保留大纲列宽的 grid 过渡（250ms）：随当前文档有无大纲平滑收起/展开，避免正文区瞬间跳变 */
   transition: grid-template-columns var(--lake-motion-panel) var(--lake-ease-standard);
 }
@@ -523,8 +530,8 @@
 .app-shell.focus-mode .document-pane { border-radius: 0; }
 
 /* B3 dark selectors use higher specificity; these aliases intentionally win only for the shell surfaces. */
-html[data-theme="dark"] .sidebar.sidebar-docked,
-html[data-theme="dark"] .sidebar.sidebar-floating,
+/* 261213 清透材质：sidebar 的深色底由 chrome/compat 的材质规则单一来源提供；
+   这里不再用高特异性把 docked/floating 压回不透明面板（否则浅色融合、深色仍是一块深卡）。 */
 html[data-theme="dark"] .document-pane,
 html[data-theme="dark"] .floating-dialog,
 html[data-theme="dark"] .settings-panel,

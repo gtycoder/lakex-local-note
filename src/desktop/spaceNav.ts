@@ -9,14 +9,17 @@
  * 两区都贴各自边（上区顶部、下区底部），元素顺序**设备本地自定义**，且**可跨区拖动交换**。
  * 判据/归一化 = 本文件的 DEFAULT_RAIL_ZONES / normalizeRailZones / moveRailItemInZones。
  */
-import { Feather, Files, NotebookPen, Paperclip, Settings, Sparkles, Tag, Trash } from "lucide-react";
+import { Paperclip, Settings, Trash } from "lucide-react";
+import type { SpaceGlyphId } from "../lib/spaceGlyphPaths";
 import type { DesktopWorkspace } from "./desktopTypes";
 import type { DesktopPrimarySpace } from "./spaceVisibility";
 
 export interface DesktopNavItem {
   id: DesktopWorkspace;
   label: string;
-  Icon: typeof Files;
+  /** 一级空间的新图标族；设置/回收站/资源没有 glyph，回退到 lucide Icon。 */
+  glyph?: SpaceGlyphId;
+  Icon?: typeof Paperclip;
   /** ⌘ 快捷键提示（只有一级空间有；工作空间/设置不参与快捷键）。 */
   hint?: string;
 }
@@ -26,11 +29,11 @@ export type DesktopPrimaryNavItem = DesktopNavItem & { id: DesktopPrimarySpace }
 
 /** 一级空间（活动轨默认上区）：顺序 = ⌘1–5；可关闭的两项（AI 写作 / 日记）排最后。 */
 export const DESKTOP_PRIMARY_NAV: readonly DesktopPrimaryNavItem[] = [
-  { id: "library", label: "知识库", Icon: Files, hint: "⌘1" },
-  { id: "quick-notes", label: "小记", Icon: Feather, hint: "⌘2" },
-  { id: "tags", label: "标签", Icon: Tag, hint: "⌘3" },
-  { id: "ai-writing", label: "AI 写作", Icon: Sparkles, hint: "⌘4" },
-  { id: "diary", label: "日记", Icon: NotebookPen, hint: "⌘5" },
+  { id: "library", label: "知识库", glyph: "library", hint: "⌘1" },
+  { id: "quick-notes", label: "小记", glyph: "quick", hint: "⌘2" },
+  { id: "tags", label: "标签", glyph: "tags", hint: "⌘3" },
+  { id: "ai-writing", label: "AI 写作", glyph: "ai", hint: "⌘4" },
+  { id: "diary", label: "日记", glyph: "diary", hint: "⌘5" },
 ];
 
 /** 工作空间（活动轨默认下区）：回收站 / 资源；偏好设置默认贴最后。 */
@@ -44,7 +47,8 @@ export type DesktopRailItemId = DesktopWorkspace | "settings";
 export interface DesktopRailItemMeta {
   id: DesktopRailItemId;
   label: string;
-  Icon: typeof Files;
+  glyph?: SpaceGlyphId;
+  Icon?: typeof Paperclip;
   hint?: string;
 }
 

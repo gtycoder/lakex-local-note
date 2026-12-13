@@ -1,0 +1,45 @@
+import { SPACE_GLYPH_PATHS, type SpaceGlyphId, type SpaceGlyphShape } from "../lib/spaceGlyphPaths";
+
+/**
+ * 桌面活动轨的五空间图标（261213 用户裁决：改用思源图标 + 语雀鸟形，与移动端同源）。
+ * 只换主题色表示选中，不垫色块/不做实心。
+ */
+export interface SpaceGlyphProps {
+  name: SpaceGlyphId;
+  size?: number;
+}
+
+function shapeNode(shape: SpaceGlyphShape, index: number) {
+  if (shape.tag === "path") {
+    return (
+      <path
+        key={index}
+        d={shape.d}
+        fillRule={shape.fillRule}
+        fill={shape.fill ? "currentColor" : "none"}
+        stroke={shape.fill ? "none" : "currentColor"}
+      />
+    );
+  }
+  return <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} fill="currentColor" stroke="none" />;
+}
+
+export function SpaceGlyph({ name, size = 17 }: SpaceGlyphProps) {
+  const glyph = SPACE_GLYPH_PATHS[name];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={glyph.viewBox}
+      aria-hidden="true"
+      focusable="false"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={glyph.strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {glyph.paths.map(shapeNode)}
+    </svg>
+  );
+}

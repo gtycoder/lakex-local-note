@@ -31,7 +31,7 @@ describe("标签空间接线（P1）", () => {
   it("一级入口：空间类型 + 活动轨导航（spaceNav）+ App 视图（与 文档/小记 并列）", () => {
     expect(TYPES).toContain('"tags"');
     // 261213：空间入口搬到左侧活动轨 ⇒ 标签/图标/快捷键的单一来源 = spaceNav。
-    expect(SPACE_NAV).toContain('{ id: "tags", label: "标签", Icon: Tag, hint: "⌘3" }');
+    expect(SPACE_NAV).toContain('{ id: "tags", label: "标签", glyph: "tags", hint: "⌘3" }');
     expect(APP).toContain('desktopWorkspace === "tags"');
     expect(APP).toContain("<TagsWorkspace");
     expect(APP).toContain('workspace="tags"');
@@ -105,7 +105,7 @@ describe("标签空间接线（P1）", () => {
 
   it("261105 验收：空间名「知识库」→「文档」→「知识库」（261110）；三栏可拖（SplitHandle + tagsLayout）；头部按钮移到左栏", () => {
     // 261213：空间名/图标单一来源 = spaceNav（一级空间导航；顶栏只读展示当前空间名）。
-    expect(SPACE_NAV).toContain('{ id: "library", label: "知识库", Icon: Files, hint: "⌘1" },');
+    expect(SPACE_NAV).toContain('{ id: "library", label: "知识库", glyph: "library", hint: "⌘1" },');
     // 三栏：两条 SplitHandle（目录/预览）+ 纯逻辑在 tagsLayout
     expect(TAGS_WORKSPACE).toContain("<SplitHandle");
     expect(TAGS_WORKSPACE).toContain('ariaLabel="调整标签目录宽度"');

@@ -4,7 +4,12 @@
   color-scheme: dark;
   /* 表面（260926：panel 与 canvas 取同值——浅色里两者都是 #ffffff，
    * 深色若不同会出现"顶栏/面包屑/大纲/正文四种黑"的明显色阶。结构不随主题变，只换变量。） */
-  --lake-bg-window: #191a1d;
+  --lake-bg-window: #14161b;
+  /* 261213 清透材质：深色也做极浅渐变（不是纯平黑），让半透明外壳有东西可透。 */
+  --lake-bg-window-1: #1b1f27;
+  --lake-bg-window-2: #0d0f13;
+  --lake-bg-window-glow: color-mix(in srgb, var(--lake-accent) 15%, transparent);
+  --lake-bg-window-glow-2: color-mix(in srgb, var(--lake-accent) 8%, transparent);
   /* 启动层底（深色档）：保持深色，避免深色系统下白闪。 */
   --lake-bg-launch: #191a1d;
   --lake-bg-panel: #1e1f23;
@@ -44,9 +49,9 @@
   --lake-text-4: #6f7278;   /* vs #1e1f23 3.5:1（旧 #5c5d62 更低） */
   --lake-text-on-accent: #ffffff;
   /* 边框 */
-  --lake-border-1: #3b414b;
-  --lake-border-2: #232528;
-  --lake-border-strong: #535e70;
+  --lake-border-1: rgba(255,255,255,.13);
+  --lake-border-2: rgba(255,255,255,.075);
+  --lake-border-strong: rgba(255,255,255,.22);
   /* 主色（261006：中性蓝，按暗底抬高明度）。
    * 对比度实测：accent vs panel 7.13:1；ink 上的白字 4.89:1。 */
   --lake-accent: #9aabce;
@@ -73,10 +78,19 @@
   --lake-focus-halo: rgba(230,235,242,.20);
   /* 阴影 */
   /* 261105：浮层仅保留近/远两层偏移阴影，去掉零偏移描边与大范围灰雾；卡片档不变。 */
-  --lake-shadow-card: 0 1px 2px rgba(0,0,0,.34), 0 6px 16px -8px rgba(0,0,0,.42);
-  --lake-shadow-popover: 0 4px 12px -4px rgba(0,0,0,.46), 0 12px 28px -12px rgba(0,0,0,.42);
-  --lake-shadow-dialog: 0 8px 20px -8px rgba(0,0,0,.50), 0 20px 48px -20px rgba(0,0,0,.46);
+  --lake-shadow-card: 0 1px 2px rgba(0,0,0,.26), 0 8px 22px -14px rgba(0,0,0,.40);
+  --lake-shadow-popover: 0 4px 14px -6px rgba(0,0,0,.34), 0 18px 38px -22px rgba(0,0,0,.44);
+  --lake-shadow-dialog: 0 10px 26px -12px rgba(0,0,0,.42), 0 30px 60px -32px rgba(0,0,0,.50);
   --lake-shadow-knob: 0 1px 2px rgba(0,0,0,.45);
+  /* ── 清透材质（261213）：深色档 = 半透明深面 + 轻微模糊；正文仍用不透明 --lake-bg-canvas。 ── */
+  --lake-material-bar: rgba(26,29,36,.66);
+  --lake-material-panel: rgba(26,29,36,.66);
+  --lake-material-float: rgba(30,33,41,.94);
+  --lake-material-border: rgba(255,255,255,.10);
+  --lake-material-highlight: rgba(255,255,255,.06);
+  --lake-material-shadow: 0 1px 2px rgba(0,0,0,.28), 0 12px 32px -18px rgba(0,0,0,.52);
+  --lake-material-blur: blur(22px) saturate(135%);
+  --lake-material-sheen: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,0) 42%);
 
 
   /* ---- 过渡桥接：lakex 编辑器外围（设计 MIGRATION §3 批准的变量映射；选区色刻意不动） ---- */

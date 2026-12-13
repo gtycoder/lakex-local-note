@@ -13,6 +13,38 @@
 .activity-rail {
   background: transparent;
 }
+/* 261213 用户定稿：活动轨选中态与移动 Dock 同口径 —— 不再垫色块，选中 = 实心图标 + 主题色；
+   悬停仍给主色淡底。写在本层（shell）才压得过 kit 的 .ln-iconbtn--accent.is-selected。 */
+.activity-rail .activity-rail__btn.is-selected { background: transparent; color: var(--lake-accent-text); }
+.activity-rail .activity-rail__btn.is-selected:hover:not(:disabled) { background: var(--lake-accent-tint); color: var(--lake-accent-text); }
+
+/* 261213 用户点单「拖动跟手」：拖动中的按钮留在原位当占位（主题色淡底 + 图标隐去），
+   指针处另起一枚幽灵图标跟着走；落点仍由既有 spaceNav 判据实时重排。 */
+.activity-rail .activity-rail__btn.is-dragging {
+  opacity: 1;
+  background: var(--lake-accent-tint);
+  color: var(--lake-accent-text);
+  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight);
+}
+.activity-rail .activity-rail__btn.is-dragging > svg { opacity: 0; }
+.activity-rail__ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: calc(var(--lake-z-activity-rail) + 20);
+  width: var(--lake-ctl-h);
+  height: var(--lake-ctl-h);
+  margin-left: calc(var(--lake-ctl-h) / -2);
+  margin-top: calc(var(--lake-ctl-h) / -2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--lake-ctl-rad);
+  background: var(--lake-accent-tint);
+  color: var(--lake-accent-text);
+  box-shadow: var(--lake-shadow-popover);
+  pointer-events: none;
+}
 /* ── 目录栏头部（5 个紧凑图标按钮；沿用产品既有"悬停才显形"） ───────────
  * 260930 大统一：盒子/圆角/配色/hover 全部来自 kit 的 `.ln-iconbtn--compact`（+ `--accent` 变体：
  * 目录栏这一排刻意用主色淡底、中性底「显得没反应」，用户 260914 定过 —— 那个变体现在是正式件）。
@@ -24,10 +56,11 @@
   min-height: 26px;
   border: 0.5px solid var(--lake-border-1);
   border-radius: var(--lake-radius-md);
-  background: var(--lake-bg-panel);
-  box-shadow: var(--lake-shadow-card);
+  background-color: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight), var(--lake-material-shadow);
   color: var(--lake-text-3);
-  backdrop-filter: none;
+  backdrop-filter: var(--lake-material-blur);
   font-size: var(--lake-font-size-tiny);
 }
 /* 多维表文档：底部常驻汇总栏（24px + 1px 容器边）占住最底一条 ⇒ 状态栏**贴着它正上方**停靠
@@ -75,11 +108,12 @@
 
 /* 底部提示条（复用提示条规格：实心 + 1px 边 + 浮层阴影） */
 .document-notice-toast {
-  border: 0.5px solid var(--lake-border-1);
+  border: 0.5px solid var(--lake-material-border);
   border-radius: var(--lake-radius-md);
-  background: var(--lake-bg-panel);
-  box-shadow: var(--lake-shadow-popover);
-  backdrop-filter: none;
+  background-color: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight), var(--lake-material-shadow);
+  backdrop-filter: var(--lake-material-blur);
   color: var(--lake-text-2);
   font-size: var(--lake-font-size-tiny);
 }
@@ -227,7 +261,10 @@
   right: auto;
   width: var(--sidebar-width);
   max-width: none;
-  background: var(--lake-bg-panel);
+  /* 261213 清透材质：浮出目录是「浮层」，用半透明面 + 模糊接住正文（内容在上方滚动时能透出来）。 */
+  background-color: var(--lake-material-float);
+  background-image: var(--lake-material-sheen);
+  backdrop-filter: var(--lake-material-blur);
   /* 261213：面板从活动轨右缘浮出（轨宽 = 召唤区宽度）；与 spaceNav/rail 的 geometry 同源。
      旧版必须贴窗口左缘是因为召唤热区在 0..8px；现在召唤区 = 整条活动轨，面板紧贴轨右侧即可。 */
   left: var(--activity-rail-width, 0px);
@@ -236,10 +273,10 @@
   height: var(--lake-dir-peek-height);
   max-height: none; /* 高度公式已含视口，别再用另一个数值钳（否则底缝会被 max-height 改成 16px） */
   /* 贴边 ⇒ 左侧直角、只圆右侧；底缝 12px + 投影仍保住「浮卡」观感。 */
-  border: 0.5px solid var(--lake-border-strong);
+  border: 0.5px solid var(--lake-material-border);
   border-left: 0;
   border-radius: 0 var(--lake-radius-md) var(--lake-radius-md) 0;
-  box-shadow: var(--lake-shadow-card);
+  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight), var(--lake-material-shadow);
 }
 
 
@@ -413,8 +450,12 @@
  * 白卡底已足够标识当前页；文字保持中性墨色 + 略加字重，避免「浅底 + 描边 + 主色字」多重信号。 */
 .tab-item.active {
   color: var(--lake-text-1);
-  background: var(--lake-accent-tint);
-  border-color: color-mix(in srgb, var(--lake-accent) 30%, transparent);
+  /* 261213：选中页签改为「磨砂小片」——极浅主色 + 材质高光，比整块实色更轻。 */
+  background-color: color-mix(in srgb, var(--lake-material-float) 78%, var(--lake-accent-tint));
+  background-image: var(--lake-material-sheen);
+  border-color: var(--lake-material-border);
+  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight);
+  backdrop-filter: var(--lake-material-blur);
 }
 .tab-item .tab-dirty-dot { flex: 0 0 6px; width: 6px; height: 6px; background: var(--lake-status-pending); }
 .tab-item .tab-pin { color: var(--lake-text-4); }

@@ -21,7 +21,7 @@ describe("buildMainWindowOptions 平台分支", () => {
   it("win32：融合标题栏（hidden + overlay + 菜单栏只藏视觉、快捷键保留）", () => {
     const o = buildMainWindowOptions({ platform: "win32", bounds, dark: false, preload });
     expect(o.titleBarStyle).toBe("hidden");
-    expect(o.titleBarOverlay).toEqual({ color: "#e9edf3", symbolColor: "#1f2329", height: TITLE_BAR_OVERLAY_HEIGHT });
+    expect(o.titleBarOverlay).toEqual({ color: "#eef3f9", symbolColor: "#1f2329", height: TITLE_BAR_OVERLAY_HEIGHT });
     expect(o.trafficLightPosition).toBeUndefined();
     // 菜单栏只藏视觉（保留默认菜单快捷键）：判据 shouldHideMenuBar + main.ts 的 setMenuBarVisibility 接线
     expect(shouldHideMenuBar("win32")).toBe(true);
@@ -64,7 +64,7 @@ describe("buildMainWindowOptions 平台分支", () => {
 
   it("overlay 高度 = 可见头区（顶栏 + 拼接缝）；深档配色走 dark 档", () => {
     expect(TITLE_BAR_OVERLAY_HEIGHT).toBe(TOPBAR_HEIGHT + TOPBAR_SEAM);
-    expect(titleBarOverlayFor("dark")).toEqual({ color: "#191a1d", symbolColor: "#e7e8ea", height: TITLE_BAR_OVERLAY_HEIGHT });
+    expect(titleBarOverlayFor("dark")).toEqual({ color: "#14161b", symbolColor: "#e7e8ea", height: TITLE_BAR_OVERLAY_HEIGHT });
     expect(titleBarOverlayFor("light").height).toBe(TOPBAR_HEIGHT + TOPBAR_SEAM);
   });
 });
