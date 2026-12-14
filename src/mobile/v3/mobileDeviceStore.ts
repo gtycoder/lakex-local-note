@@ -384,6 +384,79 @@ export class MobileDeviceStore implements S3v3DeviceStore {
   async writeAsset(id: string, filename: string, bytes: Uint8Array): Promise<void> { return this.assetIo.writeAsset(id, filename, bytes); }
   async deleteAssetsDir(id: string): Promise<void> { return this.assetIo.deleteAssetsDir(id); }
 
+  // ===== 261214「云端已删除·仅本地」与资产域 dirty（回收站语义，见 AGENTS §3#11） =====
+  async listCloudDeletedAssets(id: string): Promise<string[]> {
+    const rows = await this.db.prepare("SELECT filename FROM orphan_assets WHERE note_id=? AND cloud_deleted_at IS NOT NULL").all(id) as Array<{ filename: string }>;
+    return rows.map((r) => r.filename);
+  }
+  async markAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> {
+    if (filenames.length === 0) return;
+    const stmt = this.db.prepare("UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE note_id=? AND filename=? AND cloud_deleted_at IS NULL");
+    for (const f of filenames) await stmt.run(id, f);
+  }
+  // ===== 261214：小记资产域（脏标记 / 云端已删除·仅本地），与桌面同一套语义 =====
+  async listQuickCloudDeletedAssets(id: string): Promise<string[]> {
+    const rows = await this.db.prepare("SELECT filename FROM orphan_assets WHERE space='quickNotes' AND note_id=? AND cloud_deleted_at IS NOT NULL").all(id) as Array<{ filename: string }>;
+    return rows.map((r) => r.filename);
+  }
+  async markQuickAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> {
+    if (filenames.length === 0) return;
+    const stmt = await this.db.prepare("UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE space='quickNotes' AND note_id=? AND filename=? AND cloud_deleted_at IS NULL");
+    for (const f of filenames) await stmt.run(id, f);
+  }
+  async listQuickAssetDirtyNoteIds(): Promise<string[]> {
+    try {
+      const row = await this.db.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : [];
+      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is string => typeof v === "string") : [];
+    } catch { return []; }
+  }
+  async clearQuickAssetDirtyNoteIds(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    const next = (await this.listQuickAssetDirtyNoteIds()).filter((id) => !drop.has(id));
+    try {
+      if (next.length === 0) await this.db.prepare("DELETE FROM device_state WHERE key='quick_assets_dirty'").run();
+      else await this.db.prepare("UPDATE device_state SET value=? WHERE key='quick_assets_dirty'").run(JSON.stringify(next));
+    } catch { /* 下轮再发一次，幂等 */ }
+  }
+  // 261214：本地「资产已完整落地」记录（键 = space:id → 曾持有过的文件名）。
+  private async readSettledMap(): Promise<Record<string, string[]>> {
+    try {
+      const row = await this.db.prepare("SELECT value FROM device_state WHERE key='assets_settled'").get() as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : {};
+      return parsed && typeof parsed === "object" ? parsed as Record<string, string[]> : {};
+    } catch { return {}; }
+  }
+  async listAssetSettled(space: string, id: string): Promise<string[]> {
+    return (await this.readSettledMap())[space + ":" + id] ?? [];
+  }
+  async markAssetsSettled(space: string, id: string, filenames: string[]): Promise<void> {
+    if (filenames.length === 0) return;
+    try {
+      const map = await this.readSettledMap();
+      const key = space + ":" + id;
+      map[key] = [...new Set([...(map[key] ?? []), ...filenames])];
+      await this.db.prepare("INSERT INTO device_state(key,value) VALUES('assets_settled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(map));
+    } catch { /* 记账失败：下一轮再写 */ }
+  }
+  async listAssetDirtyNoteIds(): Promise<string[]> {
+    try {
+      const row = await this.db.prepare("SELECT value FROM device_state WHERE key='assets_dirty'").get() as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : [];
+      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is string => typeof v === "string") : [];
+    } catch { return []; }
+  }
+  async clearAssetDirtyNoteIds(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    const next = (await this.listAssetDirtyNoteIds()).filter((id) => !drop.has(id));
+    try {
+      if (next.length === 0) await this.db.prepare("DELETE FROM device_state WHERE key='assets_dirty'").run();
+      else await this.db.prepare("UPDATE device_state SET value=? WHERE key='assets_dirty'").run(JSON.stringify(next));
+    } catch { /* 清理标记失败不致命：资产域 dirty 保留，下一轮会再发布一次（幂等） */ }
+  }
+
   async readQuickBody(id: string): Promise<Uint8Array | null> {
     const staged = this.stagedQuickBodies.get(id);
     if (staged) return staged;

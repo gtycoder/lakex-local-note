@@ -84,7 +84,10 @@ export class SchemaInit {
         file_path   TEXT NOT NULL,
         size        INTEGER NOT NULL,
         mime_type   TEXT NOT NULL,
-        detected_at TEXT NOT NULL DEFAULT (datetime('now'))
+        detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+        -- 261214「云端已删除·仅本地」（回收站语义）：同步判出「base 有 / 云端已无」时登记；
+        -- 该文件永不进云端声明、永不上传；正文重新引用（引用回来）或本地删除时随行消失。
+        cloud_deleted_at TEXT
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orphan_path ON orphan_assets(file_path);
       -- 261029 Del-6：manifest 时代的两张死账本已删除——declared_assets（「本机已声明资产」；v3 声明是
@@ -199,6 +202,8 @@ export class SchemaInit {
       ["tree_nodes", "space", "ALTER TABLE tree_nodes ADD COLUMN space TEXT"],
       // AI 写作消息的图片附件引用（261116 Phase 1）：旧库补列，NULL = 该条没有附件。
       ["ai_writing_messages", "attach_refs", "ALTER TABLE ai_writing_messages ADD COLUMN attach_refs TEXT"],
+      // 261214：孤儿资源「云端已删除·仅本地」标记（回收站语义，见 assets 同步规则 2）。
+      ["orphan_assets", "cloud_deleted_at", "ALTER TABLE orphan_assets ADD COLUMN cloud_deleted_at TEXT"],
     ] as const) {
       const cols = this.ctx.db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>;
       if (!cols.some((c) => c.name === column)) this.ctx.db.exec(ddl);

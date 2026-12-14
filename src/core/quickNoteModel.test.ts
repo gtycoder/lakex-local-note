@@ -6,6 +6,7 @@ import {
   normalizeQuickNoteContent,
   parseQuickNoteContent,
   previewQuickNote,
+  quickNoteSummary,
   serializeQuickNoteContent,
   validateQuickNoteContent,
   validateQuickNoteImageBytes,
@@ -61,6 +62,9 @@ describe("quickNoteModel", () => {
     expect(previewQuickNote("", 1)).toBe("[图片]");
     expect(previewQuickNote("", 0)).toBe("");
     expect(previewQuickNote("x".repeat(140), 0)).toHaveLength(120);
+    // 261214：展示层摘要统一 30 字（列表行 / 资源页标题共用）。
+    expect(quickNoteSummary("x".repeat(140))).toHaveLength(30);
+    expect(quickNoteSummary("  多  空格\n换行  ")).toBe("多 空格 换行");
   });
 
   it("preserves AppError classification for invalid persisted data", () => {

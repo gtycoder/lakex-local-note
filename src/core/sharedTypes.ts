@@ -20,9 +20,6 @@ export interface SyncSettings {
   enabled: boolean;
   autoMode: "interval" | "onOpenClose" | "manual";
   autoIntervalMinutes: number;
-  /** 按需资产（P0-4，261026）：首拉只同步 pointer/索引/正文，媒体字节打开/预览时补拉。
-   *  缺省 false（全量语义）；移动端从「按需下载附件」开关写入。 */
-  deferAssets?: boolean;
 }
 
 /** 同步警告：远端对象/资源缺失时「跳过受影响条目、不覆盖本地、其余继续」（V5 §5.5 B 方案）的结构化报告。

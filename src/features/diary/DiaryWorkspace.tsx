@@ -214,12 +214,6 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
       >
       <aside className="diary-dir" aria-label="日记目录">
         <div className="diary-dir__head">
-          <h2 className="diary-dir__title">
-            <NotebookPen size={15} aria-hidden="true" />
-            {notebook?.icon ? <NodeIconGlyph value={notebook.icon} /> : null}
-            {notebook?.title ?? "日记"}
-          </h2>
-          <span className="diary-dir__count" title="日记篇数">{entries.length}</span>
           {/* 261113 用户裁决：日记本只开放「重命名 / 设置图标」（入口与 Android 日记页 ⋯ 对称）。 */}
           {notebook && (
             <button

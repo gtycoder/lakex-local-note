@@ -178,6 +178,10 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     async pruneNoteTagLinks(validTagIds: readonly string[]): Promise<void> {
       store.documentTags.cleanupOrphans(new Set(validTagIds));
     },
+    async pruneQuickNoteTagLinks(validTagIds: readonly string[]): Promise<void> {
+      if (!qn) return;
+      qn.cleanupOrphanQuickTagLinks(new Set(validTagIds));
+    },
     // P2-E：文档标签关系版本批量读（主库 tag_link_versions 一次查询；只报有版本的行）。
     async listNoteTagVersions(): Promise<Map<string, string>> {
       return store.documentTags.allTagsUpdatedAt();

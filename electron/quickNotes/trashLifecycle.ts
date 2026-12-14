@@ -10,6 +10,7 @@
  * 事务纪律：多表写一律 `db.transaction`；本模块不嵌套调用别的模块的事务。
  */
 import fs from "node:fs";
+import { reconcileQuickOrphans } from "./orphans.js";
 import path from "node:path";
 import { isSafePathSegment as isSafeSegment } from "../../src/core/storeUtils.js";
 import { AppError } from "../../src/core/storeErrors.js";
@@ -127,14 +128,13 @@ export function restoreQuickNote(deps: QuickNoteTrashDeps, id: string): QuickNot
   // 否则 tagsUpdatedAt 为空，标签只在本机可见、不会随清单同步出去。
   const tagsUpdatedAt = deps.links.listFor(id).length > 0 ? restoredAt : "";
   const tx = deps.db.transaction(() => {
-    deps.db.prepare("INSERT OR REPLACE INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,cloud_deleted) VALUES(?,?,?,?,?,?, 1, 0, ?, 0)")
-      .run(id, tomb.created_at, restoredAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, restoredAt);
-    deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(id);
-    const insert = deps.db.prepare("INSERT INTO quick_note_assets(id,quick_note_id,filename,mime_type,width,height,size,content_hash) VALUES(?,?,?,?,?,?,?,?)");
-    for (const image of content.images) insert.run(image.id, id, image.filename, image.mimeType, image.width, image.height, image.size, image.hash);
+    // 261214：asset_mimes 同事务写（列表投影，替代已删除的 quick_note_assets）。
+    deps.db.prepare("INSERT OR REPLACE INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,cloud_deleted,asset_mimes) VALUES(?,?,?,?,?,?, 1, 0, ?, 0, ?)")
+      .run(id, tomb.created_at, restoredAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, restoredAt, JSON.stringify([...new Set(content.images.map((image) => image.mimeType))]));
     deps.db.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(id);
   });
   tx();
+  reconcileQuickOrphans(deps.db, deps.paths, id, content.images.map((image) => image.filename));
   if (tagsUpdatedAt) deps.links.setVersion(id, tagsUpdatedAt);
   reindexQuickNoteFromDisk(deps.search, id);
   return deps.queries.read(id);
@@ -172,7 +172,7 @@ function deleteSourceAndRemember(deps: QuickNoteTrashDeps, row: QuickNoteRow, co
   const tx = deps.db.transaction(() => {
     deps.db.prepare("INSERT OR REPLACE INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync) VALUES(?,?,?,?,?,?)")
       .run(row.id, row.created_at, row.updated_at, deletedAt, conversionTargetNoteId, readyToSync ? 1 : 0);
-    deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(row.id);
+    deps.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(row.id);
     deps.db.prepare("DELETE FROM quick_notes WHERE id=?").run(row.id);
     // 普通软删保留关系（回收站恢复要还原标签）；转换成功后源小记不再可恢复 ⇒ 关系随之清掉。
     if (conversionTargetNoteId) deps.links.removeNote(row.id);
@@ -193,6 +193,7 @@ export function purgeOrphanQuickNote(deps: QuickNoteTrashDeps, id: string): void
   const now = nowIso();
   try {
     deps.db.prepare("INSERT INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync,purged_at,cloud_deleted) VALUES(?,?,?,?,NULL,1,?,0) ON CONFLICT(id) DO UPDATE SET deleted_at=excluded.deleted_at, ready_to_sync=1, purged_at=excluded.purged_at, cloud_deleted=0").run(id, now, now, now, now);
+    deps.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(id);
     deps.db.prepare("DELETE FROM quick_notes WHERE id=?").run(id);
     deps.links.removeNote(id);
     removeQuickNoteSearchIndex(deps.search, [id]);
@@ -221,7 +222,7 @@ export function archiveLocalToTrash(deps: QuickNoteTrashDeps, id: string): strin
   const newId = uuid();
   const now = nowIso();
   // 内容复制到新 id：图片 id 重映射为新 uuid（原条目在冲突覆盖后仍持有相同 image id，
-  // 直接复用会在恢复/同步时撞 quick_note_assets.id 全局 UNIQUE；图片字节不变）。
+  // 直接复用会在恢复/同步时撞 body.images[].id 的全局唯一约束；图片字节不变）。
   const content = deps.queries.readStoredContent(id);
   const tagIds = deps.links.listFor(id);
   let body: Buffer;

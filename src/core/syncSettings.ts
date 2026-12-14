@@ -5,7 +5,7 @@
  * （非法 autoMode 回落默认）、移动 `bridge/context.readSyncSettings`（enabled 缺省即 true、
  * interval 不校验 ≥1）、IPC `registerSync`（非法直接抛错）。同一份设置了在三端得到三种状态。
  *
- * 归一只有一套：autoMode 白名单回退 + autoIntervalMinutes ≥ 1（向下取整）+ deferAssets 缺省 false。
+ * 归一只有一套：autoMode 白名单回退 + autoIntervalMinutes ≥ 1（向下取整）。
  * **默认值由调用方传**（fallback）：两端的「默认 enabled」来源不同（桌面 = 是否已配置 S3；
  * 移动 = 是否存过 S3），口径见 AGENTS §3#20；本函数只负责"非法/缺失字段怎么落回"。
  *
@@ -23,7 +23,6 @@ const AUTO_MODES: readonly SyncSettings["autoMode"][] = ["interval", "onOpenClos
  * - `autoMode`：白名单外回落 fallback.autoMode；
  * - `autoIntervalMinutes`：非有限数 / < 1 / 非 number 回落 fallback；合法值向下取整（桌面原口径）；
  *   上限 1440 在写入侧（IPC clamp）管，读侧不静默改用户值；
- * - `deferAssets`：**只有显式 true 才开**；否则不写该键（缺省 = 全量语义，保持既有存储形态）。
  */
 export function normalizeSyncSettings(raw: unknown, fallback: SyncSettings): SyncSettings {
   const parsed = (raw && typeof raw === "object" ? raw : {}) as Partial<SyncSettings>;
@@ -38,6 +37,5 @@ export function normalizeSyncSettings(raw: unknown, fallback: SyncSettings): Syn
     enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : fallback.enabled,
     autoMode,
     autoIntervalMinutes,
-    ...(parsed.deferAssets === true ? { deferAssets: true } : {}),
   };
 }

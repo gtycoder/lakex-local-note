@@ -12,7 +12,6 @@
  */
 import { app } from "electron";
 import path from "node:path";
-import fs from "node:fs";
 import { LOG_FILE_NAME } from "../logFileName.js";
 
 /** dev = 未打包（菜单 isDev / 日志档位 / dev S3 seed 分支共用同一判据）。 */
@@ -37,20 +36,11 @@ export const rendererMode: "vite" | "scheme" = !isDev || process.env.LAKE_RENDER
 /**
  * userData 隔离（**必须在 app ready 前调用**，且在任何 userDataDir()/workspaceRoot() 之前）：
  * - dev 默认 lakex-local-note-electron-dev（空库+种子），打包版默认 lakex-local-note-electron（正式数据）；
- * - 首次启动从旧目录 lakex-local-notes[-dev] 一次性复制（不删除旧目录，失败则继续用旧目录）。
  * - 两者路径不同、单实例锁各自独立，可同时运行。
  * - 任意模式可用 LAKE_USER_DATA 覆盖：dev 模拟多「设备」，打包版隔离测试（避免触碰正式数据）。
+ * - **不读、不复制、不回退旧目录**（原名 lakex-local-notes[-dev]）：261214 用户裁决 —— 迁移已完成、
+ *   只有一个用户，不为旧数据保留兼容（AGENTS §3#7）。旧目录只当仓库外的离线备份，代码不再感知。
  */
-function migrateLegacyUserData(target: string, legacy: string): void {
-  if (fs.existsSync(target) || !fs.existsSync(legacy)) return;
-  try {
-    fs.cpSync(legacy, target, { recursive: true, errorOnExist: false });
-  } catch {
-    // 迁移失败不阻断启动：继续使用旧目录（旧版本仍可读）。
-    app.setPath("userData", legacy);
-  }
-}
-
 export function applyUserDataPath(env: NodeJS.ProcessEnv = process.env): void {
   const override = env.LAKE_USER_DATA?.trim();
   if (override) {
@@ -58,10 +48,7 @@ export function applyUserDataPath(env: NodeJS.ProcessEnv = process.env): void {
     return;
   }
   const name = isDev ? "lakex-local-note-electron-dev" : "lakex-local-note-electron";
-  const legacy = isDev ? "lakex-local-notes-dev" : "lakex-local-notes";
-  const target = path.join(app.getPath("appData"), name);
-  migrateLegacyUserData(target, path.join(app.getPath("appData"), legacy));
-  app.setPath("userData", fs.existsSync(target) ? target : path.join(app.getPath("appData"), legacy));
+  app.setPath("userData", path.join(app.getPath("appData"), name));
 }
 
 /** 当前生效的 userData 目录（隔离后）。 */

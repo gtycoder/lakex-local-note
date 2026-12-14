@@ -3,13 +3,14 @@ import { Book, Database, File, Folder, FolderOpen, PenLine, PenTool, Table } fro
 import type { TreeNodeType } from "../../lib/types";
 import { NodeIconGlyph } from "../ui/NodeIconGlyph";
 
-export function nodeIcon(type: TreeNodeType, open: boolean, customIcon?: string | null, kind?: string) {
+/** `size` 默认 16（目录行）；文档标题的图标位也走这里（261214 用户定稿「图标用同一套」），传更大的尺寸即可。 */
+export function nodeIcon(type: TreeNodeType, open: boolean, customIcon?: string | null, kind?: string, size = 16) {
   if (customIcon) return <span className="tree-node-custom-icon"><NodeIconGlyph value={customIcon} /></span>;
-  if (type === "notebook") return <Book size={16} />;
-  if (type === "group") return open ? <FolderOpen size={16} /> : <Folder size={16} />;
-  if (kind === "usheet") return <Table size={16} />;
-  if (kind === "bitable") return <Database size={16} />;
-  if (kind === "board") return <PenTool size={16} />;
-  if (kind === "ink") return <PenLine size={16} />;
-  return <File size={16} />;
+  if (type === "notebook") return <Book size={size} />;
+  if (type === "group") return open ? <FolderOpen size={size} /> : <Folder size={size} />;
+  if (kind === "usheet") return <Table size={size} />;
+  if (kind === "bitable") return <Database size={size} />;
+  if (kind === "board") return <PenTool size={size} />;
+  if (kind === "ink") return <PenLine size={size} />;
+  return <File size={size} />;
 }

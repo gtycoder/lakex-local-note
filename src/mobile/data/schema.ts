@@ -43,7 +43,8 @@ import {
  *
  * ⚠️ 只用于"建表/加列/建索引"这类幂等 DDL；**数据迁移仍然每次都按判据检查**（如旧库识别）。
  */
-export const MOBILE_SCHEMA_VERSION = 13; // 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）。 // v12：folders 加 space 列（日记本标记；wire 镜像 lake 索引 folders[].space）
+export const MOBILE_SCHEMA_VERSION = 15; // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
+// 13 = 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）；12 = folders 加 space 列。 // 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）。 // v12：folders 加 space 列（日记本标记；wire 镜像 lake 索引 folders[].space）
 
 /**
  * 读当前库的 schema 版本（PRAGMA user_version；空库 = 0）。
@@ -200,7 +201,9 @@ export function baseSchemaStatements(): SchemaStatement[] {
     file_path TEXT NOT NULL,
     size INTEGER NOT NULL,
     mime_type TEXT NOT NULL,
-    detected_at TEXT NOT NULL DEFAULT (datetime('now'))
+    detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+    cloud_deleted_at TEXT,
+    space TEXT NOT NULL DEFAULT 'lake'
   )`);
   push("CREATE TABLE IF NOT EXISTS s3_gc_pending (key TEXT PRIMARY KEY, marked_at TEXT NOT NULL)");
   push(`CREATE TABLE IF NOT EXISTS s3_gc_log (
@@ -279,6 +282,13 @@ export async function collectSchemaStatements(db: MobileDb): Promise<SchemaState
   if (!deletedColumns.includes("purged_at")) {
     push("ALTER TABLE deleted_notes ADD COLUMN purged_at TEXT");
   }
+
+  // 261214：「云端已删除·仅本地」资产标记（回收站语义）——旧库补列，NULL = 未标记。
+  const orphanColumns = (
+    (await db.prepare("PRAGMA table_info(orphan_assets)").all()) as Array<{ name: string }>
+  ).map((column) => column.name);
+  if (!orphanColumns.includes("cloud_deleted_at")) push("ALTER TABLE orphan_assets ADD COLUMN cloud_deleted_at TEXT");
+  if (!orphanColumns.includes("space")) push("ALTER TABLE orphan_assets ADD COLUMN space TEXT NOT NULL DEFAULT 'lake'");
 
   const folderColumns = (
     (await db.prepare("PRAGMA table_info(folders)").all()) as Array<{ name: string }>

@@ -9,6 +9,9 @@ const H = (s: string) => sha256Hex(enc(s));
 const asset = (filename: string, body: string): AssetDeclEntry => ({ filename, size: body.length, hash: H(body) });
 
 class FakeAssets implements AssetPorts {
+  settledFiles: Record<string, string[]> = {};
+  async listAssetSettled(space: string, id: string) { return this.settledFiles[space + ":" + id] ?? []; }
+  async markAssetsSettled(space: string, id: string, filenames: string[]) { const k = space + ":" + id; this.settledFiles[k] = [...new Set([...(this.settledFiles[k] ?? []), ...filenames])]; }
   remote = new Map<string, Uint8Array>();
   decls = new Map<string, AssetDeclEntry[]>();
   bytes = new Map<string, Uint8Array>();
@@ -220,18 +223,45 @@ describe("E2-1b 资产段：下载差集", () => {
     expect(r.downloaded.files).toBe(1);
   });
 
-  it("deferDownloads=true：只上传声明，不下载媒体（首拉 lazy 档）", async () => {
+  it("261214：已完整落地过、本地清空 ⇒ 允许发布空声明（移除 assetsHash），不再触发空目录护栏", async () => {
     const ports = new FakeAssets();
-    ports.remote.set(assetKey("a", "p.png"), enc("PPP"));
+    ports.settledFiles["lake:a"] = ["p.png"];
     const decl = buildAssetDeclaration([asset("p.png", "PPP")]);
+    ports.remote.set(assetKey("a", "p.png"), enc("PPP"));
     const r = await applyAssets(
-      plan({ writes: [{ kind: "apply-remote", space: "lake", id: "a", meta: { id: "a", assetsHash: decl.declHash }, bodyHash: H("x") }] }),
+      plan({ publishes: { lake: ["a"], quickNotes: [] } }),
       { declarations: [{ space: "lake", id: "a", declHash: decl.declHash, assets: decl.declaration.assets }] },
       ports,
-      { deferDownloads: true },
     );
+    expect(r.assetsHashes).toEqual([{ space: "lake", id: "a", assetsHash: undefined }]);
     expect(ports.written).toEqual([]);
-    expect(r.downloaded.files).toBe(0);
+    expect(r.warnings.some((w) => w.code === "asset_missing")).toBe(false);
+  });
+
+  it("261214：已落地但远端又出现本机没有的新附件 ⇒ 不发布空声明（保留远端声明，不误删他人附件）", async () => {
+    const ports = new FakeAssets();
+    ports.settledFiles["lake:a"] = ["p.png"];
+    const decl = buildAssetDeclaration([asset("new.png", "NEW")]);
+    ports.remote.set(assetKey("a", "new.png"), enc("NEW"));
+    const r = await applyAssets(
+      plan({ publishes: { lake: ["a"], quickNotes: [] } }),
+      { declarations: [{ space: "lake", id: "a", declHash: decl.declHash, assets: decl.declaration.assets }] },
+      ports,
+    );
+    expect(r.assetsHashes).toEqual([{ space: "lake", id: "a", assetsHash: decl.declHash }]);
+  });
+
+  it("261214：未完整落地过（新设备首拉失败）⇒ 仍守空目录护栏并保留远端声明", async () => {
+    const ports = new FakeAssets();
+    const decl = buildAssetDeclaration([asset("p.png", "PPP")]);
+    ports.remote.set(assetKey("a", "p.png"), enc("PPP"));
+    const r = await applyAssets(
+      plan({ publishes: { lake: ["a"], quickNotes: [] } }),
+      { declarations: [{ space: "lake", id: "a", declHash: decl.declHash, assets: decl.declaration.assets }] },
+      ports,
+    );
+    expect(r.assetsHashes).toEqual([{ space: "lake", id: "a", assetsHash: decl.declHash }]);
+    expect(r.warnings.some((w) => w.code === "asset_missing")).toBe(true);
   });
 
   it("下载字节 sha256 不符 ⇒ 不落盘", async () => {

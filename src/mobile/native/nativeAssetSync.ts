@@ -30,6 +30,10 @@ export interface AssetSyncNativePlugin {
   writeLocal(options: { path: string; data: string }): Promise<{ size: number }>;
   readLocal(options: { path: string }): Promise<{ exists: boolean; data?: string }>;
   removeLocal(options: { path: string }): Promise<{ ok: boolean }>;
+  /** 261214：一次返回所有小记资产目录的文件名（避免逐篇 listLocal 过桥）。旧 APK 无此方法时回退。 */
+  scanQuickAssetDirs?(): Promise<{ dirs: Record<string, string[]> }>;
+  /** 261214：批量删除本地资产文件（一次桥往返）。旧 APK 无此方法时回退逐条 removeLocal。 */
+  removeMany?(options: { paths: string[] }): Promise<{ deleted: number }>;
   listLocal(options: { path: string }): Promise<{ files: string[] }>;
   /** 轻量图片列表（filename/size，不算 sha256）；AI 图片选择器用。旧 APK 无此方法时回退 listAssets。 */
   listImageAssets?(options: { noteId: string }): Promise<{ assets: Array<{ filename: string; size: number }> }>;

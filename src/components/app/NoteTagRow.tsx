@@ -91,12 +91,14 @@ export function NoteTagRow({ noteId, onError, onChanged, emptyHint = "还没有�
   if (!available) {
     return <p className="note-info-tags-empty" role="status">标签数据暂不可用（请升级到支持文档标签的版本）。</p>;
   }
+  // 261214：目录里查不到的 id（历史悬空 id）不展示，也不显示裸 id。
+  const knownTagIds = tagIds.filter((tagId) => nameOf.has(tagId));
 
   return (
     <div className="note-info-tags" role="group" aria-label="标签">
       {loading && <span className="note-info-tags-empty">读取标签…</span>}
-      {!loading && tagIds.length === 0 && <span className="note-info-tags-empty">{emptyHint}</span>}
-      {tagIds.map((tagId) => (
+      {!loading && knownTagIds.length === 0 && <span className="note-info-tags-empty">{emptyHint}</span>}
+      {knownTagIds.map((tagId) => (
         <span key={tagId} className="note-info-tag-chip">
           <span className="ln-ellipsis">{nameOf.get(tagId) ?? tagId}</span>
           <button type="button" className="ln-iconbtn ln-iconbtn--compact note-info-tag-remove" aria-label={"移除标签 " + (nameOf.get(tagId) ?? tagId)}

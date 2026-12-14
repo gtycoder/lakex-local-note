@@ -353,6 +353,7 @@ export async function removeUnsyncedQuickNote(
 ): Promise<void> {
   // 回滚路径必须 best-effort：任何一步失败都不能留下半成品（尤其是小记资产目录）。
   // 注意：removeQuickNoteLinks 自带事务 ⇒ 这里**不再套**外层事务（移动端 SQLite 不支持嵌套 BEGIN）。
+  try { await d.prepare("DELETE FROM orphan_assets WHERE space='quickNotes' AND note_id=?").run(id); } catch { /* best effort */ }
   try { await d.prepare("DELETE FROM quick_notes WHERE id=?").run(id); } catch { /* best effort */ }
   try { await removeQuickNoteLinks(d, id); } catch { /* best effort */ }
   try { await d.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(id); } catch { /* best effort */ }
@@ -392,6 +393,7 @@ export async function purgeQuickNote(
     // purged_at 非空 = 本地彻底删除墓碑（v3 quickPurges）；只有软删语义的墓碑 purged_at 保持 NULL。
     const now = new Date().toISOString();
     await d.prepare("INSERT OR REPLACE INTO quick_note_deleted (id, created_at, updated_at, deleted_at, purged_at) SELECT id, created_at, updated_at, COALESCE(deleted_at, ?), ? FROM quick_notes WHERE id=?").run(now, now, id);
+    await d.prepare("DELETE FROM orphan_assets WHERE space='quickNotes' AND note_id=?").run(id);
     await d.prepare("DELETE FROM quick_notes WHERE id=?").run(id);
     await removeQuickNoteLinks(d, id);
   });

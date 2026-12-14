@@ -15,7 +15,7 @@ import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList,
 import { native } from "../../lib/native";
 import { QuickNotesVirtualList } from "../../components/app/QuickNotesVirtualList";
 import { formatListTime } from "../../core/dateFormat";
-import { QUICK_NOTE_VERSION } from "../../core/quickNoteModel";
+import { QUICK_NOTE_VERSION, quickNoteSummary } from "../../core/quickNoteModel";
 // 小记排序：**两端共用的单一来源**（档位/文案/比较器/本机持久化都在这里；261015 用户要求桌面与移动统一）
 import { QUICK_NOTE_SORT_OPTIONS, quickNoteSortTime } from "../../core/quickNoteSort";
 import type { NoteDocument, QuickNoteDocument, QuickNoteListSummary, TreeNode } from "../../lib/types";
@@ -74,13 +74,14 @@ const placeholderDocument = (item: QuickNoteListSummary): QuickNoteDocument => (
   content: { version: QUICK_NOTE_VERSION, text: item.previewText, body: "", images: [], tagIds: item.tagIds, tags: item.tags },
 });
 /**
- * 列表行的标题文案：**只取前 10 个字**（用户 260919：列表列很窄，不用整段渲染再省略）。
- * 用主进程已算好的 `previewText`（截断 120 字），并剥掉内核 text/plain 的待办前缀 `[ ]` / `[x]`。
+ * 列表行的标题文案：与资源页标题共用 `quickNoteSummary`（261214 用户定稿：前 30 字）。
+ * 输入是主进程的 `previewText`（截断 120 字）；先剥掉内核 text/plain 的待办前缀 `[ ]` / `[x]`。
  */
 const indexLabel = (item: QuickNoteListSummary): string => {
   const raw = (item.previewText || "").replace(/^\[\s*[xX]?\s*\]\s*/, "").trim();
   if (!raw) return "（无文字）";
-  return raw.length > 10 ? `${raw.slice(0, 10)}…` : raw;
+  const summary = quickNoteSummary(raw);
+  return raw.length > summary.length ? `${summary}…` : summary;
 };
 
 /** 列表版式的时间戳（对齐云端）：今天 = 「今天 HH:MM」，其余 = 「MM-DD」。 */
@@ -583,7 +584,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                     role="checkbox" aria-checked={selected.has(item.id)} aria-label={selected.has(item.id) ? "取消选择" : "选择这篇小记"}
                     onClick={(event) => { event.stopPropagation(); toggleSelected(item.id); }}
                   >{selected.has(item.id) && <Check size={13} />}</button>
-                  <button className="quick-note-index-main" onClick={() => (selecting ? toggleSelected(item.id) : void startEditing(item))} title={item.previewText?.trim() || "空小记"}>
+                  <button className="quick-note-index-main" onClick={() => (selecting ? toggleSelected(item.id) : void startEditing(item))}>
                     <span className="ln-list-item__text ln-ellipsis">{indexLabel(item)}</span>
                     <span className="ln-list-item__meta">{indexStamp(quickNoteSortTime(item, sortBy))}</span>
                   </button>

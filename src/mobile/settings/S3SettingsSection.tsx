@@ -218,12 +218,6 @@ export function S3SettingsSection({
                           />
                         </Item>
                       )}
-                      <Switch
-                        name="按需下载附件"
-                        desc="附件在打开/预览时再下载（省流量）；关闭则首次同步全量下载。新设备默认开启。"
-                        checked={syncCfg?.deferAssets === true}
-                        onChange={(next) => updateSyncSettings({ deferAssets: next })}
-                      />
                     </>
                   )}
               </Group>

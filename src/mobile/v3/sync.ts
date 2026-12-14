@@ -41,7 +41,6 @@ export interface MobileV3SyncOptions {
   /** 结构化进度（阶段 + 计数 + 字节；由 bridge 节流转发到 UI）。 */
   onProgress?: (progress: import("../../core/s3v3Engine.js").S3v3Progress) => void;
   /** 按需资产（P0-4）：首拉不搬媒体字节，打开/预览时补拉。 */
-  deferAssets?: boolean;
 }
 
 export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts: MobileV3SyncOptions = {}): Promise<S3v3SyncReport> {
@@ -69,7 +68,6 @@ export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts
   const encounterMode = consumePendingFirstEncounterMode();
   const report = await engine.sync({
     ...(mode === "throw" ? {} : { onEmptyCloud: mode }),
-    ...(opts.deferAssets ? { deferAssets: true } : {}),
     ...(encounterMode ? { firstEncounter: { mode: encounterMode } } : {}),
     // 无设置（注入式 remote / 测试路径）= 无目标身份：跳过盖章，绝不抛（SYNC-PROTOCOL §21）。
     ...(settings ? { targetKey: targetKeyOf({ endpoint: settings.endpoint, region: settings.region, bucket: settings.bucket, prefix: settings.prefix }) } : {}),

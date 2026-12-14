@@ -335,12 +335,21 @@ const RULES: Record<string, Validator> = {
     if (args[1] !== undefined) stringArrayArg(args, 1, "文件名列表");
   },
   open_attachment: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
-  show_attachment_in_folder: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
-  copy_asset_path: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
+  show_attachment_in_folder: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "空间", 32); },
+  copy_asset_path: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "空间", 32); },
   copy_asset_image: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
   save_asset_as: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "展示名", 500); },
   open_note_assets: idOnly(),
-  delete_orphan_asset: (args) => { numberArg(args, 0, "孤儿 id"); },
+  delete_orphan_asset: (args) => {
+    const value = args[0];
+    if (typeof value === "number") { if (!Number.isFinite(value)) fail("孤儿 id 格式无效"); return; }
+    if (!value || typeof value !== "object") fail("孤儿 id 格式无效");
+    // 261214：小记孤儿改传 { space, noteId, filename }（没有 orphan 行号）。
+    const obj = value as Record<string, unknown>;
+    if (obj.space !== "quickNotes") fail("空间格式无效");
+    requiredStringField(obj, "noteId", "小记 id");
+    requiredStringField(obj, "filename", "文件名", 500);
+  },
   read_orphan_preview: (args) => { numberArg(args, 0, "孤儿 id"); },
   ack_sync_conflicts: (args) => { if (args[0] !== undefined) stringArrayArg(args, 0, "冲突 id 列表"); },
   restore_sync_conflict: idOnly("冲突 id"),

@@ -1,5 +1,35 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.13
+
+**文档标题进正文列 · 按需下载彻底移除 · 资产体系统一（云端已删除·仅本地 / 空集判据） · 资源页按空间与时间整理 · 小记与日记细节收口**
+
+## 文档标题与图标
+
+- 文档标题移到**文档内、工具栏下方**（编辑态由 `EditorTab` 挂进内核正文列，与正文左内距对齐、随正文滚动；锁定态仍在面包屑下方展示），对齐语雀。
+- 标题左侧新增**图标位**：有自定义表情显示表情，否则默认文件图标；点击打开同一个表情选择器（文档类型 = 表情页），选完立即落库；只读态为静态图标。
+- 标题字号独立为 `--lake-font-size-doc-title`（标题最大、正文 H1 28px 次之）；目录行图标同时支持尺寸参数。
+
+## 资产：全部落地 + 统一账本
+
+- **彻底移除按需下载**：`deferAssets` / `deferDownloads` / `deferDeclarations` 全链路删除（引擎、桌面同步与设置开关、移动设置与首拉补齐、占位补拉桥方法），同步/首拉一律下载声明里的全部附件；保留修复性补拉（backfill / pendingAssets）。
+- **资产沿用回收站语义**：云端缺席是权威——A 端显式删除的资产，B 端即使有本地副本也**不再上传**；记「云端已删除·仅本地」，不进声明、永不 PUT。
+- **空集判据**：新增设备本地「资产已完整落地」记录（`space:id` → 曾持有文件名）。本地目录空且远端剩余附件都曾在本机落地过 ⇒ 视为用户删光，发布空声明（索引移除 `assetsHash`，对象由 GC 释放）；否则仍走空目录护栏 + 自愈下载；远端还有本机从未持有的附件时不误删。
+- **小记与文档同规则**：小记保存不再删文件（孤儿留待资源页显式清理，只有清理/彻底删除才删盘）；小记孤儿账本落表（桌面 `quick_orphan_assets`、移动 `orphan_assets.space`，schema v15），保存/导入/恢复后对账；「云端已删除·仅本地」改落账本行；小记孤儿进入「可删」并可真正释放云端。
+- **标签悬空 id 修复**：发布时 `tagIds` 按本轮目录过滤（目录为空不裁剪）；接收侧收敛小记关系（与文档同口径，清掉指向不存在标签的关联并推进版本）；UI 不再显示目录里查不到的标签。
+- **移除旧数据目录复制**：`migrateLegacyUserData` 删除，userData 恒为 `lakex-local-note-electron[-dev]`（`LAKE_USER_DATA` 仍可覆盖）。
+
+## 资源页 / 日记 / 小记列表
+
+- 资源页分组按「所属文档/小记最近变更时间」倒序；「可删」新增来源页签 **文档 / 小记 / 日记**（各带计数，独立一行放在分类页签下方）；日记空间关闭时不展示「日记」页签（数据保留）。
+- 小记摘要统一 30 字（列表行与资源页标题共用 `quickNoteSummary`），去掉分组上的「小记」徽标；列表行移除原生 `title`，修复偶发一黑一白两个提示。
+- 日记空间左栏头去掉「图标 + 名称 + 篇数」（只留操作按钮、右对齐）；日记标签条右侧改用文档空间同款切换器（关闭全部仍在右键菜单）。
+
+## 质量
+
+- tsc 双 0；全量 vitest **1180 文件 / 1199，7729 passed / 35 skipped（7764 例）0 failed**；`check:core` 0；`git diff --check` 干净；桌面与移动 build 通过；Android 模拟器重新装包并通过 CDP 验证小记孤儿账本 / 桥方法收敛。
+- Android 产物 `versionName 1.8.13` / `versionCode 11813`（由根 `package.json` 派生）；macOS / Windows 仍为未签名产物。
+
 # LakexLocalNote v1.8.12
 
 > v1.8.8 的 tag 已推送，但 Release workflow 在 Android `assembleRelease` 因 Maven Central 429 失败，**未产出 GitHub Release**。v1.8.9 已发布，但移动端「小记」图标路径取整时相邻数字粘连，图标不可见；v1.8.10 修复图标并成功发布 macOS/Windows，**Android 仍因 Maven Central 429 未产出 APK**。v1.8.11 的 CI 只替换了根 `build.gradle`，Capacitor 在 `node_modules` 内的 `build.gradle` 仍直连 Maven Central，Android 再次 429；v1.8.12 的 CI 遍历替换所有 Gradle 文件（含 Capacitor 模块）为 Google 官方 Maven Central 镜像，重新发版补齐 APK。代码与 v1.8.10 相同。

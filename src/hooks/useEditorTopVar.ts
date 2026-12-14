@@ -9,7 +9,9 @@ import { activeEditorHost } from "../features/editor/activeEditor";
  * 所以顶边**不能写死常量**，必须运行时量。
  *
  * 量的口径 = pane 内**从顶部连续停靠**的 chrome 栈的底边：
- *  - 候选 = **焦点编辑器宿主**内的 `.protyle-breadcrumb`（面包屑）、`.doc-title`（261213 文档标题行）与 `.ne-ui`（内核工具条）；
+ *  - 候选 = **焦点编辑器宿主**内的 `.protyle-breadcrumb`（面包屑）与 `.ne-ui`（内核工具条）；
+ *    261214：`.doc-title` **移出候选** —— 文档标题已搬进内核滚动容器（工具栏之下、随正文滚动），
+ *    不再是停靠 chrome，把它算进来会让增强大纲的顶边跟着标题的高度/滚动漂。
  *    261008：面包屑已下沉到每个文档宿主内，分屏时有两条 —— 必须只量焦点栏，否则会被叠在一起量错。
  *  - 按 top 升序，只收「与当前栈底相接（top ≤ 栈底 + TOLERANCE）」的；一旦出现明显间隙说明它
  *    是浮动元素（例如将来的浮动工具栏），**不计入**（面板顶不跟随它下移）；
@@ -42,7 +44,6 @@ export function useEditorTopVar(paneRef: RefObject<HTMLElement | null>, activeNo
       const paneTop = pane.getBoundingClientRect().top;
       const candidates: Array<{ top: number; bottom: number }> = [];
       collectInto(candidates, activeEditorHost(), ".protyle-breadcrumb");
-      collectInto(candidates, activeEditorHost(), ".doc-title");
       collectInto(candidates, activeEditorHost(), ".ne-ui");
       candidates.sort((a, b) => a.top - b.top);
       let cursor = paneTop;
@@ -63,7 +64,6 @@ export function useEditorTopVar(paneRef: RefObject<HTMLElement | null>, activeNo
         }
       };
       observeAll(activeEditorHost(), ".protyle-breadcrumb");
-      observeAll(activeEditorHost(), ".doc-title");
       observeAll(activeEditorHost(), ".ne-ui");
     };
 

@@ -140,7 +140,6 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                           {syncCfg.autoMode === "interval" && (
                             <Item itemId="sync-auto-interval" name="自动同步间隔（分钟）" desc="到点触发一次；退出后不后台续跑，下次启动自动对齐。"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
                           )}
-                          <Switch itemId="sync-defer-assets" name="按需下载附件" desc="附件改为打开/预览时再下载（省流量）；关闭则首次同步全量下载（离线最完整）。" checked={syncCfg.deferAssets === true} onChange={(checked) => void saveSyncCfg({ deferAssets: checked })} />
                         </>
                       )}
                     </>

@@ -356,21 +356,21 @@ export interface LakeNative {
   downloadRemoteResource(url: string, noteId: string, limits?: { timeoutMs?: number; maxAttempts?: number }): Promise<ResourceUploadOutput>;
   listOrphanAssets(): Promise<OrphanAsset[]>;
   cleanOrphanAssets(): Promise<CleanOrphanResult>;
-  deleteOrphanAsset(id: number): Promise<{ deleted: boolean; freedBytes: number }>;
+  deleteOrphanAsset(payload: number | { space: "quickNotes"; noteId: string; filename: string }): Promise<{ deleted: boolean; freedBytes: number }>;
   readOrphanPreview(id: number): Promise<{ filename: string; mimeType: string; supported: boolean; dataUrl?: string }>;
-  listRemovedAssets(): Promise<Array<{ noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number; size: number; mimeType: string; noteTitle?: string; noteState?: "active" | "trash" | "missing"; detectedAt?: string; fileMissing?: boolean }>>;
+  listRemovedAssets(): Promise<Array<{ noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number; size: number; mimeType: string; noteTitle?: string; noteState?: "active" | "trash" | "missing"; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick"; fileMissing?: boolean }>>;
   readAssetPreview(noteId: string, filename: string): Promise<{ filename: string; mimeType: string; supported: boolean; dataUrl?: string }>;
   /** 列出某篇文档 note-assets 里的图片（多文档推理的附件源；只回 filename/size/mimeType，不算 sha）。 */
   listNoteImageAssets(noteId: string): Promise<Array<{ filename: string; size: number; mimeType: string }>>;
   /** 附件操作（桌面本地优先）：系统默认应用打开。 */
   openAttachment(noteId: string, filename: string): Promise<{ ok: boolean; error?: string }>;
   /** 附件操作：在文件管理器中显示。 */
-  showAttachmentInFolder(noteId: string, filename: string): Promise<{ ok: boolean }>;
+  showAttachmentInFolder(noteId: string, filename: string, space?: "quickNotes"): Promise<{ ok: boolean }>;
   /** 在文件管理器中显示笔记 .lake 文件 */
   revealNoteFile(id: string): Promise<{ ok: boolean }>;
   /** 打开笔记的附件文件夹 */
   openNoteAssets(id: string): Promise<{ ok: boolean; error?: string }>;
-  copyAssetPath(noteId: string, filename: string): Promise<string>;
+  copyAssetPath(noteId: string, filename: string, space?: "quickNotes"): Promise<string>;
   /** 复制图片到系统剪贴板 */
   copyAssetImage(noteId: string, filename: string): Promise<{ ok: boolean }>;
   /** 另存为：把单个附件复制到用户选择的位置（suggestedName 为卡片展示名） */
@@ -645,16 +645,16 @@ export const native = {
   downloadRemoteAsset: (url: string, noteId: string, limits?: { timeoutMs?: number; maxAttempts?: number }) => api().downloadRemoteAsset!(url, noteId, limits),
   listOrphanAssets: () => api().listOrphanAssets(),
   cleanOrphanAssets: () => api().cleanOrphanAssets(),
-  deleteOrphanAsset: (id: number) => api().deleteOrphanAsset(id),
+  deleteOrphanAsset: (payload: number | { space: "quickNotes"; noteId: string; filename: string }) => api().deleteOrphanAsset(payload),
   readOrphanPreview: (id: number) => api().readOrphanPreview(id),
   listRemovedAssets: () => api().listRemovedAssets(),
   readAssetPreview: (noteId: string, filename: string) => api().readAssetPreview(noteId, filename),
   listNoteImageAssets: (noteId: string) => api().listNoteImageAssets(noteId),
   openAttachment: (noteId: string, filename: string) => api().openAttachment(noteId, filename),
-  showAttachmentInFolder: (noteId: string, filename: string) => api().showAttachmentInFolder(noteId, filename),
+  showAttachmentInFolder: (noteId: string, filename: string, space?: "quickNotes") => api().showAttachmentInFolder(noteId, filename, space),
   revealNoteFile: (id: string) => api().revealNoteFile(id),
   openNoteAssets: (id: string) => api().openNoteAssets(id),
-  copyAssetPath: (noteId: string, filename: string) => api().copyAssetPath(noteId, filename),
+  copyAssetPath: (noteId: string, filename: string, space?: "quickNotes") => api().copyAssetPath(noteId, filename, space),
   copyAssetImage: (noteId: string, filename: string) => api().copyAssetImage(noteId, filename),
   saveAssetAs: (noteId: string, filename: string, suggestedName?: string) => api().saveAssetAs(noteId, filename, suggestedName),
   getS3Settings: () => api().getS3Settings(),

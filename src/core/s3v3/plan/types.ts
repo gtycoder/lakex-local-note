@@ -70,7 +70,7 @@ export type WriteOp =
   /** 小记已被他端彻底删除（purged 墓碑）：本地不留副本（小记不备份语义）。 */
   | { kind: "quick-purge"; space: "quickNotes"; id: string };
 
-/** 双向传输（PUT/GET）；lazy = 按需资产（首拉不搬媒体，打开时再补）。 */
+/** 双向传输（PUT/GET）；lazy = 资产差集传输（261214：已去掉按需下载，不再有 lazy 首拉档）。 */
 export interface TransferOp {
   op: "put" | "get";
   space: Space;

@@ -36,7 +36,6 @@ export interface RoundInput {
   basePointer: S3v3Pointer | null;
   deviceId: string;
   state?: PlanState;
-  deferAssets?: boolean;
   commitOptions?: CommitOptions;
   /** 首次相遇四选项（SYNC-PROTOCOL §21）：透传给 planSync 决策映射层。 */
   encounter?: import("../../firstEncounter.js").FirstEncounterMode;
@@ -64,17 +63,20 @@ export interface RoundResult {
 export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promise<RoundResult> {
   if (!input.basePointer) throw new Error("runSyncRound 需要 basePointer（无基线请先走首拉路径）");
   const basePointer = input.basePointer;
-  const plan = planSync({ local: input.local, base: input.base, remote: input.remote, state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, deferAssets: input.deferAssets, encounter: input.encounter, now: input.now });
+  const plan = planSync({ local: input.local, base: input.base, remote: input.remote, state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now });
 
   const apply = await applyPlan(plan, ports, {
     // 261113（P2 #10）：user-purge 的对象删除推迟到发布成功之后（先发布后清理）。
     deferUserPurgeDeletes: true,
-    ...(input.deferAssets ? { deferDeclarations: true } : {}),
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
-  const assetCtx: AssetContext = { declarations: apply.declarations };
+  // 261214 规则 2：把「上次同步的声明 hash」按 note/小记整理给资产段，用于判「云端已删（仅本地）」。
+  // 基线就是上次成功同步的索引，不需要额外存储；只有本轮要发布的条目才会去取 base 声明。
+  const baseAssetsHash: NonNullable<AssetContext["baseAssetsHash"]> = { lake: {}, quickNotes: {} };
+  for (const n of input.base?.lake.notes ?? []) if (n.assetsHash) baseAssetsHash.lake![n.id] = n.assetsHash;
+  for (const q of input.base?.quickNotes.items ?? []) if (q.assetsHash) baseAssetsHash.quickNotes![q.id] = q.assetsHash;
+  const assetCtx: AssetContext = { declarations: apply.declarations, baseAssetsHash };
   const assets = await applyAssets(plan, assetCtx, ports, {
-    deferDownloads: input.deferAssets === true,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
 

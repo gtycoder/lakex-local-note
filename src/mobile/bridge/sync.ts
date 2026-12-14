@@ -21,7 +21,6 @@ import { writeSyncStatus } from "../sync/syncStatusStore";
 import * as gcRepository from "../data/gcRepository.js";
 import * as diagnosticsRepository from "../data/diagnosticsRepository.js";
 import { DEFAULT_S3_PREFIX, S3_STORAGE_KEY, SYNC_STORAGE_KEY, readSyncSettings, ensureDb, dbPort, assertS3Credentials, createS3Client, runWrite, runMaintenance } from "./context";
-import { resolveDeferAssets } from "../sync/deferAssetsDefault";
 import { reconcileIndex } from "../data/searchIndex.js";
 import { backfillTextCache } from "../data/textCacheBackfill.js";
 import { clearV3State, loadV3State } from "../data/v3StateRepository.js";
@@ -182,26 +181,6 @@ export async function ensureAssetsNative(
   return { downloaded: tasks.length - pipeline.errors.length, failed: pipeline.errors.length, skipped };
 }
 
-/**
- * 关闭「按需下载附件」后的后台全量补齐（best-effort）。
- * 261027：按 50 篇一组**多次**获取维护锁，而不是一口气占着 —— 否则用户此时打开文档
- * （readNote 也要补该篇资产）会被整轮补齐堵住几分钟。每组之间锁释放，打开文档最多等一组。
- */
-async function materializeAllDeclaredAssetsChunked(): Promise<void> {
-  const d = await ensureDb();
-  const side = await loadV3State(d);
-  const ids = Object.keys(side.assetsHash ?? {});
-  if (ids.length === 0) return;
-  let downloaded = 0;
-  let failed = 0;
-  for (let i = 0; i < ids.length; i += 50) {
-    const chunk = ids.slice(i, i + 50);
-    const result = await runMaintenance("ensureTrashNoteAssets", () => ensureAssetsNative(chunk, { concurrency: 20 }));
-    downloaded += result.downloaded;
-    failed += result.failed;
-  }
-  console.info("[asset] 关闭按需后补齐完成: " + JSON.stringify({ downloaded, failed, notes: ids.length }));
-}
 
 /** 单条推送（「保存并同步」；云状态判据在调用方）。
  * v3 parity E2：只 upsert 这一条（其余条目/标签/墓碑云端逐字段不变）；
@@ -329,14 +308,7 @@ export const syncDomain = {
   },
 
   saveSyncSettings(next: SyncSettings): void {
-    const previous = readSyncSettings();
     writeLocalStorage(SYNC_STORAGE_KEY, JSON.stringify(next));
-    // 261027：从「按需」切回「全量」时，后台补齐所有已存在条目的缺失附件
-    //（增量同步只处理变更条目，不会碰它们；否则用户关掉按需也看不到老图）。
-    if (previous.deferAssets === true && next.deferAssets !== true) {
-      void materializeAllDeclaredAssetsChunked()
-        .catch((error) => console.warn("[asset] 关闭按需后补齐全部附件失败（打开文档/下次同步再补）", error));
-    }
   },
 
   async getS3Settings(): Promise<S3Settings | null> {
@@ -480,20 +452,11 @@ export const syncDomain = {
         if (!cfg) return { message: "未配置 S3", quickNotes: null };
         try { assertS3Credentials(cfg); } catch (e) { return { message: (e as Error).message, quickNotes: null }; }
         const d = await ensureDb();
-        // 按需资产（P0-4）：设置里打开时首拉只搬正文/元数据，媒体打开/预览时补拉。
-        // 261027：全新设备（从未同步过且没存过设置）默认开，并立刻固化 → 打开文档时的按需补拉同样生效。
-        const resolved = await resolveDeferAssets(d);
-        if (resolved.defaulted) {
-          syncDomain.saveSyncSettings({ ...readSyncSettings(), deferAssets: true });
-          console.info("[sync] 新设备默认开启「按需下载附件」：首拉只同步正文/清单，媒体打开时补拉");
-        }
-        const deferAssets = resolved.deferAssets;
         // P9：v3 引擎/编排按需加载（本路径只在真正要跑一轮同步时走；首屏不静态挂）。
         const { runMobileV3Sync } = await import("../v3/sync.js");
         const v3 = await runMobileV3Sync(d, { endpoint: cfg.endpoint, region: cfg.region, bucket: cfg.bucket, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, prefix: cfg.prefix }, {
           onPhase: (phase, ms) => { progress.push({ phase, ms }); diag.phase(phase, ms); },
           onProgress: (p) => { diag.progress(p); pushSyncProgress(p); },
-          ...(deferAssets ? { deferAssets: true } : {}),
         });
         // P0-5：全文索引（text_cache/FTS reconcile）不进同步关键路径——首拉先把正文/行落库让文档可打开，
         // 派生索引在后台队列构建（失败只影响搜索，不回滚同步结果）。

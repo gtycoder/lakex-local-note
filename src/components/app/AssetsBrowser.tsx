@@ -21,7 +21,7 @@ import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { formatBytes } from "../../lib/formatBytes";
 import type { MissingBodyDoc, MissingQuickNoteDoc } from "../../core/missingBody";
-import { localAssetDisplaySrc } from "../../lib/assetPort";
+import { localAssetDisplaySrcFor } from "../../lib/assetPort";
 import { fileKindOf, type AssetFileKind } from "../../core/assetNaming";
 import { formatYmd } from "../../core/dateFormat";
 import { FileKindIcon } from "../../features/bitable/FileKindIcon";
@@ -29,6 +29,7 @@ import { NativeDialog } from "../ui/Overlay";
 import { Tooltip } from "../ui/Tooltip";
 import { SplitPane } from "../ui/SplitPane";
 import { AdaptiveSelect } from "../ui/AdaptiveSelect";
+import { useHiddenDesktopSpaces } from "../../hooks/useHiddenDesktopSpaces";
 
 /** 全局「被移除资源」条目（与主进程 listRemovedAssets 的返回一致）。 */
 export interface RemovedAsset {
@@ -42,6 +43,11 @@ export interface RemovedAsset {
   noteState?: "active" | "trash" | "missing";
   detectedAt?: string;
   fileMissing?: boolean;
+  /** 261214：资源所属空间。缺省 = 文档 note-assets；"quickNotes" = 小记 quick-assets。 */
+  space?: "quickNotes";
+  /** 261214：所属条目最近变更时间（分组倒序用）与空间（文档 / 日记）。 */
+  noteUpdatedAt?: string;
+  noteSpace?: "doc" | "diary" | "quick";
 }
 
 export type AssetKindBucket = "image" | "media" | "doc" | "other";
@@ -79,6 +85,9 @@ const KIND_OPTIONS = [
 ];
 
 const keyOf = (item: Pick<RemovedAsset, "noteId" | "filename">): string => item.noteId + "/" + item.filename;
+/** 261214：资源来源（文档 / 日记 / 小记）。 */
+const sourceOf = (item: Pick<RemovedAsset, "noteSpace" | "space">): "doc" | "diary" | "quick" =>
+  item.noteSpace ?? (item.space === "quickNotes" ? "quick" : "doc");
 
 type StatusFilter = "orphan" | "history" | "missing" | "body" | "qbody";
 
@@ -88,7 +97,7 @@ function AssetStage({ item, broken, onBroken }: { item: RemovedAsset | null; bro
   const preview = broken ? "none" : assetPreviewKind(item);
   if (preview === "none") return <div className="asset-browser__placeholder" aria-hidden="true"><FileKindIcon name={item.filename} size={40} /></div>;
   // 预览直链 = localAssetDisplaySrc 单一组合（D-08）：图片带 ?w=1024 档位、其余原图（null）。
-  const src = localAssetDisplaySrc(item.noteId, item.filename, preview === "image" ? 1024 : null);
+  const src = localAssetDisplaySrcFor(item.space === "quickNotes" ? "quick-notes" : "note", item.noteId, item.filename, preview === "image" ? 1024 : null);
   return (
     <>
       {preview === "image" && <img src={src} alt="" decoding="async" onError={onBroken} />}
@@ -159,6 +168,12 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
   const [focus, setFocus] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusFilter>("orphan");
   const [kind, setKind] = useState<string>("all");
+  /** 261214：来源页签（文档 / 日记 / 小记）——资源页按空间分开，更直观。 */
+  const [source, setSource] = useState<"doc" | "diary" | "quick">("doc");
+  const hiddenSpaces = useHiddenDesktopSpaces();
+  const diaryVisible = hiddenSpaces.isVisible("diary");
+  // 日记空间关闭时若正停在「日记」页签 ⇒ 回落到「文档」（页签已不展示）。
+  useEffect(() => { if (!diaryVisible && source === "diary") setSource("doc"); }, [diaryVisible, source]);
   const [pendingDelete, setPendingDelete] = useState<RemovedAsset[] | null>(null);
   /** 预览媒体的 onError 兜底（文件在列表加载后才消失等边角）：仅用于把内容换成类型图标。 */
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
@@ -339,10 +354,20 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       if (!group) { group = { key, title: item.noteTitle ?? item.noteId, state, items: [] }; map.set(key, group); }
       group.items.push(item);
     }
-    return [...map.values()].toSorted((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
+    // 261214：分组按「所属文档/小记最近变更时间」倒序（最新在前），组内按发现时间倒序。
+    const groupTime = (list: RemovedAsset[]) => list.reduce((max, item) => (item.noteUpdatedAt && item.noteUpdatedAt > max ? item.noteUpdatedAt : max), "");
+    const groups = [...map.values()];
+    for (const group of groups) group.items.sort((x, y) => (y.detectedAt ?? "").localeCompare(x.detectedAt ?? "") || x.filename.localeCompare(y.filename));
+    return groups.toSorted((a, b) => groupTime(b.items).localeCompare(groupTime(a.items)) || a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
   }, [items]);
 
   // 三个分类互斥（用户 261006：去掉「全部」，只留可删 / 历史保护 / 缺失）。
+  const sourceCounts = useMemo(() => {
+    const counts = { doc: 0, diary: 0, quick: 0 };
+    for (const item of items) if (item.status === "orphan" && !isMissing(item)) counts[sourceOf(item)] += 1;
+    return counts;
+  }, [items, isMissing]);
+
   const counts = useMemo(() => ({
     orphan: items.filter((item) => item.status === "orphan" && !isMissing(item)).length,
     history: items.filter((item) => item.status === "history" && !isMissing(item)).length,
@@ -355,8 +380,11 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       if (status === "history") return item.status === "history" && !isMissing(item);
       return item.status === "orphan" && !isMissing(item);
     };
-    return items.filter((item) => inStatus(item) && (kind === "all" || assetKindBucket(fileKindOf(item.filename)) === kind));
-  }, [items, status, kind, isMissing]);
+    return items.filter((item) => inStatus(item)
+      // 来源页签只用于「可删」；其它分类（历史/缺失/缺正文/缺小记）不按来源裁剪。
+      && (status !== "orphan" || sourceOf(item) === source)
+      && (kind === "all" || assetKindBucket(fileKindOf(item.filename)) === kind));
+  }, [items, status, kind, source, isMissing]);
 
   const groups = useMemo(() => {
     const visible = new Set(filtered.map(keyOf));
@@ -407,12 +435,12 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
   };
 
   const copyPath = async (item: RemovedAsset) => {
-    try { setMsg("已复制路径：" + await native.copyAssetPath(item.noteId, item.filename)); }
+    try { setMsg("已复制路径：" + await native.copyAssetPath(item.noteId, item.filename, item.space)); }
     catch (error) { setMsg(getNativeErrorMessage(error)); }
   };
 
   const openFolder = async (item: RemovedAsset) => {
-    try { await native.showAttachmentInFolder(item.noteId, item.filename); }
+    try { await native.showAttachmentInFolder(item.noteId, item.filename, item.space); }
     catch (error) { setMsg(getNativeErrorMessage(error)); }
   };
 
@@ -425,9 +453,13 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
     let freed = 0;
     let kept = 0;
     for (const item of targets) {
-      if (item.orphanId == null) { kept++; continue; }
+      if (item.orphanId == null && item.space !== "quickNotes") { kept++; continue; }
       try {
-        const result = await native.deleteOrphanAsset(item.orphanId);
+        const result = await native.deleteOrphanAsset(
+          item.space === "quickNotes"
+            ? { space: "quickNotes", noteId: item.noteId, filename: item.filename }
+            : item.orphanId!,
+        );
         if (result.deleted) { deleted++; freed += result.freedBytes; } else kept++;
       } catch { kept++; }
     }
@@ -449,6 +481,13 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
     // 261023：小记的正文文件缺失（无历史快照）。
     { id: "qbody", label: "缺小记", count: quickLoaded ? missingQuickNotes.length : null },
   ];
+
+  // 261214：顺序 = 文档 / 小记 / 日记；日记空间关闭时该页签不展示（数据仍保留，只是入口不显示）。
+  const SOURCE_TABS = ([
+    { id: "doc", label: "文档" },
+    { id: "quick", label: "小记" },
+    { id: "diary", label: "日记" },
+  ] as const).filter((tab) => tab.id !== "diary" || hiddenSpaces.isVisible("diary"));
 
   const pendingBytes = (pendingDelete ?? []).reduce((sum, item) => sum + (item.size || 0), 0);
 
@@ -477,6 +516,22 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
         {/* 261116 用户裁决「做吧，都做」：闭态方向键会逐档触发写盘，属该设置项既有语义（逐档重新筛选已接受）。 */}
         {status !== "body" && <AdaptiveSelect label="资源类型" value={kind} options={KIND_OPTIONS} onChange={setKind} className="asset-browser__kind" />}
       </div>
+      {/* 261214：来源是「可删」的下级维度 ⇒ 单独一行放在分类页签下面（不与主分类并列）。 */}
+      {status === "orphan" && (
+        <div className="asset-browser__source" role="tablist" aria-label="资源来源">
+          <div className="ln-tabs">
+            <div className="ln-tabs__track">
+              {SOURCE_TABS.map((tab) => (
+                <button key={tab.id} type="button" role="tab" aria-selected={source === tab.id}
+                  className={"ln-tabs__item" + (source === tab.id ? " is-active" : "")}
+                  onClick={() => setSource(tab.id)}>
+                  {tab.label}<span className="ln-tabs__count">{sourceCounts[tab.id]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {status === "qbody" ? (
         <div className="asset-browser__toolbar">
@@ -610,7 +665,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                 </div>
                 {group.items.map((item) => {
                   const key = keyOf(item);
-                  const isOrphan = item.orphanId != null;
+                  const isOrphan = item.orphanId != null || item.space === "quickNotes";
                   const focused = key === focus;
                   return (
                     <div key={key} data-asset-key={key}

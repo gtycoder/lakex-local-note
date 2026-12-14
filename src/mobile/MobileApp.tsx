@@ -452,36 +452,6 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
   // 应用内更新：就绪后检查一次 + 回前台按 24h 节流（设置里可关；仅 Android 原生）。
   useUpdateAutoCheck(phase === "ready");
 
-  /**
-   * 按需资产占位（261027）：按需下载时，还没打开过的文档/小记里的图片本地没有文件，AssetServer 404 →
-   * 内核显示破图。这里统一接管为「图片未下载，点击下载」：点击补拉这一篇/这一条缺失的媒体（维护域，
-   * 不阻塞其它操作），成功后就地把所有同 key 的图片恢复成真实地址；离线/未配置时给提示。
-   */
-  useEffect(() => {
-    let uninstall: (() => void) | undefined;
-    let alive = true;
-    // 261119 首屏瘦身：占位接管不是首屏能力 ⇒ 动态 import（晚一个微任务挂上；破图点击接管不受影响）。
-    void import("./editor/missingAssetPlaceholder").then((m) => {
-      if (!alive) return;
-      uninstall = m.installMissingAssetPlaceholders(document, {
-        download: async (refs) => {
-          const noteIds = [...new Set(refs.filter((r) => r.space === "note").map((r) => r.noteId))];
-          const quickIds = [...new Set(refs.filter((r) => r.space === "quick-notes").map((r) => r.noteId))];
-          let downloaded = 0;
-          let failed = 0;
-          try {
-            if (noteIds.length > 0) { const got = await bridge.ensureNoteAssets(noteIds); downloaded += got.downloaded; failed += got.failed; }
-            if (quickIds.length > 0) { const got = await bridge.ensureQuickNoteAssets(quickIds); downloaded += got.downloaded; failed += got.failed; }
-          } catch (error) {
-            console.warn("[asset] 占位图补拉失败", error);
-          }
-          return { downloaded, failed };
-        },
-        showToast: (message, type) => showToast(message, { type: type ?? "info" }),
-      });
-    });
-    return () => { alive = false; uninstall?.(); };
-  }, []);
 
   // 定时自动快照：按历史设置 snapshotIntervalMinutes（0=关）周期给当前打开笔记留档
   // （当前活动文档由工作区经 onActiveNoteChange 上报到 activeIdRef）。

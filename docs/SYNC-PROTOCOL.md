@@ -184,7 +184,9 @@ AssetDeclEntry  = { filename, size, hash, mimeType?, width?, height? }   // 小�
   - 远端声明已有的同 filename 直接复用其 size/hash（不读本地字节；依据：附件 filename 内容寻址，见 AGENTS §3#11）。
   - **永远全量**：本地有而远端声明没有的资产要 PUT；本地没有而远端声明有的，只有在「本地目录为空且有远端声明」时保留远端声明并 warn `asset_kept_remote`（绝不在没有本地证据时声明「这篇没附件」，否则下一轮待删会把云端附件全删）。
 - **下载侧**（`scheduleAssets` + `flushAssetTasks`）：按声明做差集，本地已持「同名 + 同 size + 同 sha256」就跳过 GET；单对象失败只影响该对象并记入待补账本（§8.5）。
+- **小记资产与文档统一（261214 终稿）**：`quick_note_assets` 派生缓存表已删除（列表投影改 `quick_notes.asset_mimes`）。**保存不删文件**（与文档一致；旧图留作孤儿，只有资源页显式清理 / 彻底删除才删文件）。孤儿账本与文档同形：桌面小记库 `quick_orphan_assets`（含 `cloud_deleted_at`）、移动 `orphan_assets.space='quickNotes'`（schema v15）；保存/导入/回收站恢复后按正文 `images[]` 对账（`reconcileQuickOrphans`，重建继承 `cloud_deleted_at`），彻底删除同步删行。「云端已删除·仅本地」统一落账本行（不再有 `quick_cloud_deleted` JSON）；资源页「可删」合并 `space:"quickNotes"`（按 `{space,noteId,filename}` 删除、预览 `/quick-notes/{id}/{file}`）。**空集判据**：设备本地 `device_state.assets_settled`（`space:id` → 曾在本机持有过的文件名）——本地目录空且远端剩余附件都曾在本机落地过 ⇒ 视为用户删光/清理，发布空声明（新索引移除 `assetsHash`，对象由 GC 释放）；否则仍走空目录护栏（保留远端声明 + 自愈下载）。**按需下载已彻底删除**（261214 用户裁决）：首拉即下载声明里的全部附件。小记不做历史快照。
 - 声明对象读取有进程内 LRU（`DECL_CACHE_LIMIT = 4096`，跨引擎共享，内容寻址安全）。
+- **「云端已删除·仅本地」（261214，回收站语义）**：资产沿用文档回收站规则——云端缺席是权威，不能被持有副本的端重新发布回去。判据（发布该篇声明时，仅对本机有该文件的条目）：base 声明有（基线 assetsHash 指向的不可变声明）且当前云端声明没有。处理：登记设备本地标记（桌面/移动 orphan_assets.cloud_deleted_at）⇒ 不进新声明、永不 PUT；本机文件保留（可预览、可清理），其他端副本同样保留、互不删除。保守性：base 声明取不到（404/解析失败）⇒ 不判、不标记；被正文/历史/草稿引用的文件不会进入该状态。恢复：正文重新引用同一文件名（历史版本恢复等）⇒ detectOrphans 撤销孤儿行、标记随行消失 ⇒ 下一轮重新进声明并上传；重新插入文件 = 新文件名 = 新资产（不做跨名去重），旧副本无需恢复。**资源页不提供「重新上传」**（261214 用户裁决：附件只有挂进正文才有用；资源页定位 = 文件管理器，只做预览/复制路径/在文件夹中显示/删除，用户要复用就重新插入）。触发及时性：清理孤儿后写设备本地 assets_dirty ⇒ 下一轮把该篇纳入发布（正文没变不 PUT 正文），云端声明随即去掉这些文件。护栏：src/core/s3v3/apply/applyAssets.cloudDeleted.test.ts、electron/orphanLifecycle.cloudDeleted.test.ts、plan.test.ts。
 
 ## 7. 内容寻址与完整性
 
@@ -218,7 +220,7 @@ readPointer + loadState + loadBaseline → classifyCloudState
 2. 收敛「本机有、云上没有」：软删进回收站（Lake 文档本地设 `trashedAt/deletedFromParentId/parentId=本地回收站容器`；**wire 上 trashed 条目 parentId 恒为 null**，见 §10.3）+ 记入 `remotePurged`；正文/附件/历史保留、不上传。小记同理由适配器进小记回收站。**绝不物理删除**（I0）。
 3. 本地内容复用：状态里的 contentHash 与远端一致 + 原生 stat 存在 ⇒ 不重下；否则批量读本地按 sha256 比对。
 4. 正文按 `BODY_CHUNK = 100` 分块下载并**分块 saveState**（文档边下边可打开）；小记正文先下、等图片声明/资源就绪后再落库。
-5. 资产：先并发取声明，再按全局流水线只补缺失/损坏字节；`deferAssets=true` 时本轮不搬媒体（打开/预览时由 `backfillV3Assets` 补拉）。
+5. 资产：先并发取声明，再按全局流水线只补缺失/损坏字节。**261214 起彻底去掉按需下载**（`deferAssets` / 占位补拉 / `ensureNoteAssets` 链已删除）：声明里的附件一律全量下载到本地（离线可用）；只有缺失/损坏才走 `backfillV3Assets` 修复性补拉。
 6. `saveBaseline` 写基线（含两份索引全文）。
 
 ### 8.3 增量轮 `incrementalSync`
@@ -305,6 +307,7 @@ retryPendingAssets（上轮失败附件先补）
 - **云端目录只含 active 标签**：删除标签 = 本机物理删行 + 清关联；索引里该 id 直接消失（**没有墓碑可传播**，否则 S3 列表会永久留条目）。
 - **三方判定**：① 基线有 / 远端缺席 ⇒ 他端已删除 ⇒ 删本地（**删除压编辑**，本地改名也不上诉）；② 本机待删（`device_state.tag_deleted`，离线删过）⇒ 一律按已删处理，远端重发不复活；③ 其余按 id + `updatedAt` LWW。
 - 条目标签关系 `tagIds/tagsUpdatedAt`（集合 + 关系版本）仍按较新一侧胜出；顺序是设备本地视图，不传播。
+- **悬空 id（261214 定稿）**：发布时 `tagIds` **在本轮目录非空时过滤成目录 id**（文档与小记同一处 `plan` 判据；目录为空 = 未加载/降级 ⇒ 不据此裁剪，与空目录保护同口径）——索引里不允许出现 `tagIds ∉ tags[]`；接收侧关系落库后由 `saveState` 末尾按目录收敛（`pruneNoteTagLinks` 文档 / `pruneQuickNoteTagLinks` 小记；目录为空时走空目录保护，不误删），并推进关系版本让删除可传播。UI 渲染也必须跳过目录里查不到的 id（不再显示裸 id 或空 chip）。
 - 待删集合只在设备本地（不上传）；远端索引确认不含该 id 后结算，同名标签可重建。
 
 ### 9.5 位置字段的三方合并（261112）

@@ -30,7 +30,8 @@ describe("mobile schema", () => {
       expect(String(column!.dflt_value)).toBe("0");
     }
     // 261110 日记排序：notes.created_at ⇒ 版本 13（改表必须 +1，见 schema.ts 头注释）。
-    expect(MOBILE_SCHEMA_VERSION).toBe(13);
+    // 261214：orphan_assets 加 space（小记孤儿并入同一账本）⇒ 版本 15。
+    expect(MOBILE_SCHEMA_VERSION).toBe(15);
   });
 
   it("261110 v13：旧库（user_version=12、notes 无 created_at）升级补列、**不回填**（261125 裁决：不为历史数据写迁移）", async () => {

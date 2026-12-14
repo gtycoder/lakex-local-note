@@ -5,13 +5,15 @@
  */
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { registerPlugin } from "@capacitor/core";
-import { loadAssetBytesFs, removeAssetBytesFs, saveAssetBytesFs, bytesToBase64 } from "../native/assetFs";
+import { loadAssetBytesFs, removeAssetBytesFs, removeAssetBytesManyFs, saveAssetBytesFs, bytesToBase64, listQuickNoteAssetKeysFs, scanQuickAssetDirsFs } from "../native/assetFs";
 import { NativeAssetSync, nativeAssetSyncSupported } from "../native/nativeAssetSync";
 import { buildAssetFilename, extractAssetRefs, isSafeShellOpenFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { isSafePathSegment } from "../../core/storeUtils.js";
 import { localAssetHttpUrl } from "../../core/assetUrl.js";
 import { normalizeNoteKind } from "../../core/noteKind.js";
-import { readNoteBody } from "../data/noteBodies";
+import { quickNoteSummary } from "../../core/quickNoteModel.js";
+import { readNoteBody, readQuickNoteBody } from "../data/noteBodies";
+import { deleteQuickOrphanRow, reconcileQuickOrphans } from "../data/quickOrphanLedger";
 import { assets, assertResourceBytes, ensureDb, runWrite } from "./context";
 import * as orphanAssetRepository from "../data/orphanAssetRepository";
 import { readAssetUsage } from "../native/assetUsage";
@@ -31,6 +33,25 @@ export async function openLocalAssetFile(noteId: string, filename: string): Prom
   }
   const uri = await Filesystem.getUri({ path: `note-assets/${noteId}/${filename}`, directory: Directory.Data });
   await OpenFile.open({ path: uri.uri.replace(/^file:\/\//, "") });
+}
+
+/**
+ * 261214：清理孤儿资源后把受影响文档标记为「资产域变更」（device_state.assets_dirty）。
+ * 下一轮同步会因此重新发布该篇的资产声明（正文没变不会重传正文）⇒ 云端声明随之去掉这些文件，
+ * 其他端据此把它们标成「云端已删除·仅本地」。设备本地标记，不进 S3。
+ */
+async function markAssetsDirty(d: Awaited<ReturnType<typeof ensureDb>>, noteIds: Iterable<string>): Promise<void> {
+  const ids = new Set<string>(noteIds);
+  if (ids.size === 0) return;
+  try {
+    const row = await d.prepare("SELECT value FROM device_state WHERE key='assets_dirty'").get() as { value?: string } | undefined;
+    const set = new Set<string>(row?.value ? JSON.parse(row.value) : []);
+    let changed = false;
+    for (const id of ids) if (!set.has(id)) { set.add(id); changed = true; }
+    if (!changed) return;
+    await d.prepare("INSERT INTO device_state(key,value) VALUES('assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .run(JSON.stringify([...set]));
+  } catch { /* 标记失败不阻断清理（下次保存对账会再触发） */ }
 }
 
 export const assetsDomain = {
@@ -72,11 +93,72 @@ export const assetsDomain = {
     return await orphanAssetRepository.listOrphanAssets(d);
   },
 
+  /**
+   * 261214：小记里「正文已不引用、文件还在」的图（移动端没有 quick_note_assets 表，
+   * 引用集直接来自 .qnote 正文的 images[]；只扫 image_count>0 的小记）。
+   */
+  async listQuickOrphanAssets(): Promise<Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes" }>> {
+    const d = await ensureDb();
+    // 261214：目录清单优先走原生批量（一次桥往返），旧 APK/浏览器回退逐篇。
+    const scanned = await scanQuickAssetDirsFs();
+    // 有资产目录的小记才可能是孤儿来源（不依赖可能滞后的 image_count）。
+    const allRows = await d.prepare("SELECT id, preview_text FROM quick_notes").all() as Array<{ id: string; preview_text: string }>;
+    const rows = scanned
+      ? allRows.filter((row) => (scanned.get(row.id)?.length ?? 0) > 0)
+      : await d.prepare("SELECT id, preview_text FROM quick_notes WHERE image_count > 0").all() as Array<{ id: string; preview_text: string }>;
+    const out: Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes" }> = [];
+    for (const row of rows) {
+      let referenced: Set<string>;
+      try {
+        const body = await readQuickNoteBody(row.id);
+        if (!body) continue;
+        const parsed = JSON.parse(body) as { images?: Array<{ filename?: unknown }> };
+        referenced = new Set((parsed.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
+      } catch { continue; }
+      const keys = scanned
+        ? (scanned.get(row.id) ?? []).map((name) => "quick-notes/" + row.id + "/" + name)
+        : await listQuickNoteAssetKeysFs(row.id);
+      // 261214：列出时同步账本（与桌面同语义；正文读不到的条目不猜）。
+      await reconcileQuickOrphans(d, row.id, [...referenced], keys.map((key) => key.split("/").pop() ?? "").filter(Boolean));
+      for (const key of keys) {
+        const filename = key.split("/").pop() ?? "";
+        if (!filename || !isSafePathSegment(filename) || referenced.has(filename)) continue;
+        out.push({ noteId: row.id, filename, size: 0, mimeType: mimeTypeForFilename(filename), previewText: quickNoteSummary(row.preview_text || "") || "小记", space: "quickNotes" });
+      }
+    }
+    return out;
+  },
+
+  /** 261214：删单个小记孤儿文件（删前再读正文复核）；删成功写 quick_assets_dirty 让声明重发。 */
+  async deleteQuickOrphanAsset(noteId: string, filename: string): Promise<{ deleted: boolean }> {
+    if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) return { deleted: false };
+    return await runWrite("deleteQuickOrphanAsset", async () => {
+      const d = await ensureDb();
+      try {
+        const body = await readQuickNoteBody(noteId);
+        const parsed = body ? JSON.parse(body) as { images?: Array<{ filename?: unknown }> } : null;
+        const referenced = new Set((parsed?.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
+        if (referenced.has(filename)) return { deleted: false };
+      } catch { return { deleted: false }; }
+      // 261214：走批量原生删除（单条时就是一次桥往返；旧 APK 自动回退 removeLocal）。
+      await removeAssetBytesManyFs(["quick-notes/" + noteId + "/" + filename]);
+      await deleteQuickOrphanRow(d, noteId, filename);
+      await markAssetsDirty(d, []);
+      const row = await d.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
+      const set = new Set<string>(row?.value ? JSON.parse(row.value) : []);
+      set.add(noteId);
+      await d.prepare("INSERT INTO device_state(key,value) VALUES('quick_assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify([...set]));
+      return { deleted: true };
+    });
+  },
+
   /** 删除单个孤儿资源（本地文件 + 登记）。 */
   async deleteOrphanAsset(id: number): Promise<void> {
     await runWrite("deleteOrphanAsset", async () => {
       const d = await ensureDb();
+      const row = await d.prepare("SELECT note_id FROM orphan_assets WHERE id=?").get(id) as { note_id?: string } | undefined;
       await orphanAssetRepository.deleteOrphanAsset(d, id, { assets, removeAssetFile: removeAssetBytesFs });
+      if (row?.note_id) await markAssetsDirty(d, [row.note_id]);
     });
   },
 
@@ -84,7 +166,9 @@ export const assetsDomain = {
   async cleanOrphanAssets(): Promise<void> {
     await runWrite("cleanOrphanAssets", async () => {
       const d = await ensureDb();
+      const rows = await d.prepare("SELECT DISTINCT note_id FROM orphan_assets").all() as Array<{ note_id: string }>;
       await orphanAssetRepository.cleanOrphanAssets(d, { assets, removeAssetFile: removeAssetBytesFs });
+      await markAssetsDirty(d, rows.map((r) => r.note_id));
     });
   },
 
@@ -166,6 +250,7 @@ export const assetsDomain = {
           count += 1;
         } catch { /* 删不掉保留登记，下次再清 */ }
       }
+      if (count > 0) await markAssetsDirty(d, [noteId]);
       return { count };
     });
   },

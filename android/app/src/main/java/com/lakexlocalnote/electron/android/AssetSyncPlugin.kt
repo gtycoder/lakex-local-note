@@ -431,6 +431,53 @@ class AssetSyncPlugin : Plugin() {
         }
     }
 
+    /** 261214：一次列出所有小记资产目录（{ id: [filenames] }），JS 只做差集，避免逐篇过桥。 */
+    @PluginMethod
+    fun scanQuickAssetDirs(call: PluginCall) {
+        ioPool.execute {
+            try {
+                val root = File(File(getContext().filesDir, "quick-notes/assets"), "")
+                val dirs = JSObject()
+                if (root.isDirectory) {
+                    for (dir in root.listFiles() ?: emptyArray()) {
+                        if (!dir.isDirectory) continue
+                        val arr = JSArray()
+                        for (f in dir.listFiles() ?: emptyArray()) {
+                            if (f.isFile && !AtomicFiles.isTemp(f.name)) arr.put(f.name)
+                        }
+                        dirs.put(dir.name, arr)
+                    }
+                }
+                call.resolve(JSObject().put("dirs", dirs))
+            } catch (e: Exception) {
+                call.reject("scanQuickAssetDirs failed: " + e.message)
+            }
+        }
+    }
+
+    /** 261214：批量删除本地资产文件（一次桥往返；路径与 removeLocal 同口径）。 */
+    @PluginMethod
+    fun removeMany(call: PluginCall) {
+        val paths = call.getArray("paths") ?: run { call.reject("paths required"); return }
+        val keys = mutableListOf<String>()
+        for (i in 0 until paths.length()) {
+            val key = paths.getString(i)
+            if (!key.isNullOrEmpty()) keys.add(key)
+        }
+        ioPool.execute {
+            try {
+                var deleted = 0
+                for (key in keys) {
+                    val target = resolveAssetFsPath(key) ?: continue
+                    if (target.isFile && target.delete()) deleted++
+                }
+                call.resolve(JSObject().put("deleted", deleted))
+            } catch (e: Exception) {
+                call.reject("removeMany failed: " + e.message)
+            }
+        }
+    }
+
     @PluginMethod
     fun removeLocal(call: PluginCall) {
         val target = resolveAssetFsPath(call.getString("path")) ?: run { call.reject("非法资产路径"); return }

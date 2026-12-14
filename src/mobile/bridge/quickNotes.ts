@@ -1,7 +1,8 @@
 /** C3-5 第③步：quickNotes 域（从 bridge.ts 抽取，行为保持）。 */
 import { assertS3Credentials, assets, ensureDb, runPriority, runWrite } from "./context";
 
-import { saveAssetBytesFs, loadAssetBytesFs, removeQuickNoteAssetsDirFs } from "../native/assetFs";
+import { saveAssetBytesFs, loadAssetBytesFs, removeQuickNoteAssetsDirFs, listQuickNoteAssetKeysFs } from "../native/assetFs";
+import { reconcileQuickOrphans } from "../data/quickOrphanLedger";
 import type { QuickNotePushOutcome } from "../../core/quickNoteSyncTypes.js";
 import { buildAssetFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { localAssetHttpUrl } from "../../core/assetUrl.js";
@@ -11,6 +12,15 @@ import { sha256Hex } from "../../core/syncUtils.js";
 import type { QuickNotePage, QuickNotePageOptions, QuickNoteTrashItem } from "../data/quickNotesRepository.js";
 
 import * as quickNotesRepository from "../data/quickNotesRepository.js";
+
+/** 261214：小记保存后对账孤儿账本（与桌面同语义；失败不影响保存，下次保存/列表再对）。 */
+async function reconcileQuickOrphanRows(d: Awaited<ReturnType<typeof ensureDb>>, id: string, images: readonly { filename: string }[]): Promise<void> {
+  try {
+    const keys = await listQuickNoteAssetKeysFs(id);
+    const files = keys.map((key) => key.split("/").pop() ?? "").filter(Boolean);
+    await reconcileQuickOrphans(d, id, images.map((image) => image.filename), files);
+  } catch { /* 对账失败不影响保存 */ }
+}
 import { mobileQuickNoteTags } from "../data/quickNoteTagService.js";
 import { ensureAssetsNative, mobileCloudContext, mobileCloudState, pushSingleQuickNote, syncDomain } from "./sync";
 import { applyRestoredQuickNote, rebuildQuickNoteContentFromText } from "../data/missingBodies.js";
@@ -81,6 +91,7 @@ export const quickNotesDomain = {
     return runWrite("saveQuickNote", async () => {
       const d = await ensureDb();
       const result = await quickNotesRepository.saveQuickNote(d, id, text, images);
+      await reconcileQuickOrphanRows(d, id, images);
       return result;
     });
   },
@@ -92,6 +103,8 @@ export const quickNotesDomain = {
         assets,
         saveAssetFile: saveAssetBytesFs,
       });
+      const saved = await quickNotesRepository.readQuickNote(d, id);
+      await reconcileQuickOrphanRows(d, id, saved?.content.images ?? []);
       return result;
     });
   },
@@ -132,7 +145,9 @@ export const quickNotesDomain = {
   async saveQuickNoteContent(id: string, payload: { text: string; body: string; images: StoredQuickNoteImage[] }): Promise<string> {
     return runWrite("saveQuickNoteContent", async () => {
       const d = await ensureDb();
-      return await quickNotesRepository.saveQuickNoteContent(d, id, payload);
+      const result = await quickNotesRepository.saveQuickNoteContent(d, id, payload);
+      await reconcileQuickOrphanRows(d, id, payload.images);
+      return result;
     });
   },
 

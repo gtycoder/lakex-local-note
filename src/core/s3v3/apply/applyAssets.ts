@@ -37,17 +37,24 @@ export interface AssetPorts {
   getRemoteToFile?(key: string, destPath: string, expected: { size: number; sha256: string }): Promise<"ok" | "missing" | "corrupt" | "unsupported">;
   /** 可选：原生流式上传本机文件。 */
   putRemoteFromFile?(key: string, localPath: string): Promise<boolean>;
+  /** 可选：本机「云端已删除·仅本地」的资产名（261214 规则 2）。这些文件永不进声明、永不上传。 */
+  listCloudDeletedAssets?(space: Space, id: string): Promise<string[]>;
+  /** 可选：登记「云端已删除·仅本地」标记（只在 base 有、当前云端没有、本机仍有该文件时调用）。 */
+  markAssetsCloudDeleted?(space: Space, id: string, filenames: string[]): Promise<void>;
+  /** 261214：本地「资产已完整落地」记录（曾在本机持有过的文件名，设备本地）。 */
+  listAssetSettled?(space: Space, id: string): Promise<string[]>;
+  markAssetsSettled?(space: Space, id: string, filenames: string[]): Promise<void>;
 }
 
 export interface AssetContext {
   /** applyPlan 返回的声明（= 远端在用的资产集）。 */
   declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[] }>;
+  /** 上次同步时的声明 hash（来自设备基线，261214）：用于判「云端已删」——base 有、当前云端没有。 */
+  baseAssetsHash?: { lake?: Record<string, string>; quickNotes?: Record<string, string> };
 }
 
 export interface ApplyAssetsOptions {
   concurrency?: number;
-  /** 首拉/全量重拉的 lazy 档：只上传声明，不下载媒体（打开文档时再补，v3 deferAssets 同义）。 */
-  deferDownloads?: boolean;
   onProgress?: (p: { phase: "asset-put" | "asset-get"; done: number; total: number; bytes: number }) => void;
 }
 
@@ -179,24 +186,56 @@ export async function applyAssets(
             warnInvalidAssetName(space, id, entry.filename, "本机资源文件名不符合同步白名单（仅字母/数字/._-），已跳过");
           }
         }
-        if (local.length === 0 && remote && remote.assets.length > 0) {
+        // 261214 规则 2（回收站语义）：**云端已删除 ⇒ 只留本机、不进声明、永不上传**。
+        // 判据 = base 声明里有 ∧ 当前云端声明里没有 ∧ 本机仍有该文件。base 声明按基线 assetsHash 取，
+        // 读不到就**不判、不标记**（宁可晚一点，也不能凭猜删/漏传）。
+        const cloudDeleted = new Set<string>(await ports.listCloudDeletedAssets?.(space, id) ?? []);
+        const baseHash = ctx.baseAssetsHash?.[space]?.[id];
+        if (remote && baseHash && baseHash !== remote.declHash) {
+          try {
+            const raw = await ports.getRemote(declarationKey(space, id, baseHash));
+            if (raw) {
+              const baseDecl = JSON.parse(new TextDecoder().decode(raw)) as { assets?: Array<{ filename?: string }> };
+              const remoteNames = new Set(remote.assets.map((a) => a.filename));
+              const localNames = new Set(local.map((a) => a.filename));
+              const gone = (baseDecl.assets ?? [])
+                .map((a) => a.filename)
+                .filter((f): f is string => typeof f === "string" && !remoteNames.has(f) && localNames.has(f));
+              if (gone.length > 0 && ports.markAssetsCloudDeleted) {
+                for (const f of gone) cloudDeleted.add(f);
+                await ports.markAssetsCloudDeleted(space, id, gone);
+              }
+            }
+          } catch { /* base 声明读不到/解析失败 ⇒ 不判（保守） */ }
+        }
+        if (cloudDeleted.size > 0) local = local.filter((a) => !cloudDeleted.has(a.filename));
+        // 261214：本地「资产已完整落地」记录 = 曾在本机持有过的文件名（设备本地）。
+        const settledFiles = new Set(await ports.listAssetSettled?.(space, id) ?? []);
+        if (local.length > 0 && ports.markAssetsSettled) {
+          await ports.markAssetsSettled(space, id, local.map((a) => a.filename));
+        }
+        const remoteRemaining = (remote?.assets ?? []).filter((a) => !cloudDeleted.has(a.filename));
+        // 已清空（远端剩下的文件都曾在本机落地过）⇒ 视为用户删光/清理，允许发布空声明。
+        const clearedByUser = local.length === 0 && remoteRemaining.length > 0
+          && remoteRemaining.every((a) => settledFiles.has(a.filename));
+        if (local.length === 0 && remoteRemaining.length > 0 && !clearedByUser) {
           // 261026 真机事故护栏：空目录 ≠ 用户删光了附件。保留云端声明 + 自愈下载。
           warn({ code: "asset_missing", space, id, detail: "本机资产未落地，保留云端声明不删附件" });
           // 远端声明可能来自旧版本（含非法文件名）⇒ 自愈下载时同样只发能构造对象键的文件。
           const remoteUsable: AssetDeclEntry[] = [];
-          for (const asset of remote.assets) {
+          for (const asset of remoteRemaining) {
             if (isUsableAssetFilename(asset.filename)) remoteUsable.push(asset);
             else warnInvalidAssetName(space, id, asset.filename, "远端声明含非法文件名，无法构造对象键，已跳过该附件（声明保持远端版本）");
           }
           if (remoteUsable.length > 0) getTasks.push(...remoteUsable.map((asset) => ({ space, id, asset })));
           // 声明**保持远端版本**（必须回填给 Commit，否则新索引会丢掉 assetsHash）。
-          result.assetsHashes.push({ space, id, assetsHash: remote.declHash });
+          result.assetsHashes.push({ space, id, assetsHash: remote?.declHash });
           continue;
         }
         if (local.length === 0) {
-          // 与 v3 uploadAssets 一致：本机确实没有资产 ⇒ **不写空声明**（空声明对象纯属垃圾，
-          // 且下一轮 GC 还得处理它）。云端也没有声明就清掉 assetsHash；有就保留远端版本。
-          result.assetsHashes.push({ space, id, assetsHash: remote?.declHash });
+          // 261214：用户清空（本机曾持有过全部剩余附件）⇒ 从新索引移除 assetsHash（不再声明任何资产）；
+          // 其余情况保持远端版本（本机确实没有资产 / 只是没下载）。
+          result.assetsHashes.push({ space, id, assetsHash: clearedByUser ? undefined : remote?.declHash });
           continue;
         }
         // local 已剔除非法文件名 ⇒ 新声明只引用真实可上传的对象（P1-7 契约：跳过但不引用）。
@@ -304,8 +343,8 @@ export async function applyAssets(
     } catch (error) { result.errors.push({ op: "declaration-put", detail: d.space + ":" + d.id, error }); }
   }
 
-  // ---- 执行：资产 GET（deferDownloads 时整段跳过，留给打开文档时的补拉） ----
-  if (!opts.deferDownloads && getTasks.length > 0) {
+  // ---- 执行：资产 GET（261214：去掉按需下载，声明里的资产一律全量下载） ----
+  if (getTasks.length > 0) {
     const getRun = await runTransferPipeline(getTasks, concurrency, async (t) => {
       const key = t.space === "lake" ? assetKey(t.id, t.asset.filename) : quickNoteAssetKey(t.id, t.asset.filename);
       // 原生流式下载优先：字节不进 JS、校验在原生侧做。

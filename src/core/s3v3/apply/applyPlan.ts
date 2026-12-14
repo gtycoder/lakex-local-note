@@ -36,8 +36,6 @@ export interface ApplyOptions {
   concurrency?: number;
   /** 下载后校验 sha256（默认开）；关掉只用于「历史数据 hash 存疑」的排障。 */
   verifyDownloadHashes?: boolean;
-  /** 首拉 lazy 档：跳过声明读取（连声明的 GET 都不该有）。 */
-  deferDeclarations?: boolean;
   /** 261113（P2 #10）：把 plan.deletes 的执行推迟到「发布成功之后」（增量轮用，见下方 §5 注释）。 */
   deferUserPurgeDeletes?: boolean;
   onProgress?: (p: { phase: ApplyPhase; done: number; total: number; bytes: number }) => void;
@@ -85,7 +83,7 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
   }
 
   // 2) 声明读取：只取回 + 校验 hash（差集留 E2-1b）。
-  const declReads = opts.deferDeclarations ? [] : plan.reads.filter((r): r is Extract<ReadOp, { kind: "declaration" }> => r.kind === "declaration");
+  const declReads = plan.reads.filter((r): r is Extract<ReadOp, { kind: "declaration" }> => r.kind === "declaration");
   for (const r of declReads) {
     try {
       const bytes = await ports.getRemote(declarationKey(r.space, r.id, r.declHash));

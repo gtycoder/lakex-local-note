@@ -28,12 +28,13 @@ describe("互斥域判据（F16 红线化）", () => {
     // 261105 晚 +setNoteTags（文档标签关系：移动端单库写 tag_links(kind='note') + bump 关系版本）。
     // 261106 +batchNotes（批量操作：一份 IPC 改多条本地行 move/trash/tag-*；删除=移入回收站，无 purge）。
     // 261109 +diaryOpenDate（日记「打开某天」：单事务建本/建组/建文档，与目录写同域串行）。
-    expect(WRITE_OPS.length).toBe(45);
+    // 261214 +deleteQuickOrphanAsset（小记孤儿文件删除：写域；列表只读归 none）。
+    expect(WRITE_OPS.length).toBe(46);
     // 261026 +ensureSearchIndex（派生索引后台补建；按需资产补拉复用 ensureTrashNoteAssets）。
     expect(MAINTENANCE_OPS.length).toBe(4);
     // 261013：syncQuickNote（小记单条推送）；261027：+ensureNoteAssets / +ensureQuickNoteAssets（占位图点击补拉）。
     // 261104 B-lite：+restoreMissingNoteBody / +restoreMissingQuickNoteFromCloud（单篇云端拉回，用户当场发起）。
-    expect(PRIORITY_OPS.length).toBe(5);
+    expect(PRIORITY_OPS.length).toBe(3);
     // 261020 移动端批：+createUsheet / +createBoard / +createBitable（委托型写：内部调 saveNote 由写域取锁）
     // 261022 query API 收口：旧 listTreeNodes/listNotes/listQuickNotes/listNotebookTree 已删除；
     // 新 getHomeSnapshot/getWorkspaceSnapshot/getQuickNotePage 均为只读 none。
@@ -42,8 +43,9 @@ describe("互斥域判据（F16 红线化）", () => {
     // 261103 十四批 +getAssetUsage（本地资源占用统计：只读遍历文件系统，不写库、不出网）。
     // 261105 P1 第 4 项：+listSyncConflicts（只读列表）+restoreSyncConflict（委托型写：内部走 notesDomain.saveNote 取锁）。
     // 261105 晚 +listNoteTagLinks（文档标签关系只读：目录行「打标签…」预选）。
-    expect(NONE_OPS.length).toBe(48); // 261114 +downloadRemoteAsset（移动端原生远程图下载，单发网络型）
-    expect(ALL.length).toBe(102); // 45 写 + 4 维护 + 5 高优 + 48 none（261113 + diaryToQuickNote；261114 + downloadRemoteAsset）
+    // 261214 +listQuickOrphanAssets（小记孤儿只读列表）。
+    expect(NONE_OPS.length).toBe(49); // 261114 +downloadRemoteAsset（移动端原生远程图下载，单发网络型）
+    expect(ALL.length).toBe(102); // 46 写 + 4 维护 + 3 高优 + 49 none（261214 去掉按需占位补拉 2 项）
   });
 
   it("I1（F16）：写域与维护域必须是不同互斥域", () => {
@@ -99,7 +101,7 @@ describe("互斥域判据（F16 红线化）", () => {
     // 用户点单：长按小记 → 写完点「保存并同步」→ 桌面端要及时看到。若与 syncNow 同域，
     // 撞上冷启动/回前台触发的整轮同步就要排队等它跑完（弱网可到分钟级）⇒ 必须另立一域。
     expect([...PRIORITY_OPS].sort()).toEqual([
-      "ensureNoteAssets", "ensureQuickNoteAssets", "restoreMissingNoteBody", "restoreMissingQuickNoteFromCloud", "syncQuickNote",
+      "restoreMissingNoteBody", "restoreMissingQuickNoteFromCloud", "syncQuickNote",
     ]);
     expect(isPriorityOp("syncQuickNote")).toBe(true);
     expect(lockDomainOf(classifyOp("syncQuickNote"))).toBe("priority");

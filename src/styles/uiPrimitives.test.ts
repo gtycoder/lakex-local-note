@@ -39,6 +39,10 @@ const PORTAL_ALLOWLIST = [
   // 261209：数据表卡内的记录面板（画册/看板点卡片）——桌面贴右、移动底部 Sheet，两套几何 +
   // 自带遮罩/焦点/输入跟随，且必须保留卡内 data-event-boundary；不是通用浮层，故单独收口在此文件。
   "features/editor/dataTableCard/RecordPanel.tsx",
+  // 261214：文档标题宿主。标题要落在**内核正文列**（`.ne-editor-wrap-content` 的第一个子节点，
+  // 见 features/editor/docTitleHost.ts）——那块 DOM 由内核创建/重建，React 无法直接渲染，只能 portal。
+  // 它不是浮层：无遮罩/无定位/无层序，随正文滚动，且只挂在这一个槽位。
+  "features/editor/EditorTab.tsx",
 ];
 
 describe("UI 原语门禁", () => {

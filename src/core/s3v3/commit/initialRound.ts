@@ -33,7 +33,6 @@ export async function initialRound(
   input: {
     local: PlanWorld;
     deviceId: string;
-    deferAssets?: boolean;
     /** 261113（P2 #11）：本地意图（purge / 恢复 / 小记 purged 墓碑）。首传也必须按它们裁剪索引，
      *  旧实现固定传空 PlanState ⇒ 首传索引不带本地 purged、下一轮才补发（白多一次 generation）。 */
     state?: PlanState;
@@ -47,14 +46,11 @@ export async function initialRound(
     base: null,
     remote: { lake: EMPTY_WORLD.lake as LakeIndex, quickNotes: EMPTY_WORLD.quickNotes as QuickNotesIndex, folders: [] },
     state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] },
-    deferAssets: input.deferAssets,
   });
   const apply = await applyPlan(plan, ports, {
-    ...(input.deferAssets ? { deferDeclarations: true } : {}),
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
   const assets = await applyAssets(plan, { declarations: apply.declarations }, ports, {
-    deferDownloads: input.deferAssets === true,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
   // 首传没有「远端旧版本」可回退：失败条目直接不进索引（空世界 ⇒ 被移除）。

@@ -190,6 +190,18 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   async writeQuickAsset(id: string, filename: string, bytes: Uint8Array): Promise<void> { return this.assetIo.writeQuickAsset(id, filename, bytes); }
   async deleteQuickAssetsDir(id: string): Promise<void> { return this.assetIo.deleteQuickAssetsDir(id); }
 
+  // ===== 261214「云端已删除·仅本地」与资产域 dirty（回收站语义，见 AGENTS §3#11） =====
+  async listCloudDeletedAssets(id: string): Promise<string[]> { return this.store.orphanLifecycle.listCloudDeletedAssets(id); }
+  async markAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> { this.store.orphanLifecycle.markAssetsCloudDeleted(id, filenames); }
+  async listAssetDirtyNoteIds(): Promise<string[]> { return this.store.orphanLifecycle.listAssetDirtyNoteIds(); }
+  async clearAssetDirtyNoteIds(ids: string[]): Promise<void> { this.store.orphanLifecycle.clearAssetDirtyNoteIds(ids); }
+  async listQuickCloudDeletedAssets(id: string): Promise<string[]> { return this.quickNotes?.listQuickCloudDeletedAssets(id) ?? []; }
+  async markQuickAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> { this.quickNotes?.markQuickAssetsCloudDeleted(id, filenames); }
+  async listQuickAssetDirtyNoteIds(): Promise<string[]> { return this.quickNotes?.listQuickAssetsDirtyIds() ?? []; }
+  async clearQuickAssetDirtyNoteIds(ids: string[]): Promise<void> { this.quickNotes?.clearQuickAssetsDirtyIds(ids); }
+  async listAssetSettled(space: string, id: string): Promise<string[]> { return this.store.orphanLifecycle.listAssetSettled(space, id); }
+  async markAssetsSettled(space: string, id: string, filenames: string[]): Promise<void> { this.store.orphanLifecycle.markAssetsSettled(space, id, filenames); }
+
   async readQuickBody(id: string): Promise<Uint8Array | null> {
     if (!this.quickNotes) return null;
     try { return new Uint8Array(await fs.readFile(this.quickNotes.quickNotePathFor(id))); } catch { return null; }

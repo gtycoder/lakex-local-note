@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { assetKindBucket, assetPreviewKind } from "./AssetsBrowser";
-import { localAssetDisplaySrc } from "../../lib/assetPort";
+import { localAssetDisplaySrc, localAssetDisplaySrcFor } from "../../lib/assetPort";
 
 const SRC = readFileSync(new URL("./AssetsBrowser.tsx", import.meta.url), "utf8");
 const PANEL = readFileSync(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
@@ -77,6 +77,8 @@ describe("未引用资源浏览器", () => {
   it("预览直链走本地资产服务器：图片带 ?w= 档位、1:1 用原图（组合单一来源 localAssetDisplaySrc，D-08）", () => {
     expect(localAssetDisplaySrc("n1", "a.png", 1024)).toContain("/n1/a.png");
     expect(localAssetDisplaySrc("n1", "a.png", 1024)).toContain("w=1024");
+    // 261214：小记资产的显示 URL 走 /quick-notes/{id}/{file}（同一组合链）。
+    expect(localAssetDisplaySrcFor("quick-notes", "q1", "a.png", 0)).toContain("/quick-notes/q1/a.png");
     const original = localAssetDisplaySrc("n1", "a.png", null);
     expect(original).toContain("/n1/a.png");
     expect(original).not.toContain("w=");
@@ -109,7 +111,9 @@ describe("未引用资源浏览器", () => {
 
   it("删除：只有可删项可勾选、逐条删、无「一键全清」、带二次确认", () => {
     expect(SRC).toContain("checked={selected.has(key)}");
-    expect(SRC).toContain("native.deleteOrphanAsset(item.orphanId)");
+    expect(SRC).toContain("native.deleteOrphanAsset(");
+    // 261214：小记孤儿（没有 orphan 行号）按 { space, noteId, filename } 删。
+    expect(SRC).toContain('item.space === "quickNotes"');
     expect(SRC).not.toContain("cleanOrphanAssets");
     expect(SRC).toContain("pendingDelete && pendingDelete.length > 0");
     expect(SRC).toContain("全选可删");

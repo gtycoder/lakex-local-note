@@ -138,6 +138,22 @@ export interface S3v3DeviceStore {
   writeAsset(id: string, filename: string, bytes: Uint8Array): Promise<void>;
   deleteAssetsDir(id: string): Promise<void>;
 
+  /** 【261214 规则 2】本机「云端已删除·仅本地」的资产名：永不进声明、永不上传（回收站语义）。
+   *  由同步在「base 声明有 ∧ 当前云端没有 ∧ 本机仍有」时登记；引用回来或本地删除时自动消失。 */
+  listCloudDeletedAssets?(id: string): Promise<string[]>;
+  listQuickCloudDeletedAssets?(id: string): Promise<string[]>;
+  markAssetsCloudDeleted?(id: string, filenames: string[]): Promise<void>;
+  markQuickAssetsCloudDeleted?(id: string, filenames: string[]): Promise<void>;
+  /** 【261214】资产域变更（清理孤儿后要让该篇重新发布声明）：设备本地标记，不含 wire。 */
+  listAssetDirtyNoteIds?(): Promise<string[]>;
+  clearAssetDirtyNoteIds?(ids: string[]): Promise<void>;
+  /** 【261214】小记资产域变更（清理小记孤儿资产后重发声明）。 */
+  listQuickAssetDirtyNoteIds?(): Promise<string[]>;
+  clearQuickAssetDirtyNoteIds?(ids: string[]): Promise<void>;
+  /** 261214：本地「资产已完整落地」记录（键 = space:id）——空目录时区分「没下载」与「删光」。 */
+  listAssetSettled?(space: string, id: string): Promise<string[]>;
+  markAssetsSettled?(space: string, id: string, filenames: string[]): Promise<void>;
+
   readQuickBody(id: string): Promise<Uint8Array | null>;
   readQuickBodies?(ids: string[]): Promise<Array<Uint8Array | null>>;
   statQuickBodies?(ids: string[]): Promise<Array<{ exists: boolean; size: number }>>;

@@ -58,6 +58,8 @@ export interface DesktopLibraryProps {
   onReloadNote: (noteId: string) => void;
   /** 正文开头标题改名（261213）：复用目录树 renameTreeNode（树/标签页/搜索一起刷新）。 */
   onRenameTitle: (noteId: string, title: string) => void | boolean | Promise<void | boolean>;
+  /** 文档标题左侧图标改名（261214）：复用目录树 setNodeIcon。 */
+  onChangeIcon?: (noteId: string, icon: string | null) => void;
   onCreateNote: () => void;
   /**
    * 增强大纲：作为「编辑区内部的一块」渲染在 .document-pane 里（260922 A 方案）。
@@ -76,7 +78,7 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
     onTabChange, onTabClose, onTabsReorder, onTogglePin, onContentChange,
     splitPair, onActivateSplit, onCloseSplit, onExitSplit, onSwapSplit,
     onEditorReady,
-  onEditorCapture, onReloadNote, onCreateNote, onOpenTrash, outlineSlot, onRenameTitle,
+  onEditorCapture, onReloadNote, onCreateNote, onOpenTrash, outlineSlot, onRenameTitle, onChangeIcon,
     visible = true,
   } = props;
 
@@ -121,6 +123,7 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
         onEditorCapture={onEditorCapture}
         onReloadNote={onReloadNote}
         onRenameTitle={onRenameTitle}
+        onChangeIcon={onChangeIcon}
         onOpenHistory={props.onOpenHistory}
         onRetryBody={props.onRetryBody}
         emptyAction={<button className="ln-btn ln-btn--primary" onClick={onCreateNote}>新建文档</button>}

@@ -32,6 +32,9 @@ import { advanceWaterline, normalizeWaterline } from "../../src/core/syncWaterli
 import type { SearchResult } from "../../src/core/searchTypes.js";
 
 import { assetDirOf, itemPathOf, nowIso, quickImageUrlOf, type QuickNotePaths } from "./context.js";
+import { quickNoteSummary } from "../quickNoteModel.js";
+import { reconcileQuickOrphans } from "./orphans.js";
+import { extractAssetRefs } from "../../src/core/assetNaming.js";
 import { migrateQuickNotesSchema } from "./schema.js";
 // 261122 大统一迁移包：桌面导入手机快照时要对灌库跑同一份小记 schema（portable 层只允许依赖
 // domain ⇒ 从门面 quickNotes.ts 走到这里；schema 实现仍是 schema.ts 单一来源）。
@@ -73,6 +76,7 @@ import {
 } from "./trashLifecycle.js";
 import {
   applyRemoteQuickNoteTagLinks,
+  cleanupQuickTagLinks,
   listQuickNoteTagIds,
   mergeQuickTags,
   reindexSearchForNoteIds,
@@ -160,6 +164,9 @@ export class QuickNotesStore {
     this.missingDeps = { db: this.db, paths: this.paths, queries: this.queries, tags: this.tags, tagService: this.tagService, search: this.searchDeps };
     recoverStagedSaves(this.saveDeps);
     recoverImports(this.saveDeps);
+    // 261214：列表 MIME 投影回填（一次性）——历史行从未写过 asset_mimes 时从正文补齐，
+    // 之后列表不再依赖 quick_note_assets（为删表铺路）。
+    try { this.backfillAssetMimes(); } catch { /* 回填失败不阻断启动（下次再试） */ }
     // 261024(B) 首次升级：标签已移出正文，旧 FTS 账本里的标签词失去来源 ⇒ 重建一次小记索引。
     if (this.links.schemaCreated) this.reindexAllSearchTags();
     this.ensureSearchIndex();
@@ -212,17 +219,16 @@ export class QuickNotesStore {
    */
   listQuickNotes(): QuickNoteListSummary[] {
     const rows = this.db.prepare(
-      "SELECT id, created_at, updated_at, preview_text, image_count, content_hash, is_dirty, is_conflict " +
+      "SELECT id, created_at, updated_at, preview_text, image_count, content_hash, is_dirty, is_conflict, asset_mimes " +
       "FROM quick_notes ORDER BY created_at DESC"
-    ).all() as Array<{ id: string; created_at: string; updated_at: string; preview_text: string; image_count: number; content_hash: string; is_dirty: number; is_conflict: number }>;
+    ).all() as Array<{ id: string; created_at: string; updated_at: string; preview_text: string; image_count: number; content_hash: string; is_dirty: number; is_conflict: number; asset_mimes: string | null }>;
     const tagNames = this.tags.nameById();
     const links = this.links.listAll();
+    // 261214：列表 MIME 只读投影列（保存/恢复/导入时写入，启动时回填历史行）。
     const assetMimeTypes = new Map<string, string[]>();
-    const assets = this.db.prepare("SELECT DISTINCT quick_note_id, mime_type FROM quick_note_assets").all() as Array<{ quick_note_id: string; mime_type: string }>;
-    for (const asset of assets) {
-      const list = assetMimeTypes.get(asset.quick_note_id);
-      if (list) list.push(asset.mime_type);
-      else assetMimeTypes.set(asset.quick_note_id, [asset.mime_type]);
+    for (const row of rows) {
+      if (!row.asset_mimes) continue;
+      try { assetMimeTypes.set(row.id, (JSON.parse(row.asset_mimes) as unknown[]).filter((m): m is string => typeof m === "string")); } catch { /* 坏值按无图处理 */ }
     }
     return rows.map((row) => {
       const tagIds = links.get(row.id) ?? [];
@@ -235,8 +241,8 @@ export class QuickNotesStore {
         contentHash: row.content_hash,
         syncState: row.is_dirty ? "local" as const : "synced" as const,
         isConflict: !!row.is_conflict,
-        tagIds: [...tagIds],
-        tags: tagIds.map((id) => tagNames.get(id) ?? ""),
+        tagIds: tagIds.filter((id) => tagNames.has(id)),
+        tags: tagIds.filter((id) => tagNames.has(id)).map((id) => tagNames.get(id)!),
         assetMimeTypes: assetMimeTypes.get(row.id) ?? [],
       };
     });
@@ -265,6 +271,11 @@ export class QuickNotesStore {
   }
   mergeQuickTags(tags: readonly QuickNoteTag[], removedIds: readonly string[] = []): void {
     mergeQuickTags(this.tagLinkDeps, tags, removedIds);
+  }
+
+  /** 261214：收敛小记关系（清掉指向不存在标签的孤儿 id）。 */
+  cleanupOrphanQuickTagLinks(validTagIds: ReadonlySet<string>): void {
+    cleanupQuickTagLinks(this.tagLinkDeps, validTagIds);
   }
   reindexSearchForNoteIds(noteIds: readonly string[]): void { reindexSearchForNoteIds(this.tagLinkDeps, noteIds); }
 
@@ -388,6 +399,141 @@ export class QuickNotesStore {
   listMissingQuickNoteIds(): string[] { return this.queries.listMissingItemIds(); }
   quickNotePathFor(id: string): string { return itemPathOf(this.paths, id); }
   quickNoteAssetsPathFor(id: string): string { return assetDirOf(this.paths, id); }
+
+  /** 261214：把历史小记的 MIME 投影从正文补齐（只补 NULL 行；正文缺失/损坏保持 NULL 下次再试）。 */
+  private backfillAssetMimes(): void {
+    const rows = this.db.prepare("SELECT id FROM quick_notes WHERE asset_mimes IS NULL").all() as Array<{ id: string }>;
+    if (rows.length === 0) return;
+    const update = this.db.prepare("UPDATE quick_notes SET asset_mimes=? WHERE id=?");
+    const tx = this.db.transaction(() => {
+      for (const row of rows) {
+        try {
+          const raw = JSON.parse(fs.readFileSync(itemPathOf(this.paths, row.id), "utf8")) as { images?: Array<{ mimeType?: unknown }> };
+          const mimes = [...new Set((raw.images ?? []).map((i) => i.mimeType).filter((m): m is string => typeof m === "string"))];
+          update.run(JSON.stringify(mimes), row.id);
+        } catch { /* 正文缺失/损坏：保持 NULL */ }
+      }
+    });
+    tx();
+  }
+
+  // ===== 261214：小记「孤儿资产」= 磁盘上有、但正文资源清单（quick_note_assets）已不引用的文件 =====
+  // 背景：保存时 quick_note_assets 由正文重建，被删掉的图片**行没了、文件还在** ⇒ 声明按目录全量
+  // 继续带着它，云端永不释放，资源页也看不到（orphan_assets 只覆盖文档 note-assets）。
+  // 这里只做「列 + 清」；清理后标 quick_assets_dirty，让该条小记下次发布时把声明收窄。
+
+  /** 261214：列出小记孤儿（读取时对账；正文读不到的条目不猜，保留旧行）。 */
+  listOrphanQuickAssets(): Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; detectedAt: string; noteUpdatedAt: string; cloudDeleted: boolean }> {
+    const notes = this.db.prepare("SELECT id FROM quick_notes").all() as Array<{ id: string }>;
+    for (const note of notes) {
+      const dir = assetDirOf(this.paths, note.id);
+      let names: string[] = [];
+      try { names = fs.readdirSync(dir).filter((n) => !n.includes(".tmp-")); } catch { names = []; }
+      if (names.length === 0) { this.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(note.id); continue; }
+      let referenced: Set<string>;
+      try {
+        const raw = JSON.parse(fs.readFileSync(itemPathOf(this.paths, note.id), "utf8")) as { images?: Array<{ filename?: unknown }> };
+        referenced = new Set((raw.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
+      } catch { continue; }
+      this.reconcileQuickOrphans(note.id, referenced);
+    }
+    const rows = this.db.prepare(
+      "SELECT o.note_id AS noteId, o.filename, o.size, o.mime_type AS mimeType, o.detected_at AS detectedAt, o.cloud_deleted_at AS cloudDeletedAt, n.preview_text AS previewText, n.updated_at AS noteUpdatedAt " +
+      "FROM quick_orphan_assets o JOIN quick_notes n ON n.id = o.note_id ORDER BY o.detected_at DESC",
+    ).all() as Array<{ noteId: string; filename: string; size: number; mimeType: string; detectedAt: string; cloudDeletedAt: string | null; previewText: string | null; noteUpdatedAt: string }>;
+    return rows.map((r) => ({
+      noteId: r.noteId, filename: r.filename, size: r.size, mimeType: r.mimeType,
+      // 261214：资源页标题用统一摘要（30 字），不再显示整段 preview_text。
+      previewText: quickNoteSummary(r.previewText ?? ""), detectedAt: r.detectedAt, noteUpdatedAt: r.noteUpdatedAt, cloudDeleted: r.cloudDeletedAt != null,
+    }));
+  }
+
+  /** 保存/导入/恢复后对账（引用集来自正文 images[]）——与文档 detectOrphans 同一套语义。 */
+  reconcileQuickOrphans(noteId: string, referenced: Iterable<string>): void {
+    reconcileQuickOrphans(this.db, this.paths, noteId, referenced);
+  }
+
+  /** 清理小记孤儿文件（只删「正文不再引用」的磁盘文件）；删前再读正文复核，删完删行并标 dirty。 */
+  cleanQuickAssets(noteId?: string, filenames?: string[]): { count: number; freedBytes: number } {
+    const targets = this.listOrphanQuickAssets().filter((o) =>
+      (!noteId || o.noteId === noteId) && (!filenames || filenames.includes(o.filename)));
+    let count = 0;
+    let freed = 0;
+    const touched = new Set<string>();
+    const refsByNote = new Map<string, Set<string> | null>();
+    const refsOf = (id: string): Set<string> | null => {
+      if (refsByNote.has(id)) return refsByNote.get(id) ?? null;
+      let refs: Set<string> | null = null;
+      try { refs = extractAssetRefs(fs.readFileSync(itemPathOf(this.paths, id), "utf8")); }
+      catch { refs = null; }
+      refsByNote.set(id, refs);
+      return refs;
+    };
+    for (const t of targets) {
+      const refs = refsOf(t.noteId);
+      if (!refs || refs.has(t.filename)) continue;
+      try {
+        fs.unlinkSync(path.join(assetDirOf(this.paths, t.noteId), t.filename));
+        this.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=? AND filename=?").run(t.noteId, t.filename);
+        freed += t.size;
+        count += 1;
+        touched.add(t.noteId);
+      } catch { /* 删不掉：下次再列出来 */ }
+    }
+    for (const id of touched) this.markQuickAssetsDirty(id);
+    return { count, freedBytes: freed };
+  }
+
+  // ===== 261214：「云端已删除·仅本地」（与文档同语义）：标记落在 quick_orphan_assets.cloud_deleted_at =====
+  // 判据由 core applyAssets 给出（base 声明有、当前云端没有、本机仍有）；这些文件永不进声明、永不 PUT。
+
+  listQuickCloudDeletedAssets(id: string): string[] {
+    const rows = this.db.prepare("SELECT filename FROM quick_orphan_assets WHERE note_id=? AND cloud_deleted_at IS NOT NULL").all(id) as Array<{ filename: string }>;
+    return rows.map((r) => r.filename);
+  }
+
+  /** 登记「云端已删除·仅本地」（只标记已存在的孤儿行）。 */
+  markQuickAssetsCloudDeleted(id: string, filenames: string[]): void {
+    if (filenames.length === 0) return;
+    const stmt = this.db.prepare("UPDATE quick_orphan_assets SET cloud_deleted_at=datetime('now') WHERE note_id=? AND filename=? AND cloud_deleted_at IS NULL");
+    this.db.transaction(() => { for (const f of filenames) stmt.run(id, f); })();
+  }
+
+  /** 正文重新引用 ⇒ 清标记（恢复上传）。 */
+  clearQuickCloudDeleted(id: string, filenames: string[]): void {
+    if (filenames.length === 0) return;
+    const stmt = this.db.prepare("UPDATE quick_orphan_assets SET cloud_deleted_at=NULL WHERE note_id=? AND filename=?");
+    this.db.transaction(() => { for (const f of filenames) stmt.run(id, f); })();
+  }
+
+  /** 资产域 dirty（设备本地，不进 wire）：下次同步重发该条小记的资产声明。 */
+  markQuickAssetsDirty(id: string): void {
+    try {
+      const ids = new Set(this.listQuickAssetsDirtyIds());
+      if (ids.has(id)) return;
+      ids.add(id);
+      this.db.prepare("INSERT INTO device_state(key,value) VALUES('quick_assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .run(JSON.stringify([...ids]));
+    } catch { /* 记账失败不阻断清理 */ }
+  }
+
+  listQuickAssetsDirtyIds(): string[] {
+    try {
+      const row = this.db.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : [];
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+    } catch { return []; }
+  }
+
+  clearQuickAssetsDirtyIds(ids: string[]): void {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    const next = this.listQuickAssetsDirtyIds().filter((id) => !drop.has(id));
+    try {
+      if (next.length === 0) this.db.prepare("DELETE FROM device_state WHERE key='quick_assets_dirty'").run();
+      else this.db.prepare("UPDATE device_state SET value=? WHERE key='quick_assets_dirty'").run(JSON.stringify(next));
+    } catch { /* 下轮再发一次，幂等 */ }
+  }
   markSynced(id: string): void {
     // restore_pending_at 一并清除：恢复已生效后残留标记会让本设备永远 local-wins（墓碑永胜被破坏）。
     this.db.prepare("UPDATE quick_notes SET is_dirty=0, restore_pending_at=NULL WHERE id=?").run(id);

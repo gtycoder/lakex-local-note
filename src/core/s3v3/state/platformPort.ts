@@ -209,6 +209,8 @@ export interface PlatformDataPort {
    * 再按最终目录过滤），避免首轮同步因本机目录尚未合并而丢掉全部文档标签。
    */
   pruneNoteTagLinks?(validTagIds: readonly string[]): Promise<void>;
+  /** 261214：与文档对齐——收敛小记关系（清掉指向不存在标签的孤儿 id）。 */
+  pruneQuickNoteTagLinks?(validTagIds: readonly string[]): Promise<void>;
   setNodeIcon(noteId: string, icon: string): Promise<void>;
   /** 软删（进回收站），不得物理删除。用于「远端墓碑 → 本地进回收站」。 */
   deleteNote(noteId: string): Promise<void>;

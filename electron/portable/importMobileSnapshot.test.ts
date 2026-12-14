@@ -139,10 +139,8 @@ describe("importMobileSnapshot（手机快照包 → 桌面，反向映射）", 
     const quick = new Database(path.join(ws, "quick-notes", "metadata.sqlite3"), { readonly: true });
     try {
       expect((quick.prepare("SELECT id FROM quick_notes").all() as Array<{ id: string }>).map((r) => r.id)).toEqual(["q1"]);
-      // quick_note_assets 从随包 .qnote 正文资源清单重建（width/height 不丢）
-      expect(quick.prepare("SELECT id,quick_note_id,filename,mime_type,width,height,size,content_hash FROM quick_note_assets").all()).toEqual([
-        { id: "img1", quick_note_id: "q1", filename: "a.png", mime_type: "image/png", width: 10, height: 20, size: 3, content_hash: "h-img" },
-      ]);
+      // 261214：quick_note_assets 已删除；列表投影改为 quick_notes.asset_mimes（由随包 .qnote 正文算出）。
+      expect(quick.prepare("SELECT asset_mimes FROM quick_notes WHERE id='q1'").get()).toEqual({ asset_mimes: JSON.stringify(["image/png"]) });
       expect((quick.prepare("SELECT id,purged_at FROM quick_note_deleted").all() as Array<Record<string, unknown>>))
         .toEqual([{ id: "q2", purged_at: TS }]);
       expect((quick.prepare("SELECT name FROM tags").all() as Array<{ name: string }>).map((r) => r.name)).toEqual(["标签"]);

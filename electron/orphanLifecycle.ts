@@ -7,6 +7,9 @@ import { sqlParameterBatches } from "../src/core/sqlParameterBatch.js";
 import { mimeTypeForFilename } from "../src/core/assetNaming.js";
 import { AssetRepository, type OrphanAsset, type OrphanAssetRow } from "./assetRepository.js";
 
+/** 资产域 dirty 的设备本地键（device_state）：清理孤儿后让同步重新发布该篇的声明。 */
+const ASSET_DIRTY_KEY = "assets_dirty";
+
 /** 孤儿资产生命周期上下文：DB + 路径回调（由 Store 装配）。 */
 export interface OrphanLifecycleContext {
   db: DbLike;
@@ -112,6 +115,8 @@ export class OrphanLifecycle {
         count++;
       } catch { /* 保留登记待重试 */ }
     }
+    // 261214：清理成功 ⇒ 标记该篇资产域变更，下一轮同步重新发布声明（云端声明里随之去掉这些文件）。
+    if (count > 0) this.markAssetDirty(noteId);
     return { count, freedBytes: freed };
   }
 
@@ -178,11 +183,88 @@ export class OrphanLifecycle {
         fs.unlinkSync(fullPath);
       }
       this.ctx.db.prepare("DELETE FROM orphan_assets WHERE id=?").run(row.id);
+      this.markAssetDirty(row.note_id);
       return { deleted: true, freedBytes };
     } catch (error) {
       console.warn("[store] 删除孤儿资源失败（保留记录待重试）:", fullPath, error);
       return { deleted: false, freedBytes: 0 };
     }
+  }
+
+  // ===== 261214「云端已删除·仅本地」（回收站语义，见 AGENTS §3#11 / SYNC-PROTOCOL 资产章节） =====
+  // 同步侧判出「base 声明有 ∧ 当前云端没有 ∧ 本机仍有」⇒ 标记到孤儿行；标记的文件永不进声明、永不上传。
+  // 清除是自动的：正文重新引用（detectOrphans 正向对账删行）或本地删除（行消失）都会带走标记。
+
+  /** 本机该篇「云端已删除·仅本地」的资产名。 */
+  listCloudDeletedAssets(noteId: string): string[] {
+    const rows = this.ctx.db.prepare(
+      "SELECT filename FROM orphan_assets WHERE note_id=? AND cloud_deleted_at IS NOT NULL"
+    ).all(noteId) as Array<{ filename: string }>;
+    return rows.map((r) => r.filename);
+  }
+
+  /** 登记「云端已删除·仅本地」。只标记**已存在的孤儿行**：仍被引用（无孤儿行）的文件不该被标记。 */
+  markAssetsCloudDeleted(noteId: string, filenames: string[]): void {
+    if (filenames.length === 0) return;
+    const stmt = this.ctx.db.prepare(
+      "UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE note_id=? AND filename=? AND cloud_deleted_at IS NULL"
+    );
+    const tx = this.ctx.db.transaction(() => { for (const f of filenames) stmt.run(noteId, f); });
+    tx();
+  }
+
+  // ===== 261214：本地「资产已完整落地」记录（键 = space:id → 曾在本机持有过的文件名） =====
+  private readSettledMap(): Record<string, string[]> {
+    try {
+      const row = this.ctx.db.prepare("SELECT value FROM device_state WHERE key='assets_settled'").get() as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : {};
+      return parsed && typeof parsed === "object" ? parsed as Record<string, string[]> : {};
+    } catch { return {}; }
+  }
+
+  listAssetSettled(space: string, id: string): string[] {
+    return this.readSettledMap()[space + ":" + id] ?? [];
+  }
+
+  markAssetsSettled(space: string, id: string, filenames: string[]): void {
+    if (filenames.length === 0) return;
+    try {
+      const map = this.readSettledMap();
+      const key = space + ":" + id;
+      const next = new Set([...(map[key] ?? []), ...filenames]);
+      map[key] = [...next];
+      this.ctx.db.prepare("INSERT INTO device_state(key,value) VALUES('assets_settled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .run(JSON.stringify(map));
+    } catch { /* 记账失败：下一轮再写 */ }
+  }
+
+  /** 资产域 dirty：清理后让下一轮同步重新发布该篇声明（设备本地，不进 wire / 不上传）。 */
+  markAssetDirty(noteId: string): void {
+    try {
+      const ids = new Set(this.listAssetDirtyNoteIds());
+      if (ids.has(noteId)) return;
+      ids.add(noteId);
+      this.ctx.db.prepare("INSERT INTO device_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .run(ASSET_DIRTY_KEY, JSON.stringify([...ids]));
+    } catch { /* 标记失败不阻断清理（下轮保存对账会再次触发） */ }
+  }
+
+  listAssetDirtyNoteIds(): string[] {
+    try {
+      const row = this.ctx.db.prepare("SELECT value FROM device_state WHERE key=?").get(ASSET_DIRTY_KEY) as { value?: string } | undefined;
+      const parsed = row?.value ? JSON.parse(row.value) : [];
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+    } catch { return []; }
+  }
+
+  clearAssetDirtyNoteIds(ids: string[]): void {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    const next = this.listAssetDirtyNoteIds().filter((id) => !drop.has(id));
+    try {
+      if (next.length === 0) this.ctx.db.prepare("DELETE FROM device_state WHERE key=?").run(ASSET_DIRTY_KEY);
+      else this.ctx.db.prepare("UPDATE device_state SET value=? WHERE key=?").run(JSON.stringify(next), ASSET_DIRTY_KEY);
+    } catch { /* 清理标记失败不致命：dirty 保留，下一轮会再发布一次（幂等） */ }
   }
 
   /** 读取孤儿文件预览（仅图片返回 dataUrl；其它类型/过大返回 supported=false）。 */
@@ -235,6 +317,8 @@ export class OrphanLifecycle {
   listRemovedAssets(): Array<{
     noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number;
     size: number; mimeType: string; noteTitle: string; noteState: "active" | "trash" | "missing"; detectedAt?: string;
+    /** 261214：所属文档最近变更时间（资源页按时间倒序）与空间（文档 / 日记）。 */
+    noteUpdatedAt?: string; noteSpace?: "doc" | "diary";
     /** 登记还在、磁盘文件已不在（"缺失"这一类；设置页可一键筛出来清理）。 */
     fileMissing: boolean;
   }> {
@@ -244,10 +328,13 @@ export class OrphanLifecycle {
     const out: Array<{
       noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number;
       size: number; mimeType: string; noteTitle: string; noteState: "active" | "trash" | "missing"; detectedAt?: string;
+      noteUpdatedAt?: string; noteSpace?: "doc" | "diary";
       fileMissing: boolean;
     }> = enriched.map((o) => ({
       noteId: o.noteId, filename: o.filename, status: "orphan", orphanId: o.id,
       size: o.size, mimeType: o.mimeType, noteTitle: o.noteTitle, noteState: o.noteState, detectedAt: o.detectedAt,
+      noteUpdatedAt: (o as OrphanAsset & { noteUpdatedAt?: string }).noteUpdatedAt,
+      noteSpace: (o as OrphanAsset & { noteSpace?: "doc" | "diary" }).noteSpace,
       // 孤儿登记行来自 DB，文件可能已被外部删除 / 早期 cleaner 漏删登记 ⇒ 这里比一次磁盘
       fileMissing: missingOf(o.noteId, o.filename),
     }));
@@ -304,16 +391,30 @@ export class OrphanLifecycle {
     const ids = [...new Set(out.map((o) => o.noteId))];
     const notes = sqlParameterBatches(ids).flatMap((batch) => {
       const placeholders = batch.map(() => "?").join(",");
-      return this.ctx.db.prepare(`SELECT id, title, trashed_at FROM notes WHERE id IN (${placeholders})`).all(...batch) as Array<{ id: string; title: string; trashed_at: string | null }>;
+      return this.ctx.db.prepare(`SELECT id, title, trashed_at, updated_at FROM notes WHERE id IN (${placeholders})`).all(...batch) as Array<{ id: string; title: string; trashed_at: string | null; updated_at: string }>;
     });
-    const titleBy = new Map(notes.map((n) => [n.id, { title: n.title || "(无标题)", trashed: n.trashed_at != null }]));
+    const titleBy = new Map(notes.map((n) => [n.id, { title: n.title || "(无标题)", trashed: n.trashed_at != null, updatedAt: n.updated_at }]));
+    const diary = this.diaryNoteIds();
     for (const o of out) {
       const info = titleBy.get(o.noteId);
       o.noteTitle = info?.title ?? "（文档已删除）";
       o.noteState = info ? (info.trashed ? "trash" : "active") : "missing";
+      o.noteUpdatedAt = info?.updatedAt;
+      o.noteSpace = diary.has(o.noteId) ? "diary" : "doc";
     }
     out.sort((a, b) => a.noteTitle.localeCompare(b.noteTitle) || a.filename.localeCompare(b.filename));
     return out;
+  }
+
+  /** 261214：日记子树 id 集合（含日记本自身/年/月分组/条目），资源页按「文档 / 日记 / 小记」分组用。 */
+  private diaryNoteIds(): Set<string> {
+    try {
+      const rows = this.ctx.db.prepare(`WITH RECURSIVE d(id) AS (
+        SELECT id FROM tree_nodes WHERE node_type='notebook' AND space='diary'
+        UNION ALL SELECT t.id FROM tree_nodes t JOIN d ON t.parent_id = d.id
+      ) SELECT id FROM d`).all() as Array<{ id: string }>;
+      return new Set(rows.map((row) => row.id));
+    } catch { return new Set(); }
   }
 
   listOrphanAssets(): OrphanAsset[] {
@@ -322,16 +423,19 @@ export class OrphanLifecycle {
     const ids = [...new Set(rows.map((r) => r.noteId))];
     const notes = sqlParameterBatches(ids).flatMap((batch) => {
       const placeholders = batch.map(() => "?").join(",");
-      return this.ctx.db.prepare(`SELECT id, title, trashed_at FROM notes WHERE id IN (${placeholders})`).all(...batch) as Array<{ id: string; title: string; trashed_at: string | null }>;
+      return this.ctx.db.prepare(`SELECT id, title, trashed_at, updated_at FROM notes WHERE id IN (${placeholders})`).all(...batch) as Array<{ id: string; title: string; trashed_at: string | null; updated_at: string }>;
     });
-    const titleBy = new Map<string, { title: string; trashed: boolean }>();
-    for (const n of notes) titleBy.set(n.id, { title: n.title || "(无标题)", trashed: n.trashed_at != null });
+    const titleBy = new Map<string, { title: string; trashed: boolean; updatedAt: string }>();
+    for (const n of notes) titleBy.set(n.id, { title: n.title || "(无标题)", trashed: n.trashed_at != null, updatedAt: n.updated_at });
+    const diary = this.diaryNoteIds();
     return rows.map((r) => {
       const info = titleBy.get(r.noteId);
       return {
         ...r,
         noteTitle: info?.title ?? "（文档已删除）",
         noteState: info ? (info.trashed ? "trash" : "active") : "missing",
+        noteUpdatedAt: info?.updatedAt,
+        noteSpace: diary.has(r.noteId) ? "diary" : "doc",
       } as OrphanAsset;
     });
   }

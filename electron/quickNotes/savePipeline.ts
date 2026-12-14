@@ -14,6 +14,7 @@
  * 同连接上的嵌套调用会退化成 SAVEPOINT ⇒ **不要**从别的模块再套一层事务进来。
  */
 import fs from "node:fs";
+import { reconcileQuickOrphans } from "./orphans.js";
 import path from "node:path";
 import crypto from "node:crypto";
 import { isSafePathSegment as isSafeSegment } from "../../src/core/storeUtils.js";
@@ -126,10 +127,6 @@ function saveQuickNoteInternal(
     : updatedAt;
   const encoded = Buffer.from(serializeQuickNoteContent(content), "utf8");
   const contentHash = sha256Hex(encoded);
-  const targetAssets = assetDirOf(deps.paths, id);
-  // 已被正文遗弃的资源（编辑器里删了卡）连同文件一起清掉，避免幽灵资源占位（HANDOFF §2.10 三.9）。
-  const keptIds = new Set(allImages.map((image) => image.id));
-  const removed = existing.filter((image) => !keptIds.has(image.id));
 
   // V5 §5.3：staging 全量组装 → DB 事务提交 → promote（文件绝不先于 DB 落正式路径；
   // DB 失败时正式路径保持旧内容 + 旧索引一致，staging 残留由启动恢复清理）。
@@ -138,6 +135,8 @@ function saveQuickNoteInternal(
   const stagedBodyPath = path.join(stagingDir, SAVE_BODY_FILE);
   atomicWriteFile(stagedBodyPath, encoded);
   const assetFilenames = stagedMetadata.map((image) => image.filename);
+  // 261214：列表投影的 MIME 去重串（与 quick_note_assets 同源，但只保留列表要用的那一列）。
+  const mimesJson = JSON.stringify([...new Set(content.images.map((image) => image.mimeType))]);
   atomicWriteFile(path.join(stagingDir, SAVE_META_FILE), JSON.stringify({
     operationId: input.draftId, quickNoteId: id, contentHash,
     assetFilenames, createdAt, state: "prepared",
@@ -145,23 +144,20 @@ function saveQuickNoteInternal(
   // DB 事务（只更新索引，不碰正式路径）
   const tx = deps.db.transaction(() => {
     if (updating) {
-      deps.db.prepare("UPDATE quick_notes SET updated_at=?,preview_text=?,image_count=?,content_hash=?,is_dirty=1,is_conflict=0 WHERE id=?")
-        .run(effectiveUpdatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, id);
-      deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(id);
+      deps.db.prepare("UPDATE quick_notes SET updated_at=?,preview_text=?,image_count=?,content_hash=?,is_dirty=1,is_conflict=0,asset_mimes=? WHERE id=?")
+        .run(effectiveUpdatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, mimesJson, id);
     } else {
-      deps.db.prepare("INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict) VALUES(?,?,?,?,?,?, 1, 0)")
-        .run(id, createdAt, effectiveUpdatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash);
+      deps.db.prepare("INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,asset_mimes) VALUES(?,?,?,?,?,?, 1, 0, ?)")
+        .run(id, createdAt, effectiveUpdatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, mimesJson);
     }
-    const insert = deps.db.prepare("INSERT INTO quick_note_assets(id,quick_note_id,filename,mime_type,width,height,size,content_hash) VALUES(?,?,?,?,?,?,?,?)");
-    for (const image of content.images) insert.run(image.id, id, image.filename, image.mimeType, image.width, image.height, image.size, image.hash);
   });
   tx();
   // DB 已提交 → promote（正文 rename 原子；图片逐个 rename）
   promoteStagedSave(deps, stagingDir, id, contentHash, assetFilenames);
-  // promote 成功后清理：removed 旧图 + staging 全部（崩溃在清理前 → 孤儿残留无害，下次可清）
-  for (const image of removed) {
-    try { fs.rmSync(path.join(targetAssets, image.filename), { force: true }); } catch { /* 后续手工清理 */ }
-  }
+  // 261214：与文档一致，保存后按「正文 images[]」对账孤儿（旧图留行，引用回来的自动撤行）。
+  reconcileQuickOrphans(deps.db, deps.paths, id, content.images.map((image) => image.filename));
+  // 261214：与文档一致——保存不删文件（正文不再引用的旧图留作孤儿，由资源页「可删」显式清理）。
+  // 用户裁决「小记删除资源与文档相同处理」，避免两端语义漂移。
   try { fs.rmSync(stagingDir, { force: true, recursive: true }); } catch { /* optional */ }
   return deps.queries.read(id);
 }
@@ -248,13 +244,11 @@ function writeQuickNoteFromContent(
   ).run(options.operationType, item.id, itemPath, path.join(temporary, SAVE_BODY_FILE), oldAssetsBackup, assetDir, stagingKey, contentHash, "prepared", now, now).lastInsertRowid);
   try {
     const tx = deps.db.transaction(() => {
-      deps.db.prepare("INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at,updated_at=excluded.updated_at,preview_text=excluded.preview_text,image_count=excluded.image_count,content_hash=excluded.content_hash,is_dirty=excluded.is_dirty,is_conflict=excluded.is_conflict,cloud_deleted=0")
-        .run(item.id, item.createdAt, item.updatedAt, previewQuickNote(parsed.text, parsed.images.length), parsed.images.length, contentHash, options.dirty, item.isConflict ? 1 : 0);
-      deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(item.id);
+      const importMimes = JSON.stringify([...new Set(parsed.images.map((image) => image.mimeType))]);
+      deps.db.prepare("INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,asset_mimes) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at,updated_at=excluded.updated_at,preview_text=excluded.preview_text,image_count=excluded.image_count,content_hash=excluded.content_hash,is_dirty=excluded.is_dirty,is_conflict=excluded.is_conflict,cloud_deleted=0,asset_mimes=excluded.asset_mimes")
+        .run(item.id, item.createdAt, item.updatedAt, previewQuickNote(parsed.text, parsed.images.length), parsed.images.length, contentHash, options.dirty, item.isConflict ? 1 : 0, importMimes);
       // 他端恢复/显式恢复：远端 active 条目回来时清掉本地 purged 墓碑（否则每轮又会被当成删除）。
       deps.db.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(item.id);
-      const insert = deps.db.prepare("INSERT INTO quick_note_assets(id,quick_note_id,filename,mime_type,width,height,size,content_hash) VALUES(?,?,?,?,?,?,?,?)");
-      for (const image of parsed.images) insert.run(image.id, item.id, image.filename, image.mimeType, image.width, image.height, image.size, image.hash);
       deps.db.prepare("UPDATE quick_note_file_ops SET state=?, updated_at=? WHERE id=?").run("db_committed", now, journalId);
     });
     tx();
@@ -264,6 +258,7 @@ function writeQuickNoteFromContent(
     throw error;
   }
   promoteImport(deps, temporary, itemPath, assetDir, oldAssetsBackup, journalId, now);
+  reconcileQuickOrphans(deps.db, deps.paths, item.id, parsed.images.map((image) => image.filename));
   reindexQuickNoteFromDisk(deps.search, item.id);
 }
 
@@ -333,7 +328,7 @@ export function removeUnsyncedQuickNote(deps: QuickNoteSaveDeps, id: string): vo
   }
   if (!row) return;
   const tx = deps.db.transaction(() => {
-    deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(id);
+    deps.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(id);
     deps.db.prepare("DELETE FROM quick_notes WHERE id=?").run(id);
     deps.db.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(id);
   });

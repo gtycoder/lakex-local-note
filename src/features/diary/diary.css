@@ -33,27 +33,14 @@
   display: flex;
   flex: none;
   align-items: center;
+  /* 261214：左栏头只留操作按钮（标题/篇数已去掉）⇒ 统一右对齐。 */
+  justify-content: flex-end;
   gap: var(--lake-space-sm);
   padding: var(--lake-space-xs) var(--lake-space-sm) var(--lake-space-xs) var(--lake-space-lg);
   border-bottom: 0.5px solid var(--lake-border-1);
 }
 
-.diary-dir__title {
-  display: flex;
-  align-items: center;
-  gap: var(--lake-space-xs);
-  margin: 0;
-  color: var(--lake-text-1);
-  font-size: var(--lake-font-size-body);
-  font-weight: var(--lake-font-weight-semibold);
-}
 
-.diary-dir__count {
-  margin-right: auto;
-  color: var(--lake-text-3);
-  font-size: var(--lake-font-size-body);
-  font-variant-numeric: tabular-nums;
-}
 
 .diary-tree {
   flex: 1 1 auto;

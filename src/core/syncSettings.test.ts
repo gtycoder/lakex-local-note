@@ -14,11 +14,11 @@ const DESKTOP_FALLBACK: SyncSettings = { enabled: false, autoMode: "manual", aut
 const MOBILE_FALLBACK: SyncSettings = { enabled: false, autoMode: "manual", autoIntervalMinutes: 15 };
 
 describe("normalizeSyncSettings", () => {
-  it("完整合法值原样保留（deferAssets=true 才出现）", () => {
+  it("完整合法值原样保留", () => {
     expect(normalizeSyncSettings(
-      { enabled: true, autoMode: "interval", autoIntervalMinutes: 30, deferAssets: true },
+      { enabled: true, autoMode: "interval", autoIntervalMinutes: 30 },
       DESKTOP_FALLBACK,
-    )).toEqual({ enabled: true, autoMode: "interval", autoIntervalMinutes: 30, deferAssets: true });
+    )).toEqual({ enabled: true, autoMode: "interval", autoIntervalMinutes: 30 });
   });
 
   it("非法 autoMode 回落 fallback（不再各端一套：桌面回落默认 / 移动强制 manual / IPC 抛错）", () => {
@@ -44,12 +44,6 @@ describe("normalizeSyncSettings", () => {
     expect(normalizeSyncSettings({ enabled: false }, { ...DESKTOP_FALLBACK, enabled: true }).enabled).toBe(false);
   });
 
-  it("deferAssets：缺省 / false / 非 boolean 都不写该键（缺省 = 全量语义）", () => {
-    for (const raw of [{}, { deferAssets: false }, { deferAssets: "true" }, { deferAssets: 1 }]) {
-      expect(normalizeSyncSettings(raw, DESKTOP_FALLBACK)).not.toHaveProperty("deferAssets");
-    }
-  });
-
   it("raw 不是对象（null / 字符串 / 数字）⇒ 完全回落 fallback，不抛错", () => {
     for (const raw of [null, undefined, "oops", 42, []]) {
       expect(normalizeSyncSettings(raw, DESKTOP_FALLBACK)).toEqual(DESKTOP_FALLBACK);
@@ -57,11 +51,11 @@ describe("normalizeSyncSettings", () => {
   });
 
   it("跨端同输入：桌面与移动 fallback 只影响 enabled 默认值，其余逐字段一致", () => {
-    const raw = { autoMode: "bogus", autoIntervalMinutes: 0, deferAssets: true };
+    const raw = { autoMode: "bogus", autoIntervalMinutes: 0 };
     const desktop = normalizeSyncSettings(raw, DESKTOP_FALLBACK);
     const mobile = normalizeSyncSettings(raw, { ...MOBILE_FALLBACK, enabled: true });
-    expect(desktop).toEqual({ enabled: false, autoMode: "manual", autoIntervalMinutes: 15, deferAssets: true });
-    expect(mobile).toEqual({ enabled: true, autoMode: "manual", autoIntervalMinutes: 15, deferAssets: true });
+    expect(desktop).toEqual({ enabled: false, autoMode: "manual", autoIntervalMinutes: 15 });
+    expect(mobile).toEqual({ enabled: true, autoMode: "manual", autoIntervalMinutes: 15 });
     expect({ ...desktop, enabled: mobile.enabled }).toEqual(mobile);
   });
 });

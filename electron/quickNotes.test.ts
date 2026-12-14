@@ -328,7 +328,7 @@ describe("QuickNotesStore", () => {
     expect(fs.existsSync(path.join(root, "quick-notes", "staging", draftId))).toBe(false);
   });
 
-  it("正文不再引用的资源不进清单，且旧文件随保存清掉（幽灵资源）", async () => {
+  it("正文不再引用的资源不进清单；261214 起保存不删文件（与文档一致，留作孤儿由资源页显式清理）", async () => {
     const draftId = crypto.randomUUID();
     const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "drop.png" });
     const saved = quickNotes.createQuickNote({
@@ -349,7 +349,9 @@ describe("QuickNotesStore", () => {
       retainedImageIds: [saved.content.images[0].id],
     });
     expect(updated.content.images).toEqual([]);
-    expect(fs.existsSync(assetPath)).toBe(false);
+    // 261214：用户裁决「小记删除资源与文档相同处理」——保存只改引用，不删文件；孤儿留给资源页清理。
+    expect(fs.existsSync(assetPath)).toBe(true);
+    expect(quickNotes.listOrphanQuickAssets().map((o) => o.filename)).toContain(storedName);
   });
 
   it("拒绝伪装成图片的 SVG，不落 staging 文件", async () => {

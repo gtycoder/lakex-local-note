@@ -30,20 +30,26 @@ export function migrateQuickNotesSchema(db: DbLike): void {
         content_hash TEXT NOT NULL,
         is_dirty INTEGER NOT NULL DEFAULT 0,
         is_conflict INTEGER NOT NULL DEFAULT 0,
-        cloud_deleted INTEGER NOT NULL DEFAULT 0
+        cloud_deleted INTEGER NOT NULL DEFAULT 0,
+        -- 261214：列表投影用的资源 MIME 去重 JSON（保存时随正文重建）；替代对 quick_note_assets
+        -- 的列表 join —— 让后者降级为纯缓存，为最终删表铺路。
+        asset_mimes TEXT
       );
-      CREATE TABLE IF NOT EXISTS quick_note_assets (
-        id TEXT PRIMARY KEY,
-        quick_note_id TEXT NOT NULL,
+      -- 261214：quick_note_assets 已删除（派生缓存，正文 images[] 才是真相；列表投影改走
+      -- quick_notes.asset_mimes）。旧库的表在这里直接丢掉（纯缓存，丢了可重建）。
+      DROP TABLE IF EXISTS quick_note_assets;
+      -- 261214：小记孤儿资产账本（与文档 orphan_assets 同形：写时/保存时对账，清理显式）。
+      CREATE TABLE IF NOT EXISTS quick_orphan_assets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        note_id TEXT NOT NULL,
         filename TEXT NOT NULL,
-        mime_type TEXT NOT NULL,
-        width INTEGER,
-        height INTEGER,
+        file_path TEXT NOT NULL,
         size INTEGER NOT NULL,
-        content_hash TEXT NOT NULL,
-        FOREIGN KEY (quick_note_id) REFERENCES quick_notes(id) ON DELETE CASCADE
+        mime_type TEXT NOT NULL,
+        detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+        cloud_deleted_at TEXT
       );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_note_assets_file ON quick_note_assets(quick_note_id, filename);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_orphan_file ON quick_orphan_assets(note_id, filename);
       CREATE TABLE IF NOT EXISTS quick_note_deleted (
         id TEXT PRIMARY KEY,
         created_at TEXT NOT NULL,
@@ -110,6 +116,9 @@ export function migrateQuickNotesSchema(db: DbLike): void {
   }
   // 恢复标记（墓碑权威的显式例外）：restoreQuickNote 写入，markSynced 清除。
   const quickCols = db.prepare("PRAGMA table_info(quick_notes)").all() as Array<{ name: string }>;
+  if (!quickCols.some((c) => c.name === "asset_mimes")) {
+    db.exec("ALTER TABLE quick_notes ADD COLUMN asset_mimes TEXT");
+  }
   if (!quickCols.some((c) => c.name === "restore_pending_at")) {
     db.exec("ALTER TABLE quick_notes ADD COLUMN restore_pending_at TEXT");
   }

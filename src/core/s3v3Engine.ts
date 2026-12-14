@@ -87,7 +87,6 @@ export interface S3v3SyncOptions {
   onEmptyCloud?: "upload" | "stay";
   /** 按需资产（P0-4，261026）：首拉只拉 pointer/索引/正文，媒体字节延后到打开/预览时补拉。
    *  默认 false（保持全量语义）；移动端可由「按需下载附件」开关打开。 */
-  deferAssets?: boolean;
   /** 「云端首次相遇」（SYNC-PROTOCOL §21）：弹窗选定的合并方式；判定需要询问且缺省时抛 first-encounter-decision-required。 */
   firstEncounter?: { mode: import("./firstEncounter.js").FirstEncounterMode };
   /** 当前云端目标身份（targetKeyOf）：随基线盖章，换目标 = 重新判定首次相遇。 */
@@ -743,7 +742,7 @@ export class S3v3SyncEngine {
   }
 
   /** v4 全量重拉（换机/坏库）：云端是真相，本地收敛 + 本地独有进回收站（不发布 pointer）。 */
-  private async syncPullAllRound(pointer: S3v3Pointer, state: DeviceState, report: S3v3SyncReport, opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
+  private async syncPullAllRound(pointer: S3v3Pointer, state: DeviceState, report: S3v3SyncReport, _opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
     this.phase("round-pull");
     const ports = createRoundPorts({
       remote: this.remote,
@@ -758,7 +757,6 @@ export class S3v3SyncEngine {
       state: { lake: state.lake, quickNotes: state.quickNotes, folders: state.folders, remotePurged: state.remotePurged ?? [], quickDeletes: state.quickDeletes ?? [] },
       remote,
       now: () => this.iso(),
-      deferAssets: opts.deferAssets === true,
       archiveLocal: true,
       progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => {
         const phase = p.phase === "reads" || p.phase === "asset-get" ? "bodies" : p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
@@ -823,7 +821,7 @@ export class S3v3SyncEngine {
       loadPending: async () => state.pending,
       savePending: async (pending) => { state.pending = pending; } });
     const round = await initialRound({
-      local: planWorldOf(state), deviceId: this.deviceId, deferAssets: opts.deferAssets === true,
+      local: planWorldOf(state), deviceId: this.deviceId,
       // 261113（P2 #11）：首传也带本地意图（purge/恢复/小记 purged 墓碑），索引当轮就裁剪干净。
       state: planStateOf(state),
       progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => {
@@ -864,6 +862,10 @@ export class S3v3SyncEngine {
     // 261124 B5：判定收进 engineBridge.fieldChangedIdsOf（parent 比较过 wire 投影归一 ——
     // 旧裸比较让回收站条目每轮误判字段变更 ⇒ 零变更短路永久失效 + restoresIds 污染）。
     const fieldChangedIds = fieldChangedIdsOf(state.lake.notes, baseById);
+    // 261214（回收站语义·资产域）：用户清理了这篇的孤儿资产 ⇒ 下一轮必须重新发布它的声明（正文没变不 PUT 正文）。
+    const assetDirtyIds = (await this.device.listAssetDirtyNoteIds?.()) ?? [];
+    // 261214：小记资产域变更（清理小记孤儿资产）⇒ 下一轮重发该条小记声明（正文没变不重传正文）。
+    const quickAssetDirtyIds = (await this.device.listQuickAssetDirtyNoteIds?.()) ?? [];
     // P1-4 正文突变保护：找出「hash 变了但行没动 + 内容像坏了」的篇（正常编辑 updatedAt 前进 ⇒ 永不在候选里）。
     // 成本：正常轮候选为空 = 零 IO；只有可疑候选才读正文判内容。
     // 261124 A8：**正文恢复队列里的条目按可疑抑制**（P1-4 同一闸）——下载失败后本地旧字节在
@@ -873,7 +875,7 @@ export class S3v3SyncEngine {
       ...(await this.detectSuspiciousBodyChanges(state, baseById)),
       ...(state.bodyRecoveryPending ?? []),
     ])];
-    return runSyncRound({
+    const round = await runSyncRound({
       local: planWorldOf(state),
       base: { lake: baseline.lake, quickNotes: baseline.quickNotes, folders: baseline.lake.folders },
       remote: { lake: remoteLake, quickNotes: remoteQuick, folders: remoteLake.folders },
@@ -882,6 +884,8 @@ export class S3v3SyncEngine {
       state: {
         ...planStateOf(state),
         fieldChangedIds,
+        ...(assetDirtyIds.length > 0 ? { assetDirtyIds } : {}),
+        ...(quickAssetDirtyIds.length > 0 ? { quickAssetDirtyIds } : {}),
         ...(suspiciousBodyIds.length > 0 ? { suspiciousBodyIds } : {}),
         ...(forcePublish ? { forcePublish: true } : {}),
       },
@@ -889,11 +893,26 @@ export class S3v3SyncEngine {
         const phase = p.phase === "reads" || p.phase === "asset-get" ? "bodies" : p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
         this.emitProgress({ phase, done: p.done, total: p.total, bytesDone: p.bytesDone });
       },
-      deferAssets: opts.deferAssets === true,
       // opts 已在 syncOnceInner 按「仅首相遇轮生效」门控（roundOpts 剥离后续轮的 firstEncounter）。
       encounter: opts.firstEncounter?.mode,
       now: this.iso(),
       commitOptions: { lockWaitMs: this.publishLockWaitMs } }, ports);
+    // 资产域 dirty 只在本轮**真的发布了这些条目**后清除；否则保留（下一轮重试）。
+    if (assetDirtyIds.length > 0 && round.commit.status === "published") {
+      const published = new Set(round.plan.publishes.lake);
+      const cleared = assetDirtyIds.filter((id) => published.has(id));
+      if (cleared.length > 0) {
+        try { await this.device.clearAssetDirtyNoteIds?.(cleared); } catch { /* 清理失败：下轮重发一次，幂等 */ }
+      }
+    }
+    if (quickAssetDirtyIds.length > 0 && round.commit.status === "published") {
+      const publishedQuick = new Set(round.plan.publishes.quickNotes);
+      const clearedQuick = quickAssetDirtyIds.filter((id) => publishedQuick.has(id));
+      if (clearedQuick.length > 0) {
+        try { await this.device.clearQuickAssetDirtyNoteIds?.(clearedQuick); } catch { /* 下轮重发一次，幂等 */ }
+      }
+    }
+    return round;
   }
 
   /**

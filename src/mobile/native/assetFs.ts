@@ -231,6 +231,35 @@ export async function listQuickNoteAssetKeysFs(quickNoteId: string): Promise<str
   }
 }
 
+/** 261214：一次拿到所有小记资产目录的文件名（原生批量；旧 APK/浏览器返回 null，调用方回退逐篇）。 */
+export async function scanQuickAssetDirsFs(): Promise<Map<string, string[]> | null> {
+  const plugin = NativeAssetSync as unknown as { scanQuickAssetDirs?: () => Promise<{ dirs: Record<string, string[]> }> };
+  if (typeof plugin.scanQuickAssetDirs !== "function" || !nativeAssetSyncSupported()) return null;
+  try {
+    const res = await plugin.scanQuickAssetDirs();
+    const map = new Map<string, string[]>();
+    for (const [id, files] of Object.entries(res.dirs ?? {})) {
+      if (!isSafePathSegment(id)) continue;
+      map.set(id, (files ?? []).filter((name) => isSafePathSegment(name)));
+    }
+    return map;
+  } catch { return null; }
+}
+
+/** 261214：批量删除资产文件（原生一次往返；旧 APK 回退逐条 removeLocal）。 */
+export async function removeAssetBytesManyFs(keys: string[]): Promise<number> {
+  if (keys.length === 0) return 0;
+  const plugin = NativeAssetSync as unknown as { removeMany?: (o: { paths: string[] }) => Promise<{ deleted: number }> };
+  if (typeof plugin.removeMany === "function" && nativeAssetSyncSupported()) {
+    try { return Number((await plugin.removeMany({ paths: keys })).deleted) || 0; } catch { /* 回退逐条 */ }
+  }
+  let deleted = 0;
+  for (const key of keys) {
+    try { await removeAssetBytesFs(key); deleted += 1; } catch { /* 单条失败继续 */ }
+  }
+  return deleted;
+}
+
 /** 列出全部已持久化资产键；仅供诊断/缓存统计，同步与保存路径应使用按笔记目录的函数。 */
 export async function listAssetKeysFs(): Promise<string[]> {
   if (nativeAssetFsAvailable()) {

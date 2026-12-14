@@ -14,7 +14,8 @@
  * 内核 `execCommand("delete")` 先行（editorCut.test 钉，260917 DOM delete 事故）。
  */
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, File } from "lucide-react";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { escapeId } from "../../lib/cssEscape";
@@ -47,6 +48,7 @@ import { openAssetEntry } from "../attachment/openAssetEntry";
 import { CardContextMenu, TextContextMenu, cutCardElement } from "./CardContextMenu";
 import { AssetRenameDialog } from "./AssetRenameDialog";
 import { DocumentTitle } from "./DocumentTitle";
+import { ensureDocTitleHost } from "./docTitleHost";
 import { installMediaCardCategoryRouter } from "./mediaCardRouting";
 import { readEditorScroll, rememberEditorScroll } from "./editorViewport";
 import { rlog } from "../../lib/log";
@@ -66,6 +68,10 @@ export interface EditorTabProps extends Omit<EditorHostProps, "onCapture"> {
   titleReadOnly?: boolean;
   /** 提交新标题（上层走 renameTreeNode ⇒ 目录树 / 标签页 / 搜索同步刷新）。 */
   onRenameTitle?: (title: string) => void | boolean | Promise<void | boolean>;
+  /** 文档自定义图标（表情；261214 用户点单：标题左侧图标位）。 */
+  icon?: string | null;
+  /** 更换图标（上层走 setNodeIcon ⇒ 目录树 / 标签页图标同步刷新）。 */
+  onChangeIcon?: (icon: string | null) => void;
   /** 面包屑（261008）：本栏文档所属**笔记本名**；null = 不渲染面包屑（如非文档栏 / 无路径）。 */
   pathTitle?: string | null;
   /** 面包屑右端「更多」的锚点。**只在单栏时渲染该按钮**（分屏下按用户定稿隐藏）。 */
@@ -96,7 +102,7 @@ const OUTGOING_DISPOSE_FALLBACK_MS = 1400;
 /** 切换后「钉住锚点」的窗口：内核虚拟渲染/图片水合在这段时间里还会改版式，偏离就立刻纠回 */
 const ANCHOR_PIN_WINDOW_MS = 1200;
 
-export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, title, titleReadOnly = false, onRenameTitle, pathTitle = null, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
+export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, title, titleReadOnly = false, onRenameTitle, icon = null, onChangeIcon, pathTitle = null, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorMountRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<LakeEditorInstance | null>(null);
@@ -140,6 +146,8 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     stopped: false,
   });
   const [editorState, setEditorState] = useState<LakeEditorInstance | null>(null);
+  /** 文档标题宿主 = 内核滚动容器里的落位块（261214，见 docTitleHost.ts）。null = 尚未落位/无滚动容器。 */
+  const [docTitleHost, setDocTitleHost] = useState<HTMLElement | null>(null);
   const kernelDark = useKernelDarkTheme();
   const [rebuildTick, setRebuildTick] = useState(0);
 
@@ -1094,6 +1102,35 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     return () => window.clearTimeout(timer);
   }, [editorState, noteId]);
 
+  // 261214 用户点单：文档标题要在**文档里、工具栏下方**（对齐语雀）。内核工具栏在 .ne-editor-body
+  // 之外，所以标题只要落进内核滚动容器的第一个子节点，就天然在工具栏之下、正文之上，并随正文滚动。
+  // 内核挂载会清空挂载点、卡片变更后还可能重建 .ne-editor-wrap ⇒ 这里每次 editorState/rebuildTick
+  // 变化都重新落位，并只观察 .ne-editor-body 的**直接子节点**（只有重建 wrap 才会变；打字与瓦片
+  // 渲染不触发）。宿主元素长期复用 ⇒ React portal 不需要跟着重挂。
+  // 锁定态内核是 Viewer（没有 .ne-editor-wrap）⇒ 保持原位渲染（见下方渲染分支）。
+  const hasDocTitle = title !== undefined;
+  // useLayoutEffect（不是 useEffect）：落位发生在首次绘制之前 ⇒ 打开文档时不会先空一帧再出现标题。
+  useLayoutEffect(() => {
+    const mount = editorMountRef.current;
+    if (!editorState || !mount || !hasDocTitle) {
+      setDocTitleHost(null);
+      return;
+    }
+    const host = document.createElement("div");
+    host.className = "doc-title-host";
+    const place = () => ensureDocTitleHost(mount, host);
+    place();
+    setDocTitleHost(host.isConnected ? host : null);
+    const body = mount.querySelector<HTMLElement>(".ne-editor-body");
+    const observer = body ? new MutationObserver(() => { place(); }) : null;
+    observer?.observe(body as HTMLElement, { childList: true });
+    return () => {
+      observer?.disconnect();
+      host.remove();
+      setDocTitleHost(null);
+    };
+  }, [editorState, hasDocTitle, rebuildTick]);
+
   return (
     <div
       ref={hostRef}
@@ -1146,11 +1183,18 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           )}
         </nav>
       )}
-      {/* 261213：文档名默认展示在正文最开头（元数据标题，不进 Lake 正文）。 */}
-      {title !== undefined && (
-        <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} />
-      )}
       <div ref={editorMountRef} className="lake-editor-main" />
+      {/* 261213 点单 + 261214 调位：文档名默认展示在正文最开头（元数据标题，不进 Lake 正文）。
+          编辑态 = portal 进内核滚动容器（工具栏之下、正文之上，随正文滚动）；
+          锁定态 = 内核 Viewer 无该容器 ⇒ 保持原位（工具栏上方）渲染。 */}
+      {title !== undefined && (docTitleHost
+        ? createPortal(
+            <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} />,
+            docTitleHost,
+          )
+        : locked
+          ? <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} />
+          : null)}
       {/* 语雀链接卡浮动工具条：转为链接/标题/卡片、打开链接、编辑标题（hover/选中时出现在卡上方）。 */}
       {editorState && (
         <BookmarkToolbar containerRef={hostRef} editor={editorState} language="zh-cn" dark={kernelDark} />

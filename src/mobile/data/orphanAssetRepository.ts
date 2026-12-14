@@ -40,7 +40,7 @@ function rowToOrphanAsset(row: {
 
 export async function listOrphanAssets(d: MobileDb): Promise<OrphanAsset[]> {
   const rows = await d.prepare(
-    "SELECT id, note_id, filename, size, mime_type, detected_at FROM orphan_assets ORDER BY detected_at DESC",
+    "SELECT id, note_id, filename, size, mime_type, detected_at FROM orphan_assets WHERE space='lake' ORDER BY detected_at DESC",
   ).all() as Array<{
     id: number;
     note_id: string;
@@ -73,7 +73,7 @@ export async function cleanOrphanAssets(
   d: MobileDb,
   deps: OrphanAssetRepositoryDeps,
 ): Promise<void> {
-  const rows = await d.prepare("SELECT note_id, filename FROM orphan_assets").all() as Array<{
+  const rows = await d.prepare("SELECT note_id, filename FROM orphan_assets WHERE space='lake'").all() as Array<{
     note_id: string;
     filename: string;
   }>;
@@ -82,5 +82,5 @@ export async function cleanOrphanAssets(
     await deps.removeAssetFile(key);
     deps.assets.delete(key);
   }
-  await d.prepare("DELETE FROM orphan_assets").run();
+  await d.prepare("DELETE FROM orphan_assets WHERE space='lake'").run();
 }

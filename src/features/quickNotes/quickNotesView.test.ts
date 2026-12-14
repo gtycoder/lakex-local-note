@@ -46,7 +46,9 @@ describe("小记版式切换（列表 / 小记）", () => {
     expect(WORKSPACE_SRC).not.toContain('title="搜索小记"');
     expect(WORKSPACE_SRC).not.toContain('title="标签管理"');
     // 索引行主区 title = 用户正文预览（长文本）⇒ 保留原生 title，不挂 300ms 定时器
-    expect(WORKSPACE_SRC).toContain('title={item.previewText?.trim() || "空小记"}');
+    // 261214：列表行不再用原生 title（会与 .ln-tip 双提示），摘要统一走 quickNoteSummary（30 字）。
+    expect(WORKSPACE_SRC).not.toContain("title={item.previewText");
+    expect(WORKSPACE_SRC).toContain("quickNoteSummary(raw)");
   });
 
   it("两种版式各自成体系：小记卡（写作卡+卡片流）与列表（索引 + 全尺寸编辑器）", () => {

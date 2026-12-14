@@ -104,13 +104,6 @@ export function registerNotesIpc(
   ipc.handle("bootstrap_workspace", () => store.bootstrap());
   ipc.handle("read_note", (id: string) => {
     const note = store.readNote(id);
-    // 按需资产（P0-4，与移动端同口径）：打开文档时后台补齐该篇声明里的缺失媒体。
-    // best-effort：失败只记日志，下次打开/同步再补。
-    if (store.settingsRepository.getSyncSettings().deferAssets === true) {
-      void ensureTrashNoteAssets(store, id).catch((error) => {
-        console.warn("[sync] 打开文档时补拉资产失败（下次再试）:", (error as Error)?.message ?? error);
-      });
-    }
     return note;
   });
   ipc.handle("note_body_missing", (id: string) => store.missingBody.isNoteBodyMissing(id));
@@ -390,9 +383,37 @@ export function registerNotesIpc(
   }, request));
   ipc.handle("list_orphan_assets", () => store.orphanLifecycle.listOrphanAssets());
   ipc.handle("clean_orphan_assets", () => store.orphanLifecycle.cleanOrphanAssets());
-  ipc.handle("delete_orphan_asset", (id: number) => store.orphanLifecycle.deleteOrphanAsset(Number(id)));
+  // 261214：孤儿资源删除支持两个空间（文档 note-assets / 小记 quick-assets）。
+  ipc.handle("delete_orphan_asset", (payload: unknown) => {
+    if (payload && typeof payload === "object") {
+      const p = payload as { space?: unknown; noteId?: unknown; filename?: unknown; id?: unknown };
+      if (p.space === "quickNotes" && typeof p.noteId === "string" && typeof p.filename === "string") {
+        if (!isSafePathSegment(p.noteId)) throw new IpcInputError("非法小记 id");
+        if (!isSafePathSegment(p.filename)) throw new IpcInputError("非法资源文件名");
+        return quickNotes.cleanQuickAssets(p.noteId, [p.filename]);
+      }
+      return store.orphanLifecycle.deleteOrphanAsset(Number(p.id));
+    }
+    return store.orphanLifecycle.deleteOrphanAsset(Number(payload));
+  });
   ipc.handle("read_orphan_preview", (id: number) => store.orphanLifecycle.readOrphanPreview(Number(id)));
-  ipc.handle("list_removed_assets", () => store.orphanLifecycle.listRemovedAssets());
+  // 261214：小记里「正文已不引用、文件还在」的图同样属于可删资源（此前完全不可见 ⇒ 云端只增不减）。
+  ipc.handle("list_removed_assets", () => [
+    ...store.orphanLifecycle.listRemovedAssets(),
+    ...quickNotes.listOrphanQuickAssets().map((o) => ({
+      noteId: o.noteId,
+      filename: o.filename,
+      status: "orphan" as const,
+      size: o.size,
+      mimeType: o.mimeType,
+      noteTitle: o.previewText || "小记",
+      noteState: "active" as const,
+      detectedAt: o.detectedAt,
+      noteUpdatedAt: o.noteUpdatedAt,
+      noteSpace: "quick" as const,
+      space: "quickNotes" as const,
+    })),
+  ]);
   /**
    * AI 写作 Phase 1（261116）：列出某篇文档 note-assets 目录里的图片（只回 filename/size/mimeType）。
    * 与 Android AssetSyncPlugin.listImageAssets 同口径：**不算 sha256**（附件多时选择器会卡），
@@ -439,17 +460,17 @@ export function registerNotesIpc(
       err ? { ok: false, error: err, mode: plan.mode } : { ok: true, mode: plan.mode },
     );
   });
-  ipc.handle("show_attachment_in_folder", (noteId: string, filename: string) => {
+  ipc.handle("show_attachment_in_folder", (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(store.noteAssetsPathFor(noteId), filename);
+    const full = path.join(space === "quickNotes" ? quickNotes.quickNoteAssetsPathFor(noteId) : store.noteAssetsPathFor(noteId), filename);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
     shell.showItemInFolder(full);
     return { ok: true };
   });
   /** 复制资源文件绝对路径到系统剪贴板（孤儿/历史保护文件管理用）。 */
-  ipc.handle("copy_asset_path", async (noteId: string, filename: string) => {
+  ipc.handle("copy_asset_path", async (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(store.noteAssetsPathFor(noteId), filename);
+    const full = path.join(space === "quickNotes" ? quickNotes.quickNoteAssetsPathFor(noteId) : store.noteAssetsPathFor(noteId), filename);
     // Electron 44：clipboard 对齐 W3C 异步 API，await 确保 IPC 返回前已写入
     await clipboard.writeText(full);
     return full;

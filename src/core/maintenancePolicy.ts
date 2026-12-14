@@ -62,6 +62,7 @@ export const WRITE_OPS = [
   "deleteHistory", "saveHistorySettings", "snapshotNote", "cleanupHistory",
   // 孤儿资产（P7：PDF 导入失败/取消按 filename 定向清理本轮已上传页图）
   "deleteOrphanAsset", "cleanOrphanAssets", "cleanNoteOrphans",
+  "deleteQuickOrphanAsset", // 261214：删小记孤儿文件（写域；列表 listQuickOrphanAssets 只读，归 none）
   // S3 GC 账本（本地表）
   "addS3GcPending", "removeS3GcPending", "recordS3GcLog",
   // 回收站（软删 / 恢复 / 彻底删除）
@@ -96,7 +97,6 @@ export const MAINTENANCE_OPS = [
 /**
  * **高优先域**：用户当场发起、且必须**不等整轮同步**的**单条网络动作**（261013 推送；261027 补拉）。
  *
- * 261027 新增 `ensureNoteAssets` / `ensureQuickNoteAssets`（占位图点击补拉）：
  *  - 并进维护域 ⇒ 用户点「图片未下载」时正好有整轮同步在跑，就要等到它结束（弱网分钟级）；
  *  - 归 none ⇒ 与整轮同步并发写同一个资产文件（整对象下载），有半截文件风险；
  *  - ⇒ 与推送同域：彼此串行、绝不排在整轮同步后面；资产是内容寻址的（同 key 同内容），
@@ -116,8 +116,6 @@ export const MAINTENANCE_OPS = [
  */
 export const PRIORITY_OPS = [
   "syncQuickNote",
-  "ensureNoteAssets",
-  "ensureQuickNoteAssets",
   // 261104 缺正文恢复（用户当场点「从云端拉回」）：单篇 pointer→索引→正文对象，读网络 + 写一篇正文。
   // 不进维护域（否则要等整轮同步，弱网分钟级）；也不归 none（同一篇正文可能同时被整轮同步写，
   // 「先校验 sha256 后落盘」需要串行化同一篇的两条写路径）。**只拉单篇，绝不调 restoreFromCloud。**
@@ -136,6 +134,8 @@ export const NONE_OPS = [
   "listNoteTagLinks",
   "listNoteHistory", "getNoteInfo", "readAssetPreview", "previewHistorySnapshot",
   "listOrphanAssets", "getAssetUsage", "listS3GcPending", "getHistorySettings",
+  // 261214：小记孤儿只读列表（扫目录 + 读正文，不写库、不出网）
+  "listQuickOrphanAssets",
   "listTrashed", "listTrashTree", "listDeletedNotesForSync", "readDeletedContent",
   // 261104 缺正文清单（资源管理）：只 stat 正文文件 + 读元数据/派生缓存，不写库、不出网。
   "listMissingBodies",

@@ -13,7 +13,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCloudActive } from "./core/cloudState";
-import { ChevronDown, XSquare } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Menu } from "./components/ui/Overlay";
 import { usePopoverPosition } from "./hooks/usePopoverPosition";
 import { TabItemVisual } from "./features/editor/TabItemVisual";
@@ -968,6 +968,12 @@ export function App() {
               }
               return renameTreeNode(node.id, title);
             }}
+            onChangeIcon={(noteId, icon) => {
+              // 与改名同一口径：标签页持有笔记 id，目录树 setNodeIcon 收目录节点（按 noteFileId 反查）。
+              // 不改数据（节点未刷新）时静默跳过：图标是装饰性操作，不需要弹错。
+              const node = sidebarTreeNodes.find((item) => item.noteFileId === noteId);
+              if (node) void setNodeIcon(node, icon);
+            }}
             onExitSplit={exitSplit}
             onSwapSplit={swapSplit}
             wideMode={wideMode}
@@ -1142,54 +1148,48 @@ export function App() {
                   />
                 </button>
               ))}
-              {/* 日记标签条自带「关闭全部 + ▾ 切换器」（与文档标签条同语义，数据各自独立）。 */}
-              {diaryTabsOrdered.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    className="ln-iconbtn ln-iconbtn--compact"
-                    aria-label="关闭全部日记标签"
-                    title="关闭全部"
-                    onClick={() => { for (const tab of diaryTabsOrdered) { if (!pinnedNoteIds.has(tab.noteId)) closeTab(tab.noteId); } }}
-                  >
-                    <XSquare size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ln-iconbtn ln-iconbtn--compact"
-                    aria-label={"切换日记标签，共 " + diaryTabsOrdered.length + " 个"}
-                    title="切换标签"
-                    aria-haspopup="menu"
-                    aria-expanded={Boolean(diaryTabMenu)}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      setDiaryTabMenu({ x: rect.left, y: rect.bottom + 4 });
-                    }}
-                  >
-                    <ChevronDown size={13} />
-                  </button>
-                </>
-              )}
             </div>
-            {diaryTabMenu && (
-              <Menu
-                surfaceRef={diaryTabMenuPos.surfaceRef}
-                style={diaryTabMenuPos.style ?? undefined}
-                onDismiss={() => setDiaryTabMenu(null)}
-                aria-label="日记标签列表"
-              >
-                {diaryTabsOrdered.map((tab) => (
-                  <button
-                    key={tab.noteId}
-                    type="button"
-                    role="menuitem"
-                    className={"ln-menu__item" + (tab.noteId === activeNoteId ? " is-selected" : "")}
-                    onClick={() => { setDiaryTabMenu(null); void openNote(tab.noteId, "", false, "diary"); }}
+            {/* 261214：右侧复用文档空间同一套切换器（.tab-switcher-wrap/.tab-switcher + 同款菜单结构）；
+                关闭全部走标签右键菜单（TabContextMenu），不再在条上单放一个按钮。 */}
+            {diaryTabsOrdered.length > 0 && (
+              <div className="tab-switcher-wrap">
+                <button
+                  className={"tab-switcher" + (diaryTabMenu ? " open" : "")}
+                  aria-label={"切换日记标签，共 " + diaryTabsOrdered.length + " 个"}
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(diaryTabMenu)}
+                  title={"切换标签（" + diaryTabsOrdered.length + "）"}
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setDiaryTabMenu({ x: rect.left, y: rect.bottom + 4 });
+                  }}
+                >
+                  <ChevronDown size={15} />
+                </button>
+                {diaryTabMenu && (
+                  <Menu
+                    surfaceClassName="tab-switcher-menu"
+                    surfaceRef={diaryTabMenuPos.surfaceRef}
+                    style={diaryTabMenuPos.style ?? undefined}
+                    onDismiss={() => setDiaryTabMenu(null)}
+                    aria-label="日记标签列表"
                   >
-                    {tab.title}
-                  </button>
-                ))}
-              </Menu>
+                    <div className="tab-switcher-heading"><strong>打开的标签</strong><span>{diaryTabsOrdered.length}</span></div>
+                    <div className="tab-switcher-list">
+                      {diaryTabsOrdered.map((tab) => (
+                        <div key={tab.noteId} className={"tab-switcher-item" + (tab.noteId === activeNoteId ? " active" : "")} role="menuitem">
+                          <button className="tab-switcher-select" onClick={() => { setDiaryTabMenu(null); void openNote(tab.noteId, "", false, "diary"); }} title={tab.title || "无标题"}>
+                            <span className="tab-switcher-title ln-ellipsis">{tab.title || "无标题"}</span>
+                          </button>
+                          <button className="tab-switcher-close" onClick={() => { setDiaryTabMenu(null); closeTab(tab.noteId); }} aria-label={"关闭" + (tab.title || "无标题")} title={"关闭" + (tab.title || "无标题")}>
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </Menu>
+                )}
+              </div>
             )}
             <div className="tabbar-trailing">{topBarSearch}</div>
             {/* 日记标签右键菜单：与文档标签同一组件（关闭/其他/全部/左右/钉住），钉住项不参与批量关闭。 */}

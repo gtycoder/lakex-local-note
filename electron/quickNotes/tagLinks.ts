@@ -8,6 +8,7 @@
 import { AppError } from "../../src/core/storeErrors.js";
 import type { DbLike } from "../dbLike.js";
 import type { QuickNoteTag } from "../../src/core/quickNoteTags.js";
+import { shouldSkipEmptyTagDirectoryCleanup } from "../../src/core/quickNoteTags.js";
 import type { QuickNoteTagsStore } from "../quickNoteTagsStore.js";
 import type { QuickNoteTagLinksStore } from "../quickNoteTagLinksStore.js";
 import type { QuickNoteTagService } from "../quickNoteTagService.js";
@@ -72,6 +73,21 @@ export function mergeQuickTags(deps: QuickNoteTagLinkDeps, tags: readonly QuickN
   const changed = tags.filter((tag) => before.get(tag.id) !== tag.name).map((tag) => tag.id);
   if (changed.length > 0) reindexQuickNoteSearchTagsForTags(deps.search, changed);
   if (notesLosingTag.length > 0) reindexQuickNoteSearchForNoteIds(deps.search, notesLosingTag);
+}
+
+/** 261214：收敛小记关系（清掉指向不存在标签的孤儿 id），与 documentTags.cleanupOrphans 同口径。 */
+export function cleanupQuickTagLinks(deps: QuickNoteTagLinkDeps, validTagIds: ReadonlySet<string>, at = new Date().toISOString()): { links: number; tags: number } {
+  const rows = deps.db.prepare("SELECT tag_id, target_id FROM tag_links WHERE target_kind='quickNote'").all() as Array<{ tag_id: string; target_id: string }>;
+  if (validTagIds.size === 0 && shouldSkipEmptyTagDirectoryCleanup(0, rows.length)) return { links: 0, tags: 0 };
+  const orphans = rows.filter((row) => !validTagIds.has(String(row.tag_id)));
+  if (orphans.length === 0) return { links: 0, tags: 0 };
+  const tx = deps.db.transaction(() => {
+    const del = deps.db.prepare("DELETE FROM tag_links WHERE target_kind='quickNote' AND target_id=? AND tag_id=?");
+    const bump = deps.db.prepare("INSERT INTO tag_link_versions(target_kind,target_id,links_updated_at) VALUES (?,?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at");
+    for (const row of orphans) { del.run(row.target_id, row.tag_id); bump.run("quickNote", row.target_id, at); }
+  });
+  tx();
+  return { links: orphans.length, tags: new Set(orphans.map((row) => row.tag_id)).size };
 }
 
 /** 关系已被删（删除标签/合并源标签）后用：按小记 id 重刷索引里的标签词（不能靠 tag_links 反查）。 */

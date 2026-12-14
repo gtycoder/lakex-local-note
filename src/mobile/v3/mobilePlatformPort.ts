@@ -14,7 +14,7 @@ import {
 } from "../data/noteBodies.js";
 import { loadV3State } from "../data/v3StateRepository.js";
 import { persistedStateProjection } from "./v3StateSnapshot.js";
-import { MAX_QUICK_NOTE_TAGS } from "../../core/quickNoteTags.js";
+import { MAX_QUICK_NOTE_TAGS, shouldSkipEmptyTagDirectoryCleanup } from "../../core/quickNoteTags.js";
 import { FALLBACK_NOTEBOOK_ID, FALLBACK_NOTEBOOK_TITLE, TRASH_NOTEBOOK_ID } from "../../core/syncDecisions.js";
 import {
   addPendingTagDeletes as appendPendingTagDeletes,
@@ -631,6 +631,20 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
     },
     async pruneNoteTagLinks(validTagIds: readonly string[]): Promise<void> {
       await cleanupOrphanNoteTagLinks(db, new Set(validTagIds));
+    },
+    async pruneQuickNoteTagLinks(validTagIds: readonly string[]): Promise<void> {
+      const rows = await db.prepare("SELECT tag_id, target_id FROM tag_links WHERE target_kind='quickNote'").all() as Array<{ tag_id: string; target_id: string }>;
+      if (validTagIds.length === 0 && shouldSkipEmptyTagDirectoryCleanup(0, rows.length)) return;
+      const valid = new Set(validTagIds);
+      const orphans = rows.filter((row) => !valid.has(String(row.tag_id)));
+      if (orphans.length === 0) return;
+      const at = nowIso();
+      await db.transaction(async () => {
+        for (const row of orphans) {
+          await db.prepare("DELETE FROM tag_links WHERE target_kind='quickNote' AND target_id=? AND tag_id=?").run(row.target_id, row.tag_id);
+          await db.prepare("INSERT INTO tag_link_versions(target_kind,target_id,links_updated_at) VALUES ('quickNote',?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at").run(row.target_id, at);
+        }
+      });
     },
     // P2-E：文档标签关系版本批量读（主库 tag_link_versions 一次查询；只报有版本的行）。
     async listNoteTagVersions(): Promise<Map<string, string>> {

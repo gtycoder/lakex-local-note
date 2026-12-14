@@ -56,6 +56,36 @@ describe("planSync（v4 E1-2 决策层）", () => {
     expect(plan.publish).not.toBeNull();
   });
 
+  it("261214：小记资产域 dirty ⇒ 重发该条小记声明（正文没变不重传正文）", () => {
+    const w = world([], [], [quick("q1", "h1", { assetsHash: "decl-old" })]);
+    const plan = planSync({ local: w, base: w, remote: w, state: state({ quickAssetDirtyIds: ["q1"] }) });
+    expect(plan.publishes.quickNotes).toContain("q1");
+    expect(plan.publish).not.toBeNull();
+    expect(plan.transfers.some((t) => t.op === "put" && t.space === "quickNotes" && t.kind === "body")).toBe(false);
+  });
+
+  it("261214：资产域 dirty ⇒ 强制发布该篇声明，但不 PUT 正文", () => {
+    const w = world([note("a", "h1", { assetsHash: "decl-old" })]);
+    const plan = planSync({ local: w, base: w, remote: w, state: state({ assetDirtyIds: ["a"] }) });
+    expect(plan.publishes.lake).toContain("a");
+    expect(plan.publish).not.toBeNull();
+    expect(plan.transfers.some((t) => t.op === "put" && t.kind === "body" && t.id === "a")).toBe(false);
+  });
+
+  it("261214：发布的 tagIds 只引用本轮目录（悬空 id 不写进索引）", () => {
+    const tags = [{ id: "t1", name: "一", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const local = world(
+      [note("n1", "h1", { tagIds: ["t1", "t_gone"], tagsUpdatedAt: "T1" })],
+      [],
+      [quick("q1", "h1", { tagIds: ["t1", "t_gone"], tagsUpdatedAt: "T1" })],
+      tags,
+    );
+    const remote = world([note("n1", "h1")], [], [quick("q1", "h1")], tags);
+    const plan = planSync({ local, base: remote, remote, state: state() });
+    expect(plan.publish?.lake.notes.find((n) => n.id === "n1")?.tagIds).toEqual(["t1"]);
+    expect(plan.publish?.quickNotes.items.find((q) => q.id === "q1")?.tagIds).toEqual(["t1"]);
+  });
+
   it("本地 purge 意图：生成 user-purge 删除（含对象前缀）并发布", () => {
     const base = world([note("a", "h1")]);
     const local = world([]);

@@ -117,7 +117,7 @@ export function purgeMissingQuickNote(deps: QuickNoteMissingBodyDeps, id: string
   const tx = deps.db.transaction(() => {
     deps.db.prepare("INSERT OR REPLACE INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync,purged_at) VALUES(?,?,?,?,NULL,1,?)")
       .run(row.id, row.created_at, row.updated_at, deletedAt, deletedAt);
-    deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(row.id);
+    deps.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(row.id);
     deps.db.prepare("DELETE FROM quick_notes WHERE id=?").run(row.id);
     deps.db.prepare("DELETE FROM tag_links WHERE target_kind='quickNote' AND target_id=?").run(row.id);
     deps.db.prepare("DELETE FROM tag_link_versions WHERE target_kind='quickNote' AND target_id=?").run(row.id);
@@ -141,11 +141,8 @@ function persistRecoveredContent(
   atomicWriteFile(itemPath, encoded);
   try {
     const tx = deps.db.transaction(() => {
-      deps.db.prepare("UPDATE quick_notes SET updated_at=?,preview_text=?,image_count=?,content_hash=?,is_dirty=?,is_conflict=0 WHERE id=?")
-        .run(options.updatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, options.synced ? 0 : 1, id);
-      deps.db.prepare("DELETE FROM quick_note_assets WHERE quick_note_id=?").run(id);
-      const insert = deps.db.prepare("INSERT INTO quick_note_assets(id,quick_note_id,filename,mime_type,width,height,size,content_hash) VALUES(?,?,?,?,?,?,?,?)");
-      for (const image of content.images) insert.run(image.id, id, image.filename, image.mimeType, image.width, image.height, image.size, image.hash);
+      deps.db.prepare("UPDATE quick_notes SET updated_at=?,preview_text=?,image_count=?,content_hash=?,is_dirty=?,is_conflict=0,asset_mimes=? WHERE id=?")
+        .run(options.updatedAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, options.synced ? 0 : 1, JSON.stringify([...new Set(content.images.map((image) => image.mimeType))]), id);
     });
     tx();
   } catch (error) {

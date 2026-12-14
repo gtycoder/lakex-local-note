@@ -211,16 +211,13 @@ function insertDesktopMainRows(db: Database.Database, mapped: MappedDesktopFromM
 
 /**
  * 小记库灌行（单事务：quick_notes / quick_note_deleted / tags / tag_links / tag_link_versions）。
- * 并从随包 .qnote 正文重建 quick_note_assets（图片/附件元数据清单就在正文里，与 savePipeline 同口径
- * —— width/height 由正文携带，不丢；坏正文跳过该条资产行、小记行照常）。
+ * 261214：不再重建 quick_note_assets（表已删除），改为从随包 .qnote 正文算列表投影 asset_mimes。
  */
 function insertDesktopQuickRows(db: Database.Database, mapped: MappedDesktopFromMobile, stagingWorkspace: string): void {
   const insertQuick = db.prepare(
     "INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,cloud_deleted) VALUES(?,?,?,?,?,?,?,?,?)",
   );
-  const insertAsset = db.prepare(
-    "INSERT INTO quick_note_assets(id,quick_note_id,filename,mime_type,width,height,size,content_hash) VALUES(?,?,?,?,?,?,?,?)",
-  );
+  const updateMimes = db.prepare("UPDATE quick_notes SET asset_mimes=? WHERE id=?");
   const insertLedger = db.prepare(
     "INSERT INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync,purged_at,cloud_deleted) VALUES(?,?,?,?,?,?,?,?)",
   );
@@ -231,20 +228,14 @@ function insertDesktopQuickRows(db: Database.Database, mapped: MappedDesktopFrom
     for (const row of mapped.quickNotes) {
       insertQuick.run(row.id, row.created_at, row.updated_at, row.preview_text, row.image_count, row.content_hash,
         row.is_dirty, row.is_conflict, row.cloud_deleted);
-      // quick_note_assets 从正文资源清单重建（正文 = StoredQuickNoteContent JSON：{ text, body, images[] }）。
+      // 261214：列表投影 MIME 从正文资源清单算（正文 = StoredQuickNoteContent JSON：{ text, body, images[] }）。
       try {
         const raw = JSON.parse(fs.readFileSync(path.join(stagingWorkspace, quickNoteBodyRelativePath(row.id)), "utf8")) as { images?: unknown };
-        for (const image of Array.isArray(raw.images) ? raw.images : []) {
-          const img = image as Record<string, unknown>;
-          const id = typeof img.id === "string" ? img.id : null;
-          const filename = typeof img.filename === "string" ? img.filename : null;
-          const mime = typeof img.mimeType === "string" ? img.mimeType : null;
-          const hash = typeof img.hash === "string" ? img.hash : null;
-          if (!id || !filename || !mime || !hash) continue;
-          const intOr = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value)) ? Math.trunc(value) : null;
-          insertAsset.run(id, row.id, filename, mime, intOr(img.width), intOr(img.height), intOr(img.size) ?? 0, hash);
-        }
-      } catch { /* 正文缺失/损坏：资产行跳过（文件在时仍可被扫描重建），不阻断导入 */ }
+        const mimes = (Array.isArray(raw.images) ? raw.images : [])
+          .map((image) => (image as Record<string, unknown>).mimeType)
+          .filter((mime): mime is string => typeof mime === "string");
+        updateMimes.run(JSON.stringify([...new Set(mimes)]), row.id);
+      } catch { /* 正文缺失/损坏：投影留空，启动回填会再试；不阻断导入 */ }
     }
     for (const row of mapped.quickNoteDeleted) {
       insertLedger.run(row.id, row.created_at, row.updated_at, row.deleted_at, row.conversion_target_note_id,

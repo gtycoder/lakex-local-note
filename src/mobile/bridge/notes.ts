@@ -1,5 +1,5 @@
 /** C3-5 第③步：notes 域（从 bridge.ts 抽取，行为保持）。 */
-import { assertS3Credentials, assets, dbPort, ensureDb, readSyncSettings, runMaintenance, runPriority, runWrite } from "./context";
+import { assertS3Credentials, assets, dbPort, ensureDb, runMaintenance, runPriority, runWrite } from "./context";
 import { reconcileIndex } from "../data/searchIndex.js";
 import { backfillTextCache } from "../data/textCacheBackfill.js";
 
@@ -55,18 +55,6 @@ export const notesDomain = {
   async readNote(id: string): Promise<LocalNote | null> {
     const d = await ensureDb();
     const note = await noteRepository.readNote(d, id);
-    // 按需资产（P0-4，261026）：打开文档时补齐该篇声明里缺失的媒体，保证首屏图片可见。
-    // 只有「按需下载附件」打开时才走网络；失败静默（下次打开/同步再补）。
-    if (note && readSyncSettings().deferAssets === true) {
-      try {
-        // 复用维护域「保证某篇资产」这个操作（语义一致；避免为一个内部调用新增桥操作/类别）。
-        // 261027：走原生 getToFile 快速路径（字节不过桥），比通用 backfill 快。
-        await runMaintenance("ensureTrashNoteAssets", () => ensureAssetsNative([id]));
-
-      } catch (error) {
-        console.warn("[asset] 打开文档时补拉失败（下次再试）", error);
-      }
-    }
     return note;
   },
 
@@ -386,23 +374,6 @@ export const notesDomain = {
   async ensureTrashNoteAssets(id: string): Promise<void> {
     return runMaintenance("ensureTrashNoteAssets", async () => {
       await downloadDeclaredAssetsFor([id], true);
-    });
-  },
-
-  /**
-   * 按需资产占位点击补拉（261027）：只补这几篇缺失的媒体（原生 getToFile 快速路径）。
-   * 返回计数：0/0 通常表示离线、未配置云同步或本来就没有声明（调用方据此提示）。
-   */
-  async ensureNoteAssets(ids: string[]): Promise<{ downloaded: number; failed: number }> {
-    // 高优先域（261027）：用户点占位图是当场动作，不能排在整轮同步后面；彼此串行即可。
-    return runPriority("ensureNoteAssets", () => ensureAssetsNative(ids));
-  },
-
-  /** 小记图片按需补拉（261027 Phase2）：与文档同一条原生路径（getToFile 直写，空间换成 quickNotes）。 */
-  async ensureQuickNoteAssets(ids: string[]): Promise<{ downloaded: number; failed: number }> {
-    return runPriority("ensureQuickNoteAssets", async () => {
-      const r = await ensureAssetsNative(ids, { space: "quickNotes" });
-      return { downloaded: r.downloaded, failed: r.failed };
     });
   },
 

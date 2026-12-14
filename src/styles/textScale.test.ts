@@ -22,6 +22,8 @@ const read = (rel: string): string => readFileSync(path.join(ROOT, rel), "utf8")
 const DESKTOP: Record<string, number> = {
   nano: 10, micro: 11, tiny: 12, small: 13, body: 14, bodyMd: 15, bodyLg: 15.5,
   preview: 16, title: 18, display: 20, h1: 24,
+  // 261214：文档标题（用户定稿「标题最大」；内核正文 H1 = 28px，标题 36px）。
+  "doc-title": 36,
 };
 const MOBILE: Record<string, number> = {
   nano: 12, micro: 13, tiny: 14, small: 15, body: 16, bodyMd: 16, bodyLg: 18,

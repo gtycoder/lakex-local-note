@@ -94,6 +94,8 @@ interface MultiTabEditorProps {
   onReloadNote?: (noteId: string) => void;
   /** 文档正文开头标题改名（261213）：上层走 renameTreeNode ⇒ 目录树 / 标签页 / 搜索同步。 */
   onRenameTitle?: (noteId: string, title: string) => void | boolean | Promise<void | boolean>;
+  /** 文档标题左侧图标改名（261214）：上层走 setNodeIcon ⇒ 目录树 / 标签页图标同步。 */
+  onChangeIcon?: (noteId: string, icon: string | null) => void;
   /** 「正文缺失」面板：打开该文档的历史版本（由上层接 HistoryPanel）。 */
   onOpenHistory?: (noteId: string) => void;
   /** 「正文缺失」面板：重新读取（同步把正文拉回来之后用）。 */
@@ -167,6 +169,7 @@ export function MultiTabEditor({
   onEditorCapture,
   onReloadNote,
   onRenameTitle,
+  onChangeIcon,
   onOpenHistory,
   onRetryBody,
   onOpenTrash,
@@ -444,6 +447,8 @@ export function MultiTabEditor({
             title={tab.title}
             titleReadOnly={tab.space === "diary"}
             onRenameTitle={onRenameTitle ? (next) => onRenameTitle(tab.noteId, next) : undefined}
+            icon={tab.icon ?? null}
+            onChangeIcon={onChangeIcon ? (next) => onChangeIcon(tab.noteId, next) : undefined}
             pathTitle={notePathTitle?.(tab.noteId) ?? null}
             moreMenuWrapRef={moreMenuWrapRef}
             onToggleMoreMenu={onToggleMoreMenu}

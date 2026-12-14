@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   getHistorySettings: vi.fn(),
   saveHistorySettings: vi.fn(),
   listOrphanAssets: vi.fn(),
+  listQuickOrphanAssets: vi.fn(),
+  deleteQuickOrphanAsset: vi.fn(),
   cleanOrphanAssets: vi.fn(),
   deleteOrphanAsset: vi.fn(),
   gcDeepCleanup: vi.fn(),
@@ -24,6 +26,8 @@ vi.mock("../bridge", () => ({
     getHistorySettings: mocks.getHistorySettings,
     saveHistorySettings: mocks.saveHistorySettings,
     listOrphanAssets: mocks.listOrphanAssets,
+    listQuickOrphanAssets: mocks.listQuickOrphanAssets,
+    deleteQuickOrphanAsset: mocks.deleteQuickOrphanAsset,
     cleanOrphanAssets: mocks.cleanOrphanAssets,
     deleteOrphanAsset: mocks.deleteOrphanAsset,
     gcDeepCleanup: mocks.gcDeepCleanup,
@@ -85,6 +89,8 @@ beforeEach(() => {
   mocks.listOrphanAssets.mockResolvedValue([orphan]);
   mocks.cleanOrphanAssets.mockResolvedValue(undefined);
   mocks.deleteOrphanAsset.mockResolvedValue(undefined);
+  mocks.listQuickOrphanAssets.mockResolvedValue([]);
+  mocks.deleteQuickOrphanAsset.mockResolvedValue({ deleted: true });
   mocks.gcDeepCleanup.mockResolvedValue({ dryRun: false, candidateCount: 2, deletedCount: 2, bytes: 1024, keys: ["a", "b"], kept: 3, skippedRecent: 0, ageUnknown: 0 });
   mocks.getDiagnostics.mockResolvedValue(diagnostics);
   mocks.getAssetUsage.mockResolvedValue({ files: 12, bytes: 2048 });

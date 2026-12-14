@@ -42,6 +42,11 @@ export interface PlanState {
    * 三方合并的内容级判据看不见它们）。由调用方（引擎/适配层）从状态投影算出，plan 只消费。
    */
   fieldChangedIds?: string[];
+  /** 资产域变更（261214「清理即发布」）：这些 id 本轮必须重新发布声明，即使正文/元数据没变。
+   *  只影响「要不要发布该条目」，正文仍按 bodyChanged 判（没变就不 PUT 正文）。 */
+  assetDirtyIds?: string[];
+  /** 小记资产域变更（261214）：这些小记本轮必须重发声明（正文/标签没变也发）。 */
+  quickAssetDirtyIds?: string[];
   /** 本地正文文件缺失的条目（适配层一次目录列举得出）：强制走上传判定，触发缺正文自愈。 */
   bodyMissingIds?: string[];
   /** P1-4：正文疑似被外部损坏/替换的条目（引擎按 core 判据得出）：本轮**不上传正文、不覆盖本地文件**，
@@ -57,8 +62,6 @@ export interface PlanInput {
   base: PlanWorld | null;
   remote: PlanWorld;
   state: PlanState;
-  /** false = 首拉只搬正文/声明（资产按需），与引擎 deferAssets 同义。 */
-  deferAssets?: boolean;
   /** 首次相遇四选项（SYNC-PROTOCOL §21）：undefined = 既有语义。 */
   encounter?: import("../../firstEncounter.js").FirstEncounterMode;
   /** 首次相遇落回收站用时间戳（trashedAt）。 */
@@ -116,7 +119,8 @@ export function planSync(input: PlanInput): SyncPlan {
   const restore = new Set(input.state.restorePending);
   const purgeIntents = new Set(input.state.purgeIntents);
   const folderPurgeIntents = new Set(input.state.folderPurgeIntents);
-  const fieldChanged = new Set(input.state.fieldChangedIds ?? []);
+  const fieldChanged = new Set([...(input.state.fieldChangedIds ?? []), ...(input.state.assetDirtyIds ?? [])]);
+  const quickAssetDirty = new Set(input.state.quickAssetDirtyIds ?? []);
 
   const lakePlan = planLakeMerge(base?.lake ?? null, local.lake, remote.lake, {
     restorePending: restore,
@@ -355,6 +359,11 @@ export function planSync(input: PlanInput): SyncPlan {
       indexChanged = true;
       publishes.quickNotes.push(p.id);
     }
+    // 261214：清理了小记孤儿资产 ⇒ 即使正文/标签没变也要重发该条声明（否则云端声明继续引用已删文件）。
+    if (l && quickAssetDirty.has(p.id)) {
+      indexChanged = true;
+      if (!publishes.quickNotes.includes(p.id)) publishes.quickNotes.push(p.id);
+    }
     if (p.archiveLocal) writes.push({ kind: "archive-local", space: "quickNotes", id: p.id, reason: "remote-wins" });
     // 小记标签关系是独立于正文 hash 的字段级 LWW（tagsUpdatedAt）：正文没变也必须传播。
     if (l && r) {
@@ -429,6 +438,8 @@ export function planSync(input: PlanInput): SyncPlan {
     { exclude: new Set([...pendingTagDeletes, ...removedTagIds]) },
   );
   const remoteTagById = new Map(remoteTags.map((tag) => [tag.id, tag] as const));
+  // 261214：发布的关系只能引用本轮发布的目录（否则索引出现 tagIds ∉ tags[] 的悬空 id，并回灌给别的端）。
+  const publishedTagIds = new Set(quickTags.map((tag) => tag.id));
   /** 本端目录有更新（远端没有 / 本端更新）⇒ 本轮必须发布；纯远端更新不需要本端再发一次。 */
   const localTagChanged = localTags.some((tag) => {
     if (pendingTagDeletes.has(tag.id) || removedTagIds.has(tag.id)) return false;
@@ -503,6 +514,8 @@ export function planSync(input: PlanInput): SyncPlan {
             tagsUpdatedAt = lt || rt;
           }
         }
+        // 261214：目录为空 = 未加载/降级（与空目录保护同口径）⇒ 不据此裁剪；非空时只发布目录内的 id。
+        if (tagIds !== undefined && publishedTagIds.size > 0) tagIds = tagIds.filter((id) => publishedTagIds.has(id));
         // task-61：**wire 不携带本地回收站容器 id**（`notebook-trash` 不在云端 folders[]，带出去就是悬空父）。
         // trashed 条目的位置只由 trashedAt 表达，原始父在 deletedFromParentId；收件端按 trashedAt 落本地回收站容器。
         if (p.trashOverride) picked = { ...picked, parentId: null, trashedAt: p.trashOverride.trashedAt, deletedFromParentId: picked.deletedFromParentId ?? picked.parentId ?? null } as typeof picked;
@@ -540,6 +553,8 @@ export function planSync(input: PlanInput): SyncPlan {
             tagsUpdatedAt = lt || rt;
           }
         }
+        // 261214：目录为空 = 未加载/降级（与空目录保护同口径）⇒ 不据此裁剪；非空时只发布目录内的 id。
+        if (tagIds !== undefined && publishedTagIds.size > 0) tagIds = tagIds.filter((id) => publishedTagIds.has(id));
         return {
           ...baseItem,
           // 发布时标签关系一律排序成集合（顺序不跨端传播）。

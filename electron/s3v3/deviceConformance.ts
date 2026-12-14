@@ -21,7 +21,7 @@
  *  6 恢复            ——「【场景 6】…」（云端已删副本显式恢复 = local-wins 重新上传）
  *  7 purge           ——「【场景 7】…」（发起端删对象、对端保留回收站副本且不回传）
  *  8 全量重拉        ——「【场景 8】…」（resetFromCloud：本地多出条目软删进回收站、不上传）
- *  9 deferAssets     ——「【场景 9】…」（首拉不搬媒体；普通增量不补，只有全量/按需路径补）
+ *  9 全量首拉       ——（261214 去掉按需下载：首拉即下载全部资产字节）
  * 10 声明保留        ——「【场景 10】…」（本地附件未落地时上传正文不得清空声明/自删云端附件）
  *
  * 其余用例 = 端口/引擎语义护栏：正文与 staging（中断重试/不重下）、墓碑三态（trash/restore/purge）、
@@ -124,7 +124,7 @@ const keysUnder = (remote: MemoryRemote, prefix: string): string[] => [...remote
 
 /** 平台 harness：只做 seed/edit/read（不含任何同步决策；决策在 core 共享实现里）。 */
 export interface ContractHarness {
-  sync(opts?: { onEmptyCloud?: "upload" | "stay"; deferAssets?: boolean }): Promise<S3v3SyncReport>;
+  sync(opts?: { onEmptyCloud?: "upload" | "stay" }): Promise<S3v3SyncReport>;
   /** 全量重拉（引擎 resetFromCloud）：云端赢，本地多出的条目归档/软删。 */
   resetFromCloud(): Promise<S3v3SyncReport>;
   /** parentId 缺省 = 平台自选目录；指定时必须原样落在该目录下（跨端 id 保真）。 */
@@ -776,38 +776,6 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
       } finally { await a.close(); await b.close(); }
     }, 180_000);
 
-    it("【场景 9】deferAssets：首拉不搬媒体；普通增量不补，全量重拉才补字节", async () => {
-      const remote = new MemoryRemote();
-      const a = await newDevice(make, remote);
-      const b = await newDevice(make, remote);
-      const img = new Uint8Array([1, 31, 139, 8, 0, 2, 3, 4, 250, 255]);
-      const key = assetKey("n1", "a.png");
-      try {
-        await a.seedNote("n1", "带图文档", "<p>正文一</p>");
-        await a.seedAsset("n1", "a.png", img);
-        await a.sync({ onEmptyCloud: "upload" });
-        remote.resetCounters();
-
-        // 按需首拉：只拿 pointer/索引/正文/声明，媒体字节为 0。
-        await b.sync({ deferAssets: true });
-        expect(await b.listActiveIds()).toContain("n1");
-        expect(await b.readBody("n1")).toBe("<p>正文一</p>");
-        // 端口语义：deferAssets 首拉只拿 pointer/索引/正文/声明，附件字节既未落本地、也未请求云端。
-        expect(await b.readAsset("n1", "a.png")).toBeNull();
-        expect(remote.getsByKey.get(key) ?? 0).toBe(0);
-
-        // 普通增量轮不重调度资产（当前实现：失败才进 pendingAssets；按需补拉走打开/预览路径）
-        // ⇒ 再跑一轮普通 sync 仍不下载。此处钉住现状，不把它当「已补齐」。
-        await b.sync();
-        expect(await b.readAsset("n1", "a.png")).toBeNull();
-        expect(remote.getsByKey.get(key) ?? 0).toBe(0);
-
-        // 全量重拉（deferAssets=false）会按声明差集补字节。
-        await b.resetFromCloud();
-        expect(Array.from((await b.readAsset("n1", "a.png")) as Uint8Array)).toEqual(Array.from(img));
-        expect(remote.getsByKey.get(key)).toBe(1);
-      } finally { await a.close(); await b.close(); }
-    }, 180_000);
 
     it("【场景 10】声明保留：本地附件未落地时上传正文不得清空声明、不得自删云端附件", async () => {
       const remote = new MemoryRemote();
@@ -818,8 +786,11 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
         await a.seedNote("n1", "带图文档", "<p>正文一</p>");
         await a.seedAsset("n1", "a.png", img);
         await a.sync({ onEmptyCloud: "upload" });
-        // B 按需首拉：有声明、无附件字节 —— 正是「本地附件目录为空」的危险状态。
-        await b.sync({ deferAssets: true });
+        // 261214：去掉按需下载后模拟「本地附件未落地」= 首拉时云端对象临时不可读（下载失败）。
+        const hiddenKey = assetKey("n1", "a.png");
+        const hidden = remote.objects.get(hiddenKey);
+        remote.objects.delete(hiddenKey);
+        await b.sync();
         expect(await b.readAsset("n1", "a.png")).toBeNull();
         const before = await readCloudLakeIndex(remote);
         const oldDeclHash = before.index.notes.find((n) => n.id === "n1")?.assetsHash;
@@ -836,8 +807,10 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
         expect(remote.putsByKey.get(declKey) ?? 0).toBe(0); // 也没有重写一份声明
         const after = await readCloudLakeIndex(remote);
         expect(after.index.notes.find((n) => n.id === "n1")?.assetsHash).toBe(oldDeclHash);
-        expect(keysUnder(remote, "assets/n1/")).toEqual([assetKey("n1", "a.png")]);
-        // 自愈：本轮已把缺失附件按声明补下来。
+        // 对象一直不可读 ⇒ 本轮不会自愈出字节；把对象放回，下一轮自动补下（261214：无按需下载，补拉自动）。
+        expect(await b.readAsset("n1", "a.png")).toBeNull();
+        if (hidden) remote.objects.set(hiddenKey, hidden);
+        await b.sync();
         expect(Array.from((await b.readAsset("n1", "a.png")) as Uint8Array)).toEqual(Array.from(img));
       } finally { await a.close(); await b.close(); }
     }, 180_000);

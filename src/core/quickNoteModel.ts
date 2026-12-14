@@ -208,6 +208,12 @@ export function sameQuickNoteContent(
   return a.text === b.text && a.body === b.body && JSON.stringify(a.images) === JSON.stringify(b.images);
 }
 
+/** 261214：小记摘要统一口径（列表行 / 资源页标题共用）：压空白 + 取前 N 字。 */
+export const QUICK_NOTE_SUMMARY_CHARS = 30;
+export function quickNoteSummary(text: string, maxChars = QUICK_NOTE_SUMMARY_CHARS): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, maxChars);
+}
+
 export function previewQuickNote(text: string, imageCount: number): string {
   const compact = text.replace(/\s+/g, " ").trim();
   if (compact) return compact.slice(0, 120);

@@ -57,7 +57,7 @@ export function readSyncSettings(): SyncSettings {
   try {
     const raw = localStorage.getItem(SYNC_STORAGE_KEY);
     if (!raw) return fallback;
-    // 归一单一来源 = core/syncSettings（CORE-14）：与桌面同一套白名单 / interval≥1 / deferAssets 缺省。
+    // 归一单一来源 = core/syncSettings（CORE-14）：与桌面同一套白名单 / interval≥1。
     return normalizeSyncSettings(JSON.parse(raw), fallback);
   } catch {
     return fallback;

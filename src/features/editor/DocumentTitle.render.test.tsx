@@ -118,6 +118,28 @@ describe("文档标题（放弃 / 只读 / 外部同步）", () => {
     expect(onCommit).toHaveBeenCalledWith("会被拒绝的名字");
     expect(input().value).toBe("原标题");
   });
+  it("无自定义图标时显示默认文件图标，可点开设置（261214）", () => {
+    render(<DocumentTitle title="标题" onCommit={onCommit} onChangeIcon={vi.fn()} />);
+    const button = host.querySelector<HTMLButtonElement>("button.doc-title__icon")!;
+    expect(button).toBeTruthy();
+    expect(button.getAttribute("aria-label")).toBe("设置图标");
+    expect(button.querySelector("svg")).toBeTruthy();
+    expect(host.querySelector(".node-icon-glyph__emoji")).toBeNull();
+  });
+
+  it("已设置表情时图标位显示该表情，标题仍可编辑（261214）", () => {
+    render(<DocumentTitle title="标题" onCommit={onCommit} icon="📝" onChangeIcon={vi.fn()} />);
+    const button = host.querySelector("button.doc-title__icon")!;
+    expect(button.textContent).toBe("📝");
+    expect(input().value).toBe("标题");
+  });
+
+  it("只读态图标退成静态图形、不可点（261214）", () => {
+    render(<DocumentTitle title="2026-12-14" readOnly icon="📝" onChangeIcon={vi.fn()} />);
+    expect(host.querySelector("button.doc-title__icon")).toBeNull();
+    expect(host.querySelector(".doc-title__icon--static")?.textContent).toBe("📝");
+  });
+
   it("只读态（锁定 / 回收站 / 日记日期）只展示、无输入框", () => {
     render(<DocumentTitle title="2026-12-13" readOnly onCommit={onCommit} />);
     expect(host.querySelector("h1.doc-title--readonly")?.textContent).toBe("2026-12-13");
@@ -144,14 +166,21 @@ describe("文档标题接线棘轮", () => {
     expect(editorTab).toContain("<DocumentTitle");
     expect(editorTab).toContain("title={title}");
     expect(editorTab).toContain("readOnly={locked || titleReadOnly}");
+    expect(editorTab).toContain("icon={icon}");
+    expect(editorTab).toContain("onChangeIcon={onChangeIcon}");
     const multi = read("features/editor/MultiTabEditor.tsx");
     expect(multi).toContain("title={tab.title}");
+    expect(multi).toContain("icon={tab.icon ?? null}");
+    expect(multi).toContain("onChangeIcon={onChangeIcon ?");
     expect(multi).toContain('titleReadOnly={tab.space === "diary"}');
     expect(multi).toContain("onRenameTitle={onRenameTitle ?");
     const library = read("desktop/DesktopLibrary.tsx");
     expect(library).toContain("onRenameTitle: (noteId: string, title: string) => void");
     expect(library).toContain("onRenameTitle={onRenameTitle}");
+    expect(library).toContain("onChangeIcon={onChangeIcon}");
     const app = read("App.tsx");
+    expect(app).toContain("onChangeIcon={(noteId, icon) => {");
+    expect(app).toContain("void setNodeIcon(node, icon)");
     expect(app).toContain("onRenameTitle={(noteId, title) => {");
     expect(app).toContain("sidebarTreeNodes.find((item) => item.noteFileId === noteId)");
     expect(app).toContain("return renameTreeNode(node.id, title)");

@@ -173,7 +173,12 @@ export function withLocalImageThumb(src: string, width: number): string {
  * 只用于**显示**，不写回正文/模型。
  */
 export function localAssetDisplaySrc(noteId: string, filename: string, width: number | null): string {
-  const base = localAssetHttpUrl(noteId, filename, { port: ASSET_PORT });
+  return localAssetDisplaySrcFor("note", noteId, filename, width);
+}
+
+/** 261214：空间感知的显示 URL（文档 / 小记共用一条组合链；小记走 /quick-notes/{id}/{file}）。 */
+export function localAssetDisplaySrcFor(space: "note" | "quick-notes", id: string, filename: string, width: number | null): string {
+  const base = localAssetHttpUrl(id, filename, { port: ASSET_PORT, space });
   return withAssetAccessToken(withAssetWidth(base, width));
 }
 

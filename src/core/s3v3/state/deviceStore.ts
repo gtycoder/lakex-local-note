@@ -862,6 +862,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     if (p.pruneNoteTagLinks) {
       await p.pruneNoteTagLinks((state.quickNotes.tags ?? []).map((tag) => tag.id));
     }
+    // 261214：小记关系同样收敛（修复 tagIds ∉ tags[] 的悬空 id；目录为空时按同一保护跳过）。
+    if (p.pruneQuickNoteTagLinks) {
+      await p.pruneQuickNoteTagLinks((state.quickNotes.tags ?? []).map((tag) => tag.id));
+    }
     // 261124 ②P3-15：目录 keepLocalTrash 输入（显式恢复集合 + 基线 trashed 集合）。
     const baselineTrashedFolderIds = new Set((deviceBaseline?.lake.folders ?? []).filter((f) => !!f.trashedAt).map((f) => f.id));
     await saveFolders(state.folders, true, parentScope, { restoringIds: restoringNow, baselineTrashedFolderIds });

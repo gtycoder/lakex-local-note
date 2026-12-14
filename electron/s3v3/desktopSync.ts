@@ -152,14 +152,11 @@ export async function syncWithV3(
   });
   // 转正后默认把「云端无 v3 pointer」视为首次上传：本地就是真相（旧 manifest 不迁移，符合无历史兼容）。
   const emptyMode = (process.env.LAKE_S3V3_EMPTY_CLOUD ?? "upload") as "upload" | "stay" | "throw";
-  // 按需资产（P0-4，与移动端同口径）：设置里打开时首拉只同步正文/声明，媒体打开/预览时补拉。
-  const deferAssets = store.settingsRepository.getSyncSettings().deferAssets === true;
   try {
     // 「云端首次相遇」（SYNC-PROTOCOL §21）：弹窗决策一次性注入（setPendingFirstEncounterMode）；targetKey 随基线盖章。
     const encounterMode = consumePendingFirstEncounterMode();
     const r = await engine.sync({
       ...(emptyMode === "throw" ? {} : { onEmptyCloud: emptyMode }),
-      ...(deferAssets ? { deferAssets: true } : {}),
       ...(encounterMode ? { firstEncounter: { mode: encounterMode } } : {}),
       // 无设置行（注入式 remote 的测试路径）= 无目标身份：targetKey 留空、跳过盖章，绝不抛（SYNC-PROTOCOL §21）。
       ...(settings ? { targetKey: targetKeyOf({ endpoint: settings.endpoint, region: settings.region, bucket: settings.bucket, prefix: settings.prefix }) } : {}),

@@ -83,16 +83,16 @@ pendingAssets` **由引擎写**；适配器只负责持久化 + DB 投影（`clo
 不能指望端口自己区分「远端删了」与「用户删了」。小记的 missing 三态（purge / 曾同步过⇒软删打标 /
 从未同步⇒物理删）也全在 core；移动的 `purgeOrphanQuickNote` 不参与（`listMissingQuickNoteIds` 恒空）。
 
-## 4. 资产声明与 deferAssets
+## 4. 资产声明（261214：deferAssets 已删除）
 
 - 声明 `meta/assets/{noteId}/{declHash}.json` 是内容寻址的**不可变**权威快照；索引靠 `assetsHash` 引用。
   PUT/GET 永远全量声明；只对声明差集搬字节；禁止逐对象 HEAD/GET 当存在性判据。
 - **声明保留（数据安全，261026 真机事故）**：本地资产目录为空 **不等于** 用户删光附件
   （首拉未完成/按需下载未落地/外部清缓存都会为空）。上传分支必须保留远端声明，并顺手按声明补拉；
   否则新索引会声明「无附件」，随后 GC 把云端附件当孤儿物理删除。
-- `deferAssets` 是**首拉策略**（引擎选项，默认 false）：true 时只拉 pointer/索引/正文/声明，媒体字节延后。
-  注意：普通增量轮**不会**重新调度已就绪条目的缺失资产（失败才进 `pendingAssets`）；按需补拉走
-  打开/预览的 `backfillV3Assets` 或下一次全量重拉（场景 9 钉住）。
+- ~~`deferAssets` 是首拉策略~~ **261214 用户裁决：彻底去掉按需下载**（一个本地离线笔记软件不做按需下载）。引擎选项 / 两端设置开关 / 占位补拉（`ensureNoteAssets` / `ensureQuickNoteAssets`）/ 新设备默认开启全部删除；首拉即全量下载附件。场景 9 已从契约测试移除（原场景 10「声明保留」改为用「云端对象临时不可读」模拟未落地）。
+- **空集判据（261214）**：设备本地 `device_state.assets_settled`（`space:id` → 曾在本机持有过的文件名）。本地目录空且远端剩余附件都曾在本机落地过 ⇒ 视为用户删光/清理，允许发布空声明（移除 `assetsHash`）；否则仍走上面的声明保留 + 自愈下载。远端还有本机从未持有的附件 ⇒ 保持远端声明。
+  注意：普通增量轮**不会**重新调度已就绪条目的缺失资产（失败才进 `pendingAssets`）；缺失/损坏走 `backfillV3Assets` 修复性补拉或下一次全量重拉。
 - `listAssets/listQuickAssets` 可以返回空数组表示「本机暂时没有」，但**不得抛错伪装成空**；抛错会被
   上层当成异常路径。
 - E2-4 后「声明保留 / 差集 / 自愈补拉 / 待补资产账本」全部在 core（`applyPlan/applyAssets/roundPorts`），
@@ -121,7 +121,7 @@ pendingAssets` **由引擎写**；适配器只负责持久化 + DB 投影（`clo
 |---|---|---|---|---|
 | a | 批量删除 | 12 并发单 DELETE | `DeleteObjects` 1000/批 | 有意保留（provider 性能模型不同，无语义依赖） |
 | b | gzip PUT 元信息 | 只加 `ContentEncoding` | 额外 `ContentType: application/octet-stream` | 有意保留（读路径只认 `ContentEncoding`；可无损消除，非必须） |
-| c | deferAssets 默认 | 默认 false（只有显式 true 才写） | 新设备默认 true 并固化 | 产品口径（设置层），引擎默认值不变（用户 261028 裁决） |
+| c | ~~deferAssets 默认~~ | （261214 已删除该设置与引擎选项） | （同左） | 不再适用——按需下载已彻底去掉 |
 | d | 状态读取成本 | `hashCache` 持久化 + baseline 二次加载 | 每轮多次 `loadV3State` | 性能非语义；可消除点归 SD-07 残余 |
 
 **明确不做**：不再为端口差异写 `capabilities` 条件分支（契约只跑移动 harness；差异登记在本表 + 定向测试）；
@@ -133,13 +133,13 @@ E2-4 切换后**只有一份状态编排**，因此契约测试只有一份、�
 
 | 文件 | 形态 | 覆盖 |
 |---|---|---|
-| `src/mobile/v3/deviceConformance.mobile.test.ts`（21 it） | 单实现契约（移动端口 harness，`defineDeviceContract`） | 共享编排 + 移动端口语义：首传/空跑、双设备首拉、双端/三端编辑收敛、锁传播（端口差异 #1）、恢复、purge、全量重拉、deferAssets、声明保留、正文中断重试、附件失败重试、墓碑三态、cloud_deleted 投影、目录兜底与删除传播、弱网 4 例 |
+| `src/mobile/v3/deviceConformance.mobile.test.ts`（21 it） | 单实现契约（移动端口 harness，`defineDeviceContract`） | 共享编排 + 移动端口语义：首传/空跑、双设备首拉、双端/三端编辑收敛、锁传播（端口差异 #1）、恢复、purge、全量重拉、声明保留（云端对象不可读模拟未落地）、正文中断重试、附件失败重试、墓碑三态、cloud_deleted 投影、目录兜底与删除传播、弱网 4 例 |
 | `electron/s3v3/deviceConformance.mixed.test.ts`（3 it） | 桌面 × 移动接同一 `MemoryRemote` 的并发收敛 | 首次并发首传、并发改不同文档、同时改同一篇 |
 | `electron/s3v3/desktopStoreAdapter.test.ts` / `electron/store.test.ts` | 桌面薄壳 + Store 端口语义 | 桌面端口（hashCache、延迟删资产目录、锁往返、小记库护栏） |
 
 **已删除**：旧「双端对拍」的第二份运行（同一共享实现重复跑；桌面端口已由 mixed + 上表两个文件覆盖，不再保留独立文件）。端口差异不再用 `capabilities` 钉住。
 
-场景矩阵（10 个语义场景，编号与任务/报告一致）：
+场景矩阵（9 个语义场景，编号与任务/报告一致；原场景 9 deferAssets 已随按需下载一并删除）：
 
 | # | 场景 | 用例 |
 |---|---|---|
@@ -151,7 +151,6 @@ E2-4 切换后**只有一份状态编排**，因此契约测试只有一份、�
 | 6 | 恢复 | 「【场景 6】恢复：从云端已删副本显式恢复…」 |
 | 7 | purge | 「【场景 7】purge：发起端删对象…」 |
 | 8 | 全量重拉 | 「【场景 8】全量重拉：本地多出的条目软删…」 |
-| 9 | deferAssets | 「【场景 9】deferAssets…」 |
 | 10 | 声明保留 | 「【场景 10】声明保留…」 |
 
 ## 7. 改本契约的检查清单

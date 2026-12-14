@@ -28,7 +28,11 @@ export interface RoundPortsDeps {
     | "readQuickBody" | "writeQuickBody" | "deleteQuickBody"
     | "listAssets" | "readAsset" | "writeAsset"
     | "listQuickAssets" | "readQuickAsset" | "writeQuickAsset"> &
-    Partial<Pick<S3v3DeviceStore, "listAssetStats" | "listQuickAssetStats" | "archiveQuickNote" | "assetNativePath" | "assetNativePathFor">>;
+    Partial<Pick<S3v3DeviceStore,
+      | "listAssetStats" | "listQuickAssetStats" | "archiveQuickNote" | "assetNativePath" | "assetNativePathFor"
+      | "listCloudDeletedAssets" | "listQuickCloudDeletedAssets"
+      | "markAssetsCloudDeleted" | "markQuickAssetsCloudDeleted"
+      | "listAssetSettled" | "markAssetsSettled">>;
   /** 大对象 Range 分片阈值（字节；<=0 或缺失 ⇒ 整对象 GET）。 */
   largeAssetChunkBytes?: number;
   loadIntentLog(): Promise<IntentLogState>;
@@ -74,6 +78,17 @@ export function createRoundPorts(deps: RoundPortsDeps): RoundPorts {
 
     listLocalAssets: (space, id) => localAssets(deps, space, id),
     listLocalAssetNames: (space, id) => (space === "lake" ? device.listAssets(id) : device.listQuickAssets(id)),
+    // 261214 规则 2：云端已删（仅本地）的资产名 —— 发布时排除，永不上传。
+    listCloudDeletedAssets: async (space, id) => {
+      const fn = space === "lake" ? device.listCloudDeletedAssets : device.listQuickCloudDeletedAssets;
+      return fn ? await fn.call(device, id) : [];
+    },
+    listAssetSettled: async (space, id) => device.listAssetSettled ? await device.listAssetSettled(space, id) : [],
+    markAssetsSettled: async (space, id, filenames) => { if (device.markAssetsSettled) await device.markAssetsSettled(space, id, filenames); },
+    markAssetsCloudDeleted: async (space, id, filenames) => {
+      const fn = space === "lake" ? device.markAssetsCloudDeleted : device.markQuickAssetsCloudDeleted;
+      if (fn) await fn.call(device, id, filenames);
+    },
     listLocalAssetStats: device.listAssetStats
       ? async (space, id) => (space === "lake"
         ? (await device.listAssetStats!(id)).map((s) => ({ filename: s.filename, size: s.size, hash: s.hash }))

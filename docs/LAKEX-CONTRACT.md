@@ -2320,3 +2320,31 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 **运行时实测（dev 浅色主题，真实表格）**：悬停删除按钮 ⇒ wrap 有 `ne-ui-selection-highlight-row`，选中条 `color(srgb 0.247 0.373 0.627 / .35)`（accent，不是 red）；移开 ⇒ wrap 回到 `ne-table-focus ne-focused`、覆盖层 `display:none`、选中条回 `rgba(47,142,244,.8)`；再点第 3 行正常蓝选中。
 
 **护栏**：`src/features/editor/tableSelectionHighlightGuard.test.ts`（8 例：pointerout/mouseout/按钮内不清/pointerdown/删除按钮 pointerdown 不清/scroll+blur/dispose/接线）、`src/styles/kernelButtonColorPins.test.ts`（主题无关映射 + `:root .ne-table-highlight` 无 !important）、`src/styles/cssLayers.test.ts`、`ui-metrics`。
+
+
+## 5.65 编辑态 DOM 骨架：工具栏在 `.ne-editor-body` 之外，正文列 `.ne-editor-wrap-content` 才是内容几何（261214 文档标题调位时实测）
+
+**挂载点会被内核重建**：创建时内核在传入的 root 上 `innerHTML = ''`（bundle 38466）再 append 自己的 `.ne-editor` ⇒ **React 不能把子节点渲染进挂载点**（下一次重建即被抹掉），需要自定义块时用 portal 挂进内核容器并幂等重新落位。
+
+实测层级（编辑态）：
+
+```text
+<root = 我们传入的 .lake-editor-main>
+  .ne-editor
+    .ne-editor-header   // 「返回文档」等
+    .ne-ui              // 内核工具栏（.ne-ui-toolbar …）—— 在 body 之外
+    .ne-ui-extra
+    .ne-editor-body     // position: relative
+      .ne-editor-wrap   // **滚动容器**（resolveScrollNode 的编辑态基准，overflow-y:auto）
+        .ne-inner-overlay-container     // absolute
+        .ne-editor-wrap-content         // ← **正文列**：居中/限宽/给大纲让位后的真实内容盒
+          .ne-editor-outer-wrap-box > .ne-editor-wrap-box > (.ne-editor-extra-box | .ne-editor-box | footer)
+```
+
+**对齐不能按 `.ne-editor-wrap` 量**：1280 宽窗口 + 大纲常显实测 wrap `left=262 / w=1018`，而 `.ne-editor-wrap-content` `left=665 / w=605`（正文列被居中 + 让位大纲）；正文文字左沿 = `content.left + .ne-engine padding-left(56px)`。所以要与正文左内距对齐的自定义块必须挂在**正文列**里（挂 wrap 上会贴到编辑器最左，实测标题与正文错开 400px）。
+
+**工具栏位置**：`.ne-ui` 在 `.ne-editor-body` 之外 ⇒ 往正文列顶部插块天然就是「工具栏之下、正文之上」，且随正文滚动（滚动容器是 wrap）。
+
+**重建语义**：卡片变更后 `.ne-editor-wrap` 可能被重建（EditorTab 既有观测）⇒ 自定义块必须幂等重新落位 + 只观察 `.ne-editor-body` 的**直接子节点**（打字与瓦片渲染不触发，避免 MutationObserver 过热）。
+
+**参照实现**：文档标题（261214 用户点单）= `DocumentTitle` 经 portal 挂进正文列第一个子节点（`features/editor/docTitleHost.ts`；`src/styles/uiPrimitives.test.ts` 的 portal 白名单登记，理由：不是浮层、无遮罩/定位/层序）；锁定态是 Viewer（无 `.ne-editor-body`）⇒ 宿主判 null、回退原位渲染。

@@ -18,6 +18,7 @@ export const LAKE_NATIVE_BRIDGE_METHODS = [
   "restoreFromCloud", // 261028：从云端恢复（换机/坏库；清本机同步基线后整轮只拉不打）
   "getHomeSnapshot", "getWorkspaceSnapshot", "getQuickNotePage",
   "listOrphanAssets", "cleanOrphanAssets", "deleteOrphanAsset", "gcDeepCleanup",
+  "listQuickOrphanAssets", "deleteQuickOrphanAsset", // 261214：小记孤儿资产（正文不引用、文件还在）
   "listNoteHistory", "getNoteInfo", "readAssetPreview", "previewHistorySnapshot",
   "openAttachment", "saveAssetAs", "restoreHistory", "cleanupHistory",
   "getHistorySettings", "saveHistorySettings", "snapshotNote", "getDiagnostics",
@@ -31,7 +32,6 @@ export const LAKE_NATIVE_BRIDGE_METHODS = [
   "restoreTreeItem", "purgeTreeItem",
   "createGroup", "renameTreeNode", "setNodeIcon", "reorderSiblings", "moveTreeNodeOrdered", "createNotebook",
   "searchNotes", "ensureSearchIndex",
-  "ensureNoteAssets", "ensureQuickNoteAssets", // 261027：按需资产占位补拉（CDP 自动化/调试也会用）
   "aiGetSettings", "aiSaveSettings", "aiTestConnection", "aiChat", "aiCancel",
 ] as const;
 
