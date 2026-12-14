@@ -59,8 +59,7 @@ export function useSelectionToolbar(editor: LakeEditorInstance, container: HTMLE
   const pressingRef = useRef(false);
   /**
    * 块句柄交互中（点手柄 / 开块菜单 / 拖块）：抑制文字浮栏 —— 与图片浮栏同机制（点句柄即隐、且不因
-   * 文字选区仍在而被 pointerup 重推导回来）。`.lake-block-handle-host` 是**我们自己的**宿主编排
-   *（见 blockHandleMount.ts），块手柄与内联的 `.ne-block-context-menu` 都在其内（均非 portal）。
+   * 文字选区仍在而被 pointerup 重推导回来）。手柄挂在滚动正文内，菜单仍在 blockHandleMount 的宿主里。
    */
   const handleSuppressRef = useRef(false);
   /** 内核选区/命令态「晚一拍」：延迟补读用的定时器（同一时刻只留最后一次）。 */
@@ -194,7 +193,7 @@ export function useSelectionToolbar(editor: LakeEditorInstance, container: HTMLE
       if (t?.closest?.(".ln-dialog, .ln-scrim, .ln-popover")) return;
       // 块句柄交互（点手柄 / 点块菜单 / 拖块）：与图片浮栏同机制 —— 立即隐，且**不进入**「松开后重开」
       // 流程，否则 pointerup 会从仍存活的文字选区把浮栏推导回来。下一次非句柄 pointerdown 自动解除。
-      const inBlockHandle = !!t?.closest?.(".lake-block-handle-host");
+      const inBlockHandle = !!t?.closest?.(".lake-block-handle-host, .ne-block-hover-handle");
       handleSuppressRef.current = inBlockHandle;
       if (inBlockHandle) { mediaRef.current = null; setTarget(null); return; }
       const card = t?.closest?.(MEDIA_CARD_SELECTOR) as HTMLElement | null;

@@ -99,7 +99,7 @@ var e = class e extends Error {
 	},
 	maxSize: {
 		type: "number",
-		default: Infinity,
+		default: 1e400,
 		description: "If non-zero, all user-specified sizes, e.g. in \\rule{500em}{500em}, will be capped to maxSize ems. Otherwise, elements and spaces can be arbitrarily large",
 		processor: (e) => Math.max(0, e),
 		cli: "-s, --max-size <n>",
@@ -111,7 +111,7 @@ var e = class e extends Error {
 		description: "Limit the number of macro expansions to the specified number, to prevent e.g. infinite macro loops. If set to Infinity, the macro expander will try to fully expand as in LaTeX.",
 		processor: (e) => Math.max(0, e),
 		cli: "-e, --max-expand <n>",
-		cliProcessor: (e) => e === "Infinity" ? Infinity : parseInt(e)
+		cliProcessor: (e) => e === "Infinity" ? 1e400 : parseInt(e)
 	},
 	globalGroup: {
 		type: "boolean",
@@ -146,8 +146,8 @@ var m = class {
 	reportNonstrict(t, n, r) {
 		var i = this.strict;
 		if (typeof i == "function" && (i = i(t, n, r)), i && i !== "ignore") {
-			if (i === !0 || i === "error") throw new e("LaTeX-incompatible input and strict mode is set to 'error': " + (n + " [" + t + "]"), r);
-			i === "warn" ? typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (n + " [" + t + "]")) : typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to " + ("unrecognized '" + i + "': " + n + " [" + t + "]"));
+			if (i === !0 || i === "error") throw new e("LaTeX-incompatible input and strict mode is set to 'error': " + (n + " [") + t + "]", r);
+			i === "warn" ? typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (n + " [") + t + "]") : typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to unrecognized '" + i + "': " + n + " [" + t + "]");
 		}
 	}
 	useStrictBehavior(e, t, n) {
@@ -157,7 +157,7 @@ var m = class {
 		} catch {
 			r = "error";
 		}
-		return !r || r === "ignore" ? !1 : r === !0 || r === "error" ? !0 : r === "warn" ? (typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (t + " [" + e + "]")), !1) : (typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to " + ("unrecognized '" + r + "': " + t + " [" + e + "]")), !1);
+		return !r || r === "ignore" ? !1 : r === !0 || r === "error" ? !0 : r === "warn" ? (typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (t + " [") + e + "]"), !1) : (typeof console < "u" && console.warn("LaTeX-incompatible input and strict mode is set to unrecognized '" + r + "': " + t + " [" + e + "]"), !1);
 	}
 	isTrusted(e) {
 		if ("url" in e && e.url && !e.protocol) {
@@ -462,14 +462,14 @@ var Ce = class {
 	mm: 7227 / 2540,
 	cm: 7227 / 254,
 	in: 72.27,
-	bp: 803 / 800,
+	bp: 1.00375,
 	pc: 12,
 	dd: 1238 / 1157,
 	cc: 14856 / 1157,
 	nd: 685 / 642,
 	nc: 1370 / 107,
 	sp: 1 / 65536,
-	px: 803 / 800
+	px: 1.00375
 }, Te = {
 	ex: !0,
 	em: !0,
@@ -522,7 +522,7 @@ var Ce = class {
 	}
 	n += ">";
 	for (var o = 0; o < this.children.length; o++) n += this.children[o].toMarkup();
-	return n += "</" + t + ">", n;
+	return n += "</" + t + ">";
 }, Ne = class {
 	constructor(e, t, n, r) {
 		this.children = void 0, this.attributes = void 0, this.classes = void 0, this.height = void 0, this.depth = void 0, this.width = void 0, this.maxFontSize = void 0, this.style = void 0, this.italic = void 0, ke.call(this, e, n, r), this.children = t || [];
@@ -567,8 +567,8 @@ var Ce = class {
 		return e.src = this.src, e.alt = this.alt, e.className = "mord", Object.assign(e.style, this.style), e;
 	}
 	toMarkup() {
-		var e = "<img src=\"" + a(this.src) + "\"" + (" alt=\"" + a(this.alt) + "\""), t = Oe(this.style);
-		return t && (e += " style=\"" + a(t) + "\""), e += "'/>", e;
+		var e = "<img src=\"" + a(this.src) + "\" alt=\"" + a(this.alt) + "\"", t = Oe(this.style);
+		return t && (e += " style=\"" + a(t) + "\""), e += "'/>";
 	}
 }, Ie = {
 	î: "ı̂",
@@ -594,7 +594,7 @@ var Ce = class {
 		var n = "";
 		this.italic > 0 && (n += "margin-right:" + O(this.italic) + ";"), n += Oe(this.style), n && (e = !0, t += " style=\"" + a(n) + "\"");
 		var r = a(this.text);
-		return e ? (t += ">", t += r, t += "</span>", t) : r;
+		return e ? (t += ">", t += r, t += "</span>") : r;
 	}
 }, Re = class {
 	constructor(e, t) {
@@ -611,7 +611,7 @@ var Ce = class {
 		for (var t of Object.keys(this.attributes)) e += " " + t + "=\"" + a(this.attributes[t]) + "\"";
 		e += ">";
 		for (var n = 0; n < this.children.length; n++) e += this.children[n].toMarkup();
-		return e += "</svg>", e;
+		return e += "</svg>";
 	}
 }, ze = class {
 	constructor(e, t) {
@@ -636,7 +636,7 @@ var Ce = class {
 	toMarkup() {
 		var e = "<line";
 		for (var t of Object.keys(this.attributes)) e += " " + t + "=\"" + a(this.attributes[t]) + "\"";
-		return e += "/>", e;
+		return e += "/>";
 	}
 };
 function Ve(e) {
@@ -15253,7 +15253,7 @@ for (var V, ft = 0; ft < lt.length; ft++) {
 	var H = lt.charAt(ft);
 	V = String.fromCharCode(55349, 56320 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56372 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56424 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56580 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56684 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56736 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56788 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56840 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56944 + ft), A(j, N, L, H, V), A(M, N, B, H, V), ft < 26 && (V = String.fromCharCode(55349, 56632 + ft), A(j, N, L, H, V), A(M, N, B, H, V), V = String.fromCharCode(55349, 56476 + ft), A(j, N, L, H, V), A(M, N, B, H, V));
 }
-V = String.fromCharCode(55349, 56668), A(j, N, L, "k", V), A(M, N, B, "k", V);
+V = "𝕜", A(j, N, L, "k", V), A(M, N, B, "k", V);
 for (var pt = 0; pt < 10; pt++) {
 	var mt = pt.toString();
 	V = String.fromCharCode(55349, 57294 + pt), A(j, N, L, mt, V), A(M, N, B, mt, V), V = String.fromCharCode(55349, 57314 + pt), A(j, N, L, mt, V), A(M, N, B, mt, V), V = String.fromCharCode(55349, 57324 + pt), A(j, N, L, mt, V), A(M, N, B, mt, V), V = String.fromCharCode(55349, 57334 + pt), A(j, N, L, mt, V), A(M, N, B, mt, V);
@@ -15366,7 +15366,7 @@ var vt = {
 	if (o) {
 		var c = o.italic;
 		(n === "text" || r && r.font === "mathit") && (c = 0), s = new Le(e, o.height, o.depth, c, o.skew, o.width, i);
-	} else typeof console < "u" && console.warn("No character metrics " + ("for '" + e + "' in style '" + t + "' and mode '" + n + "'")), s = new Le(e, 0, 0, 0, 0, 0, i);
+	} else typeof console < "u" && console.warn("No character metrics for '" + e + "' in style '" + t + "' and mode '" + n + "'"), s = new Le(e, 0, 0, 0, 0, 0, i);
 	if (r) {
 		s.maxFontSize = r.sizeMultiplier, r.style.isTight() && s.classes.push("mtight");
 		var l = r.getColor();
@@ -15868,7 +15868,7 @@ var Y = class {
 		for (var t in this.attributes) Object.prototype.hasOwnProperty.call(this.attributes, t) && (e += " " + t + "=\"", e += a(this.attributes[t]), e += "\"");
 		this.classes.length > 0 && (e += " class =\"" + a(De(this.classes)) + "\""), e += ">";
 		for (var n = 0; n < this.children.length; n++) e += this.children[n].toMarkup();
-		return e += "</" + this.type + ">", e;
+		return e += "</" + this.type + ">";
 	}
 	toText() {
 		return this.children.map((e) => e.toText()).join("");
@@ -17840,26 +17840,23 @@ K({
 	},
 	htmlBuilder: (e, t) => {
 		Xr(e);
-		for (var n = fn(e.body, t, !0, ["mopen", "mclose"]), r = 0, i = 0, a = !1, o = 0; o < n.length; o++) {
-			var s = n[o];
-			Jr(s) ? a = !0 : (r = Math.max(n[o].height, r), i = Math.max(n[o].depth, i));
-		}
+		for (var n = fn(e.body, t, !0, ["mopen", "mclose"]), r = 0, i = 0, a = !1, o = 0; o < n.length; o++) Jr(n[o]) ? a = !0 : (r = Math.max(n[o].height, r), i = Math.max(n[o].depth, i));
 		r *= t.sizeMultiplier, i *= t.sizeMultiplier;
-		var c = e.left === "." ? _n(t, ["mopen"]) : Gr(e.left, r, i, t, e.mode, ["mopen"]);
-		if (n.unshift(c), a) for (var l = 1; l < n.length; l++) {
-			var u = n[l];
-			if (Jr(u)) {
-				var d = u.isMiddle;
-				n[l] = Gr(d.delim, r, i, d.options, e.mode, []);
+		var s = e.left === "." ? _n(t, ["mopen"]) : Gr(e.left, r, i, t, e.mode, ["mopen"]);
+		if (n.unshift(s), a) for (var c = 1; c < n.length; c++) {
+			var l = n[c];
+			if (Jr(l)) {
+				var u = l.isMiddle;
+				n[c] = Gr(u.delim, r, i, u.options, e.mode, []);
 			}
 		}
-		var f;
-		if (e.right === ".") f = _n(t, ["mclose"]);
+		var d;
+		if (e.right === ".") d = _n(t, ["mclose"]);
 		else {
-			var p = e.rightColor ? t.withColor(e.rightColor) : t;
-			f = Gr(e.right, r, i, p, e.mode, ["mclose"]);
+			var f = e.rightColor ? t.withColor(e.rightColor) : t;
+			d = Gr(e.right, r, i, f, e.mode, ["mclose"]);
 		}
-		return n.push(f), U(["minner"], n, t);
+		return n.push(d), U(["minner"], n, t);
 	},
 	mathmlBuilder: (e, t) => {
 		Xr(e);
@@ -18374,7 +18371,7 @@ var ui = function(t, n) {
 		if (p) c < t.length && (c = t.length);
 		else {
 			var r = t.length / 2;
-			if (s < r) throw new e("Too many math in a row: " + ("expected " + s + ", but got " + r), t[0]);
+			if (s < r) throw new e("Too many math in a row: expected " + s + ", but got " + r, t[0]);
 		}
 	});
 	for (var m = 0; m < c; ++m) {
@@ -19409,7 +19406,7 @@ K({
 		var { parser: n, funcName: r } = e, i = Q(t[0], "size");
 		if (n.settings.strict) {
 			var a = r[1] === "m", o = i.value.unit === "mu";
-			a ? (o || n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " supports only mu units, " + ("not " + i.value.unit + " units")), n.mode !== "math" && n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " works only in math mode")) : o && n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " doesn't support mu units");
+			a ? (o || n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " supports only mu units, not " + i.value.unit + " units"), n.mode !== "math" && n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " works only in math mode")) : o && n.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + r + " doesn't support mu units");
 		}
 		return {
 			type: "kern",
@@ -20092,21 +20089,18 @@ K({
 	},
 	handler: (e, t, n) => {
 		var { parser: r } = e, i = !1, a = !1, o = n[0] && Q(n[0], "ordgroup");
-		if (o) for (var s, c = 0; c < o.body.length; ++c) {
-			var l = o.body[c];
-			if (s = Yn(l).text, s === "t") i = !0;
-			else if (s === "b") a = !0;
-			else {
-				i = !1, a = !1;
-				break;
-			}
+		if (o) for (var s, c = 0; c < o.body.length; ++c) if (s = Yn(o.body[c]).text, s === "t") i = !0;
+		else if (s === "b") a = !0;
+		else {
+			i = !1, a = !1;
+			break;
 		}
 		else i = !0, a = !0;
-		var u = t[0];
+		var l = t[0];
 		return {
 			type: "smash",
 			mode: r.mode,
-			body: u,
+			body: l,
 			smashHeight: i,
 			smashDepth: a
 		};
@@ -20566,7 +20560,7 @@ K({
 		return n.setAttribute("mathvariant", "monospace"), n;
 	}
 });
-var Ki = (e) => e.body.replace(/ /g, e.star ? "␣" : "\xA0"), qi = nn, Ji = "[ \r\n	]", Yi = "\\\\[a-zA-Z@]+", Xi = "\\\\[^\ud800-\udfff]", Zi = "(" + Yi + ")" + Ji + "*", Qi = "\\\\(\n|[ \r	]+\n?)[ \r	]*", $i = "[̀-ͯ]", ea = RegExp($i + "+$"), ta = "(" + Ji + "+)|" + (Qi + "|") + "([!-\\[\\]-‧‪-퟿豈-￿]" + ($i + "*") + "|[\ud800-\udbff][\udc00-\udfff]" + ($i + "*") + "|\\\\verb\\*([^]).*?\\4|\\\\verb([^*a-zA-Z]).*?\\5" + ("|" + Zi) + ("|" + Xi + ")"), na = class {
+var Ki = (e) => e.body.replace(/ /g, e.star ? "␣" : "\xA0"), qi = nn, Ji = "[ \r\n	]", Yi = "\\\\[a-zA-Z@]+", Xi = "\\\\[^\ud800-\udfff]", Zi = "(" + Yi + ")" + Ji + "*", Qi = "\\\\(\n|[ \r	]+\n?)[ \r	]*", $i = "[̀-ͯ]", ea = RegExp($i + "+$"), ta = "(" + Ji + "+)|" + (Qi + "|") + "([!-\\[\\]-‧‪-퟿豈-￿]" + ($i + "*") + "|[\ud800-\udbff][\udc00-\udfff]" + ($i + "*") + "|\\\\verb\\*([^]).*?\\4|\\\\verb([^*a-zA-Z]).*?\\5|" + Zi + "|" + Xi + ")", na = class {
 	constructor(e, t) {
 		this.input = void 0, this.settings = void 0, this.tokenRegex = void 0, this.catcodes = void 0, this.input = e, this.settings = t, this.tokenRegex = new RegExp(ta, "g"), this.catcodes = {
 			"%": 14,
@@ -20815,7 +20809,7 @@ $("\\dotso", function(e) {
 	return "\\gdef\\df@tag{\\text{#1}}";
 }), $("\\bmod", "\\mathchoice{\\mskip1mu}{\\mskip1mu}{\\mskip5mu}{\\mskip5mu}\\mathbin{\\rm mod}\\mathchoice{\\mskip1mu}{\\mskip1mu}{\\mskip5mu}{\\mskip5mu}"), $("\\pod", "\\allowbreak\\mathchoice{\\mkern18mu}{\\mkern8mu}{\\mkern8mu}{\\mkern8mu}(#1)"), $("\\pmod", "\\pod{{\\rm mod}\\mkern6mu#1}"), $("\\mod", "\\allowbreak\\mathchoice{\\mkern18mu}{\\mkern12mu}{\\mkern12mu}{\\mkern12mu}{\\rm mod}\\,\\,#1"), $("\\newline", "\\\\\\relax"), $("\\TeX", "\\textrm{\\html@mathml{T\\kern-.1667em\\raisebox{-.5ex}{E}\\kern-.125emX}{TeX}}");
 var ua = O(We["Main-Regular"][84][1] - .7 * We["Main-Regular"][65][1]);
-$("\\LaTeX", "\\textrm{\\html@mathml{" + ("L\\kern-.36em\\raisebox{" + ua + "}{\\scriptstyle A}") + "\\kern-.15em\\TeX}{LaTeX}}"), $("\\KaTeX", "\\textrm{\\html@mathml{" + ("K\\kern-.17em\\raisebox{" + ua + "}{\\scriptstyle A}") + "\\kern-.15em\\TeX}{KaTeX}}"), $("\\hspace", "\\@ifstar\\@hspacer\\@hspace"), $("\\@hspace", "\\hskip #1\\relax"), $("\\@hspacer", "\\rule{0pt}{0pt}\\hskip #1\\relax"), $("\\ordinarycolon", ":"), $("\\vcentcolon", "\\mathrel{\\mathop\\ordinarycolon}"), $("\\dblcolon", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-.9mu}\\vcentcolon}}{\\mathop{\\char\"2237}}"), $("\\coloneqq", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}=}}{\\mathop{\\char\"2254}}"), $("\\Coloneqq", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}=}}{\\mathop{\\char\"2237\\char\"3d}}"), $("\\coloneq", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}}{\\mathop{\\char\"3a\\char\"2212}}"), $("\\Coloneq", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}}{\\mathop{\\char\"2237\\char\"2212}}"), $("\\eqqcolon", "\\html@mathml{\\mathrel{=\\mathrel{\\mkern-1.2mu}\\vcentcolon}}{\\mathop{\\char\"2255}}"), $("\\Eqqcolon", "\\html@mathml{\\mathrel{=\\mathrel{\\mkern-1.2mu}\\dblcolon}}{\\mathop{\\char\"3d\\char\"2237}}"), $("\\eqcolon", "\\html@mathml{\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\vcentcolon}}{\\mathop{\\char\"2239}}"), $("\\Eqcolon", "\\html@mathml{\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\dblcolon}}{\\mathop{\\char\"2212\\char\"2237}}"), $("\\colonapprox", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\approx}}{\\mathop{\\char\"3a\\char\"2248}}"), $("\\Colonapprox", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\approx}}{\\mathop{\\char\"2237\\char\"2248}}"), $("\\colonsim", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\sim}}{\\mathop{\\char\"3a\\char\"223c}}"), $("\\Colonsim", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\sim}}{\\mathop{\\char\"2237\\char\"223c}}"), $("∷", "\\dblcolon"), $("∹", "\\eqcolon"), $("≔", "\\coloneqq"), $("≕", "\\eqqcolon"), $("⩴", "\\Coloneqq"), $("\\ratio", "\\vcentcolon"), $("\\coloncolon", "\\dblcolon"), $("\\colonequals", "\\coloneqq"), $("\\coloncolonequals", "\\Coloneqq"), $("\\equalscolon", "\\eqqcolon"), $("\\equalscoloncolon", "\\Eqqcolon"), $("\\colonminus", "\\coloneq"), $("\\coloncolonminus", "\\Coloneq"), $("\\minuscolon", "\\eqcolon"), $("\\minuscoloncolon", "\\Eqcolon"), $("\\coloncolonapprox", "\\Colonapprox"), $("\\coloncolonsim", "\\Colonsim"), $("\\simcolon", "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\vcentcolon}"), $("\\simcoloncolon", "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\dblcolon}"), $("\\approxcolon", "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\vcentcolon}"), $("\\approxcoloncolon", "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\dblcolon}"), $("\\notni", "\\html@mathml{\\not\\ni}{\\mathrel{\\char`∌}}"), $("\\limsup", "\\DOTSB\\operatorname*{lim\\,sup}"), $("\\liminf", "\\DOTSB\\operatorname*{lim\\,inf}"), $("\\injlim", "\\DOTSB\\operatorname*{inj\\,lim}"), $("\\projlim", "\\DOTSB\\operatorname*{proj\\,lim}"), $("\\varlimsup", "\\DOTSB\\operatorname*{\\overline{lim}}"), $("\\varliminf", "\\DOTSB\\operatorname*{\\underline{lim}}"), $("\\varinjlim", "\\DOTSB\\operatorname*{\\underrightarrow{lim}}"), $("\\varprojlim", "\\DOTSB\\operatorname*{\\underleftarrow{lim}}"), $("\\gvertneqq", "\\html@mathml{\\@gvertneqq}{≩}"), $("\\lvertneqq", "\\html@mathml{\\@lvertneqq}{≨}"), $("\\ngeqq", "\\html@mathml{\\@ngeqq}{≱}"), $("\\ngeqslant", "\\html@mathml{\\@ngeqslant}{≱}"), $("\\nleqq", "\\html@mathml{\\@nleqq}{≰}"), $("\\nleqslant", "\\html@mathml{\\@nleqslant}{≰}"), $("\\nshortmid", "\\html@mathml{\\@nshortmid}{∤}"), $("\\nshortparallel", "\\html@mathml{\\@nshortparallel}{∦}"), $("\\nsubseteqq", "\\html@mathml{\\@nsubseteqq}{⊈}"), $("\\nsupseteqq", "\\html@mathml{\\@nsupseteqq}{⊉}"), $("\\varsubsetneq", "\\html@mathml{\\@varsubsetneq}{⊊}"), $("\\varsubsetneqq", "\\html@mathml{\\@varsubsetneqq}{⫋}"), $("\\varsupsetneq", "\\html@mathml{\\@varsupsetneq}{⊋}"), $("\\varsupsetneqq", "\\html@mathml{\\@varsupsetneqq}{⫌}"), $("\\imath", "\\html@mathml{\\@imath}{ı}"), $("\\jmath", "\\html@mathml{\\@jmath}{ȷ}"), $("\\llbracket", "\\html@mathml{\\mathopen{[\\mkern-3.2mu[}}{\\mathopen{\\char`⟦}}"), $("\\rrbracket", "\\html@mathml{\\mathclose{]\\mkern-3.2mu]}}{\\mathclose{\\char`⟧}}"), $("⟦", "\\llbracket"), $("⟧", "\\rrbracket"), $("\\lBrace", "\\html@mathml{\\mathopen{\\{\\mkern-3.2mu[}}{\\mathopen{\\char`⦃}}"), $("\\rBrace", "\\html@mathml{\\mathclose{]\\mkern-3.2mu\\}}}{\\mathclose{\\char`⦄}}"), $("⦃", "\\lBrace"), $("⦄", "\\rBrace"), $("\\minuso", "\\mathbin{\\html@mathml{{\\mathrlap{\\mathchoice{\\kern{0.145em}}{\\kern{0.145em}}{\\kern{0.1015em}}{\\kern{0.0725em}}\\circ}{-}}}{\\char`⦵}}"), $("⦵", "\\minuso"), $("\\darr", "\\downarrow"), $("\\dArr", "\\Downarrow"), $("\\Darr", "\\Downarrow"), $("\\lang", "\\langle"), $("\\rang", "\\rangle"), $("\\uarr", "\\uparrow"), $("\\uArr", "\\Uparrow"), $("\\Uarr", "\\Uparrow"), $("\\N", "\\mathbb{N}"), $("\\R", "\\mathbb{R}"), $("\\Z", "\\mathbb{Z}"), $("\\alef", "\\aleph"), $("\\alefsym", "\\aleph"), $("\\Alpha", "\\mathrm{A}"), $("\\Beta", "\\mathrm{B}"), $("\\bull", "\\bullet"), $("\\Chi", "\\mathrm{X}"), $("\\clubs", "\\clubsuit"), $("\\cnums", "\\mathbb{C}"), $("\\Complex", "\\mathbb{C}"), $("\\Dagger", "\\ddagger"), $("\\diamonds", "\\diamondsuit"), $("\\empty", "\\emptyset"), $("\\Epsilon", "\\mathrm{E}"), $("\\Eta", "\\mathrm{H}"), $("\\exist", "\\exists"), $("\\harr", "\\leftrightarrow"), $("\\hArr", "\\Leftrightarrow"), $("\\Harr", "\\Leftrightarrow"), $("\\hearts", "\\heartsuit"), $("\\image", "\\Im"), $("\\infin", "\\infty"), $("\\Iota", "\\mathrm{I}"), $("\\isin", "\\in"), $("\\Kappa", "\\mathrm{K}"), $("\\larr", "\\leftarrow"), $("\\lArr", "\\Leftarrow"), $("\\Larr", "\\Leftarrow"), $("\\lrarr", "\\leftrightarrow"), $("\\lrArr", "\\Leftrightarrow"), $("\\Lrarr", "\\Leftrightarrow"), $("\\Mu", "\\mathrm{M}"), $("\\natnums", "\\mathbb{N}"), $("\\Nu", "\\mathrm{N}"), $("\\Omicron", "\\mathrm{O}"), $("\\plusmn", "\\pm"), $("\\rarr", "\\rightarrow"), $("\\rArr", "\\Rightarrow"), $("\\Rarr", "\\Rightarrow"), $("\\real", "\\Re"), $("\\reals", "\\mathbb{R}"), $("\\Reals", "\\mathbb{R}"), $("\\Rho", "\\mathrm{P}"), $("\\sdot", "\\cdot"), $("\\sect", "\\S"), $("\\spades", "\\spadesuit"), $("\\sub", "\\subset"), $("\\sube", "\\subseteq"), $("\\supe", "\\supseteq"), $("\\Tau", "\\mathrm{T}"), $("\\thetasym", "\\vartheta"), $("\\weierp", "\\wp"), $("\\Zeta", "\\mathrm{Z}"), $("\\argmin", "\\DOTSB\\operatorname*{arg\\,min}"), $("\\argmax", "\\DOTSB\\operatorname*{arg\\,max}"), $("\\plim", "\\DOTSB\\mathop{\\operatorname{plim}}\\limits"), $("\\bra", "\\mathinner{\\langle{#1}|}"), $("\\ket", "\\mathinner{|{#1}\\rangle}"), $("\\braket", "\\mathinner{\\langle{#1}\\rangle}"), $("\\Bra", "\\left\\langle#1\\right|"), $("\\Ket", "\\left|#1\\right\\rangle");
+$("\\LaTeX", "\\textrm{\\html@mathml{L\\kern-.36em\\raisebox{" + ua + "}{\\scriptstyle A}\\kern-.15em\\TeX}{LaTeX}}"), $("\\KaTeX", "\\textrm{\\html@mathml{K\\kern-.17em\\raisebox{" + ua + "}{\\scriptstyle A}\\kern-.15em\\TeX}{KaTeX}}"), $("\\hspace", "\\@ifstar\\@hspacer\\@hspace"), $("\\@hspace", "\\hskip #1\\relax"), $("\\@hspacer", "\\rule{0pt}{0pt}\\hskip #1\\relax"), $("\\ordinarycolon", ":"), $("\\vcentcolon", "\\mathrel{\\mathop\\ordinarycolon}"), $("\\dblcolon", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-.9mu}\\vcentcolon}}{\\mathop{\\char\"2237}}"), $("\\coloneqq", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}=}}{\\mathop{\\char\"2254}}"), $("\\Coloneqq", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}=}}{\\mathop{\\char\"2237\\char\"3d}}"), $("\\coloneq", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}}{\\mathop{\\char\"3a\\char\"2212}}"), $("\\Coloneq", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\mathrel{-}}}{\\mathop{\\char\"2237\\char\"2212}}"), $("\\eqqcolon", "\\html@mathml{\\mathrel{=\\mathrel{\\mkern-1.2mu}\\vcentcolon}}{\\mathop{\\char\"2255}}"), $("\\Eqqcolon", "\\html@mathml{\\mathrel{=\\mathrel{\\mkern-1.2mu}\\dblcolon}}{\\mathop{\\char\"3d\\char\"2237}}"), $("\\eqcolon", "\\html@mathml{\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\vcentcolon}}{\\mathop{\\char\"2239}}"), $("\\Eqcolon", "\\html@mathml{\\mathrel{\\mathrel{-}\\mathrel{\\mkern-1.2mu}\\dblcolon}}{\\mathop{\\char\"2212\\char\"2237}}"), $("\\colonapprox", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\approx}}{\\mathop{\\char\"3a\\char\"2248}}"), $("\\Colonapprox", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\approx}}{\\mathop{\\char\"2237\\char\"2248}}"), $("\\colonsim", "\\html@mathml{\\mathrel{\\vcentcolon\\mathrel{\\mkern-1.2mu}\\sim}}{\\mathop{\\char\"3a\\char\"223c}}"), $("\\Colonsim", "\\html@mathml{\\mathrel{\\dblcolon\\mathrel{\\mkern-1.2mu}\\sim}}{\\mathop{\\char\"2237\\char\"223c}}"), $("∷", "\\dblcolon"), $("∹", "\\eqcolon"), $("≔", "\\coloneqq"), $("≕", "\\eqqcolon"), $("⩴", "\\Coloneqq"), $("\\ratio", "\\vcentcolon"), $("\\coloncolon", "\\dblcolon"), $("\\colonequals", "\\coloneqq"), $("\\coloncolonequals", "\\Coloneqq"), $("\\equalscolon", "\\eqqcolon"), $("\\equalscoloncolon", "\\Eqqcolon"), $("\\colonminus", "\\coloneq"), $("\\coloncolonminus", "\\Coloneq"), $("\\minuscolon", "\\eqcolon"), $("\\minuscoloncolon", "\\Eqcolon"), $("\\coloncolonapprox", "\\Colonapprox"), $("\\coloncolonsim", "\\Colonsim"), $("\\simcolon", "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\vcentcolon}"), $("\\simcoloncolon", "\\mathrel{\\sim\\mathrel{\\mkern-1.2mu}\\dblcolon}"), $("\\approxcolon", "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\vcentcolon}"), $("\\approxcoloncolon", "\\mathrel{\\approx\\mathrel{\\mkern-1.2mu}\\dblcolon}"), $("\\notni", "\\html@mathml{\\not\\ni}{\\mathrel{\\char`∌}}"), $("\\limsup", "\\DOTSB\\operatorname*{lim\\,sup}"), $("\\liminf", "\\DOTSB\\operatorname*{lim\\,inf}"), $("\\injlim", "\\DOTSB\\operatorname*{inj\\,lim}"), $("\\projlim", "\\DOTSB\\operatorname*{proj\\,lim}"), $("\\varlimsup", "\\DOTSB\\operatorname*{\\overline{lim}}"), $("\\varliminf", "\\DOTSB\\operatorname*{\\underline{lim}}"), $("\\varinjlim", "\\DOTSB\\operatorname*{\\underrightarrow{lim}}"), $("\\varprojlim", "\\DOTSB\\operatorname*{\\underleftarrow{lim}}"), $("\\gvertneqq", "\\html@mathml{\\@gvertneqq}{≩}"), $("\\lvertneqq", "\\html@mathml{\\@lvertneqq}{≨}"), $("\\ngeqq", "\\html@mathml{\\@ngeqq}{≱}"), $("\\ngeqslant", "\\html@mathml{\\@ngeqslant}{≱}"), $("\\nleqq", "\\html@mathml{\\@nleqq}{≰}"), $("\\nleqslant", "\\html@mathml{\\@nleqslant}{≰}"), $("\\nshortmid", "\\html@mathml{\\@nshortmid}{∤}"), $("\\nshortparallel", "\\html@mathml{\\@nshortparallel}{∦}"), $("\\nsubseteqq", "\\html@mathml{\\@nsubseteqq}{⊈}"), $("\\nsupseteqq", "\\html@mathml{\\@nsupseteqq}{⊉}"), $("\\varsubsetneq", "\\html@mathml{\\@varsubsetneq}{⊊}"), $("\\varsubsetneqq", "\\html@mathml{\\@varsubsetneqq}{⫋}"), $("\\varsupsetneq", "\\html@mathml{\\@varsupsetneq}{⊋}"), $("\\varsupsetneqq", "\\html@mathml{\\@varsupsetneqq}{⫌}"), $("\\imath", "\\html@mathml{\\@imath}{ı}"), $("\\jmath", "\\html@mathml{\\@jmath}{ȷ}"), $("\\llbracket", "\\html@mathml{\\mathopen{[\\mkern-3.2mu[}}{\\mathopen{\\char`⟦}}"), $("\\rrbracket", "\\html@mathml{\\mathclose{]\\mkern-3.2mu]}}{\\mathclose{\\char`⟧}}"), $("⟦", "\\llbracket"), $("⟧", "\\rrbracket"), $("\\lBrace", "\\html@mathml{\\mathopen{\\{\\mkern-3.2mu[}}{\\mathopen{\\char`⦃}}"), $("\\rBrace", "\\html@mathml{\\mathclose{]\\mkern-3.2mu\\}}}{\\mathclose{\\char`⦄}}"), $("⦃", "\\lBrace"), $("⦄", "\\rBrace"), $("\\minuso", "\\mathbin{\\html@mathml{{\\mathrlap{\\mathchoice{\\kern{0.145em}}{\\kern{0.145em}}{\\kern{0.1015em}}{\\kern{0.0725em}}\\circ}{-}}}{\\char`⦵}}"), $("⦵", "\\minuso"), $("\\darr", "\\downarrow"), $("\\dArr", "\\Downarrow"), $("\\Darr", "\\Downarrow"), $("\\lang", "\\langle"), $("\\rang", "\\rangle"), $("\\uarr", "\\uparrow"), $("\\uArr", "\\Uparrow"), $("\\Uarr", "\\Uparrow"), $("\\N", "\\mathbb{N}"), $("\\R", "\\mathbb{R}"), $("\\Z", "\\mathbb{Z}"), $("\\alef", "\\aleph"), $("\\alefsym", "\\aleph"), $("\\Alpha", "\\mathrm{A}"), $("\\Beta", "\\mathrm{B}"), $("\\bull", "\\bullet"), $("\\Chi", "\\mathrm{X}"), $("\\clubs", "\\clubsuit"), $("\\cnums", "\\mathbb{C}"), $("\\Complex", "\\mathbb{C}"), $("\\Dagger", "\\ddagger"), $("\\diamonds", "\\diamondsuit"), $("\\empty", "\\emptyset"), $("\\Epsilon", "\\mathrm{E}"), $("\\Eta", "\\mathrm{H}"), $("\\exist", "\\exists"), $("\\harr", "\\leftrightarrow"), $("\\hArr", "\\Leftrightarrow"), $("\\Harr", "\\Leftrightarrow"), $("\\hearts", "\\heartsuit"), $("\\image", "\\Im"), $("\\infin", "\\infty"), $("\\Iota", "\\mathrm{I}"), $("\\isin", "\\in"), $("\\Kappa", "\\mathrm{K}"), $("\\larr", "\\leftarrow"), $("\\lArr", "\\Leftarrow"), $("\\Larr", "\\Leftarrow"), $("\\lrarr", "\\leftrightarrow"), $("\\lrArr", "\\Leftrightarrow"), $("\\Lrarr", "\\Leftrightarrow"), $("\\Mu", "\\mathrm{M}"), $("\\natnums", "\\mathbb{N}"), $("\\Nu", "\\mathrm{N}"), $("\\Omicron", "\\mathrm{O}"), $("\\plusmn", "\\pm"), $("\\rarr", "\\rightarrow"), $("\\rArr", "\\Rightarrow"), $("\\Rarr", "\\Rightarrow"), $("\\real", "\\Re"), $("\\reals", "\\mathbb{R}"), $("\\Reals", "\\mathbb{R}"), $("\\Rho", "\\mathrm{P}"), $("\\sdot", "\\cdot"), $("\\sect", "\\S"), $("\\spades", "\\spadesuit"), $("\\sub", "\\subset"), $("\\sube", "\\subseteq"), $("\\supe", "\\supseteq"), $("\\Tau", "\\mathrm{T}"), $("\\thetasym", "\\vartheta"), $("\\weierp", "\\wp"), $("\\Zeta", "\\mathrm{Z}"), $("\\argmin", "\\DOTSB\\operatorname*{arg\\,min}"), $("\\argmax", "\\DOTSB\\operatorname*{arg\\,max}"), $("\\plim", "\\DOTSB\\mathop{\\operatorname{plim}}\\limits"), $("\\bra", "\\mathinner{\\langle{#1}|}"), $("\\ket", "\\mathinner{|{#1}\\rangle}"), $("\\braket", "\\mathinner{\\langle{#1}\\rangle}"), $("\\Bra", "\\left\\langle#1\\right|"), $("\\Ket", "\\left|#1\\right\\rangle");
 var da = (e) => (t) => {
 	var n = t.consumeArg().tokens, r = t.consumeArg().tokens, i = t.consumeArg().tokens, a = t.consumeArg().tokens, o = t.macros.get("|"), s = t.macros.get("\\|");
 	t.macros.beginGroup();
@@ -21865,7 +21859,7 @@ var fa = {
 				loc: c,
 				text: n
 			};
-		} else if (n.charCodeAt(0) >= 128) this.settings.strict && (le(n.charCodeAt(0)) ? this.mode === "math" && this.settings.reportNonstrict("unicodeTextInMathMode", "Unicode text character \"" + n[0] + "\" used in math mode", t) : this.settings.reportNonstrict("unknownSymbol", "Unrecognized Unicode character \"" + n[0] + "\"" + (" (" + n.charCodeAt(0) + ")"), t)), o = {
+		} else if (n.charCodeAt(0) >= 128) this.settings.strict && (le(n.charCodeAt(0)) ? this.mode === "math" && this.settings.reportNonstrict("unicodeTextInMathMode", "Unicode text character \"" + n[0] + "\" used in math mode", t) : this.settings.reportNonstrict("unknownSymbol", "Unrecognized Unicode character \"" + n[0] + "\" (" + n.charCodeAt(0) + ")", t)), o = {
 			type: "textord",
 			mode: "text",
 			loc: ni.range(t),

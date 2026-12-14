@@ -13,6 +13,7 @@
 // 的整篇 JSON 读改写（实测会把自定义卡 634B→8859B、抹掉内核未注册卡）。
 
 import React, { useEffect, useRef, useCallback, useState, forwardRef } from 'react';
+import { createPortal } from 'react-dom';
 import './BlockHoverHandle.css';
 import type { HeadingConfig } from '../lakex/types';
 import { BlockContextMenu, BlockMenuAction } from '../BlockContextMenu';
@@ -86,11 +87,7 @@ export interface BlockHoverHandleProps {
   heading?: HeadingConfig;
 }
 
-interface HoverState {
-  blockElement: HTMLElement | null;
-  blockId: string | null;
-  blockType: string | null;
-}
+const HOVER_SETTLE_MS = 350;
 
 export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps>(({
   containerRef,
@@ -100,17 +97,10 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
   heading,
   onBlockAction,
 }, forwardedRef) => {
-  const [hoverState, setHoverState] = useState<HoverState>({
-    blockElement: null,
-    blockId: null,
-    blockType: null,
-  });
+  const [blockElement, setBlockElement] = useState<HTMLElement | null>(null);
+  const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
   const [handleStyle, setHandleStyle] = useState<React.CSSProperties>({});
-  const [visible, setVisible] = useState(false);
-
-  // Refs
-  const hoverStateRef = useRef(hoverState);
-  const visibleRef = useRef(visible);
+  const blockRef = useRef<HTMLElement | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const handleRef = useRef<HTMLDivElement>(null);
 
@@ -210,8 +200,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     if (multi && multi.length > 1) {
       multiSelectionRef.current = null;
       setBlockHighlight(false);
-      setVisible(false);
-      setHoverState({ blockElement: null, blockId: null, blockType: null });
+      clearHandle();
     }
 
     if (onBlockAction) {
@@ -232,7 +221,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     const multi = multiSelectionRef.current;
     const targets = multi && multi.length > 1
       ? multi
-      : (hoverStateRef.current.blockElement ? blockSpanElements(hoverStateRef.current.blockElement) : []);
+      : (blockRef.current ? blockSpanElements(blockRef.current) : []);
     targets.forEach((node, index) => {
       node.classList.add('ne-brick-highlight');
       highlightedRef.current.add(node);
@@ -249,9 +238,6 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       node.style.setProperty('--ln-brick-hl-extend', extend + 'px');
     });
   }, []);
-
-  useEffect(() => { hoverStateRef.current = hoverState; }, [hoverState]);
-  useEffect(() => { visibleRef.current = visible; }, [visible]);
 
   /**
    * 从事件 target 向上查找最近的块节点元素。
@@ -307,10 +293,6 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     return null;
   }, []);
 
-  const getBlockTypeName = useCallback((el: HTMLElement): string => {
-    return el.tagName?.toLowerCase() || 'unknown';
-  }, []);
-
   /**
    * 解析鼠标所在的块节点。
    * 1) 优先沿 e.target 向上查找；
@@ -337,7 +319,11 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
   }, [findBlockNode]);
 
   const updateHandlePosition = useCallback((blockEl: HTMLElement) => {
-    if (!blockEl) return;
+    const scroller = blockEl.closest<HTMLElement>('.ne-editor-wrap');
+    const rect = scroller?.getBoundingClientRect();
+    const originX = scroller && rect ? rect.left + scroller.clientLeft - scroller.scrollLeft : 0;
+    const originY = scroller && rect ? rect.top + scroller.clientTop - scroller.scrollTop : 0;
+    setScrollRoot(scroller);
     const blockRect = blockEl.getBoundingClientRect();
     // 标题块（NE-H1~H6）左侧会渲染锚点(anchor)/折叠(folding)按钮，需相应左移手柄
     const tag = blockEl.tagName.toUpperCase();
@@ -365,34 +351,35 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       offset = 20
     }
     setHandleStyle({
-      position: 'fixed',
-      left: `${anchorLeft - hitAreaWidth - offset}px`,
+      position: scroller ? 'absolute' : 'fixed',
+      left: `${anchorLeft - hitAreaWidth - offset - originX}px`,
       // LOCAL-CHANGE(261004)：手柄**顶对齐块首行**（云端 Edge 实测：列表项块 y=464 →
       // 手柄 y=464；引用块 y=266 → 手柄 y=266）。原实现按块高垂直居中 ⇒ 高块（引用、
       // 多块选区首块）手柄跑到块中间，既与云端不一致，也和其他行的独立手柄产生归属歧义。
-      top: `${blockRect.top}px`,
+      top: `${blockRect.top - originY}px`,
       width: `${hitAreaWidth}px`,
       height: `${handleSize}px`,
       zIndex: 100,
     });
   }, [heading]);
 
-  const showHandle = useCallback((blockEl: HTMLElement) => {
+  const cancelHide = useCallback(() => {
     if (hideTimerRef.current !== null) {
       clearTimeout(hideTimerRef.current);
       hideTimerRef.current = null;
     }
-    const blockId = blockEl.getAttribute('id') || null;
-    const blockType = getBlockTypeName(blockEl);
-    setHoverState({ blockElement: blockEl, blockId, blockType });
-    updateHandlePosition(blockEl);
-    setVisible(true);
-  }, [getBlockTypeName, updateHandlePosition]);
+  }, []);
+
+  const clearHandle = useCallback(() => {
+    cancelHide();
+    setBlockHighlight(false);
+    multiSelectionRef.current = null;
+    blockRef.current = null;
+    setBlockElement(null);
+  }, [cancelHide, setBlockHighlight]);
 
   const hideHandle = useCallback(() => {
-    if (hideTimerRef.current !== null) {
-      clearTimeout(hideTimerRef.current);
-    }
+    cancelHide();
     hideTimerRef.current = window.setTimeout(() => {
       hideTimerRef.current = null;
       if (
@@ -402,47 +389,32 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       ) {
         return;
       }
-      setBlockHighlight(false);
-      setVisible(false);
-      setHoverState({ blockElement: null, blockId: null, blockType: null });
+      clearHandle();
     }, 220);
-  }, [setBlockHighlight]);
+  }, [cancelHide, clearHandle]);
 
   // ========== 鼠标悬浮检测 ==========
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
-      // 拖拽进行中：忽略悬浮检测（已在拖拽，无需再显示/隐藏手柄）
-      if (isDraggingRef.current) return;
-      if (handleRef.current?.contains(e.target as Node)) {
-        if (hideTimerRef.current !== null) {
-          clearTimeout(hideTimerRef.current);
-          hideTimerRef.current = null;
-        }
-        return;
-      }
-      
+    let point: { clientX: number; clientY: number } | null = null;
+    let settleTimer: number | undefined;
+    const forgetPointer = () => {
+      window.clearTimeout(settleTimer);
+      point = null;
+    };
 
-      // 多块选区：只在「松开按键后的普通移动」时判定（拖选中不判定 —— 不能影响跨行选择的性能）。
-      // 成立则把聚合手柄落回首块并重新显示 ⇒ 手柄隐藏后再移回来能再次触发
-      // （修用户 261004 报的「触发过一次没点，就再也触发不了」）。
-      if (e.buttons === 0) {
-        const blocks = selectedTopBlocks();
-        if (blocks.length >= 2 && hasMultiBlockSelection()) {
-          multiSelectionRef.current = blocks;
-          if (hideTimerRef.current !== null) {
-            clearTimeout(hideTimerRef.current);
-            hideTimerRef.current = null;
-          }
-          const first = blocks[0];
-          setHoverState({ blockElement: first, blockId: first.getAttribute('id'), blockType: getBlockTypeName(first) });
-          updateHandlePosition(first);
-          setVisible(true);
-          return;
-        }
-        if (multiSelectionRef.current) multiSelectionRef.current = null;
+    // 只在指针与滚动都停稳后命中一次。使用当前 DOM，避免虚拟渲染换块后仍绑定旧事件的 target。
+    const settleHover = () => {
+      if (!point || isDraggingRef.current || mouseoutPausedRef.current) return;
+      const { clientX, clientY } = point;
+      const target = document.elementFromPoint(clientX, clientY);
+      const handle = handleRef.current;
+      if (handle?.contains(target)) return;
+      if (!target || !container.contains(target)) {
+        clearHandle();
+        return;
       }
 
       // ① 先看鼠标是否还在「当前块 ↔ 手柄」的通道上：在通道内就**保持当前块**，不再重新解析。
@@ -450,9 +422,8 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       // 鼠标往手柄走时会经过**引用背景**；引用背景会被解析成 ne-quote ⇒ 手柄跳回首行、该标题行的手柄消失
       // （用户报「引用里标题的句柄点不到、鼠标过去就跳到首行」）。原来这段判断在「没解析到块」的 else 里,
       // 被 ne-quote 抢先 ⇒ 必须提到解析之前。
-      const currentBlock = hoverStateRef.current.blockElement;
-      const handle = handleRef.current;
-      if (currentBlock && handle && visibleRef.current) {
+      const currentBlock = blockRef.current;
+      if (currentBlock && container.contains(currentBlock) && handle) {
         const blockRect = currentBlock.getBoundingClientRect();
         const handleRect = handle.getBoundingClientRect();
         const corridorLeft = Math.min(handleRect.left, blockRect.left) - 6;
@@ -460,39 +431,50 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
         const corridorTop = Math.min(handleRect.top, blockRect.top) - 6;
         const corridorBottom = Math.max(handleRect.bottom, blockRect.bottom) + 6;
         if (
-          e.clientX >= corridorLeft
-          && e.clientX <= corridorRight
-          && e.clientY >= corridorTop
-          && e.clientY <= corridorBottom
-        ) {
-          if (hideTimerRef.current !== null) {
-            clearTimeout(hideTimerRef.current);
-            hideTimerRef.current = null;
-          }
-          return;
-        }
+          clientX >= corridorLeft && clientX <= corridorRight
+          && clientY >= corridorTop && clientY <= corridorBottom
+        ) return;
       }
 
-      const blockEl = resolveBlockNode(e.target, e.clientX, e.clientY);
-      if (blockEl) {
-        showHandle(blockEl);
+      const blocks = selectedTopBlocks();
+      let block = resolveBlockNode(target, clientX, clientY);
+      if (blocks.length >= 2 && container.contains(blocks[0]) && hasMultiBlockSelection()) {
+        multiSelectionRef.current = blocks;
+        block = blocks[0];
       } else {
-        // 从块正文移向行首按钮时会经过左侧 gutter；不在上面的通道内就按常规隐藏。
-        hideHandle();
+        multiSelectionRef.current = null;
       }
+      if (!block || !container.contains(block)) {
+        clearHandle();
+        return;
+      }
+      blockRef.current = block;
+      setBlockElement(block);
+      updateHandlePosition(block);
     };
 
-    const handleMouseLeave = (e: MouseEvent) => {
-      // 拖拽进行中：忽略
-      if (isDraggingRef.current) return;
-      if (mouseoutPausedRef.current) return;
+    const scheduleHover = () => {
+      if (!point || isDraggingRef.current || mouseoutPausedRef.current) return;
+      cancelHide();
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(settleHover, HOVER_SETTLE_MS);
+    };
 
-      const relatedTarget = e.relatedTarget as Node | null;
-      if (relatedTarget && handleRef.current?.contains(relatedTarget)) return;
-      if (relatedTarget && container.contains(relatedTarget)) return;
+    const trackPointer = (e: MouseEvent) => {
+      if (e.buttons !== 0 || isDraggingRef.current || mouseoutPausedRef.current) {
+        forgetPointer();
+        return;
+      }
+      point = { clientX: e.clientX, clientY: e.clientY };
+      scheduleHover();
+    };
+
+    const handleMouseLeave = () => {
+      forgetPointer();
       hideHandle();
     };
 
+    // 宿主自行处理正文右键，块菜单通过句柄开启。
     const handleContextMenu = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!container.contains(target)) return;
@@ -509,7 +491,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
 
       const blockEl =
         resolveBlockNode(target, e.clientX, e.clientY) ||
-        hoverStateRef.current.blockElement;
+        blockRef.current;
       if (blockEl) {
         e.preventDefault();
         e.stopPropagation();
@@ -520,47 +502,6 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       }
     };
 
-    container.addEventListener('mousemove', handleMouseMove, true);
-    container.addEventListener('mouseleave', handleMouseLeave, true);
-    // container.addEventListener('contextmenu', handleContextMenu, true);
-
-    return () => {
-      container.removeEventListener('mousemove', handleMouseMove, true);
-      container.removeEventListener('mouseleave', handleMouseLeave, true);
-      // container.removeEventListener('contextmenu', handleContextMenu, true);
-      if (hideTimerRef.current !== null) {
-        clearTimeout(hideTimerRef.current);
-      }
-    };
-  }, [containerRef, findBlockNode, resolveBlockNode, showHandle, hideHandle]);
-
-  // ========== 滚动时更新位置 ==========
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const handleScroll = () => {
-      if (visibleRef.current && hoverStateRef.current.blockElement) {
-        updateHandlePosition(hoverStateRef.current.blockElement);
-      }
-    };
-
-    container.addEventListener('scroll', handleScroll);
-    window.addEventListener('scroll', handleScroll);
-    window.addEventListener('resize', handleScroll);
-
-    return () => {
-      container.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, [containerRef, updateHandlePosition]);
-
-  // ========== 多块选区（Issue 4）：聚合手柄 ==========
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container || !editor) return;
-
     // LOCAL-CHANGE(261004)：**不在 selectionchange 上做多块扫描/高亮** —— 用户口径：
     // 没触达块句柄就不触发块编辑逻辑，且不能影响跨行选择的性能（拖选时每帧 O(块数) 扫描不可接受）。
     // 这里只做一件廉价的事：选区收缩时退出多块选区、清掉可能残留的样式。
@@ -569,10 +510,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       if (selection && !selection.isCollapsed) return;
       if (!multiSelectionRef.current) return;
       if (handleHoveredRef.current || mouseoutPausedRef.current) return;
-      multiSelectionRef.current = null;
-      setBlockHighlight(false);
-      setVisible(false);
-      setHoverState({ blockElement: null, blockId: null, blockType: null });
+      clearHandle();
     };
 
     // 在编辑区内按下（且不是手柄）= 用户开始新的选择/落光标 ⇒ 退出多块选区 + 清掉块高亮、收起手柄。
@@ -580,28 +518,44 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     // 时，在别处按下若鼠标**没有再移动**就不会有 mousemove ⇒ hideHandle 不跑 ⇒ 高亮永久残留
     //（用户报「点了块手柄、再点其他位置，背景不消失」）。这里改成：手柄以外的任何按下都无条件清。
     const onDocumentMouseDown = (event: MouseEvent) => {
+      forgetPointer();
       const target = event.target as Node | null;
       if (target && handleRef.current?.contains(target)) return;
-      multiSelectionRef.current = null;
-      setBlockHighlight(false);
-      setVisible(false);
-      setHoverState({ blockElement: null, blockId: null, blockType: null });
+      if (mouseoutPausedRef.current && target instanceof Element && target.closest('.ne-block-context-menu')) return;
+      clearHandle();
     };
 
+    container.addEventListener('mousemove', trackPointer, true);
+    container.addEventListener('wheel', trackPointer, { capture: true, passive: true });
+    container.addEventListener('mouseleave', handleMouseLeave);
+    container.addEventListener('scroll', scheduleHover, true);
+    window.addEventListener('scroll', scheduleHover);
+    window.addEventListener('resize', scheduleHover);
+    window.addEventListener('blur', handleMouseLeave);
     document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('mousedown', onDocumentMouseDown, true);
+
     return () => {
+      container.removeEventListener('mousemove', trackPointer, true);
+      container.removeEventListener('wheel', trackPointer, true);
+      container.removeEventListener('mouseleave', handleMouseLeave);
+      container.removeEventListener('scroll', scheduleHover, true);
+      window.removeEventListener('scroll', scheduleHover);
+      window.removeEventListener('resize', scheduleHover);
+      window.removeEventListener('blur', handleMouseLeave);
       document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('mousedown', onDocumentMouseDown, true);
+      forgetPointer();
+      cancelHide();
     };
-  }, [containerRef, editor, getBlockTypeName, updateHandlePosition, setBlockHighlight]);
+  }, [containerRef, resolveBlockNode, updateHandlePosition, cancelHide, clearHandle, hideHandle]);
 
   // ========== 拖拽 / 点击逻辑 ==========
   const startDrag = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
 
-    const blockEl = hoverStateRef.current.blockElement || multiSelectionRef.current?.[0] || null;
+    const blockEl = blockRef.current || multiSelectionRef.current?.[0] || null;
     if (!blockEl) return;
 
     const startX = e.clientX;
@@ -857,13 +811,12 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
         const ok = moveBlockNative(editor, draggedEl, info.target, info.before);
         if (!ok) console.warn('[LakexEditor] 移动块失败（原生路径）');
       }
-      setVisible(false);
-      setHoverState({ blockElement: null, blockId: null, blockType: null });
+      clearHandle();
     };
 
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
-  }, [editor, findBlockNode]);
+  }, [editor, findBlockNode, clearHandle]);
 
   // ========== 暴露 __resumeHover 供外部调用 ==========
   useEffect(() => {
@@ -885,18 +838,17 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     }
   }, [forwardedRef]);
 
-  return (
-    <>
+  const handle = (
     <div
       ref={setRefs}
       className={`ne-block-hover-handle${dark ? ' ne-block-hover-handle--dark' : ''}`}
       style={{
         ...handleStyle,
-        opacity: (!visible || !hoverState.blockElement) ? 0 : 1,
-        pointerEvents: (!visible || !hoverState.blockElement) ? 'none' : 'auto',
+        opacity: blockElement ? 1 : 0,
+        pointerEvents: blockElement ? 'auto' : 'none',
       }}
       role="button"
-      tabIndex={visible ? 0 : -1}
+      tabIndex={blockElement ? 0 : -1}
       aria-label={language === 'en-us' ? 'Click or drag' : '可点击和拖拽'}
       onMouseDownCapture={(event) => {
         // 多块选区：先阻止 mousedown 默认行为（清选区/夺焦），再还原整段选区，保证菜单动作按整段执行
@@ -910,7 +862,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
         startDrag(event);
       }}
       onContextMenu={(event) => {
-        const blockElement = hoverStateRef.current.blockElement;
+        const blockElement = blockRef.current;
         if (!blockElement) return;
         event.preventDefault();
         mouseoutPausedRef.current = true;
@@ -918,7 +870,7 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
-        const blockElement = hoverStateRef.current.blockElement;
+        const blockElement = blockRef.current;
         if (!blockElement) return;
         event.preventDefault();
         mouseoutPausedRef.current = true;
@@ -932,18 +884,16 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       }}
       onMouseEnter={() => {
         handleHoveredRef.current = true;
-        if (hideTimerRef.current !== null) {
-          clearTimeout(hideTimerRef.current);
-          hideTimerRef.current = null;
-        }
+        cancelHide();
         // 鼠标移到手柄：高亮对应的块节点
         setBlockHighlight(true);
       }}
-      onMouseLeave={() => {
+      onMouseLeave={(event) => {
         handleHoveredRef.current = false;
         // 鼠标离开手柄：取消选中样式（菜单打开期间保留，观感连续）
         if (!mouseoutPausedRef.current) setBlockHighlight(false);
-        hideHandle();
+        const next = event.relatedTarget;
+        if (!(next instanceof Node && containerRef.current?.contains(next))) hideHandle();
       }}
     >
       <span className="ne-block-handle-inner">
@@ -968,6 +918,11 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       </span>
     </div>
 
+  );
+
+  return (
+    <>
+    {scrollRoot ? createPortal(handle, scrollRoot) : handle}
     {/* 右键上下文菜单（与悬浮手柄同属 BlockHoverHandle 逻辑） */}
     <BlockContextMenu
       visible={contextMenuState.visible}

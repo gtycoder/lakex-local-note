@@ -1,5 +1,5 @@
-import { d as e, m as t } from "./tree-ops-Dn9xab1H.js";
-import { a as n } from "./icons-DK8kOgUK.js";
+import { a as e } from "./icons-DK8kOgUK.js";
+import { d as t, m as n } from "./tree-ops-CSxmAwry.js";
 import { useMemo as r, useRef as i, useState as a } from "react";
 import { jsx as o, jsxs as s } from "react/jsx-runtime";
 // ../../node_modules/@xiangfa/mindmap/dist/esm/utils/import.js
@@ -9,16 +9,16 @@ function c(e) {
 function l(e) {
 	return !(!c(e) || typeof e.id != "string" || typeof e.text != "string" || "children" in e && e.children !== void 0 && (!Array.isArray(e.children) || !e.children.every(l)));
 }
-function u(t) {
-	return Array.isArray(t) ? t.length > 0 && t.every(l) ? t : null : l(t) ? e(t) : null;
+function u(e) {
+	return Array.isArray(e) ? e.length > 0 && e.every(l) ? e : null : l(e) ? t(e) : null;
 }
-function d(e, n, r) {
+function d(e, t, r) {
 	let i = e.trim();
 	if (!i) return {
 		ok: !1,
 		reason: "empty"
 	};
-	if (n === "json" || n === "auto" && (i.startsWith("{") || i.startsWith("["))) try {
+	if (t === "json" || t === "auto" && (i.startsWith("{") || i.startsWith("["))) try {
 		let e = u(JSON.parse(i));
 		return e ? {
 			ok: !0,
@@ -34,7 +34,7 @@ function d(e, n, r) {
 			reason: "invalid-json"
 		};
 	}
-	let a = t(i, r);
+	let a = n(i, r);
 	return {
 		ok: !0,
 		source: "markdown",
@@ -52,10 +52,10 @@ var f = [
 function m(e, t) {
 	return e === "auto" ? t.importAuto : e === "markdown" ? t.importMarkdown : t.importJSON;
 }
-function h({ messages: e, plugins: t, onImport: c, onClose: l }) {
-	let [u, h] = a("auto"), [g, _] = a(""), [v, y] = a(null), b = i(null), x = "mindmap-import-panel", S = r(() => v ? v === "empty" ? e.importEmpty : v === "invalid-json" ? e.importInvalidJSON : e.importInvalidData : null, [v, e]);
+function h({ messages: t, plugins: n, onImport: c, onClose: l }) {
+	let [u, h] = a("auto"), [g, _] = a(""), [v, y] = a(null), b = i(null), x = "mindmap-import-panel", S = r(() => v ? v === "empty" ? t.importEmpty : v === "invalid-json" ? t.importInvalidJSON : t.importInvalidData : null, [v, t]);
 	function C() {
-		let e = d(g, u, t);
+		let e = d(g, u, n);
 		e.ok ? c(e.data, e.source, {
 			direction: e.direction,
 			theme: e.theme
@@ -71,9 +71,7 @@ function h({ messages: e, plugins: t, onImport: c, onClose: l }) {
 		else if (e.key === "Home") n = 0;
 		else if (e.key === "End") n = f.length - 1;
 		else return;
-		e.preventDefault();
-		let r = f[n];
-		w(r), (e.currentTarget.parentElement?.querySelectorAll("[role=\"tab\"]"))?.[n]?.focus();
+		e.preventDefault(), w(f[n]), (e.currentTarget.parentElement?.querySelectorAll("[role=\"tab\"]"))?.[n]?.focus();
 	}
 	function E() {
 		return Array.from(b.current?.querySelectorAll(p) ?? []).filter((e) => e.offsetParent !== null);
@@ -107,33 +105,33 @@ function h({ messages: e, plugins: t, onImport: c, onClose: l }) {
 					children: [/* @__PURE__ */ o("h2", {
 						id: "mindmap-import-title",
 						className: "mindmap-dialog-title",
-						children: e.import
+						children: t.import
 					}), /* @__PURE__ */ o("button", {
 						className: "mindmap-dialog-close",
 						type: "button",
-						"aria-label": e.close,
+						"aria-label": t.close,
 						onClick: l,
-						children: /* @__PURE__ */ o(n, { size: 16 })
+						children: /* @__PURE__ */ o(e, { size: 16 })
 					})]
 				}),
 				/* @__PURE__ */ o("div", {
 					className: "mindmap-import-segmented",
 					role: "tablist",
-					"aria-label": e.import,
-					children: f.map((t) => {
-						let n = u === t;
+					"aria-label": t.import,
+					children: f.map((e) => {
+						let n = u === e;
 						return /* @__PURE__ */ o("button", {
-							id: `mindmap-import-tab-${t}`,
+							id: `mindmap-import-tab-${e}`,
 							type: "button",
 							role: "tab",
 							"aria-selected": n,
 							"aria-controls": x,
 							tabIndex: n ? 0 : -1,
 							className: n ? "is-active" : "",
-							onClick: () => w(t),
+							onClick: () => w(e),
 							onKeyDown: T,
-							children: m(t, e)
-						}, t);
+							children: m(e, t)
+						}, e);
 					})
 				}),
 				/* @__PURE__ */ s("div", {
@@ -143,8 +141,8 @@ function h({ messages: e, plugins: t, onImport: c, onClose: l }) {
 					children: [/* @__PURE__ */ o("textarea", {
 						className: "mindmap-import-textarea",
 						value: g,
-						placeholder: e.importPlaceholder,
-						"aria-label": e.importPlaceholder,
+						placeholder: t.importPlaceholder,
+						"aria-label": t.importPlaceholder,
 						"aria-invalid": v ? !0 : void 0,
 						"aria-describedby": S ? "mindmap-import-error" : void 0,
 						onChange: (e) => {
@@ -167,12 +165,12 @@ function h({ messages: e, plugins: t, onImport: c, onClose: l }) {
 						type: "button",
 						className: "mindmap-dialog-secondary",
 						onClick: l,
-						children: e.cancel
+						children: t.cancel
 					}), /* @__PURE__ */ o("button", {
 						type: "button",
 						className: "mindmap-dialog-primary",
 						onClick: C,
-						children: e.importConfirm
+						children: t.importConfirm
 					})]
 				})
 			]

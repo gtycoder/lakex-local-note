@@ -316,7 +316,7 @@ function b(a, o) {
 		..._[0].remarkLines.length > 0 ? { remark: _[0].remarkLines.join("\n") } : {}
 	};
 	v = h(v, _[0]._item);
-	let b = [[v, 0]], S = Infinity;
+	let b = [[v, 0]], S = 1e400;
 	for (let e = 1; e < _.length; e++) _[e].level < S && (S = _[e].level);
 	for (let e = 1; e < _.length; e++) {
 		let { level: t, text: n, taskStatus: r, remarkLines: i, _item: a } = _[e], o = t - S + 1, s = {

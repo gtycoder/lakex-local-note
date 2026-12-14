@@ -144,7 +144,7 @@ describe("块操作菜单：列表父项 = 一个整块（Issue 3）", () => {
 
   it("手柄高亮与拖拽预览覆盖整段", () => {
     expect(HANDLE_SRC).toMatch(/blockSpanElements,/);
-    expect(HANDLE_SRC).toMatch(/blockSpanElements\(hoverStateRef\.current\.blockElement\)/);
+    expect(HANDLE_SRC).toMatch(/blockSpanElements\(blockRef\.current\)/);
     expect(HANDLE_SRC).toMatch(/const draggedSpan = blockSpanElements\(draggedEl\)/);
     expect(HANDLE_SRC).toMatch(/draggedSpan\.includes\(targetBlock\)/);
   });
@@ -241,15 +241,13 @@ describe("块编辑：引用内块独立 / 引用内转化为裁剪 / 顶对齐 
   it("手柄顶对齐块首行（不再按块高垂直居中）", () => {
     expect(HANDLE_SRC).toMatch(/LOCAL-CHANGE\(261004\)：手柄\*\*顶对齐块首行\*\*/);
     expect(HANDLE_SRC).not.toMatch(/blockRect\.height - handleSize\) \/ 2/);
-    expect(HANDLE_SRC).toMatch(/top: [^\n]*blockRect\.top\}px/);
+    // 实际的滚动内容坐标由 blockHoverHandle.render.test.tsx 验证。
   });
 
-  it("块编辑只在触达块句柄时触发：selectionchange 不扫描/不高亮，多块判定在 mousemove", () => {
+  it("块编辑只在触达块句柄时触发：selectionchange 不扫描/不高亮", () => {
     const selBody = /const onSelectionChange = \(\) => \{([\s\S]*?)\n    \};/.exec(HANDLE_SRC)?.[1] ?? "";
     expect(selBody, "selectionchange 不得扫描块选区").not.toMatch(/selectedTopBlocks\(/);
     expect(selBody, "selectionchange 不得高亮").not.toMatch(/setBlockHighlight\(true\)/);
-    // 多块判定挪到「松开按键的普通移动」；拖选中（buttons!==0）不扫描，避免拖垮跨行选择
-    expect(HANDLE_SRC).toMatch(/if \(e\.buttons === 0\) \{[\s\S]*?selectedTopBlocks\(\)/);
   });
 
   it("「转化为」整体内联到第一级且沿用原样式（261004 用户要求）", () => {
