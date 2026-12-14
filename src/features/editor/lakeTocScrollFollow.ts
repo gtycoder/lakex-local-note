@@ -135,8 +135,11 @@ export function setupTocScrollFollow(
     const scroller = getScrollNode();
     scroller.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("click", onClick, true);
-    const observer = new MutationObserver(() => apply(activeId, true));
-    observer.observe(el, { childList: true, subtree: true });
+    // 261214：内核 watcher 也会给「它自己认为的当前节」加 ne-toc-selected（React 管 className）。
+    // 我们直接改 DOM 类名，React 对「className 未变」的条目不会回写，于是两套选中会并存（用户报同时选中 2 个）。
+    // 观察 class 变更：只要 activeId 已定，就强制收敛成唯一选中（React 再写别的也会被拉回）。
+    const observer = new MutationObserver(() => { if (activeId !== null) apply(activeId, true); });
+    observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     // contentchange（粘贴/编辑/插入卡片）：异步等卡片落位后水合 + 刷新高亮。
     // 审计 #15：600/1500ms 曾把裸函数传给 setTimeout → host 为 undefined →
     // querySelectorAll 抛错被吞、水合重试完全失效；改箭头闭包并登记定时器。
