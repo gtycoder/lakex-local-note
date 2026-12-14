@@ -71,8 +71,14 @@ describe("IPC 入参运行时校验", () => {
   });
 
   it("树/历史/AI 设置通道也执行形状校验", () => {
-    expect(() => validateIpcArgs("create_notebook", ["笔记本", null, { position: "bottom" }])).not.toThrow();
+    expect(() => validateIpcArgs("create_notebook", ["笔记本", null, "bottom"])).not.toThrow();
+    // 261214 回归：position 是字符串（renderer 一直传 "top"/"bottom"），对象/非法枚举必须拒绝。
+    expect(() => validateIpcArgs("create_notebook", ["笔记本", null, { position: "bottom" }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("create_notebook", ["笔记本", null, "middle"])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("create_notebook", [42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("create_note", ["无标题文档", "top"])).not.toThrow();
+    expect(() => validateIpcArgs("create_note_in", ["nb-1", "无标题文档", "bottom"])).not.toThrow();
+    expect(() => validateIpcArgs("create_group", ["nb-1", "分组", "top"])).not.toThrow();
     expect(() => validateIpcArgs("restore_history", [123])).not.toThrow();
     expect(() => validateIpcArgs("restore_history", ["123"])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("ai_save_settings", [{ activeProviderId: "deepseek", providers: [{ id: "deepseek", reasoningEffort: "high", thinking: "enabled" }] }])).not.toThrow();

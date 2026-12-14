@@ -67,6 +67,12 @@ function optionalNumberField(obj: Record<string, unknown>, key: string, label: s
   if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) fail(label + "格式无效");
 }
 
+/** 261214 修复：创建类通道的 position 实参是 "top" | "bottom" 字符串（此前误按对象 recordArg 校验 ⇒ 新建文档/笔记本/分组报「位置格式无效」）。 */
+function insertPositionArg(args: unknown[], index: number, label = "位置"): void {
+  const value = args[index];
+  if (value !== undefined && value !== null && value !== "top" && value !== "bottom") fail(label + "格式无效");
+}
+
 function recordArg(args: unknown[], index: number, label: string): Record<string, unknown> {
   const value = args[index];
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(label + "格式无效");
@@ -103,7 +109,7 @@ const RULES: Record<string, Validator> = {
   purge_missing_quick_note: idOnly("小记 id"),
   sync_quick_note: idOnly("小记 id"),
   list_note_image_assets: idOnly(),
-  create_note: (args) => { stringArg(args, 0, "标题", 500); if (args[1] !== undefined && args[1] !== null) recordArg(args, 1, "位置"); },
+  create_note: (args) => { stringArg(args, 0, "标题", 500); insertPositionArg(args, 1); },
   save_note: (args) => {
     stringArg(args, 0, "文档 id");
     stringArg(args, 1, "标题", 500);
@@ -220,12 +226,12 @@ const RULES: Record<string, Validator> = {
   create_notebook: (args) => {
     stringArg(args, 0, "标题", 500);
     if (args[1] !== undefined && args[1] !== null && args[1] !== "diary") fail("空间格式无效");
-    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+    insertPositionArg(args, 2);
   },
   create_group: (args) => {
     stringArg(args, 0, "父节点 id");
     stringArg(args, 1, "标题", 500);
-    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+    insertPositionArg(args, 2);
     if (args[3] !== undefined && args[3] !== null) numberArg(args, 3, "排序值");
   },
   delete_tree_node: idOnly("节点 id"),
@@ -308,7 +314,7 @@ const RULES: Record<string, Validator> = {
   create_note_in: (args) => {
     if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效");
     stringArg(args, 1, "标题", 500);
-    if (args[2] !== undefined && args[2] !== null) recordArg(args, 2, "位置");
+    insertPositionArg(args, 2);
     if (args[3] !== undefined && args[3] !== null) numberArg(args, 3, "排序值");
   },
   create_usheet_in: (args) => { if (args[0] !== null && typeof args[0] !== "string") fail("父节点格式无效"); stringArg(args, 1, "标题", 500); },

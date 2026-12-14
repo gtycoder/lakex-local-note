@@ -22,6 +22,7 @@ import {
 } from "../../core/diary";
 import { formatHm } from "../../core/dateFormat";
 import { Menu } from "../../components/ui/Overlay";
+import { Popover } from "../../components/ui/ColorPalette";
 import { CalendarPanel } from "../../components/ui/CalendarPanel";
 import { SplitPane } from "../../components/ui/SplitPane";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
@@ -175,14 +176,13 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
   /** 正在挑选目标的条目：null = 不在转换流程里。 */
   const [convertEntry, setConvertEntry] = useState<DiaryEntryView | null>(null);
   /** 「选日期新建」浮层（加号 = 今天，这里 = 任意日期）。
-   *  两段式：先弹**应用内月历**（kit 的 .ln-calendar，与多维表日期字段同源），选完再弹确认（保持原弹窗语义）。 */
-  const [dateMenu, setDateMenu] = useState<{ x: number; y: number } | null>(null);
+   *  两段式：先弹**应用内月历**（kit 的 .ln-calendar，与多维表日期字段同源），选完再弹确认（保持原弹窗语义）。
+   *  261214：浮层改用与多维表日期字段同一个 `Popover`（.ln-popover + width 264）——.ln-menu 按内容收缩，
+   *  会把月历压成一条窄卡。 */
+  const [dateOpen, setDateOpen] = useState(false);
+  const dateButtonRef = useRef<HTMLButtonElement>(null);
   const [pickDate, setPickDate] = useState(todayKey);
   const [dateStage, setDateStage] = useState<"calendar" | "confirm">("calendar");
-  const dateMenuPos = usePopoverPosition({
-    open: Boolean(dateMenu),
-    at: dateMenu ? { x: dateMenu.x, y: dateMenu.y } : null,
-  });
   /** 同一天多篇时行内显示时刻（HH:mm）区分；只有一篇仍显示「更新于」。 */
   const sameDayCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -242,15 +242,15 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
             <Search size={14} />
           </button>
           <button
+            ref={dateButtonRef}
             type="button"
             className="ln-iconbtn ln-iconbtn--compact"
             aria-label="选择日期新建日记"
             title="选择日期新建日记"
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
+            onClick={() => {
               setPickDate(formatDiaryDateKey());
               setDateStage("calendar");
-              setDateMenu({ x: rect.left, y: rect.bottom + 4 });
+              setDateOpen(true);
             }}
           >
             <CalendarDays size={15} />
@@ -485,13 +485,7 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
       )}
 
       {/* 选日期新建（261109）：加号 = 今天；这里 = 任意日期，永远新建一篇。 */}
-      {dateMenu && (
-        <Menu
-          surfaceRef={dateMenuPos.surfaceRef}
-          style={dateMenuPos.style ?? undefined}
-          onDismiss={() => setDateMenu(null)}
-          aria-label={dateStage === "calendar" ? "选择日期" : "确认新建日记"}
-        >
+      <Popover open={dateOpen} anchor={dateButtonRef.current} onClose={() => setDateOpen(false)} width={264}>
           {dateStage === "calendar" ? (
             /* 月历 = 共享原语（与多维表日期字段同一实现），不再是系统 date picker。 */
             <CalendarPanel
@@ -504,14 +498,13 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
               <button
                 type="button"
                 className="ln-btn ln-btn--primary ln-btn--compact"
-                onClick={() => { onCreateEntry(pickDate); setDateMenu(null); }}
+                onClick={() => { onCreateEntry(pickDate); setDateOpen(false); }}
               >
                 新建
               </button>
             </div>
           )}
-        </Menu>
-      )}
+      </Popover>
 
       {/* 转为文档 = 移到目标笔记本（同一个 note，不复制；正文/历史/回收站都跟着走）。
           弹窗与 AI 写作「生成文档」共用同一实现（261112 task-91）：只选知识库（笔记本）、标题默认日期可改。 */}

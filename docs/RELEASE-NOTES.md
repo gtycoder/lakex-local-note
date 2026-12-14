@@ -1,5 +1,25 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v1.8.15
+
+**修复：新建文档/笔记本/分组报「位置格式无效」**（1.8.12–1.8.14 受影响）。
+
+## 根因
+
+- 261212 的 IPC 入参校验把创建类通道的 `position` 参数按**对象**（`recordArg`）校验，而渲染层一直传的是字符串 `"top"` / `"bottom"`；
+- 只要带该参数（新建文档、新建分组/笔记本、目录右键上下方新建）主进程就拒绝：`位置格式无效`，弹窗停在创建不上。
+
+## 修复
+
+- `electron/ipc/argValidation.ts` 新增 `insertPositionArg`：只接受 `undefined` / `null` / `"top"` / `"bottom"`；
+- 覆盖 `create_note` / `create_note_in` / `create_notebook` / `create_group` 四处；
+- 回归测试：`argValidation.test.ts` 补字符串正例与对象/非法枚举反例（`create_note`、`create_note_in`、`create_group`、`create_notebook`）。
+
+## 质量
+
+- tsc 双 0；相关 IPC 校验测试 14 例通过；全量门禁见 HANDOFF。
+- Android 产物 `versionName 1.8.15` / `versionCode 11815`。
+
 # LakexLocalNote v1.8.14
 
 **移动端资源管理对齐桌面**：未引用文件面板新增来源页签（文档 / 小记 / 日记）与最近变更倒序；日记空间关闭时不展示「日记」页签；按当前来源清理可见项。
