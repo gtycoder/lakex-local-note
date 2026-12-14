@@ -11,7 +11,7 @@ import { notifyHistorySettingsChanged } from "../lib/historySettingsSync";
 import { formatBytes } from "../../lib/formatBytes";
 
 /** 未引用的本地文件（资源管理「查看」明细面板与清理动作共用）。 */
-export type OrphanAsset = { id: number; noteId: string; filename: string; size: number; mimeType: string };
+export type OrphanAsset = { id: number; noteId: string; filename: string; size: number; mimeType: string; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick" };
 type Diagnostics = {
   noteCount: number;
   folderCount: number;
@@ -83,12 +83,12 @@ export function useSettingsSectionData(sections: {
       bridge.listOrphanAssets(),
       Promise.resolve(bridge.listQuickOrphanAssets()).then((items) => items ?? []).catch(() => [] as Awaited<ReturnType<typeof bridge.listQuickOrphanAssets>>),
     ]).then(([noteOrphans, quickItems]) => {
-      const merged = [...noteOrphans];
+      const merged: OrphanAsset[] = [...noteOrphans];
       let nextId = -1;
       for (const item of quickItems) {
         const id = nextId--;
         quickOrphans.current.set(id, { noteId: item.noteId, filename: item.filename });
-        merged.push({ id, noteId: item.noteId, filename: item.filename, size: item.size, mimeType: item.mimeType, detectedAt: new Date().toISOString() });
+        merged.push({ id, noteId: item.noteId, filename: item.filename, size: item.size, mimeType: item.mimeType, detectedAt: new Date().toISOString(), noteUpdatedAt: item.noteUpdatedAt, noteSpace: "quick" });
       }
       setOrphans(merged);
     }).catch((error) => {
@@ -112,9 +112,22 @@ export function useSettingsSectionData(sections: {
     void mobileCachePort.getCacheSummary().then(setCacheSummary).catch((error) => reportNativeActionError("读取缓存统计", error));
   }, [cacheOpen]);
 
-  const cleanOrphans = useCallback(async () => {
+  const cleanOrphans = useCallback(async (ids?: readonly number[]) => {
     setOrphanBusy(true);
     try {
+      if (ids) {
+        // 261214：按来源页签清理可见项（逐条走各自路由；小记删前复核正文）。
+        for (const id of ids) {
+          const quick = quickOrphans.current.get(id);
+          try {
+            if (quick) await bridge.deleteQuickOrphanAsset(quick.noteId, quick.filename);
+            else await bridge.deleteOrphanAsset(id);
+          } catch { /* 单条失败不阻断 */ }
+          quickOrphans.current.delete(id);
+        }
+        setOrphans((current) => current.filter((item) => !ids.includes(item.id)));
+        return;
+      }
       await bridge.cleanOrphanAssets();
       // 261214：批量清理同样覆盖小记孤儿（逐条走小记清理，删前复核正文）。
       for (const [id, item] of quickOrphans.current) {
@@ -124,7 +137,7 @@ export function useSettingsSectionData(sections: {
       quickOrphans.current = new Map();
       setOrphans([]);
     } catch (error) {
-      setOrphans([]);
+      setOrphans((current) => (ids ? current.filter((item) => !ids.includes(item.id)) : []));
       reportNativeActionError("清理孤儿资源", error);
     } finally {
       setOrphanBusy(false);

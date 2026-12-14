@@ -13,7 +13,8 @@
  *
  * 版式复用 mb-sheet / mb-row / mb-btn / mb-set-* 原语，**不新增 CSS**。
  */
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { useHiddenHomeTabs } from "./useHiddenHomeTabs";
 import { Trash } from "lucide-react";
 import { MobileSheet } from "../ui/MobileSheet";
 import { SheetFooter } from "../ui/SheetFooter";
@@ -53,7 +54,7 @@ export interface ResourceCleanupSheetProps {
   /** 点击行预览内容（图片走应用内 Lightbox；其它附件交系统应用打开；文件缺失则不预览）。 */
   onPreviewOrphan?: (item: OrphanAsset) => void;
   onDeleteOrphan: (id: number) => void;
-  onCleanOrphans: () => void;
+  onCleanOrphans: (ids?: readonly number[]) => void;
   /** 「预览」：dryRun 只统计不删。 */
   onPreviewCloud?: () => void;
   /** 真删（调用方负责二次确认；只有已有非空预览时按钮才可用）。 */
@@ -62,6 +63,9 @@ export interface ResourceCleanupSheetProps {
 
 export function ResourceCleanupSheet(props: ResourceCleanupSheetProps) {
   const isOrphans = props.mode === "orphans";
+  // 261214：来源页签（文档 / 小记 / 日记；日记空间关闭时隐藏）+ 最近变更倒序（与桌面同口径）。
+  const [source, setSource] = useState<"doc" | "quick" | "diary">("doc");
+  const { isVisible: isHomeTabVisible } = useHiddenHomeTabs();
   const preview = props.gcPreview ?? null;
   const cloudBusy = props.cloudBusy === true;
   const cloudDisabled = cloudBusy || !props.cloudReady;
@@ -69,19 +73,33 @@ export function ResourceCleanupSheet(props: ResourceCleanupSheetProps) {
   const canCleanCloud = !cloudDisabled && preview !== null && preview.count > 0;
 
   if (isOrphans) {
+    const sources = ([{ id: "doc", label: "文档" }, { id: "quick", label: "小记" }, { id: "diary", label: "日记" }] as const)
+      .filter((tab) => tab.id !== "diary" || isHomeTabVisible("diary" as never));
+    const sorted = [...props.orphans].sort((a, b) => (b.noteUpdatedAt ?? "").localeCompare(a.noteUpdatedAt ?? "")
+      || (b.detectedAt ?? "").localeCompare(a.detectedAt ?? "") || a.filename.localeCompare(b.filename));
+    const visible = sorted.filter((item) => (item.noteSpace ?? "doc") === source);
     const title = "未引用的本地文件（" + props.orphans.length + "）";
-    const footer = props.orphans.length > 0 ? (
+    const footer = visible.length > 0 ? (
       <div className="mb-sheet__foot">
-        <button type="button" className="mb-btn mb-btn--primary" disabled={props.busy} onClick={props.onCleanOrphans}>
-          清理全部（{props.orphans.length}）
+        <button type="button" className="mb-btn mb-btn--primary" disabled={props.busy} onClick={() => props.onCleanOrphans(visible.map((item) => item.id))}>
+          清理全部（{visible.length}）
         </button>
       </div>
     ) : undefined;
     return (
       <MobileSheet open={props.open} title={title} onClose={props.onClose} footer={footer}>
         <div className="mb-set-items">
-          {props.orphans.length === 0 && <EmptyState inset>没有未引用的本地文件</EmptyState>}
-          {props.orphans.map((item) => (
+          <div className="mb-segment" role="tablist" aria-label="资源来源">
+            {sources.map((tab) => (
+              <button key={tab.id} type="button" role="tab" aria-selected={source === tab.id}
+                className={"mb-segment__item" + (source === tab.id ? " is-active" : "")}
+                onClick={() => setSource(tab.id)}>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {visible.length === 0 && <EmptyState inset>这个来源没有未引用的本地文件</EmptyState>}
+          {visible.map((item) => (
             <div
               key={item.id}
               className="mb-row"

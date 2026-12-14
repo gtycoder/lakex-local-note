@@ -88,25 +88,37 @@ export const assetsDomain = {
   },
 
   /** 全局孤儿资源列表（对齐桌面 listOrphanAssets）。 */
-  async listOrphanAssets(): Promise<Array<{ id: number; noteId: string; filename: string; size: number; mimeType: string; detectedAt: string }>> {
+  async listOrphanAssets(): Promise<Array<{ id: number; noteId: string; filename: string; size: number; mimeType: string; detectedAt: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" }>> {
     const d = await ensureDb();
-    return await orphanAssetRepository.listOrphanAssets(d);
+    const rows = await orphanAssetRepository.listOrphanAssets(d);
+    if (rows.length === 0) return rows;
+    // 261214：资源页按来源分开 + 按最近变更倒序（与桌面同口径）。
+    const notes = await d.prepare("SELECT id, updated_at, parent_id FROM notes").all() as Array<{ id: string; updated_at: string; parent_id: string | null }>;
+    const noteBy = new Map(notes.map((n) => [n.id, n]));
+    const diaryFolders = new Set((await d.prepare(`WITH RECURSIVE f(id) AS (
+      SELECT id FROM folders WHERE space='diary'
+      UNION ALL SELECT x.id FROM folders x JOIN f ON x.parent_id = f.id
+    ) SELECT id FROM f`).all() as Array<{ id: string }>).map((r) => r.id));
+    return rows.map((row) => {
+      const n = noteBy.get(row.noteId);
+      return { ...row, noteUpdatedAt: n?.updated_at, noteSpace: n?.parent_id && diaryFolders.has(n.parent_id) ? "diary" as const : "doc" as const };
+    });
   },
 
   /**
    * 261214：小记里「正文已不引用、文件还在」的图（移动端没有 quick_note_assets 表，
    * 引用集直接来自 .qnote 正文的 images[]；只扫 image_count>0 的小记）。
    */
-  async listQuickOrphanAssets(): Promise<Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes" }>> {
+  async listQuickOrphanAssets(): Promise<Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes"; noteUpdatedAt?: string; noteSpace: "quick" }>> {
     const d = await ensureDb();
     // 261214：目录清单优先走原生批量（一次桥往返），旧 APK/浏览器回退逐篇。
     const scanned = await scanQuickAssetDirsFs();
     // 有资产目录的小记才可能是孤儿来源（不依赖可能滞后的 image_count）。
-    const allRows = await d.prepare("SELECT id, preview_text FROM quick_notes").all() as Array<{ id: string; preview_text: string }>;
+    const allRows = await d.prepare("SELECT id, preview_text, updated_at FROM quick_notes").all() as Array<{ id: string; preview_text: string; updated_at: string }>;
     const rows = scanned
       ? allRows.filter((row) => (scanned.get(row.id)?.length ?? 0) > 0)
-      : await d.prepare("SELECT id, preview_text FROM quick_notes WHERE image_count > 0").all() as Array<{ id: string; preview_text: string }>;
-    const out: Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes" }> = [];
+      : await d.prepare("SELECT id, preview_text, updated_at FROM quick_notes WHERE image_count > 0").all() as Array<{ id: string; preview_text: string; updated_at: string }>;
+    const out: Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; space: "quickNotes"; noteUpdatedAt?: string; noteSpace: "quick" }> = [];
     for (const row of rows) {
       let referenced: Set<string>;
       try {
@@ -123,7 +135,7 @@ export const assetsDomain = {
       for (const key of keys) {
         const filename = key.split("/").pop() ?? "";
         if (!filename || !isSafePathSegment(filename) || referenced.has(filename)) continue;
-        out.push({ noteId: row.id, filename, size: 0, mimeType: mimeTypeForFilename(filename), previewText: quickNoteSummary(row.preview_text || "") || "小记", space: "quickNotes" });
+        out.push({ noteId: row.id, filename, size: 0, mimeType: mimeTypeForFilename(filename), previewText: quickNoteSummary(row.preview_text || "") || "小记", space: "quickNotes", noteUpdatedAt: row.updated_at, noteSpace: "quick" });
       }
     }
     return out;
