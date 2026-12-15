@@ -78,7 +78,7 @@ export function RebuildDataBlock({ scan, rebuild, confirm }: RebuildDataBlockPro
     const ids = [...selected];
     const ok = await confirm({
       title: `重建 ${ids.length} 条笔记行？`,
-      body: "将从正文文件补建缺失的笔记行（放进「恢复的笔记」笔记本，标记为待同步）；不会修改或删除任何正文文件。正文不可解析的条目会被拒绝。",
+      body: "将从正文文件恢复缺失的笔记，并放入「恢复的笔记」笔记本；不会修改或删除正文文件。无法解析的内容会被跳过。",
       confirmText: "重建所选",
       danger: true,
     });
@@ -118,7 +118,7 @@ export function RebuildDataBlock({ scan, rebuild, confirm }: RebuildDataBlockPro
       </div>
       {notice && <div className="checks" role="status"><div className={"checks__row " + (notice.kind === "error" ? "checks__row--error" : "checks__row--ok")}>{notice.text}</div></div>}
       {scanResult && scanResult.candidates.length === 0 && (
-        <div className="checks"><div className="checks__row checks__row--ok">没有发现「文件在、笔记行丢失」的候选。</div></div>
+        <div className="checks"><div className="checks__row checks__row--ok">没有发现需要恢复的笔记。</div></div>
       )}
       {scanResult && scanResult.candidates.length > 0 && (
         <div className="checks" role="list">
@@ -152,7 +152,7 @@ export function RebuildDataBlock({ scan, rebuild, confirm }: RebuildDataBlockPro
           ))}
         </div>
       )}
-      <div className="checks"><div className="checks__row">重建只补元数据行（标记待同步），不改写、不删除正文文件；「恢复的笔记」笔记本可整体改名/移动。</div></div>
+      <div className="checks"><div className="checks__row">重建只恢复缺失的笔记记录，不会修改或删除正文文件；恢复内容会放入「恢复的笔记」笔记本。</div></div>
     </>
   );
 }

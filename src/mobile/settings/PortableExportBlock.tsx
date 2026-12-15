@@ -27,7 +27,7 @@ export function PortableExportBlock() {
 
   return (
     <div className="mb-set-block mb-set-block--actions-first">
-      <div className="mb-set-block__name">导出便携包（卸载前最可靠）</div>
+      <div className="mb-set-block__name">导出便携包</div>
       <div className="mb-set-block__actions">
         <button type="button" className="mb-btn mb-btn--outlined" disabled={busy} onClick={() => void run()}>
           <Download size={16} aria-hidden="true" />
@@ -35,7 +35,7 @@ export function PortableExportBlock() {
         </button>
       </div>
       <div className="mb-set-item__desc">
-        迁出：导出到系统「下载」目录的一个 .zip.lln 文件，卸载 App 后仍然留存；换机或重装后在任一端「迁入迁出 → 从便携包导入」恢复。包里是明文跨端数据（不含历史快照与 AI 会话），请妥善保管，不要随意发给他人。
+        导出到系统「下载」目录，卸载 App 后仍会保留，可在换机或重装后导入。上限 4 GiB；不含历史快照与 AI 会话；包内笔记未加密，请妥善保管。
       </div>
       {outcome && outcome.ok && (
         <div className="mb-set-item__desc" role="status" aria-live="polite">{portableExportSummary(outcome)}</div>

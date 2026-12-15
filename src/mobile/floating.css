@@ -106,6 +106,8 @@
 .mb-sheet--search { max-height: 70%; }
 /* 261117：默认更高的 Sheet 变体（记录面板等长表单用）；配合 resizable 头部拖拽可再自主调高。 */
 .mb-sheet--tall { height: 72dvh; }
+/* 内容较少、需要紧凑高度的 Sheet（首次同步合并方式等）。高度变体归原语，业务层不再覆盖 .mb-sheet。 */
+.mb-sheet--auto { height: auto; max-height: 80dvh; }
 
 /* ── ActionSheet（破坏性确认 / 底部动作列表）─────────────────────────── */
 .mb-actionsheet {

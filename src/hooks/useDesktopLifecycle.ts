@@ -1,4 +1,5 @@
-import { useCallback, useEffect } from "react";
+import { setRecoveryReloadGuard } from "../lib/recoveryReload";
+import { useCallback, useEffect, useRef } from "react";
 import { writeLocalStorage } from "../lib/localStorageSafe";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { native } from "../lib/native";
@@ -63,14 +64,29 @@ export function useDesktopLifecycle({
     return () => { alive = false; };
   }, [activeNoteId, conflictSnapshotCount, historyOpen, setActiveHistoryCount]);
 
+  const quickDirtyRef = useRef(quickNotesDirty);
+  quickDirtyRef.current = quickNotesDirty;
   useEffect(() => {
+    setRecoveryReloadGuard(async () => {
+      if (quickDirtyRef.current || openTabsRef.current.some(tab => tab.dirty)) {
+        throw new Error("请先保存打开的文档和小记，再重新加载窗口。");
+      }
+    });
     return () => {
       flushTimers();
+      const draftWrites: Promise<unknown>[] = [];
+      const quickDirty = quickDirtyRef.current;
       for (const tab of openTabsRef.current) {
         if (!tab.dirty) continue;
         const content = captureContent(tab.noteId) ?? tab.content;
-        void native.saveDraftJournal({ noteId: tab.noteId, title: tab.title, content, updatedAt: new Date().toISOString() }).catch((error) => reportNativeActionError("保存退出草稿", error));
+        draftWrites.push(native.saveDraftJournal({ noteId: tab.noteId, title: tab.title, content, updatedAt: new Date().toISOString() }).catch((error) => { reportNativeActionError("保存退出草稿", error); throw error; }));
       }
+      const saved = Promise.allSettled(draftWrites);
+      setRecoveryReloadGuard(async () => {
+        if (quickDirty || (await saved).some(write => write.status === "rejected")) {
+          throw new Error("草稿尚未确认保存，请先重试以恢复工作区。");
+        }
+      });
       draftTimers.current.forEach((timer) => window.clearTimeout(timer));
       draftTimers.current.clear();
       // 拖动过程只更新视觉状态；卸载时补一次合法的最终布局提交。

@@ -14,9 +14,15 @@ import type { AiWritingStream } from "./useAiWriting";
 import { AiMessageView, type AiMessageViewProps } from "./AiMessageView";
 
 const previewMock = vi.hoisted(() => ({ openImagePreview: vi.fn() }));
+const answerViewerMock = vi.hoisted(() => ({ throwOnRender: false }));
 
-/** 答案正文的内核 viewer 是 lazy 边界：本文件只测操作条，拦掉它避免真去加载内核 chunk。 */
-vi.mock("./AiAnswerViewer", () => ({ default: () => null }));
+/** 答案正文的内核 viewer 是 lazy 边界：本文件拦掉它避免真去加载内核 chunk；可按需模拟渲染失败。 */
+vi.mock("./AiAnswerViewer", () => ({
+  default: () => {
+    if (answerViewerMock.throwOnRender) throw new Error("AI answer viewer failed");
+    return null;
+  },
+}));
 vi.mock("../editor/imagePreview", () => ({ openImagePreview: previewMock.openImagePreview }));
 
 const MESSAGE: AiWritingMessage = {
@@ -69,6 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  answerViewerMock.throwOnRender = false;
   act(() => { root?.unmount(); });
   host?.remove();
   root = null;
@@ -124,6 +131,23 @@ describe("AiMessageView · 复制为 Lake", () => {
   it("没有 content 的助手消息不出现「复制为 Lake」", () => {
     render({ message: { ...MESSAGE, content: "" } });
     expect(lakeButton()).toBeNull();
+  });
+
+  it("答案 viewer 加载后渲染异常：回退 Markdown，不让整窗白屏", async () => {
+    answerViewerMock.throwOnRender = true;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(host.textContent).toContain("正文一段");
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

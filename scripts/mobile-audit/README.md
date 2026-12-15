@@ -61,6 +61,7 @@ node scripts/mobile-audit/check-mobile-snap.mjs --port 9336 --tag gate-warm     
 node scripts/mobile-audit/check-mobile-snap.mjs --port 9336 --from .css-audit/snap/gate-warm<N>.json --write-baseline
 node scripts/mobile-audit/check-mobile-snap.mjs --port 9336                       # 连跑两次应 0 差异
 ```
+`--from <snap.json>` 是单份离线快照比对，不会现场复采第二份；失败时明确报「单份快照比对」并打印实际快照路径。省略 `--from` 才会在首次差异后自动复采，失败时报告「现场复采比对」。
 ⚠️ **基线绑定"专用实例 + 该夹具"**：拿它去比"用户的真实数据"必然 10/10 态红，那是预期，不是回归。
 ⚠️ **`home-doc` 有两条数据依赖（重灌夹具必变，不是回归）**：
 1. 行 key 里带**文档节点 id**（形如 `ne-p$<uuid>-body#0`）⇒ 每次 `pm clear` + 重灌夹具都生成**新 id**，元素数相同指纹也会变（261016 实测 `1880 → 1880`，逐行只差这一条）；

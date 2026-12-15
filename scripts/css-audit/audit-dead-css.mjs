@@ -69,15 +69,19 @@ const collectAffixes = (text) => {
     for (const m of tpl[0].matchAll(/\}\s*([A-Za-z][\w-]*)/g)) suffixes.add(m[1]);
   }
   // 字符串拼接：`"prefix-" + x` / `x + "-suffix"`
-  for (const m of text.matchAll(/["']([A-Za-z][\w-]*)["']\s*\+/g)) prefixes.add(m[1]);
+  for (const m of text.matchAll(/["']([^"'\r\n]*)["']\s*\+/g)) {
+    const fragment = /(?:^|\s)([A-Za-z][\w-]*)$/.exec(m[1]);
+    if (fragment) prefixes.add(fragment[1]);
+  }
   for (const m of text.matchAll(/\+\s*["']([A-Za-z][\w-]*)["']/g)) suffixes.add(m[1]);
 };
 for (const s of sources) collectAffixes(s.text);
 const isDynamic = (cls) => [...prefixes].some((p) => p.length > 2 && cls.startsWith(p))
-  || [...suffixes].some((s) => s.length > 2 && cls.endsWith(s));
+  || [...suffixes].some((s) => s.length > 2 && cls.endsWith(s))
+  || (prefixes.has("lv") && /^lv[1-3]$/.test(cls));
 
 /** 已知样本自证（--selfcheck）：这些类名由「模板串前缀 + 变量」拼出，必须落在动态模式里。 */
-const SELF_CHECK_SAMPLES = ["toc-minimap__item--d1", "toc-minimap__item--d6"];
+const SELF_CHECK_SAMPLES = ["toc-minimap__item--d1", "toc-minimap__item--d6", "lv1", "lv2", "lv3"];
 
 // —— 提取规则里的类名 ——
 const rules = [];

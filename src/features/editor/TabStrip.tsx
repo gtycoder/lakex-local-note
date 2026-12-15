@@ -233,7 +233,7 @@ export function TabStrip({
                 <span className="tab-split-tab__half">
                   {splitLeftTab && pinned.has(splitLeftTab.noteId) && <Pin size={12} className="tab-pin" aria-hidden="true" />}
                   {splitLeftTab?.icon && <span className="tab-custom-icon" aria-hidden="true"><NodeIconGlyph value={splitLeftTab.icon} /></span>}
-                  <span className="tab-title">{splitLeftTab?.title || "无标题"}</span>
+                  <span className="tab-title ln-ellipsis">{splitLeftTab?.title || "无标题"}</span>
                   {splitLeftTab?.dirty && <span className="tab-dirty-dot" aria-label="有未保存更改" />}
                   {splitLeftTab?.deleted && <span className="tab-deleted-badge" title="该侧文档在回收站中（本机或他端删除）：只读、编辑不会保存，恢复后才能继续写">已删除</span>}
                 </span>
@@ -243,7 +243,7 @@ export function TabStrip({
                   {splitRightTab && pinned.has(splitRightTab.noteId) && <Pin size={12} className="tab-pin" aria-hidden="true" />}
                   {/* 261012 用户点单：**两半各自带上自己文档的图标**（此前只有左半有，右半丢图标）。 */}
                   {splitRightTab?.icon && <span className="tab-custom-icon" aria-hidden="true"><NodeIconGlyph value={splitRightTab.icon} /></span>}
-                  <span className="tab-title">{splitRightTab?.title || "无标题"}</span>
+                  <span className="tab-title ln-ellipsis">{splitRightTab?.title || "无标题"}</span>
                   {splitRightTab?.dirty && <span className="tab-dirty-dot" aria-label="有未保存更改" />}
                   {splitRightTab?.deleted && <span className="tab-deleted-badge" title="该侧文档在回收站中（本机或他端删除）：只读、编辑不会保存，恢复后才能继续写">已删除</span>}
                 </span>

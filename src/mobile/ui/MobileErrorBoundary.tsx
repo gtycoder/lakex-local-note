@@ -8,10 +8,12 @@
  * 用法：包住「大面板/编辑区」各自一层（根层再兜一层）。切换内容要重置状态时给 `key`。
  * 只用既有 kit 类（.mb-empty / .mb-btn / .mb-form__desc），不新增 CSS。
  */
+import { prepareModuleRetry } from "../../lib/retryableLazy";
 import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
-import { formatCrashEntries, readCrashLog, reportCrash } from "../lib/crashLog";
 import { showToast } from "./toastBus";
+
+const diagnostics = () => import("./copyCrashDiagnostics");
 
 export interface MobileErrorBoundaryProps {
   /** 隔离域（写进崩溃记录，便于排障定位）：如 app / workspace / settings / search / ai。 */
@@ -19,6 +21,7 @@ export interface MobileErrorBoundaryProps {
   /** 标题；缺省按 scope 给一句人话。 */
   title?: string;
   children: ReactNode;
+  onClose?: () => void;
 }
 
 interface State {
@@ -36,11 +39,11 @@ export class MobileErrorBoundary extends Component<MobileErrorBoundaryProps, Sta
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
-    reportCrash({
-      scope: "boundary:" + this.props.scope,
-      message: error,
-      stack: (error instanceof Error ? error.stack ?? "" : "") + "\n组件栈:" + (info.componentStack ?? ""),
-    });
+    prepareModuleRetry(error);
+    const stack = info.componentStack ?? "";
+    void diagnostics()
+      .then(({ reportBoundaryCrash }) => reportBoundaryCrash(this.props.scope, error, stack))
+      .catch(() => console.error("[mobile]", this.props.scope, error));
   }
 
   private retry = (): void => {
@@ -49,39 +52,21 @@ export class MobileErrorBoundary extends Component<MobileErrorBoundaryProps, Sta
 
   /** 复制诊断：隔离域 + 本段错误 + 最近几条全局崩溃记录 + 环境。 */
   private copyDiagnostics = async (): Promise<void> => {
-    const lines = [
-      "时间：" + new Date().toISOString(),
-      "隔离域：" + this.props.scope,
-      "错误：" + (this.state.message || "未知"),
-      "环境：" + (typeof navigator === "undefined" ? "unknown" : navigator.userAgent),
-      "",
-      "最近崩溃记录：",
-      ...formatCrashEntries(readCrashLog(5)).slice(-5),
-    ];
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      showToast("诊断信息已复制");
-    } catch {
-      showToast("复制失败，请记录屏幕上的错误信息", { type: "error" });
-    }
+      const { copyCrashDiagnostics } = await diagnostics();
+      await copyCrashDiagnostics(this.props.scope, this.state.message);
+    } catch { showToast("无法加载诊断，请记录屏幕上的错误信息", { type: "error" }); }
   };
-
-  private titleOf(): string {
-    if (this.props.title) return this.props.title;
-    if (this.props.scope === "app") return "页面遇到问题";
-    if (this.props.scope === "workspace") return "这个工作区加载失败";
-    return "这一段加载失败";
-  }
 
   render(): ReactNode {
     if (this.state.failed) {
       return (
         <div className="mb-empty workspace-empty" role="alert">
-          <div>{this.titleOf()}</div>
-          <p className="mb-form__desc">已隔离：其它内容不受影响，本机数据未改动。</p>
+          <div>{this.props.title ?? "这一段加载失败"}</div>
           {this.state.message && <p className="mb-form__desc">{this.state.message}</p>}
           <div className="mb-set-block__actions">
             <button type="button" className="mb-btn mb-btn--primary" onClick={this.retry}>重试</button>
+            {this.props.onClose && <button type="button" className="mb-btn mb-btn--ghost" onClick={this.props.onClose}>关闭</button>}
             <button type="button" className="mb-btn mb-btn--secondary" onClick={() => void this.copyDiagnostics()}>复制诊断</button>
           </div>
         </div>

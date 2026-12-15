@@ -21,7 +21,8 @@ import { listQuickNotePage } from "../data/quickNotesRepository.js";
 import type { DeviceState } from "../../core/s3v3DeviceStore.js";
 import { sha256Sync } from "../../core/sha256Sync.js";
 import { MobileDeviceStore } from "./mobileDeviceStore.js";
-import { setBaselineFileForDbForTest } from "../data/v3BaselineFile.js";
+import { baselineFileForDb, setBaselineFileForDbForTest } from "../data/v3BaselineFile.js";
+import { EMPTY_MOBILE_V3_STATE, saveV3State, SyncBaselineLostError } from "../data/v3StateRepository.js";
 import { S3v3SyncEngine } from "../../core/s3v3Engine.js";
 import type { RemoteObjectInfo, S3v3Remote } from "../../core/s3v3Ports.js";
 
@@ -143,6 +144,20 @@ describe("MobileDeviceStore ↔ core v3 引擎（双移动端，假 S3）", () =
     expect(new TextDecoder().decode((await b.store.readQuickAsset("q1", "pic.png"))!)).toBe("Q-IMG");
     await a.db.close(); await b.db.close();
   }, 60_000);
+
+  it("渐进落库中断：state 行在、baseline 文件缺，只有同目标 partial-pull 标记才允许续拉", async () => {
+    const { db, store } = await freshDevice();
+    const file = baselineFileForDb(db);
+    // 模拟渐进落库已写 state 行、baseline 尚未成功写出就被杀。
+    await saveV3State(db, { ...EMPTY_MOBILE_V3_STATE, baseline: null }, undefined, file);
+    await expect(store.loadBaseline("target-A")).rejects.toBeInstanceOf(SyncBaselineLostError);
+    await store.markPartialPull("target-A");
+    await expect(store.loadBaseline("target-A")).resolves.toBeNull();
+    // 换目标：旧标记不算数，仍按基线丢失硬失败（不静默降级）。
+    await store.markPartialPull("target-A");
+    await expect(store.loadBaseline("target-B")).rejects.toBeInstanceOf(SyncBaselineLostError);
+    await db.close();
+  });
 
   it("同步导入小记当场回填列表元数据（预览/图片数/首图，261027）", async () => {
     const { db, store } = await freshDevice();

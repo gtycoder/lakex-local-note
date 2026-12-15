@@ -4,13 +4,12 @@
  *  （创建副本 / 移动… / 导出…（含画板字节准备）/ 移入回收站 / 追加标签 / 置顶）+ 批量结果提示。
  *
  * D-04②（261125 审计终审批次）：从 components/app/Sidebar.tsx 纯搬家（零行为变化）。
- * 语义指针：笔记本不参与多选；切筛选/搜索/执行完即清空；失败项保留选中并就地显示原因；
+ * 语义指针：笔记本不参与多选；可见集合变化或执行完即清理选择；失败项保留选中并就地显示原因；
  * 批量「移入回收站」= 删除（可恢复，走 batch_notes.trash + 同一套确认原语）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { BatchNotesRequestShape, QuickNoteTag, TreeNode } from "../lib/types";
-import type { TreeIndex } from "../core/treeIndex";
 import {
   EMPTY_TREE_SELECTION,
   TREE_SELECTION_MAX,
@@ -20,14 +19,12 @@ import {
   pruneTreeSelection,
   rangeTreeSelection,
   selectAllVisible,
-  selectableVisibleOrder,
   toggleTreeSelection,
   treeSelectionActions,
   type TreeSelectionState,
 } from "../core/treeSelection";
 import { currentParentOf } from "../core/moveTreeModel";
 import { setPinnedTreeIds } from "../features/sidebar/pinnedTree";
-import type { TagSelection } from "../features/tags/tagsModel";
 import { readBoardBytes } from "../features/board/boardExport";
 import { renderBoardSnapshotBytes } from "../features/board/boardSnapshot";
 import { batchNotesResultNotice } from "../components/app/batchNotesFeedback";
@@ -45,13 +42,8 @@ function summarizeReasons(reasons: ReadonlyArray<string | undefined>): string {
 export interface UseTreeSelectionBatchOptions {
   nodes: TreeNode[];
   nodeById: Map<string, TreeNode>;
-  /** 显示用索引（标签筛选已收窄 visibleIds）：多选区间/全选以它的可见顺序为准。 */
-  displayIndex: TreeIndex;
-  /** 名称筛选词（已小写化）：变化即清空多选。 */
-  query: string;
-  /** 标签筛选（可选）：selection/visibleIds 变化即清空多选（不依赖对象引用本身）。 */
-  tagSelection?: TagSelection;
-  tagVisibleIds?: ReadonlySet<string>;
+  /** 用于多选区间与全选的可见顺序索引。 */
+  visibleSelectableOrder: readonly string[];
   onRefreshTree: () => void | Promise<void>;
   onTagsChanged?: () => void;
   /** 创建副本前先 flush 涉及的 dirty 标签（App 注入）。 */
@@ -69,7 +61,7 @@ export interface UseTreeSelectionBatchOptions {
 
 export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
   const {
-    nodes, nodeById, displayIndex, query, tagSelection, tagVisibleIds,
+    nodes, nodeById, visibleSelectableOrder,
     onRefreshTree, onTagsChanged, onBeforeDuplicate, onSelect,
     setContextId, toggleNode, pinnedSet, refreshPinnedState,
   } = options;
@@ -93,7 +85,7 @@ export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
 
   // ---- 目录树多选（261106 task-81，用户定稿 A 方案）----
   // 可见可多选行（DFS 顺序；笔记本跳过）：Shift 区间与「全选」都以它为准。
-  const visibleSelectableOrder = useMemo(() => selectableVisibleOrder(displayIndex), [displayIndex]);
+  const selectableIds = useMemo(() => new Set(visibleSelectableOrder), [visibleSelectableOrder]);
   const selectedIdSet = useMemo(() => new Set(selection.ids), [selection.ids]);
   const selectionActions = useMemo(() => treeSelectionActions(nodeById, selection), [nodeById, selection]);
   /** 「创建副本」可用判据（261106）：选区里**全是文档**才成立 ⇒ 分组/笔记本/混选时菜单项禁用并给原因。 */
@@ -104,16 +96,9 @@ export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
   const selectionAllPinned = selection.ids.length > 0 && selection.ids.every((id) => pinnedSet.has(id));
 
   // 可见集合变化（筛选/搜索/删除/移动）⇒ 剔除已不可选的 id（不改变选择顺序）。
-  useEffect(() => {
-    setSelection((state) => (state.ids.length === 0 ? state : pruneTreeSelection(state, visibleSelectableOrder)));
-  }, [visibleSelectableOrder]);
-
-  // 切换笔记本/筛选/搜索 ⇒ 清空多选（用户定稿）。只依赖真正会变的两个值，
-  // 不依赖 tagFilter 对象本身（App 每次渲染都会新建那个对象）。
-  useEffect(() => {
-    setSelection(EMPTY_TREE_SELECTION);
-    setBatchNotice(null);
-  }, [query, tagSelection, tagVisibleIds]);
+  useLayoutEffect(() => {
+    setSelection((state) => pruneTreeSelection(state, selectableIds));
+  }, [selectableIds]);
 
   // 批量结果提示自动消失（4s）：批量进行中不消失（进度提示要一直可见）；下一次选择/清空也会清。
   useEffect(() => {
@@ -163,7 +148,7 @@ export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
   const handleRowClick = useCallback((event: React.MouseEvent, node: TreeNode, toggleExpand: (id: string) => void = toggleNode) => {
     setBatchNotice(null);
     // 笔记本在多选语义里是「不可选」：带 ⌘/Shift 点它直接忽略（避免多选途中的一次误触把笔记本收起）。
-    if (!isSelectableTreeNode(node) && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+    if (!selectableIds.has(node.id) && (event.metaKey || event.ctrlKey || event.shiftKey)) {
       setContextId(node.id);
       return;
     }
@@ -181,7 +166,7 @@ export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
     setContextId(node.id);
     if (node.nodeType === "note") onSelect(node.id);
     else toggleExpand(node.id);
-  }, [visibleSelectableOrder, onSelect, toggleNode]);
+  }, [visibleSelectableOrder, selectableIds, onSelect, toggleNode]);
 
   /** 批量执行（桌面 batch_notes）：成功 ⇒ 刷新 + 清空；失败 ⇒ 失败项保持选中 + 可见提示。 */
   const runBatch = useCallback(async (request: BatchNotesRequestShape) => {
@@ -217,14 +202,16 @@ export function useTreeSelectionBatch(options: UseTreeSelectionBatchOptions) {
   const trashSelected = useCallback(async () => {
     const ids = [...selection.ids];
     if (ids.length === 0) return;
+    const parents = new Set(ids);
+    const includesSubtree = nodes.some(node => node.parentId !== null && parents.has(node.parentId));
     const ok = await confirm({
       title: "删除 " + ids.length + " 项？",
-      body: "删除后可在回收站恢复；文档的历史快照会保留。",
+      body: (includesSubtree ? "所选父文档及其子文档会一起移入回收站。 " : "") + "删除后可在回收站恢复，文档的历史快照会保留。",
       confirmText: "删除",
     });
     if (!ok) return;
     await runBatch({ action: "trash", ids });
-  }, [confirm, runBatch, selection.ids]);
+  }, [confirm, nodes, runBatch, selection.ids]);
 
   /**
    * 批量导出（261106 task-88；task-96 接入画板）：

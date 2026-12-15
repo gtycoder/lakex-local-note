@@ -24,6 +24,8 @@ vi.mock("../ui/Overlay", () => ({
   Submenu: ({ children }: { children: ReactNode }) => children,
 }));
 
+import { writeCollapsedNotebookIds } from "../../features/sidebar/collapsedNotebooks";
+import { setPinnedTreeIds } from "../../features/sidebar/pinnedTree";
 import { Sidebar } from "./Sidebar";
 
 type Props = Parameters<typeof Sidebar>[0];
@@ -75,9 +77,9 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   props = {
-    nodes: NODES, activeId: null, search: "", mode: "docked", width: 220, minWidth: 160, maxWidth: 400,
+    nodes: NODES, activeId: null, mode: "docked", width: 220, minWidth: 160, maxWidth: 400,
     lockedNoteIds: new Set<string>(), revealNodeId: null, pendingRenameId: null,
-    onSelect: vi.fn(), onSearch: vi.fn(), onRefreshTree: vi.fn(async () => {}), onCreate: vi.fn(async () => "nb-new"),
+    onSelect: vi.fn(), onRefreshTree: vi.fn(async () => {}), onCreate: vi.fn(async () => "nb-new"),
     onRename: vi.fn(), onMoveNode: vi.fn(), onRequestDelete: vi.fn(), onCopyMarkdown: vi.fn(),
     onExportAs: vi.fn(), onCopyPaths: vi.fn(), onSetIcon: vi.fn(), onShowInfo: vi.fn(), onOpenHistory: vi.fn(),
     onToggleLockNote: vi.fn(), onRevealConsumed: vi.fn(), onPendingRenameConsumed: vi.fn(),
@@ -94,7 +96,7 @@ afterEach(() => {
 
 const render = () => act(() => root.render(createElement(Sidebar, props)));
 const row = (id: string): HTMLElement => {
-  const found = document.querySelector<HTMLElement>('[data-tree-node-id="' + id + '"]');
+  const found = document.querySelector<HTMLElement>('.tree-row:not(.pinned-row)[data-tree-node-id="' + id + '"]');
   if (!found) throw new Error("找不到目录行：" + id);
   return found;
 };
@@ -193,9 +195,53 @@ describe("目录树多选：选择语义", () => {
     expect(barButton("删除")?.disabled).toBe(true);
     expect(barButton("添加标签…")?.disabled).toBe(true);
   });
+
+  it("折叠会移除隐藏选项；再次展开不会自动复选，也不会留下 Shift 锚点", () => {
+    render();
+    clickRow("n3", { metaKey: true });
+    clickRow("n2", { metaKey: true });
+    act(() => row("g1").querySelector<HTMLButtonElement>(".tree-chevron")!.click());
+    expect(barCount()).toBe("已选 1 项");
+    clickBarButton("全选");
+    expect(barCount()).toBe("已选 2 项"); // 只选 g1 和 n3
+    act(() => row("g1").querySelector<HTMLButtonElement>(".tree-chevron")!.click());
+    expect(row("n2").classList.contains("is-multi-selected")).toBe(false);
+    expect(barCount()).toBe("已选 2 项");
+  });
+
+  it("主目录与已展开的收起分区按显示顺序选取，置顶快捷项不重复", () => {
+    props = { ...props, nodes: [...NODES, node("nb2", "notebook", null, 1), node("n4", "note", "nb2")] };
+    writeCollapsedNotebookIds(["nb2"]);
+    setPinnedTreeIds(["n1", "n4"], true);
+    render();
+    clickRow("n3", { metaKey: true });
+    clickBarButton("全选");
+    expect(barCount()).toBe("已选 4 项");
+    act(() => host.querySelector<HTMLButtonElement>(".sidebar-collapsed__header")!.click());
+    act(() => row("nb2").querySelector<HTMLButtonElement>(".tree-chevron")!.click());
+    clickRow("n3");
+    clickRow("n4", { shiftKey: true });
+    expect(barCount()).toBe("已选 2 项");
+    row("n3").focus();
+    act(() => row("n3").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.activeElement).toBe(row("nb2"));
+    act(() => host.querySelector<HTMLButtonElement>(".sidebar-collapsed__header")!.click());
+    expect(barCount()).toBe("已选 1 项");
+  });
+
 });
 
 describe("目录树多选：批量动作", () => {
+  it("选中折叠的父文档时确认下级也会进入回收站，IPC 仍只传显式选择", async () => {
+    props = { ...props, nodes: [...NODES, node("child", "note", "n1")] };
+    render();
+    clickRow("n1", { metaKey: true });
+    clickBarButton("删除");
+    expect(document.body.textContent).toContain("所选父文档及其子文档会一起移入回收站");
+    await act(async () => { dialogButton("删除")!.click(); });
+    expect(mocks.batchNotes).toHaveBeenCalledWith({ action: "trash", ids: ["n1"] });
+  });
+
   it("文档：删除（二次确认）→ batch_notes.trash 实参；成功后刷新 + 清空", async () => {
     render();
     clickRow("n1", { metaKey: true });

@@ -32,7 +32,7 @@ describe("启动恢复接线（main.ts 静态锁）", () => {
   it("恢复模式动作齐全：备份后重试 / 云端恢复 / 从备份恢复 / 打开数据目录 / 重开 / 退出", () => {
     expect(main).toContain("backupDatabaseForRecovery(");
     expect(main).toContain("prepareCloudRestore(");
-    expect(main).toContain("restoreMainDatabaseFromBackup(");
+    expect(main).toContain("restoreDatabasesFromBackup(");
     expect(main).toContain("rememberRestoreCandidate(");
     expect(main).toContain("shell.openPath(userDataDir)");
     for (const hook of ["backupAndRetry()", "cloudRestore()", "restoreFromBackup()", "openDataFolder()", "restart()", "quit()"]) {

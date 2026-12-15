@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { S3Settings } from "../../lib/types";
 import { resolveSecretField, S3_SECRET_MASK as CORE_S3_SECRET_MASK } from "../../core/s3SecretPolicy.js";
+import { writeS3VerifiedFingerprint } from "../../lib/s3VerificationStore";
+import { s3ConfigFingerprint } from "../../core/cloudSyncGate";
 
 const mocks = vi.hoisted(() => ({
   getS3Settings: vi.fn(),
@@ -65,6 +67,7 @@ const render = async (open = true) => {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
+  localStorage.clear();
   mocks.getS3Settings.mockResolvedValue(saved);
   mocks.saveS3Settings.mockResolvedValue(undefined);
   mocks.testS3Connection.mockResolvedValue("OK");
@@ -157,6 +160,14 @@ describe("useS3SettingsForm", () => {
     expect(mocks.testS3Connection).toHaveBeenCalled();
     expect(form.s3Verified).toBe(true);
     act(() => form.updateForm({ endpoint: "https://changed.example.com" }));
+    expect(form.s3Verified).toBe(false);
+  });
+
+  it("测试通过指纹持久化：重开/重启后同配置仍已验证；改连接字段即失效", async () => {
+    writeS3VerifiedFingerprint(s3ConfigFingerprint(saved));
+    await render();
+    expect(form.s3Verified).toBe(true);
+    act(() => form.updateForm({ bucket: "changed-bucket" }));
     expect(form.s3Verified).toBe(false);
   });
 

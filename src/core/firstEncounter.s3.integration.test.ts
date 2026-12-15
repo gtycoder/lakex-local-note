@@ -15,7 +15,7 @@ import { EMPTY_MOBILE_V3_STATE, ensureV3StateTable, loadSyncBaseline, saveV3Stat
 import { setBaselineFileForDbForTest } from "../mobile/data/v3BaselineFile.js";
 import { setBodyStoreBackendForTest, type BodyStoreBackend } from "../mobile/native/bodyStore.js";
 import { buildBootstrapBaseline } from "./portable/bootstrapBaseline.js";
-import { probeCloudTarget, setPendingFirstEncounterMode, targetKeyOf } from "./firstEncounter.js";
+import { probeCloudTarget, targetKeyOf } from "./firstEncounter.js";
 import type { LakeNoteEntry, QuickNoteEntry } from "./s3v3/protocol/s3v3Index.js";
 import { runMobileV3Sync } from "../mobile/v3/sync.js";
 import { createS3v3RemoteWithClient } from "../mobile/v3/s3v3Remote.js";
@@ -105,8 +105,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     const { trashNote } = await import("../mobile/data/noteRepository.js");
     await trashNote(cloud, "n2");
     await runMobileV3Sync(cloud, optsFor(pfx), { remote, deviceId: "cloud" });
-    setPendingFirstEncounterMode("smart");
-    const round = await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" });
+    const round = await runMobileV3Sync(phone, optsFor(pfx), { choice: { mode: "smart", targetKey: targetKeyOf(optsFor(pfx))! }, remote, deviceId: "phone" });
     expect(round.warnings ?? []).toEqual([]);
     // 删除传播 = 进回收站可恢复（正文保留）。
     expect((await listTrashed(phone)).some((n) => n.id === "n2")).toBe(true);
@@ -129,8 +128,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     await createNote(phone, "n1", "不变", "doc-unchanged", null, new Map());
     await createNote(phone, "n2", "基线有云端无", "doc-deleted-later", null, new Map());
     await saveV3State(phone, { ...EMPTY_MOBILE_V3_STATE, baseline: await bootstrapBaseFromDb(phone) }, undefined, bPath);
-    setPendingFirstEncounterMode("additive");
-    await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" });
+    await runMobileV3Sync(phone, optsFor(pfx), { choice: { mode: "additive", targetKey: targetKeyOf(optsFor(pfx))! }, remote, deviceId: "phone" });
     // 双向都不删：n2 不进回收站、正文仍在、且重传上云。
     expect((await listTrashed(phone)).some((n) => n.id === "n2")).toBe(false);
     expect((await readNote(phone, "n2"))?.content).toBe("doc-deleted-later");
@@ -148,8 +146,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     await runMobileV3Sync(cloud, optsFor(pfx), { remote, deviceId: "cloud", emptyCloud: "upload" });
     const phone = await openDb("sync-v3/p-" + randomUUID());
     await createNote(phone, "n4", "手机独有", "doc-local-only", null, new Map());
-    setPendingFirstEncounterMode("local-wins");
-    await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" });
+    await runMobileV3Sync(phone, optsFor(pfx), { choice: { mode: "local-wins", targetKey: targetKeyOf(optsFor(pfx))! }, remote, deviceId: "phone" });
     // 行级直查（口径钉死：notes.trashed_at != null = 文档回收站；quick_notes.deleted_at = 小记回收站标记）。
     const n9row = (await phone.prepare("SELECT trashed_at FROM notes WHERE id='n9'").get()) as { trashed_at: string | null } | undefined;
     expect(n9row?.trashed_at != null).toBe(true); // 云端独有文档 → 本地回收站（可恢复）
@@ -169,8 +166,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     const phone = await openDb("sync-v3/p-" + randomUUID());
     await createNote(phone, "n4", "手机独有", "doc-local-only", null, new Map());
     await saveQuickNote(phone, "q5", "qn-local-only", []);
-    setPendingFirstEncounterMode("cloud-wins");
-    await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" });
+    await runMobileV3Sync(phone, optsFor(pfx), { choice: { mode: "cloud-wins", targetKey: targetKeyOf(optsFor(pfx))! }, remote, deviceId: "phone" });
     expect((await listTrashed(phone)).some((n) => n.id === "n4")).toBe(true);
     // 小记：进小记回收站（可恢复）——绝不是物理删除（readQuickNote 仍可读正文）。
     expect((await listQuickNoteTrash(phone)).some((q) => q.id === "q5")).toBe(true);
@@ -190,8 +186,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     try { await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" }); } catch (e) { err = e as { code?: string; message?: string }; }
     expect(err?.code).toBe("first-encounter-decision-required");
     expect(String(err?.message)).toContain("localNotes");
-    setPendingFirstEncounterMode("additive");
-    await runMobileV3Sync(phone, optsFor(pfx), { remote, deviceId: "phone" });
+    await runMobileV3Sync(phone, optsFor(pfx), { choice: { mode: "additive", targetKey: targetKeyOf(optsFor(pfx))! }, remote, deviceId: "phone" });
     const baseline = await loadSyncBaseline(phone, bPath); // 路径必须显式传（saveV3State 同款坑）
     expect((baseline as { targetKey?: string } | null)?.targetKey).toBe(targetKeyOf(optsFor(pfx) as never));
     // 二轮：不再询问。
@@ -204,8 +199,7 @@ d("云端首次相遇 · 真桶 E2E（SYNC-PROTOCOL §21）", () => {
     const remoteA = createS3v3RemoteWithClient(client, process.env.S3V3_BUCKET!, pfxA);
     const phone = await openDb("sync-v3/p-" + randomUUID());
     await createNote(phone, "n4", "手机独有", "doc-local-only", null, new Map());
-    setPendingFirstEncounterMode("additive");
-    await runMobileV3Sync(phone, optsFor(pfxA), { remote: remoteA, deviceId: "phone", emptyCloud: "upload" });
+    await runMobileV3Sync(phone, optsFor(pfxA), { choice: { mode: "additive", targetKey: targetKeyOf(optsFor(pfxA))! }, remote: remoteA, deviceId: "phone", emptyCloud: "upload" });
     // 换目标（新前缀、云端非空）。
     const pfxB = unique();
     const remoteB = createS3v3RemoteWithClient(client, process.env.S3V3_BUCKET!, pfxB);

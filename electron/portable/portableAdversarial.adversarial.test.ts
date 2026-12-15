@@ -119,6 +119,15 @@ function mainDbBytes(marker: string): Buffer {
   return fs.readFileSync(file);
 }
 
+function quickDbBytes(): Buffer {
+  const dir = tempDir("lakex-adv-quick-");
+  const file = path.join(dir, "metadata.sqlite3");
+  const db = new Database(file);
+  db.exec("CREATE TABLE quick_notes (id TEXT PRIMARY KEY); CREATE TABLE tags (id TEXT); CREATE TABLE tag_links (id TEXT); CREATE TABLE tag_link_versions (id TEXT);");
+  db.close();
+  return fs.readFileSync(file);
+}
+
 const S = (s: string) => Buffer.from(s, "utf8");
 function bufEntry(name: string, data: Buffer): RawEntry { return { name, data }; }
 
@@ -210,6 +219,7 @@ describe("便携包对抗档：zip-slip 与非法条目名", () => {
       bufEntry("portable.json", S(manifestJson())),
       bufEntry("../outside.txt", S("pwned")),
       bufEntry("desktop/metadata.sqlite3", mainDbBytes("n1")),
+      bufEntry("desktop/quick-notes/metadata.sqlite3", quickDbBytes()),
     ]);
     const result = importPortablePackageOnDesktop({ zipPath: zip, workspaceRoot: ws.root, stagingParent: staging });
     expect(result.ok).toBe(true);
@@ -323,6 +333,7 @@ describe("便携包对抗档：清单（manifest）恶意字段", () => {
     const zip = writeRaw(path.join(tempDir("lakex-adv-zip-"), "liar.zip.lln"), [
       bufEntry("portable.json", S(manifestJson({ counts: { notes: 999999, folders: 999999, quickNotes: 999999, tags: 999999, assets: 999999, bytes: 1 } }))),
       bufEntry("desktop/metadata.sqlite3", mainDbBytes("n1")),
+      bufEntry("desktop/quick-notes/metadata.sqlite3", quickDbBytes()),
     ]);
     const result = importPortablePackageOnDesktop({ zipPath: zip, workspaceRoot: ws.root, stagingParent: staging });
     expect(result.ok).toBe(true);
@@ -336,6 +347,7 @@ describe("便携包对抗档：清单（manifest）恶意字段", () => {
     const zip = writeRaw(path.join(tempDir("lakex-adv-zip-"), "nobase.zip.lln"), [
       bufEntry("portable.json", S(manifestJson({ baseline: { epoch: "e", generation: 1, lakeCommit: "lc", quickNotesCommit: "qc" } }))),
       bufEntry("desktop/metadata.sqlite3", mainDbBytes("n1")),
+      bufEntry("desktop/quick-notes/metadata.sqlite3", quickDbBytes()),
     ]);
     const result = importPortablePackageOnDesktop({ zipPath: zip, workspaceRoot: ws.root, stagingParent: stagingParent() });
     expect(result.ok).toBe(true);

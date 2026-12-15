@@ -7,7 +7,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Store } from "./store.js";
-import { ObjectStore } from "./s3Store.js";
 import type { SyncProgress, SyncResult } from "./syncTypes.js";
 import { sha256Hex, validateS3Settings, type S3Settings } from "../src/core/syncUtils.js";
 import { S3V3_POINTER_KEY, indexKey, lakeBodyKey } from "../src/core/s3v3/protocol/s3v3Keys.js";
@@ -18,7 +17,7 @@ import { validatePointer, type S3v3Pointer } from "../src/core/s3v3/protocol/s3v
 import { S3v3S3Remote } from "./s3v3/s3Remote.js";
 import type { S3v3Remote } from "./s3v3/ports.js";
 import { canTouchNetwork, cloudStateOf, type CloudState } from "../src/core/cloudState.js";
-import type { LoggerScopes } from "../src/core/logger.js";
+import type { FirstEncounterChoice } from "../src/core/firstEncounter.js";
 import { perfMessage } from "../src/core/logFormat.js";
 
 /**
@@ -70,12 +69,12 @@ async function serializedV3<T>(fn: () => Promise<T>): Promise<T> {
 export async function syncNowViaEngine(
   store: Store,
   onProgress?: (p: SyncProgress) => void,
-  _createRemote?: (settings: S3Settings, logScopes: LoggerScopes) => ObjectStore,
+  choice?: FirstEncounterChoice,
 ): Promise<SyncResult> {
   // 261025 转正完成：只保留 v3；legacy 回滚入口已移除。
   return serializedV3(async () => {
     const { syncWithV3 } = await import("./s3v3/desktopSync.js");
-    return syncWithV3(store, onProgress);
+    return syncWithV3(store, onProgress, { choice });
   });
 }
 

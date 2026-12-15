@@ -55,6 +55,7 @@ import { createMobileSheetsCorePreset, createMobileSheetsDrawingPreset, createMo
 import { UniverSheetsCrosshairHighlightMobileUIPlugin } from "@univerjs/sheets-crosshair-highlight";
 import { setUsheetCrosshair } from "../../features/usheet/usheetCrosshair";
 import { scheduleUsheetAutoHeightHeal } from "../../features/usheet/usheetAutoHeightHeal";
+import { installUsheetReadOnlyCommandGuard, setUsheetDimensionPermissions, subscribeUsheetReadOnlyAfterRender } from "../../features/usheet/usheetReadOnlyGuard";
 import { UniverSheetsNotePlugin } from "@univerjs/sheets-note";
 import { createMobileSortFilterPlugins } from "./mobileSortFilter";
 import "./usheet-chrome.css";
@@ -659,6 +660,16 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
       const last = usheetToBody(baseline);
       created = { univer, univerAPI, book };
       instanceRef.current = { ...created, last };
+      // 只读：行/列 resize 权限不随 WorkbookEdit 关闭；命令守卫兜底未初始化完的权限窗口。
+      setUsheetDimensionPermissions(created.univer, created.univerAPI, !(editingRef.current && !bodyUnreadableRef.current));
+      disposables.push(installUsheetReadOnlyCommandGuard(created.univerAPI, () => !(editingRef.current && !bodyUnreadableRef.current)));
+      disposables.push(subscribeUsheetReadOnlyAfterRender(created.univerAPI, () => {
+        const state = instanceRef.current;
+        if (!state) return;
+        const stillEditable = editingRef.current && !bodyUnreadableRef.current;
+        try { state.book.setEditable(stillEditable); } catch { /* 内核初始化竞态：下次切换或销毁时再处理 */ }
+        setUsheetDimensionPermissions(state.univer, state.univerAPI, !stillEditable);
+      }));
       // 261123 打开期行高自愈（与桌面同款，共用 helper）：缺 ah / 缓存过期的行重开会掉回 24px；
       // 重算结果是派生缓存，capture 的 docBaselineSettled 放宽分支吸收 ⇒ 不标脏/不写盘。
       disposables.push({ dispose: scheduleUsheetAutoHeightHeal((id, params, options) => univerAPI.executeCommand(id, params as never, options as never), workbook) });
@@ -727,6 +738,7 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
     if (editable) restoreReadFilter();
     if (state) {
       try { state.book.setEditable(editable); } catch (error) { reportMobileActionError("切换表格编辑态", error); }
+      setUsheetDimensionPermissions(state.univer, state.univerAPI, !editable);
     }
     if (!editable) {
       if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
@@ -938,15 +950,15 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
           {/* 只在这两种状态挂载：开着 / 收起过渡中（内容要留到键盘盖住）；关完就卸载，不留常驻的隐藏面板。 */}
           {renderedPanel && (dockPanel !== null || panelClosing) && (
             <div
-              className="mb-usheet-panel"
-              data-kind={renderedPanel}
+              className="mb-usheet-panel med-panel"
+              data-panel={renderedPanel}
+              data-kind={renderedPanel === "insert" ? "insert" : renderedPanel === "format" ? "font" : "more"}
               data-open={dockPanel !== null || panelClosingHold ? "1" : "0"}
               data-closing={panelClosing ? "1" : undefined}
               data-scrollable={panelFade ? "1" : undefined}
-              style={{ ["--mb-usheet-panel-h" as string]: panelHeight + "px" }}
               aria-hidden={dockPanel === null}
             >
-              <div className="mb-usheet-panel__inner" ref={panelInnerRef} onScroll={measurePanelFade}>
+              <div className="mb-usheet-panel__inner med-panel-inner" ref={panelInnerRef} onScroll={measurePanelFade}>
                 <SheetDockPanel
               open={renderedPanel}
               fmt={cellFmt}

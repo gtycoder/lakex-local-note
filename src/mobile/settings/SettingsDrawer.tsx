@@ -104,7 +104,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   const {
     syncSettings: syncCfg,
     updateSyncSettings,
-    syncMsg,
     syncProgressText,
     lastSyncBreakdown,
     warnings: syncWarnings,
@@ -115,9 +114,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
     reloadSyncReports,
     conflictUnacked,
     reloadConflicts,
-    runSync,
-    encounterFacts, chooseEncounter, cancelEncounter,
-  } = useSyncSettingsForm(open, onRefresh);
+  } = useSyncSettingsForm(open);
   /** 「同步记录」列表页（261105 P1 第 4 项）：入口在「上次同步」下方。 */
   const [conflictsOpen, setConflictsOpen] = useState(false);
   /** 「导入」分组（261106 task-86）：默认笔记本（设备本地）。笔记本清单在进入该页时读一次快照。 */
@@ -189,7 +186,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
     if (restoreBusy) return;
     const ok = await confirmMobile({
       title: "从云端恢复？",
-      body: "本机同步记录会被清空，然后以云端为准全部重新下载。云端没有的本机文档会移入回收站（可恢复）；本机附件不会被删除，也不会向云端上传任何内容。",
+      body: "将以云端数据为准重建本机：云端没有的本机文档会移入回收站（可恢复），不会删除本机附件，也不会上传本机内容。",
       confirmText: "开始恢复",
       danger: true,
     });
@@ -297,7 +294,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
         <div className="mobile-settings-content">
           {view === "editor" && (
             <Group>
-              <Item itemId="editor-font-size" name="正文字号" desc="作用于当前文档正文。" icon={<List size={16} />} tone="#6b5bd6">
+              <Item itemId="editor-font-size" name="正文字号" desc="调整文档正文字号，不改变内容。" icon={<List size={16} />} tone="#6b5bd6">
                 <PickerSheet
                   label="正文字号"
                   value={settings.fontSize}
@@ -305,7 +302,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                   onChange={(v) => update({ fontSize: v })}
                 />
               </Item>
-              <Item itemId="editor-max-open-tabs" name="最大同时打开标签数" desc="超出上限自动关闭该空间最旧的标签；最多 16 个。" stacked>
+              <Item itemId="editor-max-open-tabs" name="最大同时打开标签数" desc="超出时自动关闭最久未使用的标签；当前编辑标签不受影响。" stacked>
                 <PickerSheet
                   label="最大同时打开标签数"
                   value={settings.maxOpenTabs}
@@ -313,9 +310,9 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                   onChange={(v) => update({ maxOpenTabs: v })}
                 />
               </Item>
-              <Switch itemId="editor-clear-tabs-on-exit" name="退出时关闭全部标签" desc="下次启动不恢复打开的标签；仅本机偏好。" checked={settings.clearTabsOnExit} onChange={(checked) => update({ clearTabsOnExit: checked })} />
+              <Switch itemId="editor-clear-tabs-on-exit" name="退出时关闭全部标签" desc="下次启动不恢复打开的标签。" checked={settings.clearTabsOnExit} onChange={(checked) => update({ clearTabsOnExit: checked })} />
               {/* 261113 用户点单：常规页顺序对齐桌面 EditorSection（… 标签页 → 附件 → 启动/默认空间）。 */}
-              <Item itemId="editor-max-attachment" name="附件大小上限" desc="图片、视频、PDF 等附件的本机上限；同步与下载按协议上限 100 MiB。">
+              <Item itemId="editor-max-attachment" name="附件大小上限" desc="图片、视频、PDF 等单个附件的本机大小上限；云同步上限为 100 MB。">
                 <PickerSheet
                   label="附件大小上限"
                   value={Math.round(settings.maxAttachmentBytes / (1024 * 1024))}
@@ -324,7 +321,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 />
               </Item>
               {/* 261110：默认空间 = 打开 App 落在哪个一级页（小记 / 知识库 / 日记 / 标签）。仅本机，不进 S3。 */}
-              <Item itemId="editor-default-space" name="默认空间" desc="打开 App 时落在哪个一级页；仅本机。" stacked>
+              <Item itemId="editor-default-space" name="默认空间" desc="打开 App 时默认进入的空间。" stacked>
                 <PickerSheet
                   label="默认空间"
                   value={defaultHomeTab}
@@ -332,10 +329,10 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                   onChange={(next) => { writeDefaultHomeTab(next); setDefaultHomeTab(next); showToast("已设为默认空间：" + (DEFAULT_SPACE_OPTIONS.find((o) => o.value === next)?.label ?? "")); }}
                 />
               </Item>
-              <Switch itemId="space-ai" name="AI 空间" desc="关闭 = 从 Dock 与「默认空间」隐藏；会话保留，可随时开启。" checked={!hiddenHomeTabs.includes("ai")} onChange={(checked) => toggleHomeTab("ai", checked)} />
-              <Switch itemId="space-diary" name="日记空间" desc="关闭 = 从 Dock 与「默认空间」隐藏；日记保留，可随时开启。小记 / 知识库 / 标签固定显示。" checked={!hiddenHomeTabs.includes("diary")} onChange={(checked) => toggleHomeTab("diary", checked)} />
+              <Switch itemId="space-ai" name="AI 空间" desc="关闭后从底部导航和默认空间中隐藏；会话保留，可随时开启。" checked={!hiddenHomeTabs.includes("ai")} onChange={(checked) => toggleHomeTab("ai", checked)} />
+              <Switch itemId="space-diary" name="日记空间" desc="关闭后从底部导航和默认空间中隐藏；日记保留，可随时开启。" checked={!hiddenHomeTabs.includes("diary")} onChange={(checked) => toggleHomeTab("diary", checked)} />
               {pinState?.available && !pinState.pinned && (
-                <Item itemId="editor-pin-quick-note" name="新建小记" desc="添加到桌面。">
+                <Item itemId="editor-pin-quick-note" name="新建小记" desc="在系统桌面添加快捷入口。">
                   <button
                     className="mb-btn mb-btn--outlined"
                     onClick={() => {
@@ -363,7 +360,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
               <Block
                 itemId="import-default-notebook"
                 name="默认笔记本"
-                desc="系统分享导入的 Markdown 在此笔记本新建文档（仅本机）；未设置时首次分享会让你选一次。"
+                desc="系统分享导入的 Markdown 会保存到此笔记本；未设置时首次会提示选择。"
               >
                 <div className="mb-set-block__actions">
                   <span className="mb-row__meta">
@@ -386,26 +383,26 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
 
           {view === "resources" && (
             <Group>
-              <Block itemId="resources-usage" name="本地资源占用" desc="正文引用的图片与附件占用（不含历史快照与数据库）。">
+              <Block itemId="resources-usage" name="本地资源占用" desc="正文引用的图片与附件占用的本机空间；不含历史快照。">
                 <span className="mb-row__meta">
                   {assetUsage ? assetUsage.files + " 个文件，" + formatBytes(assetUsage.bytes) : "统计中…"}
                 </span>
               </Block>
               {/* 261105 用户点单：删除入口不再外露在资源管理首页，必须先点「查看」进入明细面板。 */}
-              <Block itemId="resources-clean" name="未引用的本地文件" desc="删除正文图片后的残留文件，可安全清理。">
+              <Block itemId="resources-clean" name="未引用的本地文件" desc="正文已不再引用的本地图片与附件，可安全清理。">
                 <button className="mb-btn mb-btn--outlined" disabled={orphans.length === 0 || orphanBusy} onClick={() => setCleanupSheet("orphans")}>查看（{orphans.length}）</button>
               </Block>
-              <Block itemId="resources-gc" name="云端未引用文件" desc="删除云端 7 天以上、没有被任何文档或历史版本引用的文件。">
+              <Block itemId="resources-gc" name="云端未引用文件" desc="清理云端 7 天以上且未被引用的文件。">
                 <button className="mb-btn mb-btn--outlined" disabled={orphanBusy || !canTouchNetwork(cloudState)} onClick={() => setCleanupSheet("cloudGc")}>查看</button>
                 {(gcMsg || cloudBlockReason) && <div className="mb-form__desc">{gcMsg || cloudBlockReason}</div>}
               </Block>
               {missingBodies.docs.length > 0 && (
-                <Block itemId="resources-missing-bodies" name="缺正文" desc="正文文件缺失的文档：可从云端拉回、恢复历史版本或彻底删除。">
+                <Block itemId="resources-missing-bodies" name="缺正文" desc="正文缺失的文档；可从云端恢复、查看历史或彻底删除。">
                   <button className="mb-btn mb-btn--outlined" onClick={() => setMissingSheet("docs")}>查看（{missingBodies.docs.length}）</button>
                 </Block>
               )}
               {missingBodies.quickNotes.length > 0 && (
-                <Block itemId="resources-missing-quicknotes" name="缺小记" desc="正文文件缺失的小记：可从云端拉回或用搜索缓存重建。">
+                <Block itemId="resources-missing-quicknotes" name="缺小记" desc="正文缺失的小记；可从云端恢复或用搜索缓存重建。">
                   <button className="mb-btn mb-btn--outlined" onClick={() => setMissingSheet("quickNotes")}>查看（{missingBodies.quickNotes.length}）</button>
                 </Block>
               )}
@@ -420,8 +417,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
               form={s3State}
               syncCfg={syncCfg}
               updateSyncSettings={updateSyncSettings}
-              runSync={runSync}
-              syncMsg={syncMsg}
               syncProgressText={syncProgressText}
               lastSyncText={lastSyncText}
               lastSyncBreakdown={lastSyncBreakdown}
@@ -430,9 +425,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
               syncWarnings={syncWarnings}
               syncWarningDigest={syncWarningDigest}
               syncReports={syncReports}
-              encounterFacts={encounterFacts}
-              chooseEncounter={chooseEncounter}
-              cancelEncounter={cancelEncounter}
               syncEnableGate={syncEnableGate}
               syncEnableGateMessage={syncEnableGateMessage}
               syncEnableHint={syncEnableHint}
@@ -461,7 +453,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                     >{restoreBusy ? "正在恢复…" : "从云端恢复…"}</button>
                   </div>
                   <div className="mb-set-item__desc">
-                    以云端为准重建本机：清空同步记录后全部重新下载（只下载、不上传本机）。用于换机或本机数据损坏；需要先配置并开启云同步。
+                    从云端重新拉取本机数据（不会上传本机内容），用于换机或修复损坏数据。需先开启云同步。
                   </div>
                   {restoreMsg && <div className="mb-set-item__desc" aria-live="polite">{restoreMsg}</div>}
                 </div>
@@ -479,7 +471,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                     >去资源管理查看</button>
                   </div>
                   <div className="mb-set-item__desc">
-                    文档或小记还在，但正文文件已经不在了。可以从云端拉回、恢复历史版本，或用搜索缓存重建纯文本。
+                    正文缺失时，可从云端恢复、查看历史，或用搜索缓存重建。
                   </div>
                 </div>
             </Group>
@@ -496,7 +488,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
           {view === "cache" && (
             <Group>
                 <div className="mb-set-block">
-                  <div className="mb-set-item__desc">清理派生搜索索引（FTS + 账本，清完在后台自动重建）与 PDF 渲染临时文件。不会删除正文、附件、历史快照、回收站内容或未同步的修改。</div>
+                  <div className="mb-set-item__desc">清理搜索缓存与临时文件；不会删除正文、附件、历史、回收站或未同步修改。</div>
                   {cacheSummary && (
                     <div className="mb-set-stats">
                       <span>已下载资源（保留）：{cacheSummary.downloadableAssetBytes} 项</span>
@@ -592,7 +584,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
         onClose={() => { setCleanupSheet(null); clearGcPreview(); }}
         onPreviewOrphan={previewOrphan}
         onDeleteOrphan={(id) => void deleteOrphan(id)}
-        onCleanOrphans={() => void cleanOrphans()}
+        onCleanOrphans={cleanOrphans}
         onPreviewCloud={() => void previewCloud()}
         onCleanCloud={requestCleanCloud}
       />

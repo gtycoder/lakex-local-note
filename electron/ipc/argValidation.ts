@@ -7,6 +7,7 @@
  * - 不在校验层改写业务值；trim/规范化仍由既有 handler 的 assert* 完成。
  * - 失败统一抛 IpcInputError（code=INVALID_INPUT），由 registrar 的 envelope 透到 preload。
  */
+import { isFirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { IpcInputError } from "../../src/core/ipcLimits.js";
 import { MAX_DOC_BODY_BYTES } from "../../src/core/storeLimits.js";
 
@@ -108,6 +109,10 @@ const RULES: Record<string, Validator> = {
   restore_missing_quick_note_from_text: idOnly("小记 id"),
   purge_missing_quick_note: idOnly("小记 id"),
   sync_quick_note: idOnly("小记 id"),
+  sync_now: (args) => {
+    const choice = args[0];
+    if (choice != null && !isFirstEncounterChoice(choice)) fail("首次同步合并方式或目标格式无效");
+  },
   list_note_image_assets: idOnly(),
   create_note: (args) => { stringArg(args, 0, "标题", 500); insertPositionArg(args, 1); },
   save_note: (args) => {

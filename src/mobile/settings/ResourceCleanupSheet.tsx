@@ -54,7 +54,7 @@ export interface ResourceCleanupSheetProps {
   /** 点击行预览内容（图片走应用内 Lightbox；其它附件交系统应用打开；文件缺失则不预览）。 */
   onPreviewOrphan?: (item: OrphanAsset) => void;
   onDeleteOrphan: (id: number) => void;
-  onCleanOrphans: (ids?: readonly number[]) => void;
+  onCleanOrphans: (ids: readonly number[]) => void;
   /** 「预览」：dryRun 只统计不删。 */
   onPreviewCloud?: () => void;
   /** 真删（调用方负责二次确认；只有已有非空预览时按钮才可用）。 */
@@ -118,7 +118,7 @@ export function ResourceCleanupSheet(props: ResourceCleanupSheetProps) {
                 : {})}
             >
               <span className="mb-row__title mb-ellipsis">{item.filename}</span>
-              <span className="mb-row__meta">{formatBytes(item.size)}</span>
+              <span className="mb-row__meta">{item.cleanupReason ?? formatBytes(item.size)}</span>
               <button
                 type="button"
                 className="mb-iconbtn mb-row__action"

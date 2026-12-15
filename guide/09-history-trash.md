@@ -21,6 +21,8 @@
 - 除了手动快照，应用会按设置做自动快照；冲突被覆盖时也会强制留一份历史
 - 详情面板里可以预览快照内容、删除单个快照
 
+较长的文本附件在历史面板中只预览开头。图片超过预览上限时，可从资源管理中打开或另存原文件。
+
 ### 快照策略（设置 → 数据与历史）
 
 | 设置项 | 作用 |
@@ -43,7 +45,7 @@
 
 - 分「文档」与「小记」两个页签，分别统计条数
 
-<p><img src="assets/screenshots/android-trash.png" alt="Android 回收站空态" width="300"></p>
+<p><img src="assets/screenshots/android-trash.png" alt="Android 回收站" width="300"></p>
 
 回收站里没有任何内容时，Android 端显示「回收站为空」。
 

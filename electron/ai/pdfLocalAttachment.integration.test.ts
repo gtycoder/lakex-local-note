@@ -28,7 +28,7 @@ describe("PDF 本机附件真实链路（Phase 2）", () => {
     expect(picked.ref.pages).toBe(1);
     const out = await resolveAiMessages(
       [{ role: "user", content: [{ type: "local_file", file: picked.ref }] }],
-      { readAssetBytes: () => null },
+      { statAsset: () => null, readAssetBytes: () => null },
       registeredLocalFileReader,
     );
     const parts = out[0].content as Array<{ type: string; text?: string; image_url?: unknown }>;

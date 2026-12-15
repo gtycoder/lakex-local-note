@@ -15,6 +15,8 @@
  *   db 打开/pragma → migrate → tags/links → 水线自检 → tagService → queries → recoverStagedSaves
  *   → recoverImports → （首次升级）reindexAllSearchTags → ensureSearchIndex
  */
+import { readDirtyAssets, recordOrphanRemoval, settleOrphanRemovals, recoverOrphanRemovals, confirmDirtyAssets } from "../assetDirtyStore.js";
+import type { AssetChange } from "../../src/core/assetDirty.js";
 import Database from "better-sqlite3";
 import { createSilentLoggerScopes, type LoggerScopes } from "../../src/core/logger.js";
 import fs from "node:fs";
@@ -23,6 +25,7 @@ import type { DbLike } from "../dbLike.js";
 import type { QuickNoteDocument, QuickNoteImage, QuickNoteImageInput, SaveQuickNoteInput, QuickNoteDeleted } from "../quickNoteTypes.js";
 import type { QuickNoteTag } from "../../src/core/quickNoteTags.js";
 import { QuickNoteTagsStore, clearTagsPending, readTagsPendingCount } from "../quickNoteTagsStore.js";
+import { DocumentTagsService } from "../documentTags.js";
 import { QuickNoteTagLinksStore } from "../quickNoteTagLinksStore.js";
 import { QuickNoteTagService } from "../quickNoteTagService.js";
 import { QuickNotesQueries } from "../quickNotesQueries.js";
@@ -32,9 +35,9 @@ import { advanceWaterline, normalizeWaterline } from "../../src/core/syncWaterli
 import type { SearchResult } from "../../src/core/searchTypes.js";
 
 import { assetDirOf, itemPathOf, nowIso, quickImageUrlOf, type QuickNotePaths } from "./context.js";
-import { quickNoteSummary } from "../quickNoteModel.js";
+import { quickNoteSummary, validateQuickNoteContent } from "../quickNoteModel.js";
 import { reconcileQuickOrphans } from "./orphans.js";
-import { extractAssetRefs } from "../../src/core/assetNaming.js";
+import { protectedBodyAssetRefs } from "../../src/core/assetNaming.js";
 import { migrateQuickNotesSchema } from "./schema.js";
 // 261122 大统一迁移包：桌面导入手机快照时要对灌库跑同一份小记 schema（portable 层只允许依赖
 // domain ⇒ 从门面 quickNotes.ts 走到这里；schema 实现仍是 schema.ts 单一来源）。
@@ -48,7 +51,7 @@ import {
   type QuickNoteSearchDeps,
 } from "./searchIndex.js";
 import { discardDraft, discardStagedImage, stageFile, stageImage } from "./staging.js";
-import { createQuickNote, createQuickNoteFromContent, importRemoteQuickNote, recoverImports, recoverStagedSaves, removeUnsyncedQuickNote, updateQuickNote, type QuickNoteSaveDeps } from "./savePipeline.js";
+import { createQuickNote, createQuickNoteFromContent, importRemoteQuickNote, recoverImports, recoverStagedSaves, removeUnsyncedQuickNote, updateQuickNote, type LocalQuickNotePreparation, type QuickNoteSaveDeps } from "./savePipeline.js";
 import {
   archiveLocalToTrash,
   beginConversion,
@@ -111,6 +114,7 @@ export class QuickNotesStore {
   readonly tags: QuickNoteTagsStore;
   /** 小记 ↔ 标签关联（唯一关系真相）。 */
   readonly links: QuickNoteTagLinksStore;
+  readonly documentTags: DocumentTagsService;
   /** 唯一同时接触两个子系统的协调层。 */
   readonly tagService: QuickNoteTagService;
   /** V5 Phase 2：日志注入点（桌面默认 = electron-log，由 main.ts 装配；v3 适配器经此读取） */
@@ -141,10 +145,11 @@ export class QuickNotesStore {
     migrateQuickNotesSchema(this.db);
     this.tags = new QuickNoteTagsStore(this.db);
     this.links = new QuickNoteTagLinksStore(this.db);
+    this.documentTags = new DocumentTagsService(this.db);
     // P1-3 启动自检：历史库可能已写入未来水线（时钟前跳）⇒ 归一后回写一次。
     try { this.repairTombstonesWaterline(); } catch { /* 自检失败不阻断启动 */ }
     // tagService 的回调闭包捕获 this（不在此刻调用），所以可以先建；随后 queries 与各窄依赖就绪。
-    this.tagService = new QuickNoteTagService(this.db, this.tags, this.links, (tagIds, noteIds) => {
+    this.tagService = new QuickNoteTagService(this.db, this.tags, this.links, this.documentTags, (tagIds, noteIds) => {
       if (tagIds.length > 0) reindexQuickNoteSearchTagsForTags(this.searchDeps, tagIds);
       // 关联已被删掉（删除标签/合并源标签）的场景：按小记 id 重刷，否则 FTS 里会残留旧标签词。
       if (noteIds && noteIds.length > 0) reindexSearchForNoteIds(this.tagLinkDeps, noteIds);
@@ -328,8 +333,8 @@ export class QuickNotesStore {
   ): void {
     importRemoteQuickNote(this.saveDeps, item, contentBytes, assets);
   }
-  /** 本地转换（日记→小记）：用已构造内容 + 资产字节创建一条待上传小记（journal 原子）。 */
-  createQuickNoteFromContent(input: { id: string; content: import("../quickNoteModel.js").StoredQuickNoteContent; assets: { filename: string; bytes: Buffer }[] }): QuickNoteDocument {
+  /** 本地转换（日记→小记）：逐件暂存资产后创建一条待上传小记（journal 原子）。 */
+  createQuickNoteFromContent(input: { id: string; prepare: LocalQuickNotePreparation }): QuickNoteDocument {
     createQuickNoteFromContent(this.saveDeps, input);
     return this.readQuickNote(input.id);
   }
@@ -459,28 +464,32 @@ export class QuickNotesStore {
       (!noteId || o.noteId === noteId) && (!filenames || filenames.includes(o.filename)));
     let count = 0;
     let freed = 0;
-    const touched = new Set<string>();
-    const refsByNote = new Map<string, Set<string> | null>();
-    const refsOf = (id: string): Set<string> | null => {
-      if (refsByNote.has(id)) return refsByNote.get(id) ?? null;
-      let refs: Set<string> | null = null;
-      try { refs = extractAssetRefs(fs.readFileSync(itemPathOf(this.paths, id), "utf8")); }
-      catch { refs = null; }
-      refsByNote.set(id, refs);
-      return refs;
-    };
+    const names = new Map<string, string[]>();
     for (const t of targets) {
-      const refs = refsOf(t.noteId);
+      const files = names.get(t.noteId);
+      if (files) files.push(t.filename);
+      else names.set(t.noteId, [t.filename]);
+    }
+    const refsByNote = new Map<string, Set<string>>();
+    for (const [id, files] of names) {
+      try {
+        const content = validateQuickNoteContent(JSON.parse(fs.readFileSync(itemPathOf(this.paths, id), "utf8")));
+        const refs = protectedBodyAssetRefs(content.body, files);
+        for (const image of content.images) refs.add(image.filename);
+        refsByNote.set(id, refs);
+      } catch { /* 正文不可核对，整条小记的文件保留。 */ }
+    }
+    for (const t of targets) {
+      const refs = refsByNote.get(t.noteId);
       if (!refs || refs.has(t.filename)) continue;
       try {
+        recordOrphanRemoval(this.db, "quickNotes", t.noteId, t.filename);
         fs.unlinkSync(path.join(assetDirOf(this.paths, t.noteId), t.filename));
-        this.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=? AND filename=?").run(t.noteId, t.filename);
+        settleOrphanRemovals(this.db, "quickNotes", t.noteId, [t.filename]);
         freed += t.size;
         count += 1;
-        touched.add(t.noteId);
       } catch { /* 删不掉：下次再列出来 */ }
     }
-    for (const id of touched) this.markQuickAssetsDirty(id);
     return { count, freedBytes: freed };
   }
 
@@ -507,33 +516,13 @@ export class QuickNotesStore {
   }
 
   /** 资产域 dirty（设备本地，不进 wire）：下次同步重发该条小记的资产声明。 */
-  markQuickAssetsDirty(id: string): void {
-    try {
-      const ids = new Set(this.listQuickAssetsDirtyIds());
-      if (ids.has(id)) return;
-      ids.add(id);
-      this.db.prepare("INSERT INTO device_state(key,value) VALUES('quick_assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .run(JSON.stringify([...ids]));
-    } catch { /* 记账失败不阻断清理 */ }
+  listAssetChanges() {
+    recoverOrphanRemovals(this.db, "quickNotes", (id, name) => path.join(assetDirOf(this.paths, id), name));
+    return readDirtyAssets(this.db, "quickNotes");
   }
 
-  listQuickAssetsDirtyIds(): string[] {
-    try {
-      const row = this.db.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
-      const parsed = row?.value ? JSON.parse(row.value) : [];
-      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-    } catch { return []; }
-  }
+  confirmAssetChanges(entries: AssetChange[]) { confirmDirtyAssets(this.db, "quickNotes", entries); }
 
-  clearQuickAssetsDirtyIds(ids: string[]): void {
-    if (ids.length === 0) return;
-    const drop = new Set(ids);
-    const next = this.listQuickAssetsDirtyIds().filter((id) => !drop.has(id));
-    try {
-      if (next.length === 0) this.db.prepare("DELETE FROM device_state WHERE key='quick_assets_dirty'").run();
-      else this.db.prepare("UPDATE device_state SET value=? WHERE key='quick_assets_dirty'").run(JSON.stringify(next));
-    } catch { /* 下轮再发一次，幂等 */ }
-  }
   markSynced(id: string): void {
     // restore_pending_at 一并清除：恢复已生效后残留标记会让本设备永远 local-wins（墓碑永胜被破坏）。
     this.db.prepare("UPDATE quick_notes SET is_dirty=0, restore_pending_at=NULL WHERE id=?").run(id);

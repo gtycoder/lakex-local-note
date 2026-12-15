@@ -149,7 +149,7 @@ export function UpdateCenterSection() {
               <MarkdownView source={manifest.notes} />
             </Block>
           )}
-          <Item itemId="update-actions" name="其它操作" desc="前往 GitHub 发布页手动下载；或忽略此版本（下版本恢复提示）。">
+          <Item itemId="update-actions" name="其它操作" desc="前往发布页手动下载；或忽略此版本，下次更新时恢复提示。">
             <span className="config-item__ctl">
               <button type="button" className="ln-btn ln-btn--outlined" disabled={busy} onClick={openReleasePage}>前往发布页</button>
               {!ignored && (
@@ -164,12 +164,12 @@ export function UpdateCenterSection() {
         <Switch
           itemId="update-auto-check"
           name="自动检查"
-          desc="启动时及按下面的频率自动检查更新。"
+          desc="启动时检查一次，之后按下方频率检查。"
           checked={settings?.autoCheck ?? true}
           disabled={!settings || busy}
           onChange={(checked) => saveSettings({ autoCheck: checked })}
         />
-        <Item itemId="update-check-interval" name="检查频率" desc="后台自动检查的频率；关闭「自动检查」后仍可手动检查。">
+        <Item itemId="update-check-interval" name="检查频率" desc="按此频率自动检查；关闭后仍可手动检查。">
           {/* 261116 用户点单：3 档（24 小时 / 每周 / 每月）；逐档只改本机更新策略，disabled 由 AdaptiveSelect 原样透传。
               历史库里可能存着 0（旧「关闭」）或已下线的 6/12 ⇒ 归一后不在档位里时显示默认 24（不会留空）。 */}
           <AdaptiveSelect
@@ -183,7 +183,7 @@ export function UpdateCenterSection() {
         <Switch
           itemId="update-auto-download"
           name="自动下载"
-          desc="「自动检查」发现新版本时后台下载；下载后不自动安装，手动检查不触发下载。"
+          desc="发现新版本后在后台下载；不会自动安装，手动检查不会下载。"
           checked={settings?.autoDownload ?? true}
           disabled={!settings || busy}
           onChange={(checked) => saveSettings({ autoDownload: checked })}
@@ -191,7 +191,7 @@ export function UpdateCenterSection() {
       </Group>
 
       <Group title="更新日志">
-        <Item itemId="update-release-notes" name="更新日志（当前版本及历史）" desc="与 GitHub Release 同源（docs/RELEASE-NOTES.md）。">
+        <Item itemId="update-release-notes" name="更新日志（当前版本及历史）" desc="当前版本与历史版本的更新内容。">
           <button type="button" className="ln-btn ln-btn--outlined" onClick={() => setNotesOpen((value) => !value)}>
             {notesOpen ? "收起" : "查看更新日志"}
           </button>

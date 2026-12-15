@@ -1,5 +1,5 @@
 /* 基础层 · 页签与工具栏（.tab-* / .toolbar__item / .icon-button / .tabbar-*）
-   260916 第二档 S3：自 src/styles.css 按职责拆出（脚本：scripts/css-audit/split-app-layer.mjs，可重跑）。
+   本文件维护该应用区域的基础规则。
    本层由 src/styles.css 的 @import 编排，整体仍在 b3 之前 —— 层间先后不得改变（见 docs/scripts/css-audit/README.md §6）。 */
 
 .tab-bar {
@@ -33,8 +33,6 @@
      窄窗再按 34vw 收（原 misc.css 窄窗副本已并入这里，取二者小值，不写第二份 max-width）；
      超长省略，悬停 title 显示完整名称。 */
   max-width: min(133px, 34vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* 未保存标记：Tab 标签上的小圆点 */

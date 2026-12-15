@@ -17,6 +17,8 @@ const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*
 
 const COMPOSER = code(read("./QuickNoteComposer.tsx"));
 const HOME = code(read("./HomePage.tsx"));
+const WORKSPACE = code(read("../notebook/useWorkspaceSync.ts"));
+const MANUAL = code(read("../sync/manualSync.ts"));
 const APP = code(read("../MobileApp.tsx"));
 const AUTO = code(read("../hooks/useAutoSync.ts"));
 const LAZY = code(read("./quickNoteComposerLazy.tsx"));
@@ -79,11 +81,14 @@ describe("两条创建入口的「保存并同步」只推当前条（261110）"
     expect(bg.indexOf("isCaptureSession")).toBeLessThan(bg.indexOf("runOnce("));
   });
 
-  it("唯一整轮同步入口 = 首页顶栏云按钮（runSync 定义 + 一次点击）；composer/APP 不得出现 syncNow", () => {
-    expect((HOME.match(/bridge\.syncNow\(/g) ?? []).length).toBe(1);
-    expect(HOME).toMatch(/onClick=\{\(\) => void runSync\(\)\}/);
-    // runSync 定义 1 次 + 按钮引用 1 次
-    expect((HOME.match(/runSync/g) ?? []).length).toBe(2);
+  it("手动整轮同步入口统一 = 右上角云按钮 → requestManualSync；页面/APP 不直接调 bridge.syncNow", () => {
+    expect(HOME).toMatch(/onClick=\{\(\) => void requestManualSync\(\)\}/);
+    expect(WORKSPACE).toContain("requestManualSync");
+    expect(HOME).not.toMatch(/bridge\.syncNow\(/);
+    expect(WORKSPACE).not.toMatch(/bridge\.syncNow\(/);
     expect(APP).not.toMatch(/bridge\.syncNow\(/);
+    // 唯一手动整轮执行点：manualSync（配置/测试闸门、开启确认、首次相遇弹窗都在这里）
+    expect(MANUAL).toMatch(/bridge\.syncNow\(/);
+    expect(MANUAL).toContain("requestManualSync");
   });
 });

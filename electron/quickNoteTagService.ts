@@ -1,10 +1,11 @@
 /**
- * 标签 ↔ 小记的唯一协调层：只有这里同时接触「标签目录」和「关联表」。
+ * 标签目录与文档、小记关系的协调层：只有这里同时接触「标签目录」和「关联表」。
  * 标签 store / 关联 store / 小记 store 互不认识对方的表；删除/合并/同步在此编排。
  *
  * 261105 定稿「删除 = 缺席」：删除标签 = 物理删目录行 + 清关联/版本 + 记本机待删
  * （不上传；远端重发也不复活 = 删除压编辑）。云端 tags[] 只出现 active 标签，墓碑不进索引。
  */
+import type { DocumentTagsService } from "./documentTags.js";
 import type { DbLike } from "./dbLike.js";
 import { AppError } from "../src/core/storeErrors.js";
 import {
@@ -21,6 +22,7 @@ export class QuickNoteTagService {
     private readonly db: DbLike,
     private readonly tags: QuickNoteTagsStore,
     private readonly links: QuickNoteTagLinksStore,
+    private readonly documentTags: DocumentTagsService,
     /**
      * 标签目录/关系变化后刷新搜索索引里的标签词。
      * `tagIds` = 改名等「关联仍在」的场景；`noteIds` = 关联已被删掉（删除/合并源标签）
@@ -56,7 +58,7 @@ export class QuickNoteTagService {
 
   /**
    * 删除标签（261105 定稿：**删除 = 缺席**）：只清关联，不删小记、不改正文。
-   * - 物理删目录行（不写 deleted_at 墓碑）+ 清该标签所有关联/关系版本；
+   * - 物理删目录行，清除关联并更新文档关系版本；
    * - 把 id 记进**本机待删**：远端还带着它（离线删除 / 他端未同步）时必须按已删处理，
    *   **删除压编辑**，不因远端重发而复活。
    */
@@ -64,12 +66,13 @@ export class QuickNoteTagService {
     let noteIds: string[] = [];
     this.db.transaction(() => {
       // 受影响小记必须在删关联前收集（删完就查不到了）。
+      this.documentTags.removeTag(id);
       noteIds = this.links.clearTag(id);
       this.tags.remove(id);
       this.tags.addPendingDeletes([id]);
+      this.onTagNamesChanged([id], noteIds);
+      bumpTagsPending(this.db);
     })();
-    this.onTagNamesChanged([id], noteIds);
-    bumpTagsPending(this.db); // 261204：删除标签 → 待同步
     return { updated: noteIds.length, failed: 0 };
   }
 
@@ -80,13 +83,15 @@ export class QuickNoteTagService {
     this.tags.assertExist([targetId]);
     let noteIds: string[] = [];
     this.db.transaction(() => {
-      noteIds = this.links.replaceTag(sourceId, targetId);
+      const at = new Date().toISOString();
+      this.documentTags.mergeTag(sourceId, targetId, at);
+      noteIds = this.links.replaceTag(sourceId, targetId, at);
       this.tags.remove(sourceId);
       // 源标签 id 就是「本机已删」：远端若还带着它（他端尚未合并），不能在下一轮被当成新标签拉回。
       this.tags.addPendingDeletes([sourceId]);
+      this.onTagNamesChanged([sourceId, targetId], noteIds);
+      bumpTagsPending(this.db);
     })();
-    this.onTagNamesChanged([sourceId, targetId], noteIds);
-    bumpTagsPending(this.db); // 261204：合并标签 → 待同步
     return { updated: noteIds.length, failed: 0 };
   }
 

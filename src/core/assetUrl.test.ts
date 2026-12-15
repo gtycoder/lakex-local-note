@@ -7,6 +7,7 @@ import {
   localAssetHttpUrl,
   assetThumbWidthFor,
   withAssetWidth,
+  withoutAssetDisplayParams,
   ASSET_THUMB_WIDTHS,
 } from "./assetUrl.js";
 
@@ -125,5 +126,12 @@ describe("AssetUrlResolver (src/core/assetUrl.ts)", () => {
     it("带档位的 URL 仍能被 parseLocalAssetUrl 解析（落盘/复制/GC 全链路不看 query）", () => {
       expect(parseLocalAssetUrl("http://127.0.0.1:19876/n1/a.png?w=128")).toEqual({ space: "note", noteId: "n1", filename: "a.png" });
     });
+  });
+});
+
+describe("withoutAssetDisplayParams", () => {
+  it("删除全部缩略档位与缓存参数，保留其它重复参数及片段", () => {
+    const url = "http://127.0.0.1:19876/n/a.png?w=128&token=A&date=1&token=B&w=256&date=2#page";
+    expect(withoutAssetDisplayParams(url)).toBe("http://127.0.0.1:19876/n/a.png?token=A&token=B#page");
   });
 });

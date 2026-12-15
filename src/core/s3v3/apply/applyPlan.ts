@@ -39,6 +39,8 @@ export interface ApplyOptions {
   /** 261113（P2 #10）：把 plan.deletes 的执行推迟到「发布成功之后」（增量轮用，见下方 §5 注释）。 */
   deferUserPurgeDeletes?: boolean;
   onProgress?: (p: { phase: ApplyPhase; done: number; total: number; bytes: number }) => void;
+  /** 261215：每下完一批正文（100 篇）回调一次，供上层把「已有正文的条目」渐进落库/刷新 UI。 */
+  onBodiesBatch?: (partial: ApplyResult) => void | Promise<void>;
 }
 
 export type AppliedStatus = "applied" | "skipped-remote-missing" | "skipped-hash-mismatch";
@@ -94,9 +96,19 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
     } catch (error) { result.errors.push({ op: "declaration", detail: r.space + ":" + r.id, error }); }
   }
 
-  // 3) 正文下载：get → 校验 → 落盘。
-  const bodyReads = plan.reads.filter((r): r is Extract<ReadOp, { kind: "body" }> => r.kind === "body");
-  const readRun = await runTransferPipeline(bodyReads, concurrency, async (r) => {
+  // 3) 正文下载：get → 校验 → 落盘。261215：正文分批下载（小库约 8 批、大库每批 100 篇），
+  // 每批回调 onBodiesBatch，让 UI 在附件（首拉 99% 字节）还没开始前就边下边显示文档/小记正文。
+  // 261215：小记是独立区域、数量少、展示价值高 ⇒ 正文批次优先下小记；首块通常就是全部小记，
+  // 下载完这一批就能在首页看到小记，不必等几十篇文档。
+  const bodyReads = plan.reads
+    .filter((r): r is Extract<ReadOp, { kind: "body" }> => r.kind === "body")
+    .toSorted((a, b) => (a.space === "quickNotes" ? 0 : 1) - (b.space === "quickNotes" ? 0 : 1));
+  const totalBodies = bodyReads.length;
+  const bodyChunk = Math.max(20, Math.min(100, Math.ceil(totalBodies / 8) || 100));
+  const quickBodyCount = bodyReads.filter((r) => r.space === "quickNotes").length;
+  let bodyOffset = 0;
+  let bodyBytesOffset = 0;
+  const bodyWorker = async (r: Extract<ReadOp, { kind: "body" }>) => {
     const key = r.space === "lake" ? lakeBodyKey(r.id, r.hash) : quickNoteBodyKey(r.hash);
     const bytes = await ports.getRemote(key);
     if (!bytes) {
@@ -114,13 +126,32 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
     result.downloaded.bytes += bytes.length;
     result.entries.push({ space: r.space, id: r.id, bodyHash: r.hash, status: "applied" });
     return bytes.length;
-  }, { phase: "bodies", onProgress: (p) => opts.onProgress?.({ phase: "reads", done: p.done, total: p.total, bytes: p.bytesDone }) });
-  for (const e of readRun.errors) {
-    const item = bodyReads[e.index];
-    // 单对象 GET 失败必须同时留「结构化警告」：只进 errors 的话 UI/诊断看不到"少了一篇"。
-    if (item) warn({ code: "remote_incomplete", space: item.space, id: item.id, detail: "正文下载失败: " + (e.error instanceof Error ? e.error.message : String(e.error)) });
-    result.errors.push({ op: "read", detail: item ? item.space + ":" + item.id : undefined, error: e.error });
+  };
+  for (let start = 0; start < bodyReads.length; ) {
+    // 小记先单独成批（直到小记全部下完），下一批才开始文档：首个 partial 只含小记，
+    // 用户不需要等任何文档正文就能看到独立的小记区域。
+    const quickRemaining = Math.max(0, quickBodyCount - bodyOffset);
+    const chunkSize = quickRemaining > 0 ? Math.min(bodyChunk, quickRemaining) : bodyChunk;
+    const chunk = bodyReads.slice(start, start + chunkSize);
+    const readRun = await runTransferPipeline(chunk, concurrency, bodyWorker, {
+      phase: "bodies",
+      offsetDone: bodyOffset,
+      offsetBytes: bodyBytesOffset,
+      totalOverride: totalBodies,
+      onProgress: (p) => opts.onProgress?.({ phase: "reads", done: p.done, total: p.total, bytes: p.bytesDone }),
+    });
+    for (const e of readRun.errors) {
+      const item = chunk[e.index];
+      // 单对象 GET 失败必须同时留「结构化警告」：只进 errors 的话 UI/诊断看不到"少了一篇"。
+      if (item) warn({ code: "remote_incomplete", space: item.space, id: item.id, detail: "正文下载失败: " + (e.error instanceof Error ? e.error.message : String(e.error)) });
+      result.errors.push({ op: "read", detail: item ? item.space + ":" + item.id : undefined, error: e.error });
+    }
+    bodyBytesOffset += readRun.bytes;
+    bodyOffset += chunk.length;
+    start += chunk.length;
+    await opts.onBodiesBatch?.(result);
   }
+  if (bodyReads.length === 0) await opts.onBodiesBatch?.(result);
 
   // 4) 正文上传：读本地字节 → 复算 sha256 → 与计划 hash 一致才 PUT（绝不把字节错配到内容地址）。
   const puts = plan.transfers.filter((t) => t.op === "put" && t.kind === "body");

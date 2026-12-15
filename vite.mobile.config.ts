@@ -137,11 +137,11 @@ export default defineConfig({
               includeDependenciesRecursively: true,
             },
             {
-              // 入口直接用的 lucide 图标（pencil/chevron/tag/plus/x）+ 图标工厂：6+1 个碎片块合成一块。
+              // 入口直接用的 lucide 图标和图标工厂收进一块。
               // 只匹配**这几个**图标（懒 chunk 才会用到的其它图标不能被卷进来）。
               name: "mobile-entry-icons",
               test: (id) =>
-                /lucide-react[\\/].*[\\/]icons[\\/](pencil|chevron-left|chevron-right|tag|plus|x)\.m?js$/.test(id) ||
+                /lucide-react[\\/].*[\\/]icons[\\/](pencil|chevron-left|chevron-right|chevron-down|chevron-up|tag|plus|x)\.m?js$/.test(id) ||
                 /lucide-react[\\/].*createLucideIcon/.test(id),
               includeDependenciesRecursively: true,
             },
@@ -150,8 +150,8 @@ export default defineConfig({
               name: "mobile-ui-shared",
               test: (id) =>
                 /[\\/]src[\\/]mobile[\\/](ui[\\/](MobileSheet|toastBus|toastCopy|backStack|haptics)|hooks[\\/]gestureCore|lib[\\/]reportMobileActionError)/.test(id) ||
-                /[\\/]src[\\/]lib[\\/](nativeErrors|pageScrollLock|longPressTimer|immersivePreview)/.test(id) ||
-                /[\\/]src[\\/]features[\\/](editor[\\/]imagePreview|attachment[\\/]attachmentPreviewController)/.test(id) ||
+                /[\\/]src[\\/]lib[\\/](nativeErrors|pageScrollLock|longPressTimer|immersivePreview|retryableLazy)/.test(id) ||
+                /[\\/]src[\\/]features[\\/](editor[\\/](imagePreview|insertGuard)|attachment[\\/]attachmentPreviewController)/.test(id) ||
                 /[\\/]src[\\/]core[\\/](syncDecisions|errorContract)\.ts$/.test(id),
               includeDependenciesRecursively: true,
             },

@@ -13,7 +13,33 @@ import type { ItemAction } from "./s3v3Decision.js";
 /** 首次相遇的合并选择（弹窗五选一，「取消」不入本枚举 = 本轮不同步）。 */
 export type FirstEncounterMode = "smart" | "additive" | "local-wins" | "cloud-wins";
 
-/** 云端目标身份：endpoint + region + bucket + prefix。换任一项 = 换目标 = 重新判定首次相遇。 */
+export interface FirstEncounterChoice {
+  readonly mode: FirstEncounterMode;
+  readonly targetKey: string;
+}
+
+export const ENCOUNTER_TARGET_CHANGED = "同步目标已变更，请重新发起同步并选择合并方式。";
+
+function isTargetKey(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 4096) return false;
+  const parts = value.split("\u0000");
+  return parts.length === 4 && Boolean(parts[0] && parts[2]);
+}
+
+export function isFirstEncounterChoice(value: unknown): value is FirstEncounterChoice {
+  if (!value || typeof value !== "object") return false;
+  const { mode, targetKey } = value as Partial<FirstEncounterChoice>;
+  return isTargetKey(targetKey) && (mode === "smart" || mode === "additive" || mode === "local-wins" || mode === "cloud-wins");
+}
+
+export function parseFirstEncounterChoice(raw: string): FirstEncounterChoice | undefined {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return isFirstEncounterChoice(value) ? value : undefined;
+  } catch { return undefined; }
+}
+
+/** 云端目标键保存 endpoint、region、bucket、prefix。目标身份比较忽略签名作用域 region。 */
 export interface SyncTargetSettings {
   endpoint: string;
   region: string;
@@ -64,15 +90,19 @@ export function classifyCloudProbe(probe: { objectCount: number; hasLibraryMarke
 /** 探测结果对应的配置页提示（只提示不提问）。null = 静默通过。 */
 export function probeHint(kind: CloudProbeKind): { tone: "info" | "warn"; text: string } | null {
   if (kind === "empty") return null;
-  if (kind === "ours") return { tone: "info", text: "该前缀下已有数据（已存在的知识库）。首次同步将询问合并方式。" };
-  return { tone: "warn", text: "该前缀下已有其它文件（非本产品数据）——请确认前缀是否正确。" };
+  if (kind === "ours") return { tone: "info", text: "该前缀下已有数据；首次同步会询问合并方式。" };
+  return { tone: "warn", text: "该前缀下已有非本应用数据，请确认前缀是否正确。" };
 }
 
-/** 弹窗亮的事实（本机 N / 云端 M / 重合 K）。 */
+/** 弹窗亮的事实（本机 N / 云端 M / 重合 K）。
+ *  localQuickNotes / cloudQuickNotes 可选：只用于「本地/云端是否有内容」的选项动态裁切
+ *  （已排除自动创建的欢迎小记）；显示仍按文档篇数，不动既有文案。 */
 export interface EncounterFacts {
   localNotes: number;
   cloudNotes: number;
   overlapNotes: number;
+  localQuickNotes?: number;
+  cloudQuickNotes?: number;
 }
 
 export interface FirstEncounterDecisionInput {
@@ -185,29 +215,23 @@ export function applyQuickEncounterAction(mode: FirstEncounterMode, kind: Encoun
   return kind;
 }
 
-/**
- * 一次性决策注入（设备本地、会话级）：弹窗选定后写入，下一次同步入口消费掉。
- * 免改两端 IPC/桥签名；「仅这一次」语义天然成立（该轮建立共同基线后不再需要）。
- * 后台同步若先跑到，执行的也是用户已选定的模式（用户裁决优先于触发方式）。
- */
-let pendingMode: FirstEncounterMode | null = null;
-export function setPendingFirstEncounterMode(mode: FirstEncounterMode): void { pendingMode = mode; }
-export function consumePendingFirstEncounterMode(): FirstEncounterMode | null {
-  const m = pendingMode;
-  pendingMode = null;
-  return m;
-}
+export type EncounterPrompt = EncounterFacts & Pick<FirstEncounterChoice, "targetKey">;
 
 /** 从 first-encounter-decision-required 错误消息解析事实（两端 UI 共用）。 */
-export function parseEncounterFacts(message: string): EncounterFacts | null {
+export function parseEncounterFacts(message: string): EncounterPrompt | null {
   // 消息可能被桥/包装层裹层（如「同步失败：{...}」）⇒ 从首个 { 到末个 } 截取 JSON 再试。
   const start = message.indexOf("{");
   const end = message.lastIndexOf("}");
   const raw = start >= 0 && end > start ? message.slice(start, end + 1) : message;
   try {
-    const v = JSON.parse(raw) as Partial<EncounterFacts>;
-    if (typeof v.localNotes === "number" && typeof v.cloudNotes === "number" && typeof v.overlapNotes === "number") {
-      return { localNotes: v.localNotes, cloudNotes: v.cloudNotes, overlapNotes: v.overlapNotes };
+    const v = JSON.parse(raw) as Partial<EncounterPrompt>;
+    if (isTargetKey(v.targetKey) && typeof v.localNotes === "number" && typeof v.cloudNotes === "number" && typeof v.overlapNotes === "number") {
+      return {
+        targetKey: v.targetKey,
+        localNotes: v.localNotes, cloudNotes: v.cloudNotes, overlapNotes: v.overlapNotes,
+        ...(typeof v.localQuickNotes === "number" ? { localQuickNotes: v.localQuickNotes } : {}),
+        ...(typeof v.cloudQuickNotes === "number" ? { cloudQuickNotes: v.cloudQuickNotes } : {}),
+      };
     }
   } catch { /* 非事实消息 */ }
   return null;
@@ -220,6 +244,22 @@ export const ENCOUNTER_OPTIONS: ReadonlyArray<{ mode: FirstEncounterMode; label:
   { mode: "local-wins", label: "以本地为准", hint: "本地覆盖云端；云端多出的进回收站（可恢复）" },
   { mode: "cloud-wins", label: "以云端为准", hint: "云端覆盖本地；本地多出的进回收站（可恢复）" },
 ];
+
+/**
+ * 首次同步弹窗的**动态选项**（261215 用户点单）：智能合并 / 只增不删恒在；
+ * - 云端有、本地空（不算自动创建的欢迎小记）⇒ 去掉「以本地为准」；
+ * - 云端空、本地有 ⇒ 去掉「以云端为准」；
+ * - 双方都有 ⇒ 四项全展示；本函数只服务首次同步询问，后续轮次不得接入。
+ */
+export function visibleEncounterOptions(facts: EncounterFacts): ReadonlyArray<{ mode: FirstEncounterMode; label: string; hint: string }> {
+  const localHas = facts.localNotes > 0 || (facts.localQuickNotes ?? 0) > 0;
+  const cloudHas = facts.cloudNotes > 0 || (facts.cloudQuickNotes ?? 0) > 0;
+  return ENCOUNTER_OPTIONS.filter((o) => {
+    if (o.mode === "local-wins" && cloudHas && !localHas) return false;
+    if (o.mode === "cloud-wins" && !cloudHas && localHas) return false;
+    return true;
+  });
+}
 
 /** 探测远端所需的最小端口（S3v3Remote 的子集；桌面主进程/移动 v3 适配器都可直接喂）。 */
 export interface ProbeRemoteLike {

@@ -1,4 +1,4 @@
-import { consumePendingFirstEncounterMode, targetKeyOf } from "../../core/firstEncounter.js";
+import { ENCOUNTER_TARGET_CHANGED, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../core/firstEncounter.js";
 import { S3v3SyncEngine, type QuickNotePushResult, type S3v3DeepCleanupResult, type S3v3SyncReport } from "../../core/s3v3Engine.js";
 import type { S3v3Remote, S3v3Settings } from "../../core/s3v3Ports.js";
 import type { S3v3DeviceStore } from "../../core/s3v3DeviceStore.js";
@@ -11,6 +11,7 @@ import { runQuickPush } from "../../core/s3v3/quickPush/pipeline.js";
 import { rlog } from "../../lib/log";
 import { mergeSyncWarnings } from "../../core/syncWarningMerge.js";
 import { MOBILE_GC_RETENTION_DAYS } from "../sync/gcPolicy";
+import { clearPendingEncounter, readPendingEncounter, writePendingEncounter } from "../sync/pendingEncounter";
 
 /**
  * 移动端 v3 同步编排（feature flag 下由 bridge.syncNow 调用）。
@@ -34,16 +35,26 @@ export interface MobileV3SyncOptions {
   /** 测试/CLI 注入；缺省用 Capacitor S3 client。 */
   remote?: S3v3Remote;
   deviceId?: string;
+  choice?: FirstEncounterChoice;
   /** 云端为空时的决策；缺省读 localStorage 开关，否则 throw。 */
   emptyCloud?: "upload" | "stay" | "throw";
   /** 阶段耗时回调（bridge 收集成结构化进度，供设置页展示；与桌面 onPhase 同源）。 */
   onPhase?: (phase: string, ms: number) => void;
   /** 结构化进度（阶段 + 计数 + 字节；由 bridge 节流转发到 UI）。 */
   onProgress?: (progress: import("../../core/s3v3Engine.js").S3v3Progress) => void;
-  /** 按需资产（P0-4）：首拉不搬媒体字节，打开/预览时补拉。 */
+  /** 正文分块渐进落库（261215）：移动端默认由 bridge 打开；单测默认关，保持既有一次性落库语义。 */
+  progressive?: boolean;
 }
 
 export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts: MobileV3SyncOptions = {}): Promise<S3v3SyncReport> {
+  const targetKey = targetKeyOf(settings);
+  if (opts.choice && !sameSyncTargetKey(opts.choice.targetKey, targetKey)) throw new Error(ENCOUNTER_TARGET_CHANGED);
+  const pendingChoice = readPendingEncounter();
+  const resumeChoice = sameSyncTargetKey(pendingChoice?.targetKey, targetKey) ? pendingChoice : undefined;
+  if (opts.choice) writePendingEncounter(opts.choice);
+  else if (pendingChoice && !resumeChoice) clearPendingEncounter();
+  const encounterChoice = opts.choice ?? resumeChoice;
+
   const store = new MobileDeviceStore(db);
   await store.init();
   const remote = opts.remote ?? createMobileS3v3Remote(settings);
@@ -64,14 +75,13 @@ export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts
       if (override === "upload" || override === "stay" || override === "throw") mode = override;
     } catch { /* 设备本地调试开关读不到 ⇒ 按默认 upload（不参与同步数据） */ }
   }
-  // 「云端首次相遇」（SYNC-PROTOCOL §21）：弹窗决策一次性注入；targetKey 随基线盖章。
-  const encounterMode = consumePendingFirstEncounterMode();
   const report = await engine.sync({
     ...(mode === "throw" ? {} : { onEmptyCloud: mode }),
-    ...(encounterMode ? { firstEncounter: { mode: encounterMode } } : {}),
-    // 无设置（注入式 remote / 测试路径）= 无目标身份：跳过盖章，绝不抛（SYNC-PROTOCOL §21）。
-    ...(settings ? { targetKey: targetKeyOf({ endpoint: settings.endpoint, region: settings.region, bucket: settings.bucket, prefix: settings.prefix }) } : {}),
+    ...(encounterChoice ? { firstEncounter: { mode: encounterChoice.mode } } : {}),
+    targetKey,
+    progressiveApply: opts.progressive === true,
   });
+  if (encounterChoice) clearPendingEncounter();
   // task-44 / task-66：单篇 apply 失败 = 「本地这篇本轮没落地」，独立 kind apply_skipped（内部类型，非 wire）。
   // 不得复用 remote_incomplete（那是「远端内容不全」，文案会误导用户）；桌面端 desktopSync 同口径。
   const applyWarnings = store.drainApplyWarnings();

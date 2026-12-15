@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { Check, CloudOff, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { SyncProgress } from "../../lib/types";
+import { buildSyncProgressView } from "./syncStatusModel";
 
 /** 同步状态小悬浮窗（思源观感：小卡片 + 主色进度条 + 自动消失）。
  * 不再使用带按钮的大弹窗：点击顶栏云按钮后直接开始同步，这里只展示状态。 */
@@ -33,7 +34,8 @@ function formatPercent(current?: number, total?: number): number | null {
 
 export function SyncToast({ data, onClose, anchorRect }: { data: SyncToastData; onClose: () => void; anchorRect?: DOMRect | null }) {
   const progress = data.progress;
-  const mainPct = progress ? formatPercent(progress.current, progress.total) : null;
+  const live = progress ? buildSyncProgressView(progress) : null;
+  const mainPct = live?.percent ?? null;
   const assetPct = progress ? formatPercent(progress.assetCurrent, progress.assetTotal) : null;
 
   // 有锚点时：在触发按钮（云同步）正下方弹出（思源式原位反馈）
@@ -52,7 +54,7 @@ export function SyncToast({ data, onClose, anchorRect }: { data: SyncToastData; 
         {data.kind === "busy" && progress && (
           <div className="sync-toast-progress">
             <div className="sync-toast-progress-row">
-              <span>{progress.phase !== "done" ? PHASE_LABEL[progress.phase] : "同步完成"}</span>
+              <span>{live?.label ?? (progress.phase !== "done" ? PHASE_LABEL[progress.phase] : "同步完成")}</span>
               {mainPct != null && <span>{mainPct}%</span>}
             </div>
             <div className="sync-toast-track">

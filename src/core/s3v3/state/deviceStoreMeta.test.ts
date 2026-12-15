@@ -121,6 +121,31 @@ function makeStore(files: FileDriver, platform: PlatformDataPort, persisted: unk
   return { meta, written };
 }
 
+it("metadata-only apply indexes the previous snapshot once, and unchanged rows skip the index", async () => {
+  let previousIdsRead = 0;
+  const notes = Array.from({ length: 128 }, (_, i) => ({
+    id: "note-" + i, title: "title-" + i, parentId: "nb", sortOrder: i, updatedAt: "T1", contentHash: H("a"),
+  }));
+  const previous: DeviceState = {
+    lake: { v: 3, space: "lake", folders: [], notes: notes.map((note) => ({
+      ...note,
+      get id() { previousIdsRead++; return note.id; },
+    })) },
+    quickNotes: { v: 3, space: "quickNotes", items: [], tags: [] },
+    folders: [], intents: [], pending: [], remotePurged: [], restorePending: [],
+  };
+  const platform = memoryPlatform({ notes, folders: [{ id: "nb", nodeType: "notebook" }] });
+  const { meta } = makeStore(memoryFiles(), platform.port, undefined);
+  await meta.saveState({ ...previous, lake: { ...previous.lake, notes } }, previous);
+  expect(previousIdsRead).toBe(0);
+  expect(platform.metaApplies).toEqual([]);
+
+  const changed = notes.map((note) => ({ ...note, title: "new-" + note.title, updatedAt: "T2" }));
+  await meta.saveState({ ...previous, lake: { ...previous.lake, notes: changed } }, previous);
+  expect(previousIdsRead).toBe(notes.length);
+  expect(platform.metaApplies).toEqual(notes.map((note) => ({ id: note.id, expected: "T1" })));
+});
+
 describe("createDeviceStoreMeta.loadState（内存端口等价）", () => {
   it("世界投影 + 信封字段 + DB 事实合并成完整 DeviceState（逐字段）", async () => {
     const files = memoryFiles({ "bodies/n2.lake": new TextEncoder().encode("body-n2") });

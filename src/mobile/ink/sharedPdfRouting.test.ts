@@ -15,13 +15,14 @@ const SHARED = read("../native/sharedContent.ts");
 
 describe("分享 PDF → 自动导入路由（18b）", () => {
   it("MobileApp：pdf 走 readSharedContentBytes + 共享导入编排 + 路由打开新文档", () => {
-    expect(APP).toContain("readSharedContentBytes");
+    expect(MODULE).toContain("await readSharedContentBytes(content)");
     expect(APP).toContain("sharedContentKind(content)");
-    expect(APP).toContain("importSharedPdfAsInkNote");
+    expect(APP).toContain("await importSharedPdf(content)");
+    expect(MODULE).toContain("return importSharedPdfAsInkNote(payload)");
     expect(APP).toContain('setRoute({ kind: "notebook", notebookId: imported.notebookId, initialNoteId: imported.noteId })');
     // 成功路径不弹「暂未接入」提示：只有读取失败才给 PDF 可见提示
-    expect(APP).toContain("if (!payload) {");
-    expect(APP).toContain("正在导入 PDF…");
+    expect(MODULE).toContain("if (!payload) {");
+    expect(MODULE).toContain("正在导入 PDF…");
     // 261102 T2-E：分享处理改**串行队列**（不再 busy 标志直接忽略）；结果走一句话 toast
     expect(APP).toContain("new ShareQueue<SharedContent>");
     expect(APP).toContain("shareQueueRef.current?.enqueue(content)");

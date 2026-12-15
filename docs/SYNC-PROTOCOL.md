@@ -188,6 +188,12 @@ AssetDeclEntry  = { filename, size, hash, mimeType?, width?, height? }   // 小�
 - 声明对象读取有进程内 LRU（`DECL_CACHE_LIMIT = 4096`，跨引擎共享，内容寻址安全）。
 - **「云端已删除·仅本地」（261214，回收站语义）**：资产沿用文档回收站规则——云端缺席是权威，不能被持有副本的端重新发布回去。判据（发布该篇声明时，仅对本机有该文件的条目）：base 声明有（基线 assetsHash 指向的不可变声明）且当前云端声明没有。处理：登记设备本地标记（桌面/移动 orphan_assets.cloud_deleted_at）⇒ 不进新声明、永不 PUT；本机文件保留（可预览、可清理），其他端副本同样保留、互不删除。保守性：base 声明取不到（404/解析失败）⇒ 不判、不标记；被正文/历史/草稿引用的文件不会进入该状态。恢复：正文重新引用同一文件名（历史版本恢复等）⇒ detectOrphans 撤销孤儿行、标记随行消失 ⇒ 下一轮重新进声明并上传；重新插入文件 = 新文件名 = 新资产（不做跨名去重），旧副本无需恢复。**资源页不提供「重新上传」**（261214 用户裁决：附件只有挂进正文才有用；资源页定位 = 文件管理器，只做预览/复制路径/在文件夹中显示/删除，用户要复用就重新插入）。触发及时性：清理孤儿后写设备本地 assets_dirty ⇒ 下一轮把该篇纳入发布（正文没变不 PUT 正文），云端声明随即去掉这些文件。护栏：src/core/s3v3/apply/applyAssets.cloudDeleted.test.ts、electron/orphanLifecycle.cloudDeleted.test.ts、plan.test.ts。
 
+**本地附件清理与逐项确认（2026-12-15）**
+
+- 用户清理的候选以存储空间、拥有者 ID、文件名定位。物理删除前重新读取适用的正文、历史及可恢复草稿；保护信息无法读取时保留文件。设置页只提交当前来源页签里的候选，失败项保留并提示。
+- 单个拥有者的资产变更使用设备本地版本。只有该版本的目标声明出现在已发布或内容等价的索引中，并且本地版本仍相同，才结算对应标记。旧版仅含 ID 的待发记录继续参与首次结算。已删空与尚未落地区分仍使用既有落地记录。
+- 附件规划、上传或声明写入失败时，索引回退该空间的旧条目；若原本无条目，本轮省略它。其他条目可以正常提交。云端已经存在相应声明、经核对本轮无需改变索引的情况也可逐项结算。S3 wire 继续使用 v3。
+
 ## 7. 内容寻址与完整性
 
 | 对象 | 校验 |
@@ -255,6 +261,7 @@ retryPendingAssets（上轮失败附件先补）
 - `onProgress`：阶段 + done/total + bytesDone/bytesTotal（`metadata/bodies/declarations/assets/apply/uploads/finalize`）。
 - 并发：上传 `DEFAULT_TRANSFER_CONCURRENCY = 12`（可配，clamp 1..32）、下载 `DEFAULT_DOWNLOAD_CONCURRENCY = 20`（clamp 1..32）；清理/声明并发 ≤8。
 - 内存：正文缓存只服务当轮（512 条 / `MAX_DOC_BODY_BYTES` = 32MiB 上限，FIFO；批末/应用后/轮末释放）。
+- Android 附件线程池归 Activity。应用内切换页面时继续运行，Activity 销毁时撤销排队工作、断开在途连接并结束旧线程。已完成的原子文件仍可由下一次同步核验并复用；未完成的单个原生对象从头重试，渐进落库的正文和同步续传记录仍可继续使用。
 - 大对象：桌面无原生流式 ⇒ `getRange` 按 `largeAssetChunkBytes`（默认 8MB，2–8 片）并发下载后拼接校验；移动端优先原生 `getToFile`。
 - 待补资产账本 `pendingAssets`：失败记账、成功销账；每轮开头重试；`attempts > 3` 丢弃、总条数 ≤500。
 
@@ -712,7 +719,8 @@ state sidecar：桌面 `<storeRoot>/sync-v3/state.json`；移动同表 `sync_v3_
 
 ### 21.1 触发（功能二）
 - **需要询问** = 无共同历史（无真实基线 / 仅 bootstrap 底稿 / 基线 `targetKey` 与当前云端目标不符）**且** 云端非空 **且** 本地非空。任一不满足不问：空桶走首传、本地为空直接拉取、有关系走正常合并轮。
-- 询问 = 抛 `S3v3SyncError("first-encounter-decision-required", facts)`，`facts = { localNotes, cloudNotes, overlapNotes }`；**手动同步**由 UI 弹窗（事实行 + 五选项），**后台同步不弹窗**（只挂状态提示，符合「后台同步绝不弹窗」红线）。
+- 询问由 `first-encounter-decision-required` 返回本机、云端、重合数量及发起这一轮的 `targetKey`；弹窗使用这次返回的目标。手动同步弹出询问，后台定时同步只显示状态。Android 的断点续传遇到首次相遇时仍可弹出询问。
+- 合并方式作为本次调用的入参传递。忙碌拒绝时丢弃这次选择；实际开始执行时再次核对云端目标。已受理的选择由桌面写入设备状态、Android 写入本机续传记录，供同一目标中断后继续；成功收口或切换目标时清除。Android 旧版可能在拒绝前留下的记录不参与续传。
 - **选定任一选项 ⇒ 该轮即建立共同基线**（基线推进 + `targetKey` 盖章），此后永不再问；**换桶/换前缀（`targetKeyOf` 变）= 新的首次相遇**，重新询问。
 
 ### 21.2 五选项语义（`core/firstEncounter.ts` 单一来源；映射作用在 `s3v3Decision.decideItem` 之后）

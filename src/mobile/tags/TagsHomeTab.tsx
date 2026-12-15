@@ -16,7 +16,7 @@
  * mb-set-items / mb-set-item / mb-set-block / mb-btn / mb-iconbtn / mb-empty / quick-note-preview 系列。
  * 计数/聚合复用 tags/tagAggregate；文案复用 tagManageCopy。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, GripVertical, Merge, MoreVertical, Pencil, Plus, TagX, Trash, X } from "lucide-react";
 import type { QuickNoteTag } from "../../core/quickNoteTags";
 import { buildQuickNoteTagIndex, buildQuickNoteTagOptions, normalizeQuickNoteTag } from "../../core/quickNoteTags";
@@ -35,6 +35,7 @@ import { aggregateTagRows, tagCounts, type NoteTagLinks, type TagAggregateRow } 
 import { createTagFromName } from "./tagCreate";
 import { useTagDragSort } from "./useTagDragSort";
 import { useTagRowMenuPress } from "./useTagRowMenuPress";
+import { TagResultPage } from "./TagResultPage";
 import { TagQuickNoteCard } from "./TagQuickNoteCard";
 import { MERGE_TAG_HINT, deleteTagConfirmBody } from "./tagManageCopy";
 import { toastActionError } from "../lib/actionError";
@@ -65,6 +66,12 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   const [loadingLinks, setLoadingLinks] = useState(false);
   const [linksError, setLinksError] = useState<string | null>(null);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tagListScrollTop = useRef(0);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (scroller) scroller.scrollTop = selectedTagId ? 0 : tagListScrollTop.current;
+  }, [selectedTagId]);
   const [busy, setBusy] = useState(false);
   // 页头「＋新建」
   const [createOpen, setCreateOpen] = useState(false);
@@ -122,7 +129,7 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   /** 任一写操作完成后：关系可能变了 ⇒ 关系 + App 快照一起刷。 */
   const reloadAll = useCallback(async (): Promise<void> => { await loadLinks(); await onChanged(); }, [loadLinks, onChanged]);
   // 长按拖拽排序（逻辑在 useTagDragSort：状态 + touch 监听，落库后 reloadAll）。
-  const { drag, pressedId, suppressClick, longPress } = useTagDragSort({ tags, reloadAll, setBusy });
+  const { drag, pressRow, consumeDragClick, longPress } = useTagDragSort({ tags, enabled: !selectedTagId && !busy, reloadAll, setBusy });
   // 详情条目长按 / 右键 → 动作菜单（与小记卡同一套接线；只挂在详情行，列表页的长按归拖拽排序）。
   const { pressProps: rowPressProps, swallowClick: swallowRowClick } = useTagRowMenuPress();
 
@@ -301,7 +308,8 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   const quickRows = rows.filter((row) => row.kind === "quick");
 
   const openDetail = (tag: QuickNoteTag): void => {
-    if (suppressClick.current) { suppressClick.current = false; return; }
+    if (consumeDragClick()) return;
+    tagListScrollTop.current = scrollRef.current?.scrollTop ?? 0;
     setSelectedTagId(tag.id);
   };
 
@@ -340,7 +348,7 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   );
 
   return (
-    <div className="mobile-scroll">
+    <div ref={scrollRef} className="mobile-scroll">
       {selectedTag ? (
         <>
           {/* 详情 = 独立页头：左返回、中标题、右 ⋯（重命名 / 合并到… / 删除）；副标题给计数。 */}
@@ -367,22 +375,10 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
           ) : (
             // 文档 / 小记 = 各自一个白色强调块（段标题在块内）；块外页内距 16，块内 12/16 与设置页分组一致。
             <div className="mobile-quick-cards">
-              <div className="mb-set-section">
-                <div className="mb-set-section__title">文档（{docs.length}）</div>
-                {docs.length === 0 ? (
-                  <EmptyState inset>还没有文档</EmptyState>
-                ) : (
-                  docs.map(renderDocRow)
-                )}
-              </div>
-              <div className="mb-set-section">
-                <div className="mb-set-section__title">小记（{quickRows.length}）</div>
-                {quickRows.length === 0 ? (
-                  <EmptyState inset>还没有小记</EmptyState>
-                ) : (
-                  quickRows.map(renderQuickRow)
-                )}
-              </div>
+              <TagResultPage key={selectedTag.id + ":doc"} title="文档" empty="还没有文档" rows={docs}
+                autoLoad={active && quickRows.length === 0} renderRow={renderDocRow} />
+              <TagResultPage key={selectedTag.id + ":quick"} title="小记" empty="还没有小记" rows={quickRows}
+                autoLoad={active} renderRow={renderQuickRow} />
             </div>
           )}
         </>
@@ -425,8 +421,7 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
                   onClick={() => openDetail(tag)}
                   onTouchStart={(event) => {
                     if ((event.target as HTMLElement).closest("button")) return;
-                    pressedId.current = tag.id;
-                    longPress.onTouchStart(event);
+                    pressRow(tag.id, event);
                   }}
                   onTouchMove={longPress.onTouchMove}
                   onTouchEnd={longPress.onTouchEnd}

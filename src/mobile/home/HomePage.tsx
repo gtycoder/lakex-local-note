@@ -42,14 +42,14 @@ const MobileNodeIconPicker = lazy(() => import("../ui/NodeIconPicker").then((m) 
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { showToast } from "../ui/toastBus";
 import { reportMobileActionError } from "../lib/reportMobileActionError";
-import { getNativeErrorMessage } from "../../lib/nativeErrors";
 // 待办勾选 = 与桌面同一实现（纯函数改写正文里那一个 checkbox 卡值）。
 import { toggleTaskInBody } from "../../features/quickNotes/quickNotePreviewParser";
 import { bridge } from "../bridge";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
 import { clearPersistedNotebookTabsFor } from "../notebook/tabSessionCleanup";
 import { describeSyncProgress, readSyncProgress, subscribeSyncProgress, type SyncProgressSnapshot } from "../sync/syncProgressStore";
-import { beginSyncBubble, settleSyncBubble, updateSyncBubbleProgress } from "../sync/syncBubble";
+import { requestManualSync } from "../sync/requestManualSync";
+import { settleSyncBubble, updateSyncBubbleProgress } from "../sync/syncBubble";
 import { escapeId } from "../../lib/cssEscape";
 import { useTabPager } from "./useTabPager";
 // 小记排序：**两端共用的单一来源**（档位/文案/比较器/本机持久化都在这里；261015 用户要求桌面与移动统一）
@@ -191,9 +191,8 @@ export function HomePage(props: HomePageProps) {
   /** 261110 A+B：小记筛选用**单入口 + 中性底部 Sheet**（不再有一排彩色常驻 chips）。 */
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   // P0-6：同步进度（引擎 onProgress → 节流 → 顶部同步按钮 title/aria-label；不改 5 槽构图）。
+  // 气泡进度/收尾由 HomePage 的全局进度 effect 负责（同步入口已统一到 manualSync，见下方云按钮）。
   const [syncProgress, setSyncProgress] = useState<SyncProgressSnapshot | null>(() => readSyncProgress());
-  // 同步气泡（261205 用户点单）：进度期 = 粘性摘要；同步收尾**由结果气泡顶掉**（同 id 覆盖），不再静默消失。
-  // A 方案：摘要一行（零省）、悬停/长按看上传/下载细分（含标签）、✕ 手动关、到时自动关（成功 6s / 失败 10s）。
   const syncActiveRef = useRef(false);
   useEffect(() => {
     if (syncProgress) {
@@ -548,20 +547,6 @@ export function HomePage(props: HomePageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [composer]);
   const switchTab = (next: HomeTab): void => { onTabChange(next); };
-  const runSync = async (): Promise<void> => {
-    // 261124：点击立刻给反馈；261127：进行中/收尾**共用同一个气泡**（不再另起结果 toast ⇒ 同屏两条）。
-    beginSyncBubble();
-    try {
-      const r = await bridge.syncNow();
-      // 同步可能改了远端小记/目录：刷新首页数据，否则列表停留在旧快照。
-      await Promise.all([onQuickNotesChanged(), onTreeChanged()]);
-      // 收尾自动关（成功 6s / 失败 10s）；本轮真跑过引擎时用状态摘要（含跳过项），零进度轮用 bridge 短句。
-      settleSyncBubble(r.message || "已同步");
-    } catch (e) {
-      reportMobileActionError("同步", e);
-      settleSyncBubble("同步失败：" + getNativeErrorMessage(e));
-    }
-  };
   const toggleView = (): void => {
     setLibraryView((v) => { const nv = v === "shelf" ? "list" : "shelf"; writeLocalStorage(VIEW_KEY, nv); return nv; });
   };
@@ -815,7 +800,7 @@ export function HomePage(props: HomePageProps) {
           {/* 261110 用户要求：云同步入口**始终可见**（不收起、不藏进菜单），恒在最右。 */}
           <button
             className="toolbar__button"
-            onClick={() => void runSync()}
+            onClick={() => void requestManualSync()}
             aria-label={syncProgress ? "同步中：" + describeSyncProgress(syncProgress) : "立即同步"}
             title={syncProgress ? "同步中：" + describeSyncProgress(syncProgress) : "立即同步"}
           ><CloudUpload /></button>

@@ -123,9 +123,11 @@ describe("依赖面（移动端入口静态图）", () => {
   });
 
   it("卡注册从 light 模块取模板；移动 dock 只引 light 模块（不引卡 UI）", () => {
-    const card = read("../dataTableCard.tsx");
+    const card = read("../dataTableCardRegistration.tsx");
     expect(card).toContain('from "./dataTableCard/initValues.js"');
     expect(card).toContain("DATA_TABLE_INITIAL_VALUE");
+    expect(card).toContain('() => import("./dataTableCard")');
+    expect(card).not.toMatch(/^import \{[^}]+\} from "\.\/dataTableCard";/m);
     const dock = read("../../../mobile/editor/DockPanels.tsx");
     expect(dock).toContain('from "../../features/editor/dataTableCard/initValues"');
     expect(dock).not.toContain('features/editor/dataTableCard"');

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrphanLifecycle } from "./orphanLifecycle.js";
 import type { AssetRepository } from "./assetRepository.js";
 
@@ -72,11 +72,36 @@ describe("261214 资产「云端已删除·仅本地」", () => {
     lifecycle.markAssetsCloudDeleted("n1", ["1797216425436_abc12345.png"]);
     const r = lifecycle.cleanNoteOrphans("n1", ["1797216425436_def67890.png"]);
     expect(r.count).toBe(1);
-    expect(lifecycle.listAssetDirtyNoteIds()).toContain("n1");
+    expect(lifecycle.listAssetChanges().map(entry => entry.id)).toContain("n1");
     expect(fs.existsSync(path.join(root, "note-assets", "n1", "1797216425436_def67890.png"))).toBe(false);
     // 标记不因清理别的文件而丢；被清理的文件行消失（本地私有副本由用户动作删除）
     expect(lifecycle.listCloudDeletedAssets("n1")).toEqual(["1797216425436_abc12345.png"]);
-    lifecycle.clearAssetDirtyNoteIds(["n1"]);
-    expect(lifecycle.listAssetDirtyNoteIds()).toEqual([]);
+    lifecycle.confirmAssetChanges(lifecycle.listAssetChanges());
+    expect(lifecycle.listAssetChanges().map(entry => entry.id)).toEqual([]);
   });
+});
+it("全局清理只读一次同一文档的保护集，旧轮确认不会覆盖新清理", () => {
+  for (let i = 0; i < 300; i++) addFile("n1", i + ".png", "x");
+  const read = vi.spyOn(fakeRepo, "getProtectedRefs");
+  try {
+    expect(lifecycle.cleanOrphanAssets()).toMatchObject({ count: 300, freedBytes: 300 });
+    expect(read).toHaveBeenCalledTimes(1);
+    const first = lifecycle.listAssetChanges();
+    expect(first.map(item => item.id)).toEqual(["n1"]);
+    addFile("n1", "later.png", "x");
+    lifecycle.cleanOrphanAssets();
+    lifecycle.confirmAssetChanges(first);
+    expect(lifecycle.listAssetChanges()[0].version).not.toBe(first[0].version);
+  } finally { read.mockRestore(); }
+});
+
+it("文件已删而数据库写入失败，重启后的读取能恢复拥有者标记", () => {
+  addFile("n1", "a.png", "x");
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON device_state WHEN NEW.key='assets_dirty' BEGIN SELECT RAISE(ABORT,'full'); END");
+  expect(() => lifecycle.cleanOrphanAssets()).toThrow("full");
+  expect(fs.existsSync(path.join(root, "note-assets/n1/a.png"))).toBe(false);
+  db.exec("DROP TRIGGER disk_full");
+  db.prepare("DELETE FROM orphan_assets").run(); // 模拟重启后列表先做过对账
+  expect(lifecycle.listAssetChanges().map(entry => entry.id)).toEqual(["n1"]);
+  expect(db.prepare("SELECT key FROM device_state WHERE key GLOB 'orphan_delete/*'").all()).toEqual([]);
 });

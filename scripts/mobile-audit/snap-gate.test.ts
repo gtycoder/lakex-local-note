@@ -21,6 +21,15 @@ it("定点比较不误报未采集态；全量仍拒绝缺失态，未知请求�
   expect(run("--states", "a").status).toBe(0); expect(run().status).toBe(1); expect(run("--states", "missing").status).toBe(2);
   save(true, true); expect(run("--states", "a").status).toBe(1);
 });
+it("单份快照有差异时明确标识 --from，并打印实际快照路径", () => {
+  save(); expect(run("--write-baseline").status).toBe(0);
+  save(true);
+  const result = run();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("单份快照比对有差异");
+  expect(result.stderr).not.toContain("两轮一致");
+  expect(result.stderr).toContain(snapshot);
+});
 it("局部重烤只更新指定态，不删除其他基线", () => {
   save(); expect(run("--write-baseline").status).toBe(0); const previous = JSON.parse(readFileSync(baseline, "utf8"));
   save(true, true); expect(run("--states", "a", "--write-baseline").status).toBe(0); const next = JSON.parse(readFileSync(baseline, "utf8"));

@@ -3,7 +3,7 @@
  * 移动端错误边界（261105）：局部隔离 + 真重试 + 复制诊断。
  * 判据：抛错只影响自己这一层；兄弟节点照常渲染；「重试」重建子树后能恢复。
  */
-import { act } from "react";
+import { act, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ const toast = vi.hoisted(() => vi.fn());
 vi.mock("./toastBus", () => ({ showToast: toast }));
 
 import { clearCrashLog, readCrashLog } from "../lib/crashLog";
+import { retryableLazy } from "../../lib/retryableLazy";
 import { MobileErrorBoundary } from "./MobileErrorBoundary";
 
 let shouldThrow = true;
@@ -64,10 +65,10 @@ describe("MobileErrorBoundary", () => {
         </MobileErrorBoundary>
       </div>,
     );
+    await vi.dynamicImportSettled();
     spy.mockRestore();
     expect(m.container.querySelector('[data-testid="sibling"]')!.textContent).toBe("别的视图");
     expect(m.container.textContent).toContain("工作区崩了");
-    expect(m.container.textContent).toContain("已隔离");
     expect(m.container.textContent).toContain("内核渲染挂了");
     // 掉落崩溃记录（scope 带隔离域），供复制诊断/排障
     expect(readCrashLog()[0]).toMatchObject({ scope: "boundary:workspace", message: "内核渲染挂了" });
@@ -81,7 +82,22 @@ describe("MobileErrorBoundary", () => {
     await clickByText(m.container, "重试");
     spy.mockRestore();
     expect(m.container.querySelector('[data-testid="ok"]')!.textContent).toBe("已恢复");
-    expect(m.container.textContent).not.toContain("已隔离");
+    expect(m.container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("模块加载失败后重试会重新调用 loader", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const load = vi.fn(async () => ({ default: () => <div>模块已加载</div> }))
+      .mockRejectedValueOnce(new Error("模块暂时不可用"));
+    const Panel = retryableLazy(load);
+    try {
+      const m = await mount(<MobileErrorBoundary scope="settings"><Suspense fallback={null}><Panel /></Suspense></MobileErrorBoundary>);
+      expect(m.container.textContent).toContain("模块暂时不可用");
+      expect(load).toHaveBeenCalledTimes(1);
+      await clickByText(m.container, "重试");
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(m.container.textContent).toContain("模块已加载");
+    } finally { spy.mockRestore(); }
   });
 
   it("复制诊断：把隔离域/错误/最近崩溃记录写进剪贴板", async () => {

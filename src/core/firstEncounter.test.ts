@@ -10,6 +10,7 @@ import {
   needsFirstEncounterDecision,
   probeHint,
   targetKeyOf,
+  visibleEncounterOptions,
 } from "./firstEncounter.js";
 
 describe("云端首次相遇：配置探测三态（功能一）", () => {
@@ -45,6 +46,23 @@ describe("云端首次相遇：询问触发（功能二）", () => {
   });
   it("事实行文案", () => {
     expect(encounterFactsText({ localNotes: 100, cloudNotes: 50, overlapNotes: 0 })).toBe("本机 100 篇 / 云端 50 篇 / 重合 0 篇");
+  });
+});
+
+describe("首次询问动态选项（261215 用户点单）", () => {
+  const modes = (facts: Parameters<typeof visibleEncounterOptions>[0]) => visibleEncounterOptions(facts).map((o) => o.mode);
+  it("云端有、本地空（不算欢迎小记）⇒ 去掉以本地为准，其他保留", () => {
+    expect(modes({ localNotes: 0, cloudNotes: 114, overlapNotes: 0 })).toEqual(["smart", "additive", "cloud-wins"]);
+    // 本地只有欢迎小记（事实里不算 quick）同样视为空
+    expect(modes({ localNotes: 0, cloudNotes: 5, overlapNotes: 0, localQuickNotes: 0 })).toEqual(["smart", "additive", "cloud-wins"]);
+  });
+  it("云端空、本地有 ⇒ 去掉以云端为准", () => {
+    expect(modes({ localNotes: 10, cloudNotes: 0, overlapNotes: 0 })).toEqual(["smart", "additive", "local-wins"]);
+    expect(modes({ localNotes: 0, cloudNotes: 0, overlapNotes: 0, localQuickNotes: 3 })).toEqual(["smart", "additive", "local-wins"]);
+  });
+  it("双方都有 ⇒ 四项全展示；智能合并/只增不删恒在", () => {
+    expect(modes({ localNotes: 3, cloudNotes: 4, overlapNotes: 1 })).toEqual(["smart", "additive", "local-wins", "cloud-wins"]);
+    expect(modes({ localNotes: 0, cloudNotes: 0, overlapNotes: 0, localQuickNotes: 2, cloudQuickNotes: 5 })).toEqual(["smart", "additive", "local-wins", "cloud-wins"]);
   });
 });
 

@@ -16,7 +16,7 @@ const read = (rel: string): string => readFileSync(path.join(SRC, rel), "utf8");
 
 /** 文件 → 必须存在的「焦点可见」规则片段 */
 const RULES: Array<{ file: string; needle: string; why: string }> = [
-  { file: "styles/app/shell.css", needle: ".dock-filter-row__inner:focus-within", why: "目录筛选输入框（自身 outline:0）" },
+  { file: "styles/app/shell.css", needle: ".dock-filter-row__inner:focus-within", why: "大纲筛选输入框（自身 outline:0）" },
   { file: "styles/kit.css", needle: ".ln-input:focus-within", why: "统一输入原语的 wrapper 环（单一来源在 kit.css）" },
   { file: "styles/components.css", needle: ".settings-nav-search:focus-within", why: "设置页导航搜索" },
   { file: "mobile/mobile.css", needle: ".toolbar__title:focus-visible", why: "移动端文档标题输入框（自身 outline:none）" },

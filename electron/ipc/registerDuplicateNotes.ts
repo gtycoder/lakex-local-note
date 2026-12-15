@@ -18,6 +18,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import type { DocumentTagsService } from "../documentTags.js";
 import type { IpcRegistrar } from "./registrar.js";
 import type { PreparedDuplicate, Store } from "../store.js";
 import { log } from "../logger.js";
@@ -34,6 +35,7 @@ import {
 
 export interface DuplicateNotesIpcDeps {
   store: Store;
+  documentTags?: DocumentTagsService;
   /** 测试注入：覆盖单条复制实现（走旧单条同步路径）。 */
   duplicateOne?: (sourceId: string) => { id: string };
   /** 资源复制并发上限（默认 4；测试可设 1 以断言串行）。 */
@@ -133,7 +135,7 @@ async function runBatch(raw: unknown, deps: DuplicateNotesIpcDeps): Promise<Dupl
     // 261112 task-104（F-05）：日记本空间不支持创建副本（同 duplicateOne 分支口径，入口层统一拒绝）。
     if (deps.store.diaryNotebookOfTreeNode(id)) { resultById.set(id, { id, ok: false, reason: "unsupported" }); continue; }
     try {
-      preparedItems.push(deps.store.prepareDuplicate(id));
+      preparedItems.push(deps.store.prepareDuplicate(id, { documentTags: deps.documentTags }));
     } catch (error) {
       resultById.set(id, { id, ok: false, reason: duplicateReasonOf(error) });
     }
@@ -184,7 +186,7 @@ async function runBatch(raw: unknown, deps: DuplicateNotesIpcDeps): Promise<Dupl
     const prepared = preparedItems[index];
     if (failedIds.has(prepared.sourceId)) continue;
     try {
-      const created = deps.store.commitPreparedDuplicate(prepared);
+      const created = deps.store.commitPreparedDuplicate(prepared, deps.documentTags);
       resultById.set(prepared.sourceId, { id: prepared.sourceId, ok: true, newId: created.id });
     } catch (error) {
       resultById.set(prepared.sourceId, { id: prepared.sourceId, ok: false, reason: duplicateReasonOf(error) });

@@ -23,6 +23,7 @@ export function SidebarCollapsedSection(props: {
   onPreviewHeight: (height: number) => void;
   onCommitHeight: (height: number | null) => void;
   children: ReactNode;
+  bodyRef?: (node: HTMLDivElement | null) => void;
 }) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const manual = props.open && props.height != null;
@@ -60,7 +61,7 @@ export function SidebarCollapsedSection(props: {
         <span>已收起</span>
         <span className="sidebar-collapsed__count" aria-hidden="true">{props.count}</span>
       </button>
-      {props.open && <div className="sidebar-collapsed__body">{props.children}</div>}
+      {props.open && <div className="sidebar-collapsed__body" ref={props.bodyRef}>{props.children}</div>}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { SyncStatus } from "../../lib/types";
+import type { SyncProgress, SyncStatus } from "../../lib/types";
 
 export interface SyncStatusModelInput {
   sync: SyncStatus;
@@ -17,6 +17,40 @@ export interface SyncStatusModel {
   statusClass: "local" | "pending" | "syncing" | "synced" | "error" | "disabled";
   accessibleLabel: string;
   hasConflictSnapshot: boolean;
+}
+
+/** 同步进行中的实时进度文案（浮层显示；B' 分类合计仍是上一轮完成后的结果）。 */
+export interface SyncProgressView {
+  label: string;
+  /** 可计算时给 0–100；无总数（连接/阶段切换）时 null，用不确定进度条。 */
+  percent: number | null;
+}
+
+const PHASE_FALLBACK_LABEL: Record<SyncProgress["phase"], string> = {
+  connect: "连接 S3",
+  download: "下载远端变更",
+  upload: "上传本地变更",
+  manifest: "提交云端索引",
+  "quick-notes": "同步小记",
+  done: "同步完成",
+};
+
+function percentOf(done: number | undefined, total: number | undefined): number | null {
+  if (done === undefined || total === undefined || !Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+}
+
+/**
+ * 桌面同步实时进度（261215）：主进程的 SyncProgress.message 已带阶段与计数（「v3：下载正文 12/113」），
+ * 去掉内部版本前缀后直接展示；百分比优先用主循环计数，其次资源子进度。
+ */
+export function buildSyncProgressView(progress: SyncProgress | null | undefined): SyncProgressView | null {
+  if (!progress || progress.error || progress.phase === "done") return null;
+  const clean = progress.message.replace(/^v\d+：/, "").trim();
+  return {
+    label: clean || PHASE_FALLBACK_LABEL[progress.phase] || "同步中…",
+    percent: percentOf(progress.current, progress.total) ?? percentOf(progress.assetCurrent, progress.assetTotal),
+  };
 }
 
 export function buildSyncStatusModel(input: SyncStatusModelInput): SyncStatusModel {

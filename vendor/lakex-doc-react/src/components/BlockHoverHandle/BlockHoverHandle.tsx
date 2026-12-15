@@ -12,7 +12,7 @@
 // 重新实现：卡片走 moveCard（逐字节保真），其它块走「读-插-删」。不再使用 utils/blockDoc.moveBlock
 // 的整篇 JSON 读改写（实测会把自定义卡 634B→8859B、抹掉内核未注册卡）。
 
-import React, { useEffect, useRef, useCallback, useState, forwardRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useCallback, useState, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
 import './BlockHoverHandle.css';
 import type { HeadingConfig } from '../lakex/types';
@@ -110,6 +110,8 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
   const handleHoveredRef = useRef(false);
   // 拖拽进行中：期间忽略 mouseover/mouseout，避免干扰拖拽并减少重渲染
   const isDraggingRef = useRef(false);
+  const finishDragRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => finishDragRef.current?.(), [editor]);
   // 多块选区（Issue 4）：跨多个顶层块拖选。手柄聚合到首块，菜单动作按整个选区批量执行
   const multiSelectionRef = useRef<HTMLElement[] | null>(null);
   // LOCAL-CHANGE(261004)：记录当前被加了 .ne-brick-highlight 的节点。多块选区切换时
@@ -558,6 +560,8 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     const blockEl = blockRef.current || multiSelectionRef.current?.[0] || null;
     if (!blockEl) return;
 
+    finishDragRef.current?.();
+    const owner = containerRef.current?.parentElement;
     const startX = e.clientX;
     const startY = e.clientY;
     let moved = false;
@@ -786,10 +790,30 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       positionIndicator(moveEvent.clientX, moveEvent.clientY);
     };
 
-    // ---- mouseup ----
-    const handleMouseUp = (upEvent: MouseEvent) => {
+    let finished = false;
+    const finishDrag = () => {
+      if (finished) return;
+      finished = true;
+      if (finishDragRef.current === finishDrag) finishDragRef.current = null;
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('pointercancel', cancelDrag, true);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', cancelDrag);
+      owner?.removeEventListener('lake:block-drag-cancel', cancelDrag);
+      if (dragStarted) exitDragMode();
+    };
+    const cancelDrag = () => {
+      finishDrag();
+      clearHandle();
+    };
+    const onVisibilityChange = () => { if (document.hidden) cancelDrag(); };
+
+    // ---- mouseup ----
+    const handleMouseUp = (upEvent: MouseEvent) => {
+      if (finished) return;
+      finishDrag();
+      if (!draggedEl.isConnected) return;
 
       // 未达阈值 → 视为点击，弹菜单
       if (!moved) {
@@ -806,17 +830,21 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
 
       // LOCAL-CHANGE: 原生移动块（卡片 moveCard / 其它块「读-插-删」），不再走 blockDoc 的 JSON 读改写。
       const info = lastInsertInfo;
-      exitDragMode();
-      if (info && info.target && info.target !== draggedEl) {
+      if (info?.target.isConnected && info.target !== draggedEl) {
         const ok = moveBlockNative(editor, draggedEl, info.target, info.before);
         if (!ok) console.warn('[LakexEditor] 移动块失败（原生路径）');
       }
       clearHandle();
     };
 
+    finishDragRef.current = finishDrag;
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
-  }, [editor, findBlockNode, clearHandle]);
+    document.addEventListener('pointercancel', cancelDrag, true);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', cancelDrag);
+    owner?.addEventListener('lake:block-drag-cancel', cancelDrag);
+  }, [containerRef, editor, findBlockNode, clearHandle, showContextMenu]);
 
   // ========== 暴露 __resumeHover 供外部调用 ==========
   useEffect(() => {

@@ -70,7 +70,6 @@ export interface PortableImportResult {
   rolledBack?: boolean;
   /** 成功时原工作区的隔离目录（未删除；全新机器为 undefined）。 */
   quarantinePath?: string;
-  quickNotesRestored?: boolean;
   requiresRestart?: boolean;
   message?: string;
 }
@@ -107,6 +106,8 @@ export function importDesktopWorkspacePackage(options: PortableImportOptions, in
     const stagingDesktop = path.join(stagingRoot, "desktop");
     const stagingMainDb = path.join(stagingDesktop, "metadata.sqlite3");
     if (!fs.existsSync(stagingMainDb)) throw new Error("包内缺少 desktop/metadata.sqlite3");
+    const stagingQuickDb = path.join(stagingDesktop, "quick-notes", "metadata.sqlite3");
+    if (!fs.existsSync(stagingQuickDb)) throw new Error("便携包不完整：缺少 desktop/quick-notes/metadata.sqlite3；旧版单库包已停止支持");
 
     // 2) baseline 转换（261201 P1-A 统一口径，PORTABLE-TRANSFER §3.1）：有云端基线 ⇒ JSON 解开后
     //    重新 gz 为 baseline.json.gz；纯离线包 = 内容哈希清单 ⇒ 合成合并底稿；**坏/缺基线不再
@@ -141,18 +142,13 @@ export function importDesktopWorkspacePackage(options: PortableImportOptions, in
     // 3) 校验两库（与整库导入同口径）。
     const mainInspection = inspectBackupDatabase(stagingMainDb);
     if (!mainInspection.ok) throw new Error("包内主库校验未通过：" + (mainInspection.reason ?? "未知原因"));
-    const stagingQuickDb = path.join(stagingDesktop, "quick-notes", "metadata.sqlite3");
-    const hasQuick = fs.existsSync(stagingQuickDb);
-    if (hasQuick) {
-      const quickInspection = inspectQuickNotesDatabase(stagingQuickDb);
-      if (!quickInspection.ok) throw new Error("包内小记库校验未通过：" + (quickInspection.reason ?? "未知原因"));
-    }
+    const quickInspection = inspectQuickNotesDatabase(stagingQuickDb);
+    if (!quickInspection.ok) throw new Error("包内小记库校验未通过：" + (quickInspection.reason ?? "未知原因"));
 
     // 4) 换位：隔离当前工作区 → staging 升格为工作区（同一卷内 rename；隔离/回滚统一走 replaceWorkspaceWith）。
     const swapped = replaceWorkspaceWith({
       workspaceRoot: options.workspaceRoot,
-      quickNotesRestored: hasQuick,
-      describe: hasQuick ? "便携包已导入（主库 + 小记库）" : "便携包已导入（包内无小记库，恢复后标签/小记为空）",
+      describe: "便携包已导入（主库 + 小记库）",
       materialize: (freshRoot) => { fs.renameSync(stagingDesktop, freshRoot); },
     });
     if (!swapped.ok) {
@@ -161,7 +157,6 @@ export function importDesktopWorkspacePackage(options: PortableImportOptions, in
     return {
       ok: true,
       quarantinePath: swapped.quarantinePath,
-      quickNotesRestored: swapped.quickNotesRestored,
       requiresRestart: true,
       message: (swapped.message ?? "") + baselineWarning,
     };

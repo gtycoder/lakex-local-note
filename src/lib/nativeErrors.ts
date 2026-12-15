@@ -4,6 +4,8 @@ import { LAKE_ERROR_CODES, isLakeErrorCode, type LakeErrorCode } from "../core/e
 export type NativeErrorCode = LakeErrorCode;
 
 const CODE_PREFIX = new RegExp("^\\[LAKE_IPC_CODE:(" + LAKE_ERROR_CODES.join("|") + ")\\]\\s*");
+/** 261215：preload 把 syncCode/syncClass 写进 message（contextBridge 会丢 Error 自定义属性）。 */
+const SYNC_ERROR_MARKER = "__LAKE_SYNC_ERROR__";
 
 export function getNativeErrorCode(error: unknown): NativeErrorCode | null {
   if (!error || typeof error !== "object") return null;
@@ -15,7 +17,7 @@ export function getNativeErrorCode(error: unknown): NativeErrorCode | null {
 
 export function getNativeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.replace(CODE_PREFIX, "");
+  return message.replace(CODE_PREFIX, "").replace(/\s*__LAKE_SYNC_ERROR__[\s\S]*$/, "");
 }
 
 /** 同步错误分类（与主进程 S3v3ErrorClass 同口径，跨 IPC 只走字符串）。 */
@@ -40,9 +42,20 @@ function isNativeSyncErrorClass(value: unknown): value is NativeSyncErrorClass {
 export function getNativeSyncErrorInfo(error: unknown): NativeSyncErrorInfo | null {
   if (!error || typeof error !== "object") return null;
   const { syncCode, syncClass } = error as { syncCode?: unknown; syncClass?: unknown };
-  if (typeof syncCode !== "string" || syncCode.length === 0 || syncCode.length > SYNC_CODE_MAX_LENGTH) return null;
-  if (!isNativeSyncErrorClass(syncClass)) return null;
-  return { code: syncCode, className: syncClass };
+  if (typeof syncCode === "string" && syncCode.length > 0 && syncCode.length <= SYNC_CODE_MAX_LENGTH && isNativeSyncErrorClass(syncClass)) {
+    return { code: syncCode, className: syncClass };
+  }
+  // 261215：contextBridge 会丢掉 Error 自定义属性 ⇒ 再从 message 解析 preload 写入的标记。
+  const message = error instanceof Error ? error.message : "";
+  const at = message.lastIndexOf(SYNC_ERROR_MARKER);
+  if (at < 0) return null;
+  try {
+    const parsed = JSON.parse(message.slice(at + SYNC_ERROR_MARKER.length)) as { syncCode?: unknown; syncClass?: unknown };
+    if (typeof parsed.syncCode === "string" && parsed.syncCode.length > 0 && parsed.syncCode.length <= SYNC_CODE_MAX_LENGTH && isNativeSyncErrorClass(parsed.syncClass)) {
+      return { code: parsed.syncCode, className: parsed.syncClass };
+    }
+  } catch { /* 非 JSON 尾部：不识别 */ }
+  return null;
 }
 
 /** 后台/非阻塞 native 动作失败：保留错误日志，避免用空 catch 静默吞掉。 */

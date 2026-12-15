@@ -1,3 +1,4 @@
+import { protectedBodyAssetRefs, parseHistoryAssetRefs } from "../src/core/assetNaming.js";
 import type { DbLike } from "./dbLike.js";
 import fs from "node:fs";
 
@@ -29,7 +30,7 @@ interface AssetRepositoryDeps {
   notePathFor(noteId: string): string;
   extractAssetRefs(content: string): Set<string>;
   /** 未保存草稿（draft-journal）引用的资源文件名；缺省 = 不做草稿保护。 */
-  draftRefsFor?(noteId: string): Set<string>;
+  draftRefsFor?(noteId: string, candidates?: readonly string[]): Set<string>;
 }
 
 /** Read-only asset reference/orphan queries; cleanup and upload writes remain in Store. */
@@ -65,22 +66,24 @@ export class AssetRepository {
     return this.extractAssetRefs(fs.readFileSync(filePath, "utf8"));
   }
 
-  getHistoryRefs(noteId: string): Set<string> {
+  getHistoryRefs(noteId: string, strict = false): Set<string> {
     const rows = this.db.prepare("SELECT refs_json FROM note_history WHERE note_id=?").all(noteId) as Array<{ refs_json: string }>;
     const refs = new Set<string>();
     for (const row of rows) {
       try {
-        for (const filename of JSON.parse(row.refs_json) as string[]) refs.add(filename);
-      } catch {
-        // Ignore one malformed historical refs entry; other snapshots remain usable.
+        for (const filename of parseHistoryAssetRefs(row.refs_json)) refs.add(filename);
+      } catch (error) {
+        if (strict) throw error;
       }
     }
     return refs;
   }
 
-  getProtectedRefs(noteId: string): Set<string> {
-    const refs = this.getCurrentContentRefs(noteId);
-    for (const filename of this.getHistoryRefs(noteId)) refs.add(filename);
+  getProtectedRefs(noteId: string, candidates?: readonly string[]): Set<string> {
+    const refs = candidates
+      ? protectedBodyAssetRefs(fs.readFileSync(this.notePathFor(noteId), "utf8"), candidates)
+      : this.getCurrentContentRefs(noteId);
+    for (const filename of this.getHistoryRefs(noteId, candidates !== undefined)) refs.add(filename);
     // 未保存草稿引用的资源同受保护。粘贴图落盘即登记孤儿、正文要等防抖保存（1s）才引用它，
     // 草稿正是这段窗口里"用户还要它"的唯一记录（审计 260918 D3/F6：崩溃/强制退出后重启，
     // 历史清理会把草稿里的图物理删掉 → 草稿恢复即死链，且孤儿不上传 ⇒ 云端也没有 = 真丢）。
@@ -88,7 +91,7 @@ export class AssetRepository {
     // 单条 deleteOrphanAsset）与云端 GC（keep 集、待回收标记）口径一致。
     // 例外：listNoteOrphans/listRemovedAssets 是纯展示，仍按「当前正文 ∪ 历史」判定，
     // 所以草稿期的文件会显示为孤儿但清理会跳过它（宁可不删，不可误删）。
-    for (const filename of this.draftRefsFor?.(noteId) ?? []) refs.add(filename);
+    for (const filename of this.draftRefsFor?.(noteId, candidates) ?? []) refs.add(filename);
     return refs;
   }
 

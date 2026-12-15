@@ -23,14 +23,12 @@ import { formatDateTime } from "../../../core/dateFormat";
 import type { SettingsCategory, SettingsPanelProps } from "./settingsPanelTypes";
 import { S3_DEFAULTS, LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, depVersion, fieldErrorFor } from "./settingsPanelTypes";
 import { cloudSyncEnableGate } from "../../../core/cloudSyncGate";
+import { readS3VerifiedFingerprint, writeS3VerifiedFingerprint } from "../../../lib/s3VerificationStore";
 
 export type SettingsPanelContext = ReturnType<typeof useSettingsPanelScope>;
 
 export function useSettingsPanelScope({ open, settings, onClose, onChange, openCategory = "editor", onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured = false, cloudEnabled = false }: SettingsPanelProps) {
   const [category, setCategory] = useState<SettingsCategory>(openCategory);
-/** 模块级：本次会话内「测试通过」的配置指纹（面板关闭/重开不丢；改字段即失效）。 */
-let verifiedS3Fingerprint: string | null = null;
-
   const [navQuery, setNavQuery] = useState("");
   const navSearchRef = useRef<HTMLInputElement>(null);
   const floating = useFloatingDialog({ id: "settings", initialSize: { w: 1000, h: 660 }, minSize: { w: 620, h: 420 } });
@@ -55,12 +53,12 @@ let verifiedS3Fingerprint: string | null = null;
    *  - 改动任一连接字段 ⇒ 指纹变化 ⇒ 自动失效（必须重新测试）。
    * 指纹模块级缓存：面板关闭再打开仍保留（同一份配置就是同一次测试结果）。
    */
-  const [s3VerifiedFp, setS3VerifiedFp] = useState<string | null>(verifiedS3Fingerprint);
+  const [s3VerifiedFp, setS3VerifiedFp] = useState<string | null>(() => readS3VerifiedFingerprint());
   const s3Verified = s3VerifiedFp !== null && s3VerifiedFp === s3ConfigFingerprint(s3);
   /** 261029 FIX-D：未验证时点「启用云同步」的行内提示（只提示，不改变开关状态）。 */
   const [syncGateAlert, setSyncGateAlert] = useState<string | null>(null);
-  const markS3Verified = () => { verifiedS3Fingerprint = s3ConfigFingerprint(s3); setS3VerifiedFp(verifiedS3Fingerprint); setSyncGateAlert(null); };
-  const invalidateS3Verified = () => { verifiedS3Fingerprint = null; setS3VerifiedFp(null); setSyncGateAlert(null); };
+  const markS3Verified = () => { const fp = s3ConfigFingerprint(s3); writeS3VerifiedFingerprint(fp); setS3VerifiedFp(fp); setSyncGateAlert(null); };
+  const invalidateS3Verified = () => { writeS3VerifiedFingerprint(null); setS3VerifiedFp(null); setSyncGateAlert(null); };
   /** S3 配置文件迁移：粘贴迁移码弹窗（备用路径）。 */
   const [s3ImportOpen, setS3ImportOpen] = useState(false);
   // AI：设置只在打开该分类时读取（Key 已脱敏，永不进渲染层）。
@@ -217,11 +215,11 @@ let verifiedS3Fingerprint: string | null = null;
   const portableStatusText = !portableStatus
     ? "读取便携包状态…"
     : portableStatus.cloudActive === true
-      ? "可用：云同步已启用，导出前会自动同步一次，包内带云端基线。"
-      : "可用：当前未启用云同步，按离线包导出（不带云端基线；之后配置 S3 可再同步）。";
-  const portablePhaseText: Record<PortableExportProgress["phase"], string> = { snapshot: "生成数据库快照", collect: "收集文件", write: "写入 zip" };
+      ? "可用：云同步已启用，导出前会自动同步一次。"
+      : "可用：当前未启用云同步，将按离线数据导出。";
+  const portablePhaseText: Record<PortableExportProgress["phase"], string> = { snapshot: "准备数据", collect: "整理文件", write: "生成便携包" };
   const portableProgressText = portableProgress
-    ? portablePhaseText[portableProgress.phase] + "，已写入 " + formatBytes(portableProgress.bytesWritten) + "（" + portableProgress.filesDone + "/" + portableProgress.filesTotal + " 个条目）"
+    ? portablePhaseText[portableProgress.phase] + "，已处理 " + formatBytes(portableProgress.bytesWritten) + "（" + portableProgress.filesDone + "/" + portableProgress.filesTotal + "）"
     : null;
 
   // DT-13（261028）：十组手写 busy/msg（历史清理 / 数据体检 / 搜索索引 / 备份恢复 / 深度清理 / 同步策略 /
@@ -259,15 +257,15 @@ let verifiedS3Fingerprint: string | null = null;
     if (!hostCapabilities().localFileSystem) { backup.setMessage("浏览器端不支持云端恢复（需重启本机应用，请在桌面端操作）"); return; }
     if (!(await confirm({
       title: "从云端恢复？",
-      body: "将：① 把当前全部本地数据改名隔离保存（可手动找回）；② 清空工作区为全新空库；③ 重启后首次同步从云端全量拉取（只拉不传）。",
+      body: "将从云端重新拉取全部数据，只下载、不上传本机。当前数据会保留备份；应用重启后生效。",
       confirmText: "继续",
       danger: true,
     }))) return;
     await backup.run(async () => {
       const { quarantinePath } = await native.prepareCloudRestore();
       await notice({
-        title: "本地数据已隔离备份",
-        body: <>当前数据已隔离备份到：<div className="note-info-path">{quarantinePath}</div>应用即将重启并从云端恢复。</>,
+        title: "本地数据已备份",
+        body: <>当前数据已备份到：<div className="note-info-path">{quarantinePath}</div>应用即将重启并从云端恢复。</>,
       });
       await native.confirmRelaunch();
     }, { errorPrefix: "云端恢复失败：" });
@@ -281,15 +279,15 @@ let verifiedS3Fingerprint: string | null = null;
     if (!picked) return;
     if (!(await confirm({
       title: "从备份恢复？",
-      body: `将用备份「${picked.name}」替换当前主库：① 备份先校验（完整性/关键表）；② 当前库改名隔离到 corrupt/（不删除、可找回）；③ 备份复制到位后需要重启应用生效。小记库、正文与附件不受影响。`,
+      body: `将用备份「${picked.name}」恢复当前数据库，小记、正文与附件不受影响。当前数据会保留备份；应用重启后生效。`,
       confirmText: "继续",
       danger: true,
     }))) return;
     await backup.run(async () => {
       const result = await native.restoreWorkspaceFromBackup(picked.path);
       await notice({
-        title: "已从备份恢复主库",
-        body: <>原库已隔离保留在：<div className="note-info-path">{result.quarantinePath ?? "（见日志）"}</div>应用即将重启后生效。</>,
+        title: "已从备份恢复",
+        body: <>原数据已保留在：<div className="note-info-path">{result.quarantinePath ?? "（见日志）"}</div>应用即将重启后生效。</>,
       });
       await native.confirmRelaunch();
       return "已从备份恢复，正在重启…";
@@ -303,7 +301,7 @@ let verifiedS3Fingerprint: string | null = null;
     if (!dir) return;
     if (!(await confirm({
       title: "从整库备份恢复（覆盖本机）？",
-      body: `将用备份目录「${dir}」整库替换当前工作区：① 备份先校验（两库完整性/关键表/外键）；② 当前工作区整体改名隔离（不删除、可找回，含正文/资源/历史）；③ 备份全量拷回后需要重启应用生效。这是覆盖式恢复。`,
+      body: `将用备份目录「${dir}」覆盖当前工作区（包括正文、附件与历史）。当前工作区会保留备份；应用重启后生效。`,
       confirmText: "继续",
       danger: true,
     }))) return;
@@ -311,7 +309,7 @@ let verifiedS3Fingerprint: string | null = null;
       const result = await native.restoreWorkspaceFromBackupDir(dir);
       await notice({
         title: "已从整库备份恢复",
-        body: <>原工作区已隔离保留在：<div className="note-info-path">{result.quarantinePath ?? "（见日志）"}</div>应用即将重启后生效。</>,
+        body: <>原工作区已保留在：<div className="note-info-path">{result.quarantinePath ?? "（见日志）"}</div>应用即将重启后生效。</>,
       });
       await native.confirmRelaunch();
       return "已从整库备份恢复，正在重启…";
@@ -320,12 +318,12 @@ let verifiedS3Fingerprint: string | null = null;
 
   /** 便携包导入（覆盖本机；261122 大统一）：选 .zip.lln → 校验/staging 换位（失败回滚）→ 重启生效。 */
   const runPortableImport = async () => {
-    if (!hostCapabilities().localFileSystem) { portable.setMessage("浏览器端不支持便携包导入（需重启本机应用，请在桌面端操作）"); return; }
+    if (!hostCapabilities().localFileSystem) { portable.setMessage("浏览器端不支持便携包导入，请在桌面端操作。"); return; }
     const picked = await portable.run(async () => native.portableImportPickFile());
     if (!picked) return;
     if (!(await confirm({
       title: "从便携包导入（覆盖本机）？",
-      body: "将用便携包整库替换当前工作区（跨端数据：正文/表格/多维表/画板/手写板/小记/标签/回收站/草稿/素材/同步基线；不含历史快照与 AI 会话）：① 包先校验（v2/上限/清单）；② 当前工作区整体改名隔离（不删除、可找回）；③ 导入后需要重启应用生效。S3 密钥不随包：如需增量同步请在「云端与同步」重新配置（包内带同步基线，配好即增量）。",
+      body: "将用便携包覆盖当前工作区，不支持合并。当前工作区会保留备份；历史快照与 AI 会话不包含在包内，S3 密钥需另行配置。应用重启后生效。",
       confirmText: "继续",
       danger: true,
     }))) return;
@@ -333,7 +331,7 @@ let verifiedS3Fingerprint: string | null = null;
       const result = await native.portableImportRun();
       await notice({
         title: "便携包已导入",
-        body: <>{result.quarantinePath ? <>原工作区已隔离保留在：<div className="note-info-path">{result.quarantinePath}</div></> : null}应用即将重启后生效。</>,
+        body: <>{result.quarantinePath ? <>原工作区已保留在：<div className="note-info-path">{result.quarantinePath}</div></> : null}应用即将重启后生效。</>,
       });
       await native.confirmRelaunch();
       return "便携包已导入，正在重启…";
@@ -727,7 +725,7 @@ let verifiedS3Fingerprint: string | null = null;
       // 261029 FIX-D：手动深度清理会真删云端对象且不可恢复 ⇒ 二次确认（与其它销毁性动作同一套 confirm 原语）。
       const ok = await confirm({
         title: "执行深度清理？",
-        body: "将立即删除云端已不再被任何文档或历史引用的对象，删除后无法恢复。建议先点「深度清理预览」确认可清理数量。",
+        body: "将删除云端不再使用的文件，删除后无法恢复。建议先点「深度清理预览」确认可清理数量。",
         confirmText: "执行清理",
         danger: true,
       });

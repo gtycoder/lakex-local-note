@@ -57,13 +57,13 @@ export function S3ConfigImportDialog({ onClose, onImport }: S3ConfigImportDialog
         <button className="ln-close" type="button" aria-label="关闭" onClick={() => { if (!busy) onClose(); }}><X size={15} /></button>
       </header>
       <div className="ln-dialog__body">
-        <p className="s3-transfer-dialog__hint">粘贴手机端「同步设置 → 配置迁移 → 导出迁移码」得到的迁移码。导入会覆盖本机已保存的 S3 配置（同步策略不变）；导入后请先「测试连接」再使用云同步。</p>
+        <p className="s3-transfer-dialog__hint">粘贴手机端生成的迁移码。导入会覆盖本机 S3 配置，同步策略不变；请先测试连接再启用云同步。</p>
         <textarea
           ref={textareaRef}
           className="s3-transfer-dialog__code"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="粘贴 LLN1. 开头的迁移码"
+          placeholder="粘贴迁移码"
           aria-label="S3 迁移码"
           spellCheck={false}
         />

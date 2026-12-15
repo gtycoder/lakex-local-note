@@ -1,3 +1,6 @@
+import { assetFileExists } from "../native/assetFs";
+import { readDirtyAssets, confirmDirtyAssets, recoverOrphanRemovals } from "../data/assetDirtyStore";
+import type { AssetChange, AssetSpace } from "../../core/assetDirty";
 import { HISTORY_SNAPSHOT_PROTECT_DAYS, type DeviceBaseline, type DeviceState, type S3v3DeviceStore } from "../../core/s3v3DeviceStore.js";
 import type { QuickPushSnapshot } from "../../core/s3v3/quickPush/types.js";
 import { normalizeNoteKind, type NoteKind } from "../../core/noteKind.js";
@@ -41,6 +44,8 @@ import type { PlanWarning } from "../../core/s3v3/plan/types.js";
 
 /** 已建过 v3 状态表的库（单条推送/整轮共用同一 db 实例）：避免每次 `保存并同步` 都跑一次 DDL。 */
 const v3StateReady = new WeakSet<MobileDb>();
+/** 261215：渐进首拉（pullAll）未完成标记（device_state；值为目标身份 targetKey；换目标自动失效）。 */
+const PARTIAL_PULL_KEY = "sync_partial_pull_target";
 
 export class MobileDeviceStore implements S3v3DeviceStore {
   /** 单篇 apply 失败的警告队列（drainApplyWarnings 消费；不进持久状态）。 */
@@ -205,9 +210,16 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     await this.meta.saveState(state, previous);
   }
 
-  async loadBaseline(): Promise<DeviceBaseline | null> {
+  async loadBaseline(targetKey?: string): Promise<DeviceBaseline | null> {
     // 同步路径专用：文件正常 ⇒ 只读文件（不再读整行）；文件丢失/损坏 ⇒ 抛 SyncBaselineLostError。
-    return (await loadSyncBaseline(this.db, this.baselineFile)) as DeviceBaseline | null;
+    try {
+      return (await loadSyncBaseline(this.db, this.baselineFile)) as DeviceBaseline | null;
+    } catch (error) {
+      // 261215：渐进首拉/合并轮在 baseline 写出前就被中断时，sync_v3_state 行已存在但 baseline 文件尚未生成；
+      // 只有「同目标 partial-pull 标记」在场时才允许按无基线续拉（引擎会按持久化的首遇选择/拉全继续）。
+      if (error instanceof SyncBaselineLostError && await this.readPartialPull(targetKey)) return null;
+      throw error;
+    }
   }
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     // 261113（D1-C）：baseline 落文件（gzip + BodyStore 原子写），sync_v3_state 行不再内嵌基线。
@@ -247,6 +259,29 @@ export class MobileDeviceStore implements S3v3DeviceStore {
       await markUnchanged("quick_notes", baseline.quickNotes.items.map((q) => ({ id: q.id, updatedAt: q.updatedAt })), true, false);
     });
     // 行里已不再内嵌基线 ⇒ 这里不再读/写信封行（信封由 saveState 的 savePersistedV3State 写）。
+  }
+
+  async markPartialPull(targetKey: string | undefined): Promise<void> {
+    if (!targetKey) return;
+    try {
+      await this.db.prepare("INSERT INTO device_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(PARTIAL_PULL_KEY, targetKey);
+    } catch { /* 标记写入失败只损失一次续拉优化，不阻断同步 */ }
+  }
+
+  async readPartialPull(targetKey: string | undefined): Promise<boolean> {
+    if (!targetKey) return false;
+    try {
+      const row = await this.db.prepare("SELECT value FROM device_state WHERE key=?").get(PARTIAL_PULL_KEY) as { value?: string } | undefined;
+      if (!row?.value) return false;
+      if (row.value === targetKey) return true;
+      // 换目标：旧目标的首拉标记作废。
+      await this.clearPartialPull().catch(() => undefined);
+      return false;
+    } catch { return false; }
+  }
+
+  async clearPartialPull(): Promise<void> {
+    try { await this.db.prepare("DELETE FROM device_state WHERE key=?").run(PARTIAL_PULL_KEY); } catch { /* 清理失败：下次按目标不匹配忽略 */ }
   }
 
   async readBody(id: string): Promise<Uint8Array | null> {
@@ -386,12 +421,12 @@ export class MobileDeviceStore implements S3v3DeviceStore {
 
   // ===== 261214「云端已删除·仅本地」与资产域 dirty（回收站语义，见 AGENTS §3#11） =====
   async listCloudDeletedAssets(id: string): Promise<string[]> {
-    const rows = await this.db.prepare("SELECT filename FROM orphan_assets WHERE note_id=? AND cloud_deleted_at IS NOT NULL").all(id) as Array<{ filename: string }>;
+    const rows = await this.db.prepare("SELECT filename FROM orphan_assets WHERE space='lake' AND note_id=? AND cloud_deleted_at IS NOT NULL").all(id) as Array<{ filename: string }>;
     return rows.map((r) => r.filename);
   }
   async markAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> {
     if (filenames.length === 0) return;
-    const stmt = this.db.prepare("UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE note_id=? AND filename=? AND cloud_deleted_at IS NULL");
+    const stmt = this.db.prepare("UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE space='lake' AND note_id=? AND filename=? AND cloud_deleted_at IS NULL");
     for (const f of filenames) await stmt.run(id, f);
   }
   // ===== 261214：小记资产域（脏标记 / 云端已删除·仅本地），与桌面同一套语义 =====
@@ -404,22 +439,11 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     const stmt = await this.db.prepare("UPDATE orphan_assets SET cloud_deleted_at=datetime('now') WHERE space='quickNotes' AND note_id=? AND filename=? AND cloud_deleted_at IS NULL");
     for (const f of filenames) await stmt.run(id, f);
   }
-  async listQuickAssetDirtyNoteIds(): Promise<string[]> {
-    try {
-      const row = await this.db.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
-      const parsed = row?.value ? JSON.parse(row.value) : [];
-      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is string => typeof v === "string") : [];
-    } catch { return []; }
+  async listAssetChanges(space: AssetSpace): Promise<AssetChange[]> {
+    await recoverOrphanRemovals(this.db, space, key => assetFileExists(key));
+    return readDirtyAssets(this.db, space);
   }
-  async clearQuickAssetDirtyNoteIds(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    const drop = new Set(ids);
-    const next = (await this.listQuickAssetDirtyNoteIds()).filter((id) => !drop.has(id));
-    try {
-      if (next.length === 0) await this.db.prepare("DELETE FROM device_state WHERE key='quick_assets_dirty'").run();
-      else await this.db.prepare("UPDATE device_state SET value=? WHERE key='quick_assets_dirty'").run(JSON.stringify(next));
-    } catch { /* 下轮再发一次，幂等 */ }
-  }
+  async confirmAssetChanges(space: AssetSpace, entries: AssetChange[]) { await confirmDirtyAssets(this.db, space, entries); }
   // 261214：本地「资产已完整落地」记录（键 = space:id → 曾持有过的文件名）。
   private async readSettledMap(): Promise<Record<string, string[]>> {
     try {
@@ -440,22 +464,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
       await this.db.prepare("INSERT INTO device_state(key,value) VALUES('assets_settled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(map));
     } catch { /* 记账失败：下一轮再写 */ }
   }
-  async listAssetDirtyNoteIds(): Promise<string[]> {
-    try {
-      const row = await this.db.prepare("SELECT value FROM device_state WHERE key='assets_dirty'").get() as { value?: string } | undefined;
-      const parsed = row?.value ? JSON.parse(row.value) : [];
-      return Array.isArray(parsed) ? parsed.filter((v: unknown): v is string => typeof v === "string") : [];
-    } catch { return []; }
-  }
-  async clearAssetDirtyNoteIds(ids: string[]): Promise<void> {
-    if (ids.length === 0) return;
-    const drop = new Set(ids);
-    const next = (await this.listAssetDirtyNoteIds()).filter((id) => !drop.has(id));
-    try {
-      if (next.length === 0) await this.db.prepare("DELETE FROM device_state WHERE key='assets_dirty'").run();
-      else await this.db.prepare("UPDATE device_state SET value=? WHERE key='assets_dirty'").run(JSON.stringify(next));
-    } catch { /* 清理标记失败不致命：资产域 dirty 保留，下一轮会再发布一次（幂等） */ }
-  }
+
 
   async readQuickBody(id: string): Promise<Uint8Array | null> {
     const staged = this.stagedQuickBodies.get(id);

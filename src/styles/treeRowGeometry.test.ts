@@ -134,6 +134,7 @@ describe("桌面目录树行几何（261119 行间隙微调）", () => {
     const root = createRoot(host);
     const faceProps = {
       node,
+      depth: 0,
       open: false,
       expandable: false,
       active: true,

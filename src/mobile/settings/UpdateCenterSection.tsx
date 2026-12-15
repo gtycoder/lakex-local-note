@@ -169,14 +169,14 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
         <Switch
           itemId="update-auto-check"
           name="自动检查"
-          desc="启动时检查一次，之后按下面的间隔检查"
+          desc="启动时检查一次，之后按下方间隔检查。"
           checked={settings.autoCheck}
           onChange={(next) => applySettings({ autoCheck: next })}
         />
 
         {/* 261116 用户点单：与桌面同口径——只留 24 小时 / 每周 / 每月（关闭由上方「自动检查」开关承担；
             历史 0 / 6 / 12 在模型里已归一，这里再把不在档位里的值显示成默认 24，避免选择器空白）。 */}
-        <Field itemId="update-check-interval" name="检查间隔" desc="按这个间隔在后台检查；不想自动检查就关掉上面的「自动检查」（仍可手动检查）。">
+        <Field itemId="update-check-interval" name="检查间隔" desc="按此间隔自动检查；关闭「自动检查」后仍可手动检查。">
           <PickerSheet
             label="检查间隔"
             value={INTERVAL_OPTION_VALUES.includes(settings.checkIntervalHours) ? settings.checkIntervalHours : 24}
@@ -188,7 +188,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
         <Switch
           itemId="update-auto-download"
           name="自动下载"
-          desc="仅用于后台自动检查：发现新版本即在后台下载（不会自动安装）。手动检查不会自动下载，由你点「下载并安装」或「前往发布页」。"
+          desc="发现新版本后在后台下载；不会自动安装，手动检查不会下载。"
           checked={settings.autoDownload}
           onChange={(next) => applySettings({ autoDownload: next })}
         />
@@ -196,7 +196,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
         <Switch
           itemId="update-auto-download-wifi"
           name="仅 Wi-Fi 自动下载"
-          desc={snapshot.native ? "移动网络下不自动下载（手动下载不受限）" : "仅 Android 端生效"}
+          desc={snapshot.native ? "移动网络下不会自动下载；手动下载不受限。" : "仅 Android 端生效。"}
           checked={settings.autoDownloadWifiOnly}
           disabled={!settings.autoDownload}
           onChange={(next) => applySettings({ autoDownloadWifiOnly: next })}
@@ -205,7 +205,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
         <Item
           itemId="update-release-notes"
           name="更新日志"
-          desc="当前版本与历史版本的更新内容（与应用内、GitHub Release 同源）"
+          desc="当前版本与历史版本的更新内容。"
           icon={<ScrollText size={16} />}
           tone="#5b6472"
         >

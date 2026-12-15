@@ -1419,6 +1419,29 @@ describe("文档历史（快照，纯本地）", () => {
     expect(store.orphanLifecycle.previewNoteOrphan(id, "nope.png")).toBeNull();
   });
 
+  it("超大附件预览按描述符限制读取，长文本保留 UTF-8 前缀", () => {
+    const { id } = makeNote();
+    const assets = path.join(dir, "note-assets", id);
+    fs.mkdirSync(assets, { recursive: true });
+    const text = "中".repeat(65_536);
+    const image = path.join(assets, "large.png");
+    const content = path.join(assets, "large.txt");
+    fs.writeFileSync(image, "");
+    fs.writeFileSync(content, text);
+    fs.truncateSync(image, 128 * 1024 * 1024);
+    fs.truncateSync(content, 128 * 1024 * 1024);
+    const read = vi.spyOn(fs, "readSync");
+    try {
+      expect(store.orphanLifecycle.readAssetPreview(id, "large.png").supported).toBe(false);
+      expect(store.orphanLifecycle.previewNoteOrphan(id, "large.png")).toBeNull();
+      expect(read).not.toHaveBeenCalled();
+      const preview = store.orphanLifecycle.previewNoteOrphan(id, "large.txt");
+      expect(preview?.data).toBe(text);
+      expect(read).toHaveBeenCalled();
+      expect(read.mock.calls.reduce((count, [, , options]) => count + (options?.length ?? 0), 0)).toBeLessThanOrEqual(65_536 * 4);
+    } finally { read.mockRestore(); }
+  });
+
   it("purgeTrashItem 彻底删除连历史快照一起物理删", () => {
     const nb = store.createNotebook("待彻底删");
     const note = store.createNoteIn(nb.id, "子笔记");

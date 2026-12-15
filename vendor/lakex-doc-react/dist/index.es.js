@@ -195688,10 +195688,12 @@ var ia = [
 	"NE-ALERT-HOLE",
 	"NE-CONTAINER-HOLE",
 	"NE-HOLE"
-], eee = 350, oa = n(({ containerRef: e, editor: t, language: n = "zh-cn", dark: r = !1, heading: o, onBlockAction: s }, c) => {
-	let [d, f] = u(null), [m, v] = u(null), [y, b] = u({}), x = l(null), S = l(null), C = l(null), w = l(!1), T = l(!1), E = l(!1), D = l(null), O = l(/* @__PURE__ */ new Set()), { contextMenuState: k, showContextMenu: A, closeContextMenu: j } = hi({ hoverHandleRef: C }), ee = i(async (e, n) => {
+], eee = 350, oa = n(({ containerRef: e, editor: t, language: n = "zh-cn", dark: r = !1, heading: o, onBlockAction: c }, d) => {
+	let [f, m] = u(null), [v, y] = u(null), [b, x] = u({}), S = l(null), C = l(null), w = l(null), T = l(!1), E = l(!1), D = l(!1), O = l(null);
+	s(() => () => O.current?.(), [t]);
+	let k = l(null), A = l(/* @__PURE__ */ new Set()), { contextMenuState: j, showContextMenu: ee, closeContextMenu: te } = hi({ hoverHandleRef: w }), ne = i(async (e, n) => {
 		if (!t || !n.blockElement) return;
-		let r = D.current;
+		let r = k.current;
 		switch (r && r.length > 1 && ki(t, r), e) {
 			case "delete":
 				Zi(t, n.blockElement);
@@ -195720,13 +195722,13 @@ var ia = [
 			case "aiOutline": break;
 			default: console.warn("[LakexEditor] 未处理的菜单动作:", e);
 		}
-		r && r.length > 1 && (D.current = null, te(!1), M()), s && s(e, n);
-	}, [t, s]), te = i((e) => {
-		for (let e of O.current) e.classList.remove("ne-brick-highlight"), e.style.removeProperty("--ln-brick-hl-extend");
-		if (O.current.clear(), !e) return;
-		let t = D.current, n = t && t.length > 1 ? t : x.current ? bi(x.current) : [];
+		r && r.length > 1 && (k.current = null, re(!1), oe()), c && c(e, n);
+	}, [t, c]), re = i((e) => {
+		for (let e of A.current) e.classList.remove("ne-brick-highlight"), e.style.removeProperty("--ln-brick-hl-extend");
+		if (A.current.clear(), !e) return;
+		let t = k.current, n = t && t.length > 1 ? t : S.current ? bi(S.current) : [];
 		n.forEach((e, t) => {
-			e.classList.add("ne-brick-highlight"), O.current.add(e);
+			e.classList.add("ne-brick-highlight"), A.current.add(e);
 			let r = 0, i = n[t + 1];
 			if (i && i === e.nextElementSibling) {
 				let t = Math.round(i.getBoundingClientRect().top - e.getBoundingClientRect().bottom);
@@ -195734,7 +195736,7 @@ var ia = [
 			}
 			e.style.setProperty("--ln-brick-hl-extend", r + "px");
 		});
-	}, []), ne = i((e, t) => {
+	}, []), ie = i((e, t) => {
 		let n = e;
 		for (; n && n !== document.body;) {
 			if (t?.has(n)) {
@@ -195761,20 +195763,20 @@ var ia = [
 			n = n.parentElement;
 		}
 		return null;
-	}, []), re = i((e, t, n) => {
-		let r = ne(e);
+	}, []), ae = i((e, t, n) => {
+		let r = ie(e);
 		if (r) return r;
 		if (typeof t == "number" && typeof n == "number") {
 			let e = document.elementsFromPoint(t, n);
 			for (let t of e) {
-				let e = ne(t);
+				let e = ie(t);
 				if (e) return e;
 			}
 		}
 		return null;
-	}, [ne]), ie = i((e) => {
+	}, [ie]), M = i((e) => {
 		let t = e.closest(".ne-editor-wrap"), n = t?.getBoundingClientRect(), r = t && n ? n.left + t.clientLeft - t.scrollLeft : 0, i = t && n ? n.top + t.clientTop - t.scrollTop : 0;
-		v(t);
+		y(t);
 		let a = e.getBoundingClientRect(), s = e.tagName.toUpperCase(), c = 0, l = a.left;
 		if (s === "NE-ULI" || s === "NE-OLI" || s === "NE-TLI") {
 			let t = e.querySelector("ne-uli-i, ne-oli-i, ne-tli-i"), n = e.querySelector("ne-uli-c, ne-oli-c, ne-tli-c, [class*=\"-content\"]"), r = t || n;
@@ -195791,7 +195793,7 @@ var ia = [
 			let e = o?.anchor ?? !1, t = o?.folding ?? !0;
 			c = (e ? 20 : 0) + (t ? 20 : 0);
 		}
-		s === "NE-TABLE-HOLE" && (c = 20), b({
+		s === "NE-TABLE-HOLE" && (c = 20), x({
 			position: t ? "absolute" : "fixed",
 			left: `${l - 34 - c - r}px`,
 			top: `${a.top - i}px`,
@@ -195799,128 +195801,129 @@ var ia = [
 			height: "24px",
 			zIndex: 100
 		});
-	}, [o]), ae = i(() => {
-		S.current !== null && (clearTimeout(S.current), S.current = null);
-	}, []), M = i(() => {
-		ae(), te(!1), D.current = null, x.current = null, f(null);
-	}, [ae, te]), N = i(() => {
-		ae(), S.current = window.setTimeout(() => {
-			S.current = null, T.current || w.current || E.current || M();
+	}, [o]), N = i(() => {
+		C.current !== null && (clearTimeout(C.current), C.current = null);
+	}, []), oe = i(() => {
+		N(), re(!1), k.current = null, S.current = null, m(null);
+	}, [N, re]), se = i(() => {
+		N(), C.current = window.setTimeout(() => {
+			C.current = null, E.current || T.current || D.current || oe();
 		}, 220);
-	}, [ae, M]);
+	}, [N, oe]);
 	a(() => {
 		let t = e.current;
 		if (!t) return;
 		let n = null, r, i = () => {
 			window.clearTimeout(r), n = null;
 		}, a = () => {
-			if (!n || E.current || w.current) return;
-			let { clientX: e, clientY: r } = n, i = document.elementFromPoint(e, r), a = C.current;
+			if (!n || D.current || T.current) return;
+			let { clientX: e, clientY: r } = n, i = document.elementFromPoint(e, r), a = w.current;
 			if (a?.contains(i)) return;
 			if (!i || !t.contains(i)) {
-				M();
+				oe();
 				return;
 			}
-			let o = x.current;
+			let o = S.current;
 			if (o && t.contains(o) && a) {
 				let t = o.getBoundingClientRect(), n = a.getBoundingClientRect(), i = Math.min(n.left, t.left) - 6, s = Math.max(n.right, t.left) + 6, c = Math.min(n.top, t.top) - 6, l = Math.max(n.bottom, t.bottom) + 6;
 				if (e >= i && e <= s && r >= c && r <= l) return;
 			}
-			let s = Di(), c = re(i, e, r);
-			s.length >= 2 && t.contains(s[0]) && Oi() ? (D.current = s, c = s[0]) : D.current = null, !c || !t.contains(c) ? M() : (x.current = c, f(c), ie(c));
+			let s = Di(), c = ae(i, e, r);
+			s.length >= 2 && t.contains(s[0]) && Oi() ? (k.current = s, c = s[0]) : k.current = null, !c || !t.contains(c) ? oe() : (S.current = c, m(c), M(c));
 		}, o = () => {
-			!n || E.current || w.current || (ae(), window.clearTimeout(r), r = window.setTimeout(a, eee));
+			!n || D.current || T.current || (N(), window.clearTimeout(r), r = window.setTimeout(a, eee));
 		}, s = (e) => {
-			e.buttons !== 0 || E.current || w.current ? i() : (n = {
+			e.buttons !== 0 || D.current || T.current ? i() : (n = {
 				clientX: e.clientX,
 				clientY: e.clientY
 			}, o());
 		}, c = () => {
-			i(), N();
+			i(), se();
 		}, l = () => {
 			let e = typeof window < "u" ? window.getSelection() : null;
-			e && !e.isCollapsed || !D.current || T.current || w.current || M();
+			e && !e.isCollapsed || !k.current || E.current || T.current || oe();
 		}, u = (e) => {
 			i();
 			let t = e.target;
-			t && C.current?.contains(t) || w.current && t instanceof Element && t.closest(".ne-block-context-menu") || M();
+			t && w.current?.contains(t) || T.current && t instanceof Element && t.closest(".ne-block-context-menu") || oe();
 		};
 		return t.addEventListener("mousemove", s, !0), t.addEventListener("wheel", s, {
 			capture: !0,
 			passive: !0
 		}), t.addEventListener("mouseleave", c), t.addEventListener("scroll", o, !0), window.addEventListener("scroll", o), window.addEventListener("resize", o), window.addEventListener("blur", c), document.addEventListener("selectionchange", l), document.addEventListener("mousedown", u, !0), () => {
-			t.removeEventListener("mousemove", s, !0), t.removeEventListener("wheel", s, !0), t.removeEventListener("mouseleave", c), t.removeEventListener("scroll", o, !0), window.removeEventListener("scroll", o), window.removeEventListener("resize", o), window.removeEventListener("blur", c), document.removeEventListener("selectionchange", l), document.removeEventListener("mousedown", u, !0), i(), ae();
+			t.removeEventListener("mousemove", s, !0), t.removeEventListener("wheel", s, !0), t.removeEventListener("mouseleave", c), t.removeEventListener("scroll", o, !0), window.removeEventListener("scroll", o), window.removeEventListener("resize", o), window.removeEventListener("blur", c), document.removeEventListener("selectionchange", l), document.removeEventListener("mousedown", u, !0), i(), N();
 		};
 	}, [
 		e,
-		re,
-		ie,
 		ae,
 		M,
-		N
+		N,
+		oe,
+		se
 	]);
-	let oe = i((n) => {
+	let ce = i((n) => {
 		if (n.button !== 0) return;
 		n.preventDefault();
-		let r = x.current || D.current?.[0] || null;
+		let r = S.current || k.current?.[0] || null;
 		if (!r) return;
-		let i = n.clientX, a = n.clientY, o = !1, s = !1, c = r, l = bi(c), u = null, d = null, f = /* @__PURE__ */ new Set(), p = l[0].getBoundingClientRect(), m = l[l.length - 1].getBoundingClientRect(), h = {
-			left: p.left,
-			top: p.top,
-			width: p.width,
-			height: m.bottom - p.top,
-			right: p.right,
-			bottom: m.bottom
-		}, g = i - h.left, _ = a - h.top, v = C.current?.parentElement ?? document.body, y = /* @__PURE__ */ new Map();
-		for (let e of l) y.set(e, e.style.pointerEvents);
-		let b = document.body.style.cursor, S = () => {
-			u || (u = document.createElement("div"), u.className = "ne-block-drag-indicator", v.appendChild(u), f.add(u));
-		}, T = () => {
-			if (!d) {
-				if (l.length > 1) {
-					d = document.createElement("div"), d.className = "ne-engine ne-block-drag-ghost";
-					for (let e of l) {
+		O.current?.();
+		let i = e.current?.parentElement, a = n.clientX, o = n.clientY, s = !1, c = !1, l = r, u = bi(l), d = null, f = null, p = /* @__PURE__ */ new Set(), m = u[0].getBoundingClientRect(), h = u[u.length - 1].getBoundingClientRect(), g = {
+			left: m.left,
+			top: m.top,
+			width: m.width,
+			height: h.bottom - m.top,
+			right: m.right,
+			bottom: h.bottom
+		}, _ = a - g.left, v = o - g.top, y = w.current?.parentElement ?? document.body, b = /* @__PURE__ */ new Map();
+		for (let e of u) b.set(e, e.style.pointerEvents);
+		let x = document.body.style.cursor, C = () => {
+			d || (d = document.createElement("div"), d.className = "ne-block-drag-indicator", y.appendChild(d), p.add(d));
+		}, E = () => {
+			if (!f) {
+				if (u.length > 1) {
+					f = document.createElement("div"), f.className = "ne-engine ne-block-drag-ghost";
+					for (let e of u) {
 						let t = e.cloneNode(!0);
-						t.removeAttribute("id"), t.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id")), d.appendChild(t);
+						t.removeAttribute("id"), t.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id")), f.appendChild(t);
 					}
-				} else d = c.cloneNode(!0), d.className = `${c.className} ne-block-drag-ghost`, d.removeAttribute("id"), d.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
-				d.setAttribute("aria-hidden", "true"), d.setAttribute("contenteditable", "false"), d.style.cssText = `
+				} else f = l.cloneNode(!0), f.className = `${l.className} ne-block-drag-ghost`, f.removeAttribute("id"), f.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+				f.setAttribute("aria-hidden", "true"), f.setAttribute("contenteditable", "false"), f.style.cssText = `
         position: fixed;
         left: 0;
         top: 0;
-        width: ${h.width}px;
+        width: ${g.width}px;
         margin: 0;
         z-index: 1000;
         pointer-events: none;
         box-sizing: border-box;
-      `, v.appendChild(d), f.add(d);
+      `, y.appendChild(f), p.add(f);
 			}
-		}, O = () => {
-			if (!s) {
-				s = !0, E.current = !0, S(), T();
-				for (let e of l) e.classList.add("ne-block-drag-source"), e.style.pointerEvents = "none", f.add(e);
-				document.body.style.cursor = "grab", C.current && f.add(C.current);
+		}, A = () => {
+			if (!c) {
+				c = !0, D.current = !0, C(), E();
+				for (let e of u) e.classList.add("ne-block-drag-source"), e.style.pointerEvents = "none", p.add(e);
+				document.body.style.cursor = "grab", w.current && p.add(w.current);
 			}
-		}, k = () => {
-			for (let e of l) e.classList.remove("ne-block-drag-source"), e.style.pointerEvents = y.get(e) ?? "";
-			document.body.style.cursor = b, u && u.parentNode && u.remove(), u = null, d && d.parentNode && d.remove(), d = null, f.clear(), se(), E.current = !1;
-		}, j = null, ee = (e, t) => {
+		}, j = () => {
+			for (let e of u) e.classList.remove("ne-block-drag-source"), e.style.pointerEvents = b.get(e) ?? "";
+			document.body.style.cursor = x, d && d.parentNode && d.remove(), d = null, f && f.parentNode && f.remove(), f = null, p.clear(), le(), D.current = !1;
+		}, te = null, ne = (e, t) => {
 			let n = document.elementsFromPoint(e, t), r = null;
 			for (let e of n) {
-				if (f.has(e)) continue;
-				let t = ne(e, f);
+				if (p.has(e)) continue;
+				let t = ie(e, p);
 				if (t) {
 					r = t;
 					break;
 				}
 			}
-			if (!r || r === c || l.includes(r)) {
-				u && (u.style.display = "none"), j = null;
+			if (!r || r === l || u.includes(r)) {
+				d && (d.style.display = "none"), te = null;
 				return;
 			}
-			u && (u.style.display = "");
+			d && (d.style.display = "");
 			let i = r.getBoundingClientRect(), a = t < i.top + i.height / 2, o = a ? i.top : i.bottom;
-			u.style.cssText = `
+			d.style.cssText = `
         position: fixed;
         left: ${i.left}px;
         top: ${o}px;
@@ -195931,41 +195934,48 @@ var ia = [
         z-index: 999;
         pointer-events: none;
         transition: top 0.08s ease-out, left 0.08s ease-out, width 0.08s ease-out;
-      `, j = {
+      `, te = {
 				target: r,
 				before: a
 			};
-		}, te = (e, t) => {
-			d && (d.style.left = `${e - g}px`, d.style.top = `${t - _}px`);
-		}, re = () => {
+		}, re = (e, t) => {
+			f && (f.style.left = `${e - _}px`, f.style.top = `${t - v}px`);
+		}, ae = () => {
 			let t = e.current?.querySelector?.(".ne-editor-wrap");
 			if (t) return t;
-			let n = c.parentElement;
+			let n = l.parentElement;
 			for (; n;) {
 				let e = getComputedStyle(n);
 				if (/(auto|scroll)/.test(e.overflowY) && n.scrollHeight > n.clientHeight) return n;
 				n = n.parentElement;
 			}
 			return null;
-		}, ie = i, ae = a, N = null, oe = () => {
-			let e = re();
+		}, M = a, N = o, se = null, ce = () => {
+			let e = ae();
 			if (!e) {
-				N = null;
+				se = null;
 				return;
 			}
 			let t = e.getBoundingClientRect(), n = 0;
-			ae < t.top + 48 ? n = -Math.max(6, Math.round((t.top + 48 - ae) / 3)) : ae > t.bottom - 48 && (n = Math.max(6, Math.round((ae - (t.bottom - 48)) / 3))), n && (e.scrollTop += n, ee(ie, ae)), N = window.requestAnimationFrame(oe);
-		}, se = () => {
-			N !== null && (window.cancelAnimationFrame(N), N = null);
-		}, ce = (e) => {
-			if (D.current && D.current.length > 1) return;
-			let t = Math.abs(e.clientX - i), n = Math.abs(e.clientY - a);
-			!o && (t > 3 || n > 3) && (o = !0, O(), N === null && (N = window.requestAnimationFrame(oe))), o && (ie = e.clientX, ae = e.clientY, te(e.clientX, e.clientY), ee(e.clientX, e.clientY));
-		}, le = (e) => {
-			if (document.removeEventListener("mousemove", ce), document.removeEventListener("mouseup", le), !o) {
-				w.current = !0;
-				let t = C.current?.getBoundingClientRect();
-				A(c, {
+			N < t.top + 48 ? n = -Math.max(6, Math.round((t.top + 48 - N) / 3)) : N > t.bottom - 48 && (n = Math.max(6, Math.round((N - (t.bottom - 48)) / 3))), n && (e.scrollTop += n, ne(M, N)), se = window.requestAnimationFrame(ce);
+		}, le = () => {
+			se !== null && (window.cancelAnimationFrame(se), se = null);
+		}, ue = (e) => {
+			if (k.current && k.current.length > 1) return;
+			let t = Math.abs(e.clientX - a), n = Math.abs(e.clientY - o);
+			!s && (t > 3 || n > 3) && (s = !0, A(), se === null && (se = window.requestAnimationFrame(ce))), s && (M = e.clientX, N = e.clientY, re(e.clientX, e.clientY), ne(e.clientX, e.clientY));
+		}, de = !1, fe = () => {
+			de || (de = !0, O.current === fe && (O.current = null), document.removeEventListener("mousemove", ue), document.removeEventListener("mouseup", he), document.removeEventListener("pointercancel", pe, !0), document.removeEventListener("visibilitychange", me), window.removeEventListener("blur", pe), i?.removeEventListener("lake:block-drag-cancel", pe), c && j());
+		}, pe = () => {
+			fe(), oe();
+		}, me = () => {
+			document.hidden && pe();
+		}, he = (e) => {
+			if (de || (fe(), !l.isConnected)) return;
+			if (!s) {
+				T.current = !0;
+				let t = w.current?.getBoundingClientRect();
+				ee(l, {
 					clientX: t ? t.left : e.clientX,
 					clientY: t ? t.bottom : e.clientY,
 					preventDefault() {},
@@ -195973,52 +195983,54 @@ var ia = [
 				});
 				return;
 			}
-			let n = j;
-			k(), n && n.target && n.target !== c && (ta(t, c, n.target, n.before) || console.warn("[LakexEditor] 移动块失败（原生路径）")), M();
+			let n = te;
+			n?.target.isConnected && n.target !== l && (ta(t, l, n.target, n.before) || console.warn("[LakexEditor] 移动块失败（原生路径）")), oe();
 		};
-		document.addEventListener("mousemove", ce), document.addEventListener("mouseup", le);
+		O.current = fe, document.addEventListener("mousemove", ue), document.addEventListener("mouseup", he), document.addEventListener("pointercancel", pe, !0), document.addEventListener("visibilitychange", me), window.addEventListener("blur", pe), i?.addEventListener("lake:block-drag-cancel", pe);
 	}, [
+		e,
 		t,
-		ne,
-		M
+		ie,
+		oe,
+		ee
 	]);
 	a(() => {
-		let e = C.current;
+		let e = w.current;
 		e && (e.__resumeHover = () => {
-			w.current = !1;
+			T.current = !1;
 		});
 	});
-	let se = i((e) => {
-		C.current = e, typeof c == "function" ? c(e) : c && (c.current = e);
-	}, [c]), ce = /* @__PURE__ */ _("div", {
-		ref: se,
+	let le = i((e) => {
+		w.current = e, typeof d == "function" ? d(e) : d && (d.current = e);
+	}, [d]), ue = /* @__PURE__ */ _("div", {
+		ref: le,
 		className: `ne-block-hover-handle${r ? " ne-block-hover-handle--dark" : ""}`,
 		style: {
-			...y,
-			opacity: +!!d,
-			pointerEvents: d ? "auto" : "none"
+			...b,
+			opacity: +!!f,
+			pointerEvents: f ? "auto" : "none"
 		},
 		role: "button",
-		tabIndex: d ? 0 : -1,
+		tabIndex: f ? 0 : -1,
 		"aria-label": n === "en-us" ? "Click or drag" : "可点击和拖拽",
 		onMouseDownCapture: (e) => {
-			let n = D.current;
+			let n = k.current;
 			n && n.length > 1 && (e.preventDefault(), ki(t, n));
 		},
 		onMouseDown: (e) => {
-			oe(e);
+			ce(e);
 		},
 		onContextMenu: (e) => {
-			let t = x.current;
-			t && (e.preventDefault(), w.current = !0, A(t, e.nativeEvent));
+			let t = S.current;
+			t && (e.preventDefault(), T.current = !0, ee(t, e.nativeEvent));
 		},
 		onKeyDown: (e) => {
 			if (e.key !== "Enter" && e.key !== " ") return;
-			let t = x.current;
+			let t = S.current;
 			if (!t) return;
-			e.preventDefault(), w.current = !0;
-			let n = C.current?.getBoundingClientRect();
-			A(t, {
+			e.preventDefault(), T.current = !0;
+			let n = w.current?.getBoundingClientRect();
+			ee(t, {
 				clientX: n?.left ?? 0,
 				clientY: n?.bottom ?? 0,
 				preventDefault() {},
@@ -196026,12 +196038,12 @@ var ia = [
 			});
 		},
 		onMouseEnter: () => {
-			T.current = !0, ae(), te(!0);
+			E.current = !0, N(), re(!0);
 		},
 		onMouseLeave: (t) => {
-			T.current = !1, w.current || te(!1);
+			E.current = !1, T.current || re(!1);
 			let n = t.relatedTarget;
-			n instanceof Node && e.current?.contains(n) || N();
+			n instanceof Node && e.current?.contains(n) || se();
 		},
 		children: [/* @__PURE__ */ g("span", {
 			className: "ne-block-handle-inner",
@@ -196087,16 +196099,16 @@ var ia = [
 			children: n === "en-us" ? "Click or drag" : "可点击和拖拽"
 		})]
 	});
-	return /* @__PURE__ */ _(h, { children: [m ? p(ce, m) : ce, /* @__PURE__ */ g(mi, {
-		visible: k.visible,
-		position: k.position,
-		blockType: k.blockType,
-		blockElement: k.blockElement,
+	return /* @__PURE__ */ _(h, { children: [v ? p(ue, v) : ue, /* @__PURE__ */ g(mi, {
+		visible: j.visible,
+		position: j.position,
+		blockType: j.blockType,
+		blockElement: j.blockElement,
 		editor: t,
 		language: n,
 		dark: r,
-		onClose: j,
-		onAction: ee
+		onClose: te,
+		onAction: ne
 	})] });
 }), sa = {
 	"image.rotation.tip": "逆时针旋转90度",

@@ -18,7 +18,7 @@
  * 内核的 initValue 是**共享对象** ⇒ 组件首帧发现卡值等于该入口的 initValue 时重新生成 field/record/view id，
  * 避免多张卡写同一批 id；首帧不写文档（打开旧文档 / 刚插入都不标脏）。
  */
-import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { BitableField, BitableFieldType, BitableTable, BitableView, BitableViewType } from "../../core/bitable/types.js";
 import { createBitableField } from "../../core/bitableDoc.js";
@@ -32,7 +32,6 @@ import {
   type DataTableCapsResult,
   type DataTableCardValue,
 } from "../../core/dataTableCard/value.js";
-import { appendCustomCard, withCustomCardSlashGroup } from "./customCardUtils";
 import { GridView } from "./dataTableCard/GridView.js";
 import { KanbanView } from "./dataTableCard/KanbanView.js";
 import { GalleryView } from "./dataTableCard/GalleryView.js";
@@ -51,21 +50,13 @@ import {
   addFieldOfType,
   applySelectOptionDrafts,
   dataTableCapsOf,
-  dataTableWriteHtml,
-  dataTableWriteText,
   nextFieldName,
   patchView,
   type DataTableSelectOptionDraft,
 } from "./dataTableCard/model.js";
 import type { FieldEditorAddPatch, FieldEditorSavePatch } from "./dataTableCard/FieldEditorDialog.js";
-// 261209 P1：三个插入模板的 initValue / 注册名从**轻模块**取（model.ts 只 re-export）。
+
 import {
-  DATA_TABLE_CARD_NAME,
-  DATA_TABLE_GALLERY_CARD_NAME,
-  DATA_TABLE_GALLERY_INITIAL_VALUE,
-  DATA_TABLE_INITIAL_VALUE,
-  DATA_TABLE_KANBAN_CARD_NAME,
-  DATA_TABLE_KANBAN_INITIAL_VALUE,
   createDataTableValue,
   isTemplateValueOf,
   type DataTableTemplate,
@@ -100,30 +91,6 @@ export {
   dataTableWriteText,
 } from "./dataTableCard/model.js";
 
-/** 斜杠项名：官方规定必须是 `custom-${name}`。 */
-export const DATA_TABLE_SLASH_ITEM = `custom-${DATA_TABLE_CARD_NAME}`;
-export const DATA_TABLE_GALLERY_SLASH_ITEM = `custom-${DATA_TABLE_GALLERY_CARD_NAME}`;
-export const DATA_TABLE_KANBAN_SLASH_ITEM = `custom-${DATA_TABLE_KANBAN_CARD_NAME}`;
-export const DATA_TABLE_SLASH_ITEMS = [
-  DATA_TABLE_SLASH_ITEM,
-  DATA_TABLE_GALLERY_SLASH_ITEM,
-  DATA_TABLE_KANBAN_SLASH_ITEM,
-] as const;
-/**
- * 插入面板里的**独立分组**（261209 用户点单：三个入口不再堆进「小工具」）。
- * 组名取内核 `group-datatable` 语义；本仓固定 zh-cn 默认配置，组位置按 title 定位。
- * 位置 = 面板最末（261210 用户点单「放到最后边」；第三方服务组已被裁掉 ⇒ 在「小工具」之后）。
- */
-export const DATA_TABLE_SLASH_GROUP_TITLE = "数据视图";
-export const DATA_TABLE_SLASH_GROUP_NAME = "group-datatable";
-/** 斜杠面板主搜索词（/table、/gallery、/kanban）。 */
-export const DATA_TABLE_MAIN_SEARCH = "/table";
-export const DATA_TABLE_GALLERY_MAIN_SEARCH = "/gallery";
-export const DATA_TABLE_KANBAN_MAIN_SEARCH = "/kanban";
-/** 插入面板图标 symbol id（全限定；见 DataTableIconSymbol）：表格 / 画册 / 看板三个入口各一个。 */
-export const DATA_TABLE_ICON_ID = "icon-lake-data-table";
-export const DATA_TABLE_GALLERY_ICON_ID = "icon-lake-data-table-gallery";
-export const DATA_TABLE_KANBAN_ICON_ID = "icon-lake-data-table-kanban";
 /** 卡值格式版本（后续做字段类型/视图配置时靠它迁移）。 */
 export const DATA_TABLE_VERSION = DATA_TABLE_CARD_VERSION;
 /** 单元格停顿多久后才落一次卡值（= 一次撤销事务）。 */
@@ -157,37 +124,7 @@ function assetCopyFailureMessage(failures: readonly DataTableAssetCopyFailure[])
   const head = failures.length + " 个附件复制失败" + (shown ? "（" + shown + more + "）" : "") + "，这些引用已从卡里移除";
   return reason ? head + "：" + reason : head;
 }
-/** 插入面板图标：只渲染 `<symbol>`（内核 sprite 约定；颜色继承 currentColor，不锁主题）。 */
-export function DataTableIconSymbol() {
-  return (
-    <>
-      <symbol id={DATA_TABLE_ICON_ID} viewBox="0 0 72 72" fill="none">
-        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
-        <path d="M9 28H63" stroke="currentColor" strokeWidth="3" />
-        <path d="M27 28V58M45 28V58" stroke="currentColor" strokeWidth="3" />
-        <path d="M9 28V18C9 15.8 10.8 14 13 14H59C61.2 14 63 15.8 63 18V28Z" fill="currentColor" fillOpacity="0.14" />
-      </symbol>
-      {/* 画册：封面墙（2×2 卡片，语雀 Add tab 同款语义）。 */}
-      <symbol id={DATA_TABLE_GALLERY_ICON_ID} viewBox="0 0 72 72" fill="none">
-        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
-        <rect x="15" y="21" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" fill="currentColor" fillOpacity="0.14" />
-        <rect x="39" y="21" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" />
-        <rect x="15" y="39" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" />
-        <rect x="39" y="39" width="18" height="13" rx="3" stroke="currentColor" strokeWidth="2.5" fill="currentColor" fillOpacity="0.14" />
-      </symbol>
-      {/* 看板：三列 + 列内卡片（语雀 Add tab 同款语义）。 */}
-      <symbol id={DATA_TABLE_KANBAN_ICON_ID} viewBox="0 0 72 72" fill="none">
-        <rect x="9" y="14" width="54" height="44" rx="6" stroke="currentColor" strokeWidth="3" />
-        <path d="M27 14V58M45 14V58" stroke="currentColor" strokeWidth="3" />
-        <rect x="13" y="21" width="10" height="9" rx="2.5" fill="currentColor" fillOpacity="0.14" />
-        <rect x="31" y="21" width="10" height="14" rx="2.5" fill="currentColor" fillOpacity="0.14" />
-        <rect x="49" y="21" width="10" height="6" rx="2.5" fill="currentColor" fillOpacity="0.14" />
-      </symbol>
-    </>
-  );
-}
-
-interface DataTableCardProps {
+export interface DataTableCardProps {
   editor?: unknown;
   cardValue?: unknown;
   updateCardValue?: (value: DataTableCardValue) => void;
@@ -345,7 +282,7 @@ function ViewBody({
  * 编辑态：受控 input 只改**本地草稿**；防抖 300ms 后才 `updateCardValue`（一次 = 一个撤销事务）。
  * 失焦 / 加行 / 加字段 / 切视图 / 附件增删立即落盘；卸载时补写最后一个防抖窗口。
  */
-function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "grid" }: DataTableCardProps) {
+export function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "grid" }: DataTableCardProps) {
   /**
    * 移动端编辑态：内核在**编辑**文档时挂的就是本组件（见文件尾「模式来源」），
    * 这里只额外补移动端输入跟随 / 触屏几何 / 隐藏桌面专属面板。
@@ -385,12 +322,13 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
   const timerRef = useRef<number | null>(null);
   /** IME 组合态：组合期间只更新草稿、不排落盘（否则内核 rerender 可能打断候选词）。 */
   const composingRef = useRef(false);
-  /** 跨文档粘贴补全：已成功改写的源引用（key → 目标文档引用），重复渲染 / 撤销回旧值都不再调 IPC。 */
-  const copiedAssetRef = useRef(new Map<string, DataTableAttachmentRef>());
-  /** 复制失败的源引用（key → 失败项）：失败项已从卡值丢弃，再出现时只提示、不再调 IPC。 */
-  const failedAssetRef = useRef(new Map<string, DataTableAssetCopyFailure>());
-  /** 同一张卡同一时刻只允许一批复制在跑（单飞）。 */
-  const assetCopyingRef = useRef(false);
+  const copyContext = useMemo(() => ({
+    copied: new Map<string, DataTableAttachmentRef>(),
+    failed: new Map<string, DataTableAssetCopyFailure>(),
+    running: false,
+  }), [editor, noteId]);
+  const currentCopyContext = useRef(copyContext);
+  currentCopyContext.current = copyContext;
   /** 一批复制结束后 +1：补扫「复制期间新粘进来」的跨文档引用。 */
   const [assetScanTick, setAssetScanTick] = useState(0);
 
@@ -409,12 +347,6 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     if (!root) return;
     return installMobileInputReveal(root);
   }, [mobile]);
-
-  // 宿主文档变了（同一组件实例被换文档复用）：旧的「已复制/已失败」缓存属于旧宿主，清掉重扫。
-  useEffect(() => {
-    copiedAssetRef.current.clear();
-    failedAssetRef.current.clear();
-  }, [noteId]);
 
   const setNotice = useCallback((key: string, kind: NoticeKind | null, text: string | null) => {
     setNotices((prev) => {
@@ -567,12 +499,16 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
    * 并就地重写引用；失败项丢弃引用 + 卡内提示。只在编辑态运行（viewer 只读、不写盘）。
    *
    * 防重入 / 防死循环：
-   * - `assetCopyingRef` = 单飞：一批没落地前，后续检测直接返回；
-   * - `copiedAssetRef` / `failedAssetRef` = 已处理集合：同一源引用只调一次 IPC（撤销回旧值也只用缓存）；
+   * - 同一挂载的检测、回执和失败记录跟随该卡；主进程按目标文档及卡节点复用已复制的文件；
    * - 成功改写后引用已指向宿主文档，下一次检测天然为空；`assetScanTick` 只补扫复制期间新出现的引用。
    */
   useEffect(() => {
-    if (!noteId || !aliveRef.current || assetCopyingRef.current) return;
+    if (!noteId || !aliveRef.current || copyContext.running) return;
+    const cardNode = rootRef.current?.closest("ne-card");
+    const cardId = cardNode?.id;
+    const stillOwnsPaste = () => aliveRef.current && currentCopyContext.current === copyContext
+      && Boolean(rootRef.current?.isConnected)
+      && (!cardNode || cardNode === rootRef.current?.closest("ne-card"));
     const scanned = collectCrossDocumentAssetRefs(draftRef.current, noteId);
     if (scanned.length === 0) return;
 
@@ -581,12 +517,12 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     const knownFailures: DataTableAssetCopyFailure[] = [];
     const pendingBySource = new Map<string, DataTableAttachmentRef[]>();
     for (const item of scanned) {
-      const copied = copiedAssetRef.current.get(item.key);
+      const copied = copyContext.copied.get(item.key);
       if (copied) {
         knownRewrites.set(item.key, copied);
         continue;
       }
-      const failed = failedAssetRef.current.get(item.key);
+      const failed = copyContext.failed.get(item.key);
       if (failed) {
         drops.add(item.key);
         knownFailures.push(failed);
@@ -608,22 +544,25 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
     if (pendingBySource.size === 0) return;
 
     const pendingCount = [...pendingBySource.values()].reduce((sum, refs) => sum + refs.length, 0);
-    assetCopyingRef.current = true;
+    copyContext.running = true;
     setNotice("asset-copy", "info", "正在把 " + pendingCount + " 个附件复制到本文档…");
     void (async () => {
       const rewrites = new Map<string, DataTableAttachmentRef>();
       const failedKeys = new Set<string>();
       const failures: DataTableAssetCopyFailure[] = [];
       for (const [sourceNoteId, refs] of pendingBySource) {
+        if (!stillOwnsPaste()) break;
         let result: Awaited<ReturnType<typeof copyDataTableAssetsToDocument>>;
         try {
-          result = await copyDataTableAssetsToDocument(sourceNoteId, noteId, refs);
+          result = await (cardId
+            ? copyDataTableAssetsToDocument(sourceNoteId, noteId, refs, cardId)
+            : copyDataTableAssetsToDocument(sourceNoteId, noteId, refs));
         } catch (error) {
           const reason = error instanceof Error && error.message ? error.message : "附件复制失败";
           for (const ref of refs) {
             const key = crossDocumentAssetKey(sourceNoteId, ref.filename);
             const failure = { filename: ref.filename, name: ref.name || ref.filename || "附件", reason };
-            failedAssetRef.current.set(key, failure);
+            copyContext.failed.set(key, failure);
             failedKeys.add(key);
             failures.push(failure);
           }
@@ -632,7 +571,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
         for (const failure of result.failures) {
           if (!failure.filename) continue;
           const key = crossDocumentAssetKey(sourceNoteId, failure.filename);
-          failedAssetRef.current.set(key, failure);
+          copyContext.failed.set(key, failure);
           failedKeys.add(key);
           failures.push(failure);
         }
@@ -644,19 +583,19 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
           const next = result.refs[index];
           if (!next || !next.filename || !next.url) {
             const failure = { filename: ref.filename, name: ref.name || ref.filename || "附件", reason: "主进程未返回该资产的复制结果" };
-            failedAssetRef.current.set(key, failure);
+            copyContext.failed.set(key, failure);
             failedKeys.add(key);
             failures.push(failure);
             return;
           }
-          copiedAssetRef.current.set(key, next);
+          copyContext.copied.set(key, next);
           rewrites.set(key, next);
         });
       }
 
-      // 卸载（关标签 / 切文档）后绝不写值：文件可能已复制，卡值留给下一次挂载重新检测。
-      if (!aliveRef.current) return;
-      assetCopyingRef.current = false;
+      copyContext.running = false;
+      // 关闭、撤销或切换到另一文档后，原任务只能留下有孤儿登记的文件。
+      if (!stillOwnsPaste()) return;
 
       const next = applyAttachmentCopyOutcome(draftRef.current, rewrites, failedKeys);
       const applied = next === draftRef.current ? true : applyDraft(next, true);
@@ -670,7 +609,7 @@ function DataTableCardEditor({ editor, cardValue, updateCardValue, template = "g
       // 复制期间可能又粘进来新的跨文档引用：补跑一轮检测。
       setAssetScanTick((tick) => tick + 1);
     })();
-  }, [applyDraft, assetScanTick, draft, noteId, setNotice]);
+  }, [applyDraft, assetScanTick, copyContext, draft, noteId, setNotice]);
 
   const changeCell = useCallback((recordId: string, fieldId: string, cellValue: unknown) => {
     const next = updateCell(draftRef.current, recordId, fieldId, cellValue);
@@ -1135,129 +1074,10 @@ function DataTableCardReadOnly({ cardValue, previewEnabled = true }: {
 }
 
 /** 阅读态：桌面 / 移动端同一份静态只读（移动端额外关掉桌面图片预览）。 */
-function DataTableCardViewer({ cardValue }: DataTableCardProps) {
+export function DataTableCardViewer({ cardValue }: DataTableCardProps) {
   const [mobile] = useState(isMobileHost);
   return <DataTableCardReadOnly cardValue={cardValue} previewEnabled={!mobile} />;
 }
 
-/**
- * 内核编辑入口（模式来源，P1 移动端编辑态）：
- * 内核给自定义块卡挂了**两个组件**——编辑态 `editorComponent`（vendor custom-card editor/e-block-node.ts 的 init）
- * 与阅读态 `viewerComponent`（viewer/v-block-node.ts 的 init），内核按文档 mode 二选一挂载。
- * ⇒ 本组件（editorComponent 入口）**只会在「文档编辑态」被挂载**：桌面与移动端编辑态都能直接编辑；
- *   阅读态走 `<DataTableCardViewer>`（viewerComponent 入口），保持零编辑面。
- * 锁定 / 已删除文档：移动端外壳强制 `editing=false`（NotePaneHost 的 `editing && !editLocked`、gone 覆盖）
- * ⇒ 内核本来就是 viewer，仍严格只读；卡内不需要再判一次锁。
- */
-function DataTableCard(props: DataTableCardProps) {
-  return <DataTableCardEditor {...props} />;
-}
-
-/** 卡片描述里**与 React 无关**的部分（同名同形对齐全仓 customCard 约定）。 */
-export const DATA_TABLE_CARD_META = {
-  name: DATA_TABLE_CARD_NAME,
-  cardType: "block" as const,
-  slash: {
-    icon: DATA_TABLE_ICON_ID,
-    mainSearch: DATA_TABLE_MAIN_SEARCH,
-    label: "数据表",
-    description: "在文档里直接编辑",
-    keywords: ["table", "数据表", "表格", "多维表", "bitable", "grid"],
-  },
-  initValue: DATA_TABLE_INITIAL_VALUE,
-  writeText: (value: unknown): string => dataTableWriteText(value),
-  writeHtml: (value: unknown): string => dataTableWriteHtml(value),
-};
-
-export const DATA_TABLE_GALLERY_CARD_META = {
-  ...DATA_TABLE_CARD_META,
-  name: DATA_TABLE_GALLERY_CARD_NAME,
-  slash: {
-    ...DATA_TABLE_CARD_META.slash,
-    mainSearch: DATA_TABLE_GALLERY_MAIN_SEARCH,
-    icon: DATA_TABLE_GALLERY_ICON_ID,
-    label: "画册",
-    description: "封面墙展示记录",
-    keywords: ["gallery", "画册", "图库", "封面", "table"],
-  },
-  initValue: DATA_TABLE_GALLERY_INITIAL_VALUE,
-};
-
-export const DATA_TABLE_KANBAN_CARD_META = {
-  ...DATA_TABLE_CARD_META,
-  name: DATA_TABLE_KANBAN_CARD_NAME,
-  slash: {
-    ...DATA_TABLE_CARD_META.slash,
-    mainSearch: DATA_TABLE_KANBAN_MAIN_SEARCH,
-    icon: DATA_TABLE_KANBAN_ICON_ID,
-    label: "看板",
-    description: "按单选字段分组",
-    keywords: ["kanban", "看板", "状态", "分组", "table"],
-  },
-  initValue: DATA_TABLE_KANBAN_INITIAL_VALUE,
-};
-
-/**
- * 内核的 React 代理会给卡片组件传 `ref`（vendor `eot.render` → `createElement(e, {..., ref})`），
- * 函数组件不 forwardRef 会刷一条 React 警告。三个入口共用同一份实现，只固定 template。
- */
-function makeEditorComponent(template: DataTableTemplate) {
-  return forwardRef<unknown, DataTableCardProps>(function DataTableEditorComponent(props, _ref) {
-    return <DataTableCard editor={props.editor} cardValue={props.cardValue} updateCardValue={props.updateCardValue} template={template} />;
-  });
-}
-
-const DataTableEditorComponent = makeEditorComponent("grid");
-const DataTableGalleryEditorComponent = makeEditorComponent("gallery");
-const DataTableKanbanEditorComponent = makeEditorComponent("kanban");
-
-const DataTableViewerComponent = forwardRef<unknown, DataTableCardProps>(function DataTableViewerComponent(props, _ref) {
-  return <DataTableCardViewer cardValue={props.cardValue} />;
-});
-
-/** 内核注册用的完整卡片描述（组件 + meta）。 */
-export const dataTableCardConfig = {
-  ...DATA_TABLE_CARD_META,
-  editorComponent: DataTableEditorComponent,
-  viewerComponent: DataTableViewerComponent,
-};
-
-export const dataTableGalleryCardConfig = {
-  ...DATA_TABLE_GALLERY_CARD_META,
-  editorComponent: DataTableGalleryEditorComponent,
-  viewerComponent: DataTableViewerComponent,
-};
-
-export const dataTableKanbanCardConfig = {
-  ...DATA_TABLE_KANBAN_CARD_META,
-  editorComponent: DataTableKanbanEditorComponent,
-  viewerComponent: DataTableViewerComponent,
-};
-
-/**
- * 把本卡追加进内核 `customCard.cards`（幂等；必须在 prepareCustomCards 之前调用）。
- * 三个入口共用组件，只有 name / initValue / 斜杠项不同；图标 sprite 只由第一张卡注入一次
- * （三张卡引用同一个 symbol id，重复注入会产生重复 id）。
- */
-export function registerDataTableCard(config: Record<string, unknown>): void {
-  appendCustomCard(config, DATA_TABLE_CARD_NAME, dataTableCardConfig, DataTableIconSymbol);
-  appendCustomCard(config, DATA_TABLE_GALLERY_CARD_NAME, dataTableGalleryCardConfig);
-  appendCustomCard(config, DATA_TABLE_KANBAN_CARD_NAME, dataTableKanbanCardConfig);
-}
-
-/** 把三个斜杠项放进独立的「数据视图」分组（官方口径；幂等，其它组一字不动）。 */
-export function withDataTableSlashGroup(groups: unknown[]): unknown[] {
-  return withCustomCardSlashGroup(groups, {
-    title: DATA_TABLE_SLASH_GROUP_TITLE,
-    name: DATA_TABLE_SLASH_GROUP_NAME,
-    items: DATA_TABLE_SLASH_ITEMS,
-  });
-}
-
-// 兼容旧 spike 的导入名（测试/未来迁移用；实现都在 core ops 或 model）。
-export {
-  DATA_TABLE_MAX_FIELDS,
-  DATA_TABLE_MAX_RECORDS,
-  decodeDataTableValue,
-};
+export { DATA_TABLE_MAX_FIELDS, DATA_TABLE_MAX_RECORDS, decodeDataTableValue };
 export type { DataTableCardValue };

@@ -29,7 +29,6 @@ function makeProps(overrides: Partial<TreeRowProps> = {}): TreeRowProps {
       visibleIds: new Set(["p", "n1"]),
       flat: [], depthById: new Map(),
     } as unknown as TreeRowProps["treeIndex"],
-    query: "",
     activeId: null,
     contextId: null,
     expanded: new Set<string>(["p"]),

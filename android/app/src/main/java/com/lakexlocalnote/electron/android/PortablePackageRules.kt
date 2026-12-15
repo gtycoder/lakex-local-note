@@ -1,5 +1,9 @@
 package com.lakexlocalnote.electron.android
 
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+
 /**
  * 便携包纯规则（M-16② 从 PortablePackagePlugin.kt 拆出；IO/Activity 留插件，纯规则可 JVM 单测）：
  * - zip 条目名裁决（zip-slip 语义：反斜杠 / 绝对路径 / "." ".." 空段一律拒绝，"./" 前缀剥掉）；
@@ -24,6 +28,19 @@ internal object PortablePackageRules {
 
     /** 清单（portable.json）大小上限 2MiB：超出即不是正常清单。 */
     const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+
+    fun readManifest(input: InputStream, declaredBytes: Long): String {
+        if (declaredBytes > MAX_MANIFEST_BYTES) throw IOException("portable.json 过大")
+        val result = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer, 0, minOf(buffer.size, MAX_MANIFEST_BYTES - result.size() + 1))
+            if (count < 0) break
+            if (result.size() + count > MAX_MANIFEST_BYTES) throw IOException("portable.json 过大")
+            result.write(buffer, 0, count)
+        }
+        return result.toString(Charsets.UTF_8.name())
+    }
 
     /** 后缀闸：只认 .zip.lln（大小写不敏感）。 */
     fun hasPortableExtension(name: String): Boolean = name.endsWith(PORTABLE_EXTENSION, ignoreCase = true)

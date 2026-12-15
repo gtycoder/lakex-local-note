@@ -3,13 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { currentAssetServerPort } from "./assetServer.js";
-import { DocumentTagsService } from "./documentTags.js";
+import type { DocumentTagsService } from "./documentTags.js";
 import { BatchNotesRepository } from "./batchNotesRepository.js";
 import { createSilentLoggerScopes, type LoggerScopes } from "../src/core/logger.js";
 import { AppError } from "../src/core/storeErrors.js";
 import { formatLogFields, perfMessage } from "../src/core/logFormat.js";
 import { SAVE_CONFLICT_CODE, type SaveNoteConflict, type SaveNoteResult } from "../src/lib/types.js";
 import { noteBodyHash } from "./noteBodyHash.js";
+import { protectedBodyAssetRefs } from "../src/core/assetNaming.js";
 import { extractAssetRefs, isSafePathSegment } from "../src/core/storeUtils.js";
 import { normalizeNoteInsertPosition, type NoteInsertPosition } from "../src/core/treeRules.js";
 import { nextSiblingSortOrder, shiftSiblingsAfter, shiftSiblingsForTop } from "./treeSort.js";
@@ -235,13 +236,6 @@ export class Store {
   private remoteImport: RemoteImportRepository;
   /** V5 Phase 2：日志注入点（桌面默认 = electron-log，由 main.ts 装配；sync/quickNotes 经此读取） */
   readonly logScopes: LoggerScopes;
-  /** 文档标签（目录 + tag_links(target_kind='note')）。
-   *  261107：存储统一到小记库后由 main 在 QuickNotesStore 打开后调用 attachDocumentTagsDatabase 切换；
-   *  迁移失败时保持构造时的主库实例（旧行为，可回退）。 */
-  private _documentTags: DocumentTagsService;
-  /** 261107：标签关系是否已切到小记库（决定删除/合并能否与小记目录共用同一事务）。 */
-  private _documentTagsOnQuickNotes = false;
-  get documentTags(): DocumentTagsService { return this._documentTags; }
   /** 261105 P1 第 4 项：同步记录账本（设备本地，不进 S3/git）。 */
   readonly syncConflicts: SyncConflictsRepository;
   /** C-06：同步账本（markSynced 族归位/标记位/水线/断点续传；真逻辑见 syncStateBookkeeping.ts）。 */
@@ -255,19 +249,8 @@ export class Store {
 
   /** 数据根目录（v3 适配器/诊断用；只读）。 */
   get rootPath(): string { return this.root; }
-  /** 主库绝对路径（标签存储迁移需要 ATTACH 源；只读）。 */
+  /** 主库绝对路径。 */
   get databasePath(): string { return path.join(this.root, "metadata.sqlite3"); }
-
-  /** 261107：标签存储统一后把文档标签关系服务切到小记库（迁移成功才调用；失败保持主库）。 */
-  attachDocumentTagsDatabase(db: Database.Database): void {
-    this._documentTags = new DocumentTagsService(db);
-    this._documentTagsOnQuickNotes = true;
-  }
-
-  /** 标签删除/合并：关系已在小记库时与目录共用同一事务（要么都成功，要么都回滚）。 */
-  runTagMutation<T>(quickDb: Database.Database, fn: () => T): T {
-    return this._documentTagsOnQuickNotes ? quickDb.transaction(fn)() : fn();
-  }
 
   constructor(root: string, secretCipher: SecretCipher = createPlaintextSecretCipher(), logScopes: LoggerScopes = createSilentLoggerScopes()) {
     this.root = root;
@@ -293,7 +276,6 @@ export class Store {
       notePathFor: (noteId) => this.notePath(noteId),
     });
     this.schemaInit.migrate();
-    this._documentTags = new DocumentTagsService(this.db);
     this.batchNotes = new BatchNotesRepository({ db: this.db, trashNotebookId: TRASH_NOTEBOOK_ID });
     this.syncConflicts = new SyncConflictsRepository(this.db);
     this.settingsRepository = new SettingsRepository(this.db, secretCipher);
@@ -356,9 +338,9 @@ export class Store {
       extractAssetRefs,
       // 未保存草稿引用的资源纳入保护集（审计 260918 D3）：草稿文件由渲染层经 save_draft_journal 写入，
       // 保存成功即删除 ⇒ 保护是瞬时的，不会让真孤儿永久留下。只读，不建目录。
-      draftRefsFor: (noteId) => {
-        const draft = readDraftEntry(draftJournalDir(this.root), noteId);
-        return draft ? extractAssetRefs(draft.content) : new Set<string>();
+      draftRefsFor: (noteId, candidates) => {
+        const draft = readDraftEntry(draftJournalDir(this.root), noteId, candidates !== undefined);
+        return draft ? protectedBodyAssetRefs(draft.content, candidates ?? []) : new Set<string>();
       },
     });
     this.orphanLifecycle = new OrphanLifecycle({
@@ -727,7 +709,7 @@ export class Store {
    * 校验 → 按 kind 读正文 → 正文改写三件套 → 收集资源清单/标签 id。
    * 不写盘、不写库；失败抛 DuplicateNoteFailure（带契约 reason）。
    */
-  prepareDuplicate(sourceId: string, options: { title?: string; now?: Date } = {}): PreparedDuplicate {
+  prepareDuplicate(sourceId: string, options: { title?: string; now?: Date; documentTags?: DocumentTagsService } = {}): PreparedDuplicate {
     return prepareDuplicateRecord({
       findSource: (id) => this.db.prepare(
         "SELECT n.title,n.parent_id,n.sort_order,n.kind,n.trashed_at,t.node_type,t.deleted_at AS node_deleted_at " +
@@ -737,7 +719,7 @@ export class Store {
       exists: (absolutePath) => fs.existsSync(absolutePath),
       readText: (absolutePath) => fs.readFileSync(absolutePath, "utf8"),
       collectAssets: (id) => this.collectNoteAssets(id),
-      getTagIds: (id) => this.documentTags.getDocumentTagIds(id),
+      getTagIds: (id) => options.documentTags?.getDocumentTagIds(id) ?? [],
     }, sourceId, options);
   }
 
@@ -745,7 +727,7 @@ export class Store {
    * 阶段 3：**同步落库**（串行调用；调用方保证资源已就位）。
    * 走同一条新建管线（skipAssetCopy），并在建完后补派生缓存/搜索索引与标签关系。
    */
-  commitPreparedDuplicate(prepared: PreparedDuplicate): NoteDocument {
+  commitPreparedDuplicate(prepared: PreparedDuplicate, documentTags?: DocumentTagsService): NoteDocument {
     return commitPreparedDuplicateRecord<NoteDocument>({
       findFresh: (id) => this.db.prepare(
         "SELECT parent_id,sort_order,trashed_at FROM notes WHERE id=? AND deleted_at IS NULL",
@@ -767,7 +749,7 @@ export class Store {
           this.updateNoteCaches(created.id, text.markdown, text.plain);
         } catch { /* 索引可由全量重建修复 */ }
         try {
-          if (item.tagIds.length > 0) this.documentTags.setNoteTags(created.id, item.tagIds);
+          if (item.tagIds.length > 0) documentTags?.setNoteTags(created.id, item.tagIds);
         } catch { /* 标签是增量能力 */ }
       },
     }, prepared);
@@ -777,7 +759,7 @@ export class Store {
    * 单条副本（同步便捷入口；批量走 orchestrator 的两阶段：并发复制资源 + 串行提交）。
    * 测试与既有调用点继续可用；行为 = prepare → 同步复制资源 → commit。
    */
-  duplicateNote(sourceId: string, options: { title?: string; now?: Date } = {}): NoteDocument {
+  duplicateNote(sourceId: string, options: { title?: string; now?: Date; documentTags?: DocumentTagsService } = {}): NoteDocument {
     const prepared = this.prepareDuplicate(sourceId, options);
     if (prepared.assets.length > 0) {
       const targetAssetsDir = this.noteAssetsDirFor(prepared.newId);
@@ -794,7 +776,7 @@ export class Store {
         throw duplicateFailure("failed", "复制资源失败: " + (error instanceof Error ? error.message : String(error)));
       }
     }
-    return this.commitPreparedDuplicate(prepared);
+    return this.commitPreparedDuplicate(prepared, options.documentTags);
   }
 
   /**

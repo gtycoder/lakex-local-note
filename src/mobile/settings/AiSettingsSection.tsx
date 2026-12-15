@@ -27,7 +27,7 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
   return (
             <Group>
               {/* 服务：供应商 → 接口地址（桌面 AiSection 的「服务」段同序） */}
-              <Item itemId="ai-provider" name="供应商" desc="内置常见 OpenAI 兼容供应商；切换会用该家默认接口地址与模型。">
+              <Item itemId="ai-provider" name="供应商" desc="选择 AI 服务商；切换后会恢复该服务商的默认接口与模型。">
                 <PickerSheet
                   label="供应商"
                   value={aiProviderId}
@@ -35,11 +35,11 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                   onChange={(value) => switchProvider(value)}
                 />
               </Item>
-              <Field itemId="ai-base-url" name="接口地址" desc={"OpenAI 兼容端点；留空或填该家默认即可（默认 " + (activeProviderDef?.defaultBaseUrl ?? "") + "）。"}>
+              <Field itemId="ai-base-url" name="接口地址" desc={"留空使用服务商默认地址；也可填写兼容接口地址。"}>
                 <TextField label="接口地址" value={aiForm.baseUrl} placeholder={activeProviderDef?.defaultBaseUrl ?? "https://api.deepseek.com/v1"} onSave={(v) => setAiForm((form) => ({ ...form, baseUrl: v }))} />
               </Field>
               {/* 凭据：Key 与「清除」紧邻（与桌面 AiSection 的凭据段同构） */}
-              <Field itemId="ai-api-key" name="API Key" desc="仅存本机安全存储、只显示尾号；移动端只存一份 Key，切换供应商后需确认归属。">
+              <Field itemId="ai-api-key" name="API Key" desc="仅保存在本机，不参与同步；留空沿用已保存密钥。">
                 <TextField label="API Key" type="password" value={aiForm.apiKey} placeholder={aiMeta?.hasKey ? aiMeta.keyTail + "（留空＝不改）" : "sk-…"} onSave={(v) => setAiForm((form) => ({ ...form, apiKey: v }))} />
               </Field>
               <Block itemId="ai-key-clear" name="清除 API Key" desc={aiMeta?.hasKey ? "已配置（" + aiMeta.keyTail + "）；清除后需重新填写。" : "尚未配置，无需清除。"}>
@@ -59,7 +59,7 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                 </div>
               </Block>
               {/* 模型与参数（思考强度 / 思考模式只在该家支持时出现；温度在思考模式开启时隐藏） */}
-              <Field itemId="ai-model" name="模型" desc="可手填，或拉取供应商候选（需先填 API Key）。">
+              <Field itemId="ai-model" name="模型" desc="可手动填写，也可从服务商获取（需先填写 API Key）。">
                 <TextField label="模型" value={aiForm.model} placeholder={activeProviderDef?.defaultModel || "模型名"} onSave={(v) => setAiForm((form) => ({ ...form, model: v }))} />
                 <div className="ai-settings__actions">
                   <button type="button" className="mb-btn mb-btn--outlined" disabled={aiModelsBusy} onClick={() => void fetchAiModels()}>
@@ -76,7 +76,7 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                 </div>
               </Field>
               {activeProviderDef?.supportsReasoning && (
-                <Item itemId="ai-reasoning" name="思考强度" desc="越高思考越深入、耗时越长。">
+                <Item itemId="ai-reasoning" name="思考强度" desc="越高思考越深入，耗时越长。">
                   <PickerSheet
                     label="思考强度"
                     value={aiForm.reasoningEffort || (activeProviderDef.defaultReasoningEffort ?? "high")}
@@ -86,7 +86,7 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                 </Item>
               )}
               {supportsThinking && (
-                <Item itemId="ai-thinking" name="思考模式" desc="关闭省 token 与等待时间；开启时温度不生效。">
+                <Item itemId="ai-thinking" name="思考模式" desc="开启后温度不生效；关闭可减少等待与用量。">
                   <PickerSheet
                     label="思考模式"
                     value={aiForm.thinking === "disabled" ? "disabled" : "enabled"}
@@ -113,10 +113,10 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                 itemId="ai-enabled"
                 name="AI 助手"
                 desc={aiVerified
-                  ? "开启后 AI 才会联网；请先在上面填好供应商、接口、模型与 API Key 并保存。与云同步无关，关掉同步也能用 AI。"
+                  ? "配置并测试通过后才能开启。"
                   : aiEnabled
-                    ? "当前配置还没通过测试；改动供应商、接口、模型或 Key 后需要重新测试。可随时关闭，但再次开启前必须测试通过。"
-                    : "先填好供应商、接口、模型与 API Key 并保存，点「测试连通性」通过后才能开启；未通过时点击开关只提示、不会打开。"}
+                    ? "配置未通过测试；修改后需重新测试才能启用。"
+                    : "完成配置并通过「测试连通性」后才能开启。"}
                 checked={aiEnabled}
                 onChange={(checked) => {
                   // 261029 FIX-M：不再禁灰；未验证时点击开启只给提示、保持关闭（实质仍是「测试通过才能开」）。
@@ -130,7 +130,7 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                 }}
               />
               {/* 本机对话（移动端独有；桌面无此项 ⇒ 排在最后，不打断配置段的桌面顺序） */}
-              <Block itemId="ai-history" name="已保存的对话" desc="本机保留最近 50 条、30 天；含资料快照，不含 API Key、不参与云同步。">
+              <Block itemId="ai-history" name="已保存的对话" desc="保留最近 50 条、30 天；仅保存在本机，不参与云同步，也不包含 API Key。">
                 <div className="ai-settings__actions">
                   <button type="button" className="mb-btn mb-btn--secondary" onClick={() => {
                     void confirmMobile({ title: "清空全部历史对话？", body: "只影响本机保存的 AI 对话，不影响笔记与同步。", confirmText: "清空", danger: true })

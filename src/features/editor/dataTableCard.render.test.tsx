@@ -10,7 +10,7 @@
  *  ⑤ viewer 只读（零 input / button / select）；三个插入入口共用组件、初始视图不同；
  *  ⑥ 共享 initValue ⇒ 首帧重新生成 id；触顶拒绝增长并提示。
  */
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -19,9 +19,8 @@ import {
   DATA_TABLE_GALLERY_INITIAL_VALUE,
   DATA_TABLE_KANBAN_INITIAL_VALUE,
   createDataTableValue,
-  dataTableCardConfig,
-  dataTableGalleryCardConfig,
-  dataTableKanbanCardConfig,
+  DataTableCardEditor,
+  DataTableCardViewer,
 } from "./dataTableCard";
 import { addFieldOfType } from "./dataTableCard/model";
 // 预热字段编辑器（懒加载）：测试里静态引入，让 Suspense 在微任务内就拿到组件。
@@ -41,11 +40,11 @@ vi.mock("./dataTableAssets", async (importOriginal) => {
 import { pickDataTableFiles, uploadDataTableFiles } from "./dataTableAssets";
 
 type CardProps = { editor?: unknown; cardValue?: unknown; updateCardValue?: (value: DataTableCardValue) => void };
-const Editor = dataTableCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const Viewer = dataTableCardConfig.viewerComponent as unknown as ComponentType<CardProps>;
-const GalleryEditor = dataTableGalleryCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const KanbanEditor = dataTableKanbanCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const KanbanViewer = dataTableKanbanCardConfig.viewerComponent as unknown as ComponentType<CardProps>;
+const Editor = DataTableCardEditor;
+const Viewer = DataTableCardViewer;
+const GalleryEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "gallery" });
+const KanbanEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "kanban" });
+const KanbanViewer = DataTableCardViewer;
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

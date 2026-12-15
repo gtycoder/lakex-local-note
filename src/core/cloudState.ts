@@ -37,8 +37,8 @@ export function isCloudActive(configured: boolean, enabled: boolean): boolean {
 }
 
 export function cloudStateHint(state: CloudState): string | null {
-  if (state === "unconfigured") return "未配置云同步：纯本地处理，不补拉云端。";
-  if (state === "offline") return "云同步已关闭：纯本地处理；重新开启后下次同步自动补拉。";
+  if (state === "unconfigured") return "未配置云同步：当前仅使用本地数据。";
+  if (state === "offline") return "云同步已关闭：当前仅使用本地数据，重新开启后会补齐云端内容。";
   return null;
 }
 
@@ -49,6 +49,6 @@ export function cloudStateHint(state: CloudState): string | null {
  * 这里只存文案（core 无 UI 依赖）；渲染用既有原语：徽标 .ln-tag--pending + 行内提示 .config-note。
  */
 export const CLOUD_PRIVACY_NOTICE = {
-  badge: "隐私数据（云端不加密）",
-  text: "正文与附件按原样上传到你的 S3、云端不加密；桶须为私有、未开放公开读，凭据仅你持有。",
+  badge: "隐私提示",
+  text: "正文与附件上传后不加密，请使用私有存储桶。",
 } as const;

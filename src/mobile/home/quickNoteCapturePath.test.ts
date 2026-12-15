@@ -73,9 +73,10 @@ describe("小记 capture 路径（261010 统一为内核卡片）", () => {
 
   it("系统分享带入不被丢：seed 先落成草稿，再由 composer 恢复", () => {
     expect(MOBILE_APP).toMatch(/sharedContentToSeed/);
-    expect(MOBILE_APP).toMatch(/bridge\.saveQuickNoteDraft\(\{ id, text: captureSeed\.text, body, images \}\)/);
-    // 带入的 body 也走无内核写入通道（绝不手拼正文/裸 img）
-    expect(MOBILE_APP).toMatch(/quickNoteBodyFromTextAndImages\(/);
+    expect(MOBILE_APP).toMatch(/await saveQuickNoteCaptureSeed\(captureSeed\)/);
+    const seed = code(read("./saveQuickNoteCaptureSeed.ts"));
+    expect(seed).toMatch(/bridge\.saveQuickNoteDraft\(\{ id, text: captureSeed\.text, body, images \}\)/);
+    expect(seed).toMatch(/quickNoteBodyFromTextAndImages\(/);
   });
 
   // ── 261013（用户定稿，模仿思源"闪念速记"）：把 capture 做成"假单独模块" ──

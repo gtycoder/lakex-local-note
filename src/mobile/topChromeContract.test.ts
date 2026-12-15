@@ -47,6 +47,7 @@ const SAFE_AREA_ALLOWLIST: { file: string; selectorIncludes: string; why: string
   { file: "mobile/pad/pad.css", selectorIncludes: 'data-form-factor="expanded"', why: "平板悬浮锚点定位（--pad-float-top，非顶栏 chrome）" },
   { file: "mobile/mobile.css", selectorIncludes: ".mobile-qn-screen", why: "全屏写作卡屏幕容器起点（非顶栏 chrome）" },
   { file: "mobile/floating.css", selectorIncludes: ".mb-toast-host", why: "Toast 浮层顶部锚点（非顶栏 chrome）" },
+  { file: "mobile/mobile.css", selectorIncludes: ".mb-sync-progress", why: "全局同步进度条（顶部常驻；由它消费顶部安全区，有它时 viewport 顶栏 inset 归零）" },
 ];
 
 function walk(dir: string, out: string[] = []): string[] {

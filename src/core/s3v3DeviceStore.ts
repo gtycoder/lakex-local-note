@@ -1,3 +1,4 @@
+import type { AssetChange, AssetSpace } from "./assetDirty.js";
 import type { LakeIndex, QuickNoteEntry, QuickNotesIndex } from "./s3v3/protocol/s3v3Index.js";
 import type { SyncConflictEvent } from "./syncConflictLog.js";
 import type { DeletionIntent } from "./s3v3Intent.js";
@@ -112,8 +113,15 @@ export interface S3v3DeviceStore {
   loadQuickPushState?(id: string): Promise<QuickPushState | null>;
   /** previous = 本轮开始前的本地快照（可选）；平台据此只覆盖「窗口内未被本地修改」的元数据。 */
   saveState(state: DeviceState, previous?: DeviceState): Promise<void>;
-  loadBaseline(): Promise<DeviceBaseline | null>;
+  /** targetKey（可选）：当前云端目标身份；仅用于让「渐进落库中断后 baseline 尚未生成」的续拉通过
+   *  （实现方须先确认存在同目标的 partial-pull 标记才允许缺 baseline，否则仍按丢失硬失败）。 */
+  loadBaseline(targetKey?: string): Promise<DeviceBaseline | null>;
   saveBaseline(baseline: DeviceBaseline): Promise<void>;
+  /** 261215：渐进首拉（pullAll）已把部分远端正文落库但整轮未完成时，记下续拉目标身份。
+   *  中断后 resume 进来：无基线 + 本地已有远端文档时据此免重复「首次相遇」，直接接着拉。 */
+  markPartialPull?(targetKey: string | undefined): Promise<void>;
+  readPartialPull?(targetKey: string | undefined): Promise<boolean>;
+  clearPartialPull?(): Promise<void>;
 
   readBody(id: string): Promise<Uint8Array | null>;
   /** 批量读正文（可选；261026 续传提速）：一次调用读一批，减少移动端逐篇桥往返。
@@ -145,11 +153,8 @@ export interface S3v3DeviceStore {
   markAssetsCloudDeleted?(id: string, filenames: string[]): Promise<void>;
   markQuickAssetsCloudDeleted?(id: string, filenames: string[]): Promise<void>;
   /** 【261214】资产域变更（清理孤儿后要让该篇重新发布声明）：设备本地标记，不含 wire。 */
-  listAssetDirtyNoteIds?(): Promise<string[]>;
-  clearAssetDirtyNoteIds?(ids: string[]): Promise<void>;
-  /** 【261214】小记资产域变更（清理小记孤儿资产后重发声明）。 */
-  listQuickAssetDirtyNoteIds?(): Promise<string[]>;
-  clearQuickAssetDirtyNoteIds?(ids: string[]): Promise<void>;
+  listAssetChanges?(space: AssetSpace): Promise<AssetChange[]>;
+  confirmAssetChanges?(space: AssetSpace, entries: AssetChange[]): Promise<void>;
   /** 261214：本地「资产已完整落地」记录（键 = space:id）——空目录时区分「没下载」与「删光」。 */
   listAssetSettled?(space: string, id: string): Promise<string[]>;
   markAssetsSettled?(space: string, id: string, filenames: string[]): Promise<void>;

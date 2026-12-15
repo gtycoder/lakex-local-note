@@ -136,7 +136,7 @@ export function quickNoteBodyFromTextAndImages(
  *
  * **三层形态**：卡片 value 是 `data:` + encodeURIComponent(JSON)，内核可能把 URL 再编码一次
  * ⇒ 正文里会出现原样 / 单编码 / 双编码三种写法；只换一层会留下旧作用域（卡片指向不存在的资产）。
- * 与桌面 `electron/diaryQuickNoteConversion.ts` 的 encodeDepth 循环同口径，两端共用这一份。
+ * 日记转换还会核对实际文件清单，范围见 `planDiaryAssetTransfer`。
  */
 export function rewriteQuickNoteAssetScope(body: string, fromScope: string, toScope: string): string {
   let out = body;

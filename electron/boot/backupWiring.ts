@@ -1,7 +1,7 @@
 /**
  * 自动备份装配（C-04 从 main.ts J 原样搬出）：主库 + 小记库整库备份（VACUUM INTO + 轮转）。
  * 就绪后每 6h tick、启动不立即跑（避免抢首屏/首同步 IO）；单飞 + 维护域串行；内容未变（size+mtime）
- * 跳过；失败只记日志、绝不阻断主流程。小记库降级（损坏）时不带路径 ⇒ 不备份小记库、结果明说。
+ * 跳过；失败只记日志、绝不阻断主流程。小记库降级（损坏）时不生成单库备份，结果明说且保留原备份。
  * 边界：只装配 runner 与 tick；判定/轮转实现 = electron/autoBackup.ts；runner 经 registerIpc 暴露给设置页。
  * 契约：备份目录 <userData>/backups/（与启动恢复页同口径）；设置本机、不进 git/同步。
  */
@@ -50,7 +50,7 @@ export function startAutoBackup(deps: BackupWiringDeps): BackupIpcRunner {
         const result = runBackupCycle({
           userDataDir: app.getPath("userData"),
           mainDbPath,
-          // 小记库降级（损坏）时不带路径 ⇒ 不备份小记库，结果明说「小记库不可用」。
+          // 小记库降级（损坏）时不带路径 ⇒ 不生成单库备份，结果明说「小记库不可用」。
           quickNotesDbPath: getQuickNotesAvailability().mode === "ok" ? path.join(deps.workspaceRoot(), "quick-notes", "metadata.sqlite3") : null,
           settings,
           log: (message) => log.app.info(message),

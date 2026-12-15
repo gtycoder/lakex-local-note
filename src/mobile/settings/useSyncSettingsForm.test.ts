@@ -30,14 +30,13 @@ let root: ReturnType<typeof createRoot>;
 let api: Api;
 let statusListener: (() => void) | null = null;
 
-function Harness({ onRefresh }: { onRefresh: () => Promise<void> }) {
-  api = useSyncSettingsForm(true, onRefresh);
+function Harness() {
+  api = useSyncSettingsForm(true);
   return null;
 }
 
-const render = async (onRefresh = vi.fn(async () => {})) => {
-  await act(async () => { root.render(createElement(Harness, { onRefresh })); });
-  return onRefresh;
+const render = async () => {
+  await act(async () => { root.render(createElement(Harness)); });
 };
 
 beforeEach(() => {
@@ -79,20 +78,4 @@ describe("useSyncSettingsForm", () => {
     expect(mocks.writeSyncSettings).toHaveBeenCalledWith({ enabled: true, autoMode: "interval", autoIntervalMinutes: 30 });
   });
 
-  it("手动同步成功时更新消息/告警并刷新 App 数据", async () => {
-    const onRefresh = await render();
-    // v3 结构化回执在顶层（v2 的 notes.warnings 通道已随 D-7 删除）。
-    mocks.syncNow.mockResolvedValue({ message: "同步完成", warnings: [{ kind: "asset_missing" }] });
-    await act(async () => { await api.runSync(); });
-    expect(api.syncMsg).toBe("同步完成");
-    expect(api.warnings).toHaveLength(1);
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("手动同步失败时给出可见错误", async () => {
-    await render();
-    mocks.syncNow.mockRejectedValue(new Error("offline"));
-    await act(async () => { await api.runSync(); });
-    expect(api.syncMsg).toBe("同步失败：offline");
-  });
 });

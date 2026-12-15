@@ -10,6 +10,7 @@ import { Check, Copy, Feather, FilePlus2, RotateCcw, Sparkles } from "lucide-rea
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
 import { useThrottledMarkdown } from "../../components/ui/markdown/useThrottledMarkdown";
 import { AiThinkingBlock } from "./AiThinkingBlock";
+import { AiAnswerBoundary } from "./AiAnswerBoundary";
 import { FileKindIcon } from "../bitable/FileKindIcon";
 import { aiWritingAttachmentKey, isAiWritingLocalAttachment, type AiWritingMessage } from "../../core/aiWriting";
 import { aiWritingAttachmentUrl, aiWritingLocalImageUrl, formatAttachmentBytes } from "./aiWritingAttachments";
@@ -52,7 +53,7 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
   const [richReady, setRichReady] = useState(false);
   const [richFailed, setRichFailed] = useState(false);
   const handleRichReady = useCallback(() => setRichReady(true), []);
-  const handleRichFailed = useCallback(() => setRichFailed(true), []);
+  const handleRichFailed = useCallback(() => { setRichReady(false); setRichFailed(true); }, []);
   /** 「复制为 Lake」成功反馈：勾 1200ms 后复原（与文档 AI 弹窗 markCopied 同口径）。 */
   const [lakeCopied, setLakeCopied] = useState(false);
   const lakeTimerRef = useRef<number | null>(null);
@@ -158,11 +159,13 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
         {content && (
           <div className={"aiw-answer" + (richReady ? " aiw-answer--rich" : " aiw-answer--pending")}>
             {/* 流式中 / 内核未就绪 / 内核失败：都用 MarkdownView 兜底，保证任何时候都有正文。 */}
-            {!richReady && <MarkdownView source={content} />}
+            {(!richReady || richFailed) && <MarkdownView source={content} />}
             {!streaming && !richFailed && (
-              <Suspense fallback={null}>
-                <AiAnswerViewer markdown={content} onReady={handleRichReady} onError={handleRichFailed} />
-              </Suspense>
+              <AiAnswerBoundary onError={handleRichFailed}>
+                <Suspense fallback={null}>
+                  <AiAnswerViewer markdown={content} onReady={handleRichReady} onError={handleRichFailed} />
+                </Suspense>
+              </AiAnswerBoundary>
             )}
           </div>
         )}

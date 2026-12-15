@@ -17,10 +17,11 @@ const PNG_1PX = Buffer.from(
 
 function reader(files: Record<string, { bytes: Buffer; mimeType: string }>): Reader {
   return {
-    readAssetBytes(noteId, filename) {
+    statAsset(noteId, filename) {
       const file = files[noteId + "/" + filename];
-      return file ? { bytes: file.bytes, mimeType: file.mimeType, size: file.bytes.length } : null;
+      return file ? { mimeType: file.mimeType, size: file.bytes.length } : null;
     },
+    readAssetBytes(noteId, filename) { return files[noteId + "/" + filename]?.bytes ?? null; },
   };
 }
 
@@ -54,6 +55,17 @@ describe("内容块 → 供应商消息", () => {
       [{ role: "user", content: [{ type: "image", asset: { noteId: "n", filename: "x.png" } }] }],
       reader({}),
     )).rejects.toThrow(/不存在/);
+  });
+
+  it("资料图片超限先拒绝，符合检查后使用本轮限额读取", async () => {
+    const readAssetBytes = vi.fn(() => PNG_1PX);
+    const content = [{ type: "image" as const, asset: { noteId: "n", filename: "a.png" } }];
+    const statAsset = vi.fn(() => ({ size: 10 * 1024 * 1024 + 1, mimeType: "image/png" }));
+    await expect(resolveAiMessages([{ role: "user", content }], { statAsset, readAssetBytes })).rejects.toThrow("图片过大");
+    expect(readAssetBytes).not.toHaveBeenCalled();
+    statAsset.mockReturnValue({ size: PNG_1PX.length, mimeType: "image/png" });
+    await resolveAiMessages([{ role: "user", content }], { statAsset, readAssetBytes });
+    expect(readAssetBytes).toHaveBeenCalledWith("n", "a.png", 10 * 1024 * 1024);
   });
 
   it("document 块不是 PDF → 明确报错（当前仅 PDF）", async () => {

@@ -38,10 +38,13 @@ describe("多模态集成（真实 unpdf + sharp）", () => {
   it("图片 → image_url data URL；PDF → 带文件名标题的文本块，顺序保持", async () => {
     const pdf = buildPdf();
     const reader: AiAssetReader = {
-      readAssetBytes(_noteId, filename) {
-        if (filename.endsWith(".png")) return { bytes: PNG_1PX, mimeType: "image/png", size: PNG_1PX.length };
-        if (filename.endsWith(".pdf")) return { bytes: pdf, mimeType: "application/pdf", size: pdf.length };
+      statAsset(_noteId, filename) {
+        if (filename.endsWith(".png")) return { mimeType: "image/png", size: PNG_1PX.length };
+        if (filename.endsWith(".pdf")) return { mimeType: "application/pdf", size: pdf.length };
         return null;
+      },
+      readAssetBytes(_noteId, filename) {
+        return filename.endsWith(".png") ? PNG_1PX : filename.endsWith(".pdf") ? pdf : null;
       },
     };
     const out = await resolveAiMessages(

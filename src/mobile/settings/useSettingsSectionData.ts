@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AppInfo, CacheSummary } from "../../core/ports";
 import type { HistoryMobileSettings } from "../bridge";
 import { bridge } from "../bridge";
@@ -11,7 +11,7 @@ import { notifyHistorySettingsChanged } from "../lib/historySettingsSync";
 import { formatBytes } from "../../lib/formatBytes";
 
 /** 未引用的本地文件（资源管理「查看」明细面板与清理动作共用）。 */
-export type OrphanAsset = { id: number; noteId: string; filename: string; size: number; mimeType: string; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick" };
+export type OrphanAsset = { id: number; noteId: string; filename: string; size: number; mimeType: string; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick"; cleanupReason?: string };
 type Diagnostics = {
   noteCount: number;
   folderCount: number;
@@ -33,8 +33,6 @@ export function useSettingsSectionData(sections: {
   const { historyOpen, resourcesOpen, cacheOpen, aboutOpen } = sections;
   const [history, setHistory] = useState<HistoryMobileSettings | null>(null);
   const [orphans, setOrphans] = useState<OrphanAsset[]>([]);
-  /** 负 id → 小记孤儿（noteId+filename）；删除时按映射路由到小记清理。 */
-  const quickOrphans = useRef<Map<number, { noteId: string; filename: string }>>(new Map());
   const [orphanBusy, setOrphanBusy] = useState(false);
   const [gcMsg, setGcMsg] = useState("");
   /** 云端清理「预览」结果（dryRun 只统计不删）。没有它就不允许真删 —— 见 cleanCloud 的守卫。 */
@@ -77,8 +75,7 @@ export function useSettingsSectionData(sections: {
   useEffect(() => {
     if (!resourcesOpen) return;
     // 261214：资源页同屏展示小记孤儿（正文不引用、文件还在）。小记没有 orphan 行号 ⇒ 用负 id 占位，
-    // 删除按 id 映射回 {noteId, filename} 走小记清理。
-    quickOrphans.current = new Map();
+    // 页面只用行号选择，删除时提交稳定的空间、拥有者和文件名。
     void Promise.all([
       bridge.listOrphanAssets(),
       Promise.resolve(bridge.listQuickOrphanAssets()).then((items) => items ?? []).catch(() => [] as Awaited<ReturnType<typeof bridge.listQuickOrphanAssets>>),
@@ -87,7 +84,6 @@ export function useSettingsSectionData(sections: {
       let nextId = -1;
       for (const item of quickItems) {
         const id = nextId--;
-        quickOrphans.current.set(id, { noteId: item.noteId, filename: item.filename });
         merged.push({ id, noteId: item.noteId, filename: item.filename, size: item.size, mimeType: item.mimeType, detectedAt: new Date().toISOString(), noteUpdatedAt: item.noteUpdatedAt, noteSpace: "quick" });
       }
       setOrphans(merged);
@@ -112,48 +108,32 @@ export function useSettingsSectionData(sections: {
     void mobileCachePort.getCacheSummary().then(setCacheSummary).catch((error) => reportNativeActionError("读取缓存统计", error));
   }, [cacheOpen]);
 
-  const cleanOrphans = useCallback(async (ids?: readonly number[]) => {
+  const cleanOrphans = useCallback(async (ids: readonly number[]) => {
+    const selected = new Set(ids);
+    const targets = orphans.filter(row => selected.has(row.id)).map(row => ({
+      space: row.noteSpace === "quick" ? "quickNotes" as const : "lake" as const,
+      noteId: row.noteId,
+      filename: row.filename,
+    }));
+    if (!targets.length) return;
     setOrphanBusy(true);
     try {
-      if (ids) {
-        // 261214：按来源页签清理可见项（逐条走各自路由；小记删前复核正文）。
-        for (const id of ids) {
-          const quick = quickOrphans.current.get(id);
-          try {
-            if (quick) await bridge.deleteQuickOrphanAsset(quick.noteId, quick.filename);
-            else await bridge.deleteOrphanAsset(id);
-          } catch { /* 单条失败不阻断 */ }
-          quickOrphans.current.delete(id);
-        }
-        setOrphans((current) => current.filter((item) => !ids.includes(item.id)));
-        return;
-      }
-      await bridge.cleanOrphanAssets();
-      // 261214：批量清理同样覆盖小记孤儿（逐条走小记清理，删前复核正文）。
-      for (const [id, item] of quickOrphans.current) {
-        try { await bridge.deleteQuickOrphanAsset(item.noteId, item.filename); } catch { /* 单条失败不阻断 */ }
-        void id;
-      }
-      quickOrphans.current = new Map();
-      setOrphans([]);
+      const results = await bridge.cleanOrphanAssets(targets);
+      const byFile = new Map(results.map(item => [item.space + "/" + item.noteId + "/" + item.filename, item]));
+      setOrphans(current => current.flatMap(row => {
+        const space = row.noteSpace === "quick" ? "quickNotes" : "lake";
+        const result = byFile.get(space + "/" + row.noteId + "/" + row.filename);
+        if (!result) return [row];
+        return result.status === "deleted" ? [] : [{ ...row, cleanupReason: result.reason }];
+      }));
     } catch (error) {
-      setOrphans((current) => (ids ? current.filter((item) => !ids.includes(item.id)) : []));
       reportNativeActionError("清理孤儿资源", error);
     } finally {
       setOrphanBusy(false);
     }
-  }, []);
+  }, [orphans]);
 
-  const deleteOrphan = useCallback(async (id: number) => {
-    try {
-      const quick = quickOrphans.current.get(id);
-      if (quick) await bridge.deleteQuickOrphanAsset(quick.noteId, quick.filename);
-      else await bridge.deleteOrphanAsset(id);
-      setOrphans((current) => current.filter((item) => item.id !== id));
-    } catch (error) {
-      reportNativeActionError("删除孤儿资源", error);
-    }
-  }, []);
+  const deleteOrphan = useCallback((id: number) => cleanOrphans([id]), [cleanOrphans]);
 
   /**
    * 云端清理第一步 = 预览（dryRun，只统计不删）。

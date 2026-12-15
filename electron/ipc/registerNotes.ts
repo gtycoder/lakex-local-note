@@ -41,9 +41,9 @@ const insertPosition = (value: unknown): NoteInsertPosition => normalizeNoteInse
 const sortAnchor = (value: unknown): number | undefined => (Number.isInteger(value) ? (value as number) : undefined);
 import { ensureTrashNoteAssets } from "../syncEngineController.js";
 import { prepareAttachmentOpen } from "../attachmentOpen.js";
-import { copyNoteAssets } from "../dataTableAssetCopy.js";
+import { createNoteAssetCopier } from "../dataTableAssetCopy.js";
 import { exportWorkspaceBackup, prepareCloudRestore, relaunchApp, restoreWorkspaceMirror, writeS3RestoreSeed } from "../workspaceBackup.js";
-import { isRememberedRestoreCandidate, rememberRestoreCandidate, restoreMainDatabaseFromBackup } from "../workspaceRestoreFromBackup.js";
+import { isRememberedRestoreCandidate, rememberRestoreCandidate, restoreDatabasesFromBackup } from "../workspaceRestoreFromBackup.js";
 import { backupsDir } from "../autoBackup.js";
 import { pickedExportDir, rememberPickedExportDir } from "./exportDirState.js";
 
@@ -271,7 +271,7 @@ export function registerNotesIpc(
     if (!isRememberedRestoreCandidate(backupPath)) {
       throw new IpcInputError("备份文件无效：请先通过系统选择框选择备份文件");
     }
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath,
       currentDbPath: path.join(workspaceRoot, "metadata.sqlite3"),
       // 261107：小记库与主库同备份快照，必须一起恢复（标签关系已统一到小记库）。
@@ -306,7 +306,7 @@ export function registerNotesIpc(
         throw new IpcInputError("整库恢复失败：" + (result.reason ?? "未知原因") + (result.rolledBack === false ? "；且回滚失败，请人工检查工作区目录" : ""));
       }
       store.logScopes.store.info("[restore-mirror] 成功，原工作区隔离到 " + (result.quarantinePath ?? "（无）"));
-      return { ok: true as const, quarantinePath: result.quarantinePath, quickNotesRestored: result.quickNotesRestored, message: result.message, requiresRestart: true as const };
+      return { ok: true as const, quarantinePath: result.quarantinePath, message: result.message, requiresRestart: true as const };
     });
   });
   ipc.handle("set_node_icon", (id: string, icon: unknown) => store.setNodeIcon(id, assertIcon(icon)));
@@ -376,11 +376,11 @@ export function registerNotesIpc(
    * 换新磁盘名并登记孤儿，返回目标文档的新引用（重写卡值在渲染层 dataTableAssetCopy.ts）。
    * 逐条聚合失败（不抛整体）；请求非法（id/形状）才抛 IpcInputError。见 electron/dataTableAssetCopy.ts。
    */
-  ipc.handle("copy_note_assets", (request: unknown) => copyNoteAssets({
+  ipc.handle("copy_note_assets", createNoteAssetCopier({
     noteAssetsDirFor: (noteId) => store.noteAssetsPathFor(noteId),
     assetUrl: (noteId, filename) => store.assetUrlFor(noteId, filename),
     registerOrphan: (noteId, filename, size, mimeType) => store.registerAssetOrphan(noteId, filename, size, mimeType),
-  }, request));
+  }));
   ipc.handle("list_orphan_assets", () => store.orphanLifecycle.listOrphanAssets());
   ipc.handle("clean_orphan_assets", () => store.orphanLifecycle.cleanOrphanAssets());
   // 261214：孤儿资源删除支持两个空间（文档 note-assets / 小记 quick-assets）。
@@ -390,7 +390,8 @@ export function registerNotesIpc(
       if (p.space === "quickNotes" && typeof p.noteId === "string" && typeof p.filename === "string") {
         if (!isSafePathSegment(p.noteId)) throw new IpcInputError("非法小记 id");
         if (!isSafePathSegment(p.filename)) throw new IpcInputError("非法资源文件名");
-        return quickNotes.cleanQuickAssets(p.noteId, [p.filename]);
+        const result = quickNotes.cleanQuickAssets(p.noteId, [p.filename]);
+        return { deleted: result.count > 0, freedBytes: result.freedBytes };
       }
       return store.orphanLifecycle.deleteOrphanAsset(Number(p.id));
     }

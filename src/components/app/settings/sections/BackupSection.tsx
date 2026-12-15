@@ -12,21 +12,21 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
               <>
                 <Group title="备份" icon={<Archive size={16} />}>
                   {/* 261116 用户验收：单动作行统一「说明在左、操作在右」（原 descAfter + 左起按钮会留一条空带）。 */}
-                  <Item itemId="backup-export" name="整库备份（完整目录）" desc="完整复制工作区到所选目录（含历史快照与 AI 会话，无大小限制）；同端换机/留档用，跨端迁移用「便携包」。">
+                  <Item itemId="backup-export" name="整库备份（完整目录）" desc="完整备份工作区（含历史快照与 AI 会话，不限大小）。用于本机留档；跨端迁移请使用便携包。">
                     <button className="ln-btn ln-btn--outlined" onClick={() => void runBackup()} disabled={backup.busy}><Archive size={14} /> {backup.busy ? "备份中…" : "整库备份到…"}</button>
                   </Item>
-                  <Block itemId="auto-backup" name="自动备份（仅数据库）" desc="每天/每周自动快照数据库到本机（仅数据库，不含正文/资源/历史）；恢复用「从数据库快照恢复」。">
+                  <Block itemId="auto-backup" name="自动备份（仅数据库）" desc="按计划自动备份数据库，不含正文、附件与历史；可通过数据库快照恢复。">
                     {backupCfg ? (
                       <>
-                        <Switch itemId="auto-backup-enabled" name="启用自动备份" desc="按「备份间隔」自动执行，内容未变则跳过；关闭后仍可手动备份。" checked={backupCfg.enabled} onChange={(checked) => saveBackupCfg({ enabled: checked })} />
-                        <Item itemId="auto-backup-interval" name="备份间隔" desc="每天或每周，按上次成功备份时间计算。">
+                        <Switch itemId="auto-backup-enabled" name="启用自动备份" desc="按备份间隔自动执行；关闭后仍可手动备份。" checked={backupCfg.enabled} onChange={(checked) => saveBackupCfg({ enabled: checked })} />
+                        <Item itemId="auto-backup-interval" name="备份间隔" desc="按上次成功备份时间计算。">
                           {/* A13（261115 试点 / 261116 推广）：逐档写盘无害的 2 选项；支持 base-select 用原生，否则同位置退回自研 Select。
                               ⚠️ 原生下拉在闭态按 ↑/↓ 会直接改值并派发 change（这里是「每天/每周」两档，最安全）。 */}
                           <AdaptiveSelect label="备份间隔" value={String(backupCfg.intervalDays)} onChange={(v) => saveBackupCfg({ intervalDays: Number(v) })} options={[
                             { value: "1", label: "每天" }, { value: "7", label: "每周" },
                           ]} />
                         </Item>
-                        <Item itemId="auto-backup-keep" name="保留份数" desc="保留最近 N 份，超出删最旧；备份总大小上限 300MB。"><NumField label="保留份数" min={1} max={50} value={backupCfg.keepCount} onSave={(value) => saveBackupCfg({ keepCount: value })} floor={1} fallback={7} /></Item>
+                        <Item itemId="auto-backup-keep" name="保留份数" desc="保留最近 N 份，超出删除最旧；总大小上限 300 MB。"><NumField label="保留份数" min={1} max={50} value={backupCfg.keepCount} onSave={(value) => saveBackupCfg({ keepCount: value })} floor={1} fallback={7} /></Item>
                         <div className="config-block__actions">
                           <button className="ln-btn ln-btn--outlined" onClick={() => void runBackupNow()} disabled={backup.busy}>{backup.busy ? "备份中…" : "立即备份数据库"}</button>
                         </div>
@@ -35,7 +35,7 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                       <div className="config-stats"><span>读取自动备份配置…</span></div>
                     )}
                   </Block>
-                  <Block itemId="backup-usage" name="数据库快照占用" desc="只读统计数据库快照的份数与占用；不提供手动删除（防误删兜底数据）。">
+                  <Block itemId="backup-usage" name="数据库快照占用" desc="查看数据库快照的份数与占用；不提供手动删除。">
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void loadBackupUsage()} disabled={backupUsageBusy}>{backupUsageBusy ? "统计中…" : "刷新统计"}</button>
                       <button className="ln-btn ln-btn--outlined" onClick={() => void revealFolder("backups")}>打开备份目录</button>
@@ -52,7 +52,7 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                       </div>
                     )}
                   </Block>
-                  <Block itemId="backup-last-result" name="上次数据库备份结果" desc="最近一次备份的结果与失败原因（仅存本机）；「部分成功」= 主库可用、小记库或校验失败。" descAfter>
+                  <Block itemId="backup-last-result" name="上次数据库备份结果" desc="最近一次备份的结果与失败原因；部分成功表示有部分数据未通过校验。" descAfter>
                     {backupResult ? (
                       <div className="checks">
                         <div className={"checks__row checks__row--" + backupResult.tone}>{backupResult.headline}</div>
@@ -71,20 +71,20 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                 </Group>
 
                 <Group title="恢复" icon={<RotateCcw size={16} />}>
-                  <Item itemId="backup-restore-dir" name="从整库备份恢复（完整目录）" desc="用「整库备份」目录整库替换当前工作区；当前工作区改名隔离（不删除、可找回），重启生效。">
+                  <Item itemId="backup-restore-dir" name="从整库备份恢复（完整目录）" desc="用整库备份覆盖当前工作区；原有数据会保留，重启后生效。">
                     <button className="ln-btn ln-btn--outlined" onClick={() => void runRestoreFromBackupDir()} disabled={backup.busy}>选择备份目录…</button>
                   </Item>
-                  <Item itemId="backup-import" name="从数据库快照恢复" desc="用数据库快照替换当前库（先校验；当前库改名隔离、可找回），重启生效；正文/资源/历史需整库备份。">
+                  <Item itemId="backup-import" name="从数据库快照恢复" desc="用数据库快照恢复当前库；原有数据会保留，重启后生效。正文、附件与历史需使用整库备份。">
                     <button className="ln-btn ln-btn--outlined" onClick={() => void runRestoreFromBackup()} disabled={backup.busy}>从备份恢复…</button>
                   </Item>
-                  <Item itemId="backup-restore" name="从云端恢复" desc="本机数据改名隔离后从云端拉取重建（不上传本机数据），用于换机或坏库。">
-                    <button className="ln-btn ln-btn--outlined ln-btn--danger" onClick={() => void runCloudRestore()} disabled={backup.busy || cloudOffline} title={cloudOffline ? "云同步未启用：不会联网" : undefined}>从云端恢复（换机/坏库）…</button>
+                  <Item itemId="backup-restore" name="从云端恢复" desc="从云端重新拉取数据，用于换机或修复损坏数据；不会上传本机内容。">
+                    <button className="ln-btn ln-btn--outlined ln-btn--danger" onClick={() => void runCloudRestore()} disabled={backup.busy || cloudOffline} title={cloudOffline ? "云同步未启用：不会联网" : undefined}>从云端恢复（换机或数据损坏）…</button>
                   </Item>
                 </Group>
 
                 <Group title="迁入迁出（便携包）" icon={<Download size={16} />}>
                   {/* 261116 用户验收：说明回位到标题下（descAfter 会把说明甩到最后，中间留空带）。 */}
-                  <Block itemId="backup-portable-export" name="迁出：导出便携包（.zip.lln）" desc="打包全部跨端数据为 .zip.lln（上限 4GiB；不含历史快照与 AI 会话，需保留历史用「整库备份」），手机/其它桌面均可导入。包内带同步基线，导入端配好 S3 即增量同步；包内为明文笔记、不含 S3 密钥。">
+                  <Block itemId="backup-portable-export" name="迁出：导出便携包（.zip.lln）" desc="用于手机与其他电脑之间的迁移。上限 4 GiB；不含历史快照、AI 会话与 S3 密钥；包内笔记未加密，请妥善保管。">
                     <div className="config-block__actions">
                       <button
                         className="ln-btn ln-btn--outlined"
@@ -101,7 +101,7 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                     {portableProgress && <div className="block__text">{portableProgressText}</div>}
                     {portable.message && <div className="block__text">{portable.message}</div>}
                   </Block>
-                  <Item itemId="backup-portable-import" name="迁入：从便携包导入（覆盖本机）" desc="用 .zip.lln 整库替换当前工作区（当前工作区改名隔离、可找回，重启生效）；配好 S3 即增量同步。历史快照与 S3 密钥不随包。">
+                  <Item itemId="backup-portable-import" name="迁入：从便携包导入（覆盖本机）" desc="用便携包覆盖当前工作区；原有数据会保留，重启后生效。历史快照与 S3 密钥不包含在包内。">
                     <button className="ln-btn ln-btn--outlined" onClick={() => void runPortableImport()} disabled={portable.busy || !hostCapabilities().localFileSystem}>选择便携包导入…</button>
                   </Item>
                 </Group>

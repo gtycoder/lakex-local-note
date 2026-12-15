@@ -1,5 +1,5 @@
 /**
- * Sidebar —— 桌面文档目录栏（D-04/D-13 头注释，261125）：目录树渲染 + 筛选 + 新建/重命名 + 置顶/已收起分区。
+ * Sidebar —— 桌面文档目录栏（D-04/D-13 头注释，261125）：目录树渲染 + 新建/重命名 + 置顶/已收起分区。
  *
  * 职责边界：导入状态机在 hooks/useSidebarImport、多选批量在 hooks/useTreeSelectionBatch、树拖拽 + ghost + FLIP
  * 在 hooks/useTreeDrag（261125 D-04 三步纯搬家）；目录行内部组件在 ./sidebar/（261112 R2）；本文件只留组合与布局。
@@ -11,11 +11,10 @@
  * 新建/重命名只走统一弹窗（261105 用户验收，无内联创建行）。
  */
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Book, ChevronsDownUp, Filter, Focus, Pin, Plus, RefreshCw } from "lucide-react";
-import { DockFilterRow, useDockFilter } from "../ui/DockFilterBar";
+import { Book, ChevronsDownUp, Focus, Pin, Plus, RefreshCw } from "lucide-react";
 import { escapeId } from "../../lib/cssEscape";
 import type { TreeNode } from "../../lib/types";
-import { buildTreeIndex, type TreeIndex } from "../../core/treeIndex";
+import { buildTreeIndex, visibleTreeChildren, visibleTreeRows } from "../../core/treeIndex";
 import { subtreeIds } from "../../core/tree";
 // D-04③（261125）：树拖拽状态机/ghost/FLIP 搬到 hooks/useTreeDrag.ts（纯搬家，本文件只接线）。
 import { useTreeDrag } from "../../hooks/useTreeDrag";
@@ -28,7 +27,6 @@ import { rubberBandWidth, SplitHandle } from "../ui/SplitHandle";
 /** 261107：图标选择器 + 表情源表按需加载（入口不再静态背约 41KB gzip）。 */
 const NodeIconPicker = lazy(() => import("./NodeIconPicker").then((m) => ({ default: m.NodeIconPicker })));
 // 行内重命名的 Enter/Esc/空名口径统一走共用原语（DT-12；目录这里保留「弹窗 + 空名不提交」的现状）
-import { SidebarTagFilter } from "./SidebarTagFilter";
 import { NoteTagDialog } from "./NoteTagDialog";
 import { NamePromptDialog } from "./NamePromptDialog";
 import { ImportProgressDialog } from "./ImportProgressDialog";
@@ -62,11 +60,11 @@ import {
 } from "../../features/sidebar/pinnedTree";
 // D-04②（261125）：多选/批量状态机与动作搬到 hooks/useTreeSelectionBatch.ts（纯搬家，本文件只接线）。
 import { useTreeSelectionBatch } from "../../hooks/useTreeSelectionBatch";
-import { isTagSelectionActive, type TagSelection } from "../../features/tags/tagsModel";
-import type { QuickNoteTagSummary } from "../../core/quickNoteTags";
 
 // 261112 R2 S6：目录行的 7 个内部组件搬到 ./sidebar/（纯搬移，不改 props/行为）。
+import { selectableVisibleOrder } from "../../core/treeSelection";
 import { TreeRow } from "./sidebar/TreeRow";
+import { TreeRowViewport, type TreeRowViewportHandle } from "./sidebar/TreeRowViewport";
 import { TreeRenameDialog } from "./sidebar/TreeRenameDialog";
 import { CreateMenu } from "./sidebar/CreateMenu";
 import type { CreateChildKind } from "./sidebar/CreateChildItems";
@@ -84,12 +82,10 @@ const REVEAL_SLACK = 16;
 interface SidebarProps {
   nodes: TreeNode[];
   activeId: string | null;
-  search: string;
   mode: SidebarMode;
   width: number;
   minWidth: number;
   maxWidth: number;
-  onSearch: (value: string) => void;
   /** 刷新目录树（从库里重读整棵树）：外部命令改动过库后，UI 目录可能滞后。 */
   onRefreshTree: () => void | Promise<void>;
   onSelect: (id: string) => void;
@@ -128,16 +124,6 @@ interface SidebarProps {
   onWidthCommit: (width: number) => void;
   /** 重命名弹窗打开期间临时钉住目录栏展开（用户 261006：悬浮态下也不能收起） */
   onSidebarHold?: (active: boolean) => void;
-  /**
-   * P1 按标签筛选（可选）：selection/目录 chips 由 App 持有；
-   * visibleIds = 命中文档 + 祖先链（只过滤**显示**，拖拽排序仍用完整兄弟集合）。
-   */
-  tagFilter?: {
-    tags: readonly QuickNoteTagSummary[];
-    selection: TagSelection;
-    visibleIds: ReadonlySet<string>;
-    onChange(next: TagSelection): void;
-  };
   /** 右键「打标签…」保存后通知宿主（刷新标签空间/筛选数据；与属性面板同一条通路）。 */
   onTagsChanged?: () => void;
 }
@@ -218,36 +204,31 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const createButtonRef = useRef<HTMLButtonElement>(null);
   const createMenuRef = useRef<HTMLDivElement>(null);
-  const treeRef = useRef<HTMLElement>(null);
+  const [treeScroller, setTreeScroller] = useState<HTMLElement | null>(null);
+  const [collapsedScroller, setCollapsedScroller] = useState<HTMLDivElement | null>(null);
+  const activeViewport = useRef<TreeRowViewportHandle>(null);
+  const collapsedViewport = useRef<TreeRowViewportHandle>(null);
+  // 工作区级阈值保持稳定，用户折叠节点时不会切换行组件、丢失焦点。
+  const windowDirectory = props.nodes.length > 120;
   // 拖拽生命周期只用来决定 `onPreviewLeave` 的时序（拖拽中右缘跟着指针走，不能当"移出"处理）。
   const splitDraggingRef = useRef(false);
   /** 上一次见过的节点 id；**null = 还没建立基线**（启动首帧树是空的，不能把那一次当成"全是新节点"）。 */
   const prevNodeIds = useRef<Set<string> | null>(null);
-  // ===== 筛选与显示索引 =====
-  const query = props.search.trim().toLocaleLowerCase();
-  // 目录筛选：图标按需展开输入框（交互与大纲筛选共用 dockFilterModel 状态机）
-  const filter = useDockFilter(props.search, props.onSearch);
-  const treeIndex = useMemo(() => buildTreeIndex(props.nodes, query), [props.nodes, query]);
-  /** 显示用索引：标签筛选只收窄 visibleIds（childrenByParent 保持完整 ⇒ 拖拽排序的兄弟集合不受影响）。 */
-  const displayIndex = useMemo<TreeIndex>(() => {
-    const tagFilter = props.tagFilter;
-    if (!tagFilter || !isTagSelectionActive(tagFilter.selection)) return treeIndex;
-    const visibleIds = new Set([...treeIndex.visibleIds].filter((id) => tagFilter.visibleIds.has(id)));
-    return { childrenByParent: treeIndex.childrenByParent, visibleIds };
-  }, [treeIndex, props.tagFilter]);
-  const roots = (displayIndex.childrenByParent.get(null) ?? []).filter((node) => displayIndex.visibleIds.has(node.id));
-  // ===== 「已收起」笔记本分区（261120）=====
   /**
-   * 「已收起」（261120 用户点单）：收起项从目录主列表消失、只在底部置底区出现。
-   * 搜索/标签筛选期间**不做收纳**（与置顶区同一口径：筛选时底部区隐藏，免得「目录被筛掉、底部还在」）。
+   * 「已收起」分区内的子树展开态（261120 用户追加口径：**分区里的笔记本子级默认收起**）。
+   * 与主列表的 expanded **完全隔离** ⇒ 收起前在主列表展开过的层级，进分区后不会自动摊开；
+   * 分区内可手动逐级展开（复用同一套语义：展开只开一级、收起清整棵子树），但**不落盘、不回写主列表**。
    */
-  const collapseSectionHidden = !!query || (props.tagFilter ? isTagSelectionActive(props.tagFilter.selection) : false);
+  const [collapsedZoneExpanded, setCollapsedZoneExpanded] = useState<Set<string>>(() => new Set());
+  // ===== 目录索引 =====
+  const treeIndex = useMemo(() => buildTreeIndex(props.nodes, ""), [props.nodes]);
+  const roots = useMemo(() => visibleTreeChildren(treeIndex, null), [treeIndex]);
+  // ===== 「已收起」笔记本分区（261120）=====
   const collapsedIdSet = useMemo(() => new Set(collapsedNotebookIds), [collapsedNotebookIds]);
-  const { active: activeRoots, collapsed: collapsedRootsRaw } = useMemo(
-    () => splitCollapsedNotebooks(roots, collapseSectionHidden ? [] : collapsedNotebookIds),
-    [roots, collapsedNotebookIds, collapseSectionHidden],
+  const { active: activeRoots, collapsed: collapsedRoots } = useMemo(
+    () => splitCollapsedNotebooks(roots, collapsedNotebookIds),
+    [roots, collapsedNotebookIds],
   );
-  const collapsedRoots = collapsedRootsRaw;
 
   const nodeById = useMemo(() => new Map(props.nodes.map((node) => [node.id, node])), [props.nodes]);
   // 「已收起」历史/异常写入清理：节点已加载且确认**不可收起**（回收站/未分类/日记本/非笔记本）才剔除。
@@ -264,6 +245,46 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const refreshPinnedState = useCallback(() => setPinnedIds(readPinnedTreeIds()), []);
 
+  // 置顶是快捷入口，每篇文档在批量操作中按原目录行的位置计入一次。
+  const activeRows = useMemo(() => visibleTreeRows(treeIndex, activeRoots, expanded), [treeIndex, activeRoots, expanded]);
+  const collapsedRows = useMemo(() => (
+    collapsedOpen ? visibleTreeRows(treeIndex, collapsedRoots, collapsedZoneExpanded) : []
+  ), [treeIndex, collapsedOpen, collapsedRoots, collapsedZoneExpanded]);
+  const directoryRows = useMemo(() => [...activeRows, ...collapsedRows], [activeRows, collapsedRows]);
+  const selectableOrder = useMemo(() => selectableVisibleOrder(directoryRows), [directoryRows]);
+  const navigateRows = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const row = target.closest<HTMLElement>(".tree-row:not(.pinned-row)");
+    if (!row || (target !== row && event.key !== "Tab")) return;
+    const index = directoryRows.findIndex(({ node }) => node.id === row.dataset.treeNodeId);
+    if (index < 0) return;
+    let next = index;
+    switch (event.key) {
+      case "ArrowUp": next -= 1; break;
+      case "ArrowDown": next += 1; break;
+      case "Home": next = 0; break;
+      case "End": next = directoryRows.length - 1; break;
+      case "Tab": {
+        if (!windowDirectory) return;
+        const controls = [row, ...row.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+        if (target !== (event.shiftKey ? controls[0] : controls.at(-1))) return;
+        next += event.shiftKey ? -1 : 1;
+        const nextId = directoryRows[next]?.node.id;
+        if (!nextId || event.currentTarget.querySelector(`[data-tree-node-id="${escapeId(nextId)}"]`)) return;
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    const id = directoryRows[next]?.node.id;
+    if (!id) return;
+    if (activeViewport.current?.reveal(id, true) || collapsedViewport.current?.reveal(id, true)) return;
+    event.currentTarget.querySelector<HTMLElement>('.tree-row:not(.pinned-row)[data-tree-node-id="' + escapeId(id) + '"]')?.focus();
+  };
+
   // ---- 目录树多选 + 批量动作（261106 task-81/task-88；D-04② 状态机/动作在 hooks/useTreeSelectionBatch）----
   const {
     selection, selectedIdSet, selectionActions, selectionAllNotes, selectionAllPinned,
@@ -276,10 +297,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   } = useTreeSelectionBatch({
     nodes: props.nodes,
     nodeById,
-    displayIndex,
-    query,
-    tagSelection: props.tagFilter?.selection,
-    tagVisibleIds: props.tagFilter?.visibleIds,
+    visibleSelectableOrder: selectableOrder,
     onRefreshTree: props.onRefreshTree,
     onTagsChanged: props.onTagsChanged,
     onBeforeDuplicate: props.onBeforeDuplicate,
@@ -512,8 +530,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
    *  让外壳多出 42px 溢出）⇒ 实测整个 `.app-shell` 被顶上去 42px、顶栏让位失效、
    *  面包屑挤进 tab 行（user 260917 报）。 */
   const scrollRowIntoView = useCallback((id: string): boolean => {
-    const list = treeRef.current;
-    const row = list?.querySelector<HTMLElement>(`[data-tree-node-id="${escapeId(id)}"]`);
+    if (activeViewport.current?.reveal(id) || collapsedViewport.current?.reveal(id)) return true;
+    const row = sidebarRef.current?.querySelector<HTMLElement>(`[data-tree-node-id="${escapeId(id)}"]`);
+    const list = row?.closest<HTMLElement>(".tree-list, .sidebar-collapsed__body");
     if (!list || !row) return false;
     const listRect = list.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
@@ -544,14 +563,27 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const [revealNonce, setRevealNonce] = useState(0);
   const revealNode = useCallback((id: string | null, options?: { expandSelf?: boolean }) => {
     if (!id) return;
-    pendingRevealRef.current = id;
     const expandSelf = options?.expandSelf !== false;
-    setExpanded((current) => (expandSelf
+    let root = nodeById.get(id);
+    const visited = new Set<string>();
+    while (root?.parentId && !visited.has(root.id)) {
+      visited.add(root.id);
+      root = nodeById.get(root.parentId);
+    }
+    const inCollapsed = root && collapsedIdSet.has(root.id);
+    if (inCollapsed && !collapsedOpen) {
+      // 自动跟随遵循分区的折叠意图，显式定位才打开分区。
+      if (!expandSelf) return;
+      writeCollapsedOpen(true);
+      setCollapsedOpen(true);
+    }
+    pendingRevealRef.current = id;
+    const setExpansion = inCollapsed ? setCollapsedZoneExpanded : setExpanded;
+    setExpansion(current => expandSelf
       ? expandAncestors(current, props.nodes, id)
-      : expandAncestorChain(current, props.nodes, id)));
-    // 祖先本来就都展开时 expanded 不变 ⇒ 用 nonce 保证布局滚动仍然跑一次
-    setRevealNonce((n) => n + 1);
-  }, [props.nodes]);
+      : expandAncestorChain(current, props.nodes, id));
+    setRevealNonce(n => n + 1);
+  }, [props.nodes, nodeById, collapsedIdSet, collapsedOpen]);
 
   useLayoutEffect(() => {
     const id = pendingRevealRef.current;
@@ -561,7 +593,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     // 行还没进 DOM（可能还要再渲染一层）：下一帧补一次；rAF 仍在绘制前，不会闪
     const raf = window.requestAnimationFrame(() => { scrollRowIntoView(id); });
     return () => window.cancelAnimationFrame(raf);
-  }, [revealNonce, expanded, scrollRowIntoView]);
+  }, [revealNonce, expanded, collapsedZoneExpanded, collapsedScroller, scrollRowIntoView]);
   // 供「只认 activeId 变化」的 effect 调用（目录树因同步刷新换引用时不该跟着乱滚）
   const revealNodeRef = useRef(revealNode);
   useEffect(() => { revealNodeRef.current = revealNode; }, [revealNode]);
@@ -656,6 +688,10 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   }, []);
   const cancelRename = useCallback(() => setEditingId(null), []);
 
+  const expandDropTarget = useCallback((id: string, collapsed: boolean) => {
+    const setExpansion = collapsed ? setCollapsedZoneExpanded : setExpanded;
+    setExpansion(current => current.has(id) ? current : new Set([...current, id]));
+  }, []);
   // ---- 树拖拽（D-04③ 状态机 + ghost + FLIP 在 hooks/useTreeDrag，纯搬家）----
   const {
     draggingId, dragMoved, dropTarget, dropParentId, draggedParentId, releasingId,
@@ -664,16 +700,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     nodes: props.nodes,
     treeIndex,
     onMoveNode: props.onMoveNode,
-    treeRef,
-    setExpanded,
+    directoryRef: sidebarRef,
+    onExpandDropTarget: expandDropTarget,
   });
 
   // W-2-B：聚合对象 useMemo 化——props 稳定后 TreeRow memo 才能在按键路径命中
 
-  /** 搜/筛选时隐藏置顶区：避免"目录被筛掉、置顶还在"的语义歧义。 */
   const showPinnedSection = useMemo(
-    () => !query && !(props.tagFilter && isTagSelectionActive(props.tagFilter.selection)) && pinnedIds.some((id) => nodeById.has(id)),
-    [query, props.tagFilter, pinnedIds, nodeById],
+    () => pinnedIds.some((id) => nodeById.has(id)),
+    [pinnedIds, nodeById],
   );
   /** 「收起 / 取消收起」笔记本（261120 用户点单）：逻辑排除回收站/未分类/日记本，仅笔记本可收起。 */
   const toggleCollapseNode = useCallback((node: TreeNode) => {
@@ -688,12 +723,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     });
     setBatchNotice((nowCollapsed ? "已收起《" : "已取消收起《") + node.title + "》");
   }, [props.nodes]);
-  /**
-   * 「已收起」分区内的子树展开态（261120 用户追加口径：**分区里的笔记本子级默认收起**）。
-   * 与主列表的 expanded **完全隔离** ⇒ 收起前在主列表展开过的层级，进分区后不会自动摊开；
-   * 分区内可手动逐级展开（复用同一套语义：展开只开一级、收起清整棵子树），但**不落盘、不回写主列表**。
-   */
-  const [collapsedZoneExpanded, setCollapsedZoneExpanded] = useState<Set<string>>(() => new Set());
   const toggleCollapsedZoneNode = useCallback((id: string) => {
     setCollapsedZoneExpanded((current) => toggleExpandedNode(current, id, props.nodes));
   }, [props.nodes]);
@@ -732,8 +761,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   }, []);
 
   const treeRowProps = useMemo(() => ({
-    treeIndex: displayIndex,
-    query,
+    treeIndex,
     activeId: props.activeId,
     contextId: context?.id ?? null,
     expanded,
@@ -757,7 +785,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     lockedNoteIds: props.lockedNoteIds,
     selectedIds: selectedIdSet,
     onRowClick: handleRowClick,
-  }), [displayIndex, query, props.activeId, context?.id ?? null, expanded, draggingId, dragMoved, dropTarget, dropParentId, draggedParentId, releasingId, editingId, beginRename, beginTreeDrag, setContextNode, openContext, openCreateMenu, toggleNode, props.onSelect, setTreeIcon, props.lockedNoteIds, selectedIdSet, handleRowClick]);
+  }), [treeIndex, props.activeId, context?.id ?? null, expanded, draggingId, dragMoved, dropTarget, dropParentId, draggedParentId, releasingId, editingId, beginRename, beginTreeDrag, setContextNode, openContext, openCreateMenu, toggleNode, props.onSelect, setTreeIcon, props.lockedNoteIds, selectedIdSet, handleRowClick]);
   /**
    * 「已收起」分区的行 props：把展开态/切换换成**分区自己那份**（默认空 = 子级默认收起）。
    * ⚠️ 三角（onToggle）和**行点击**（onRowClick）都要换 —— 目录里点笔记本行本身就是展开/收起，
@@ -776,11 +804,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     [treeRowProps, collapsedZoneExpanded, toggleCollapsedZoneNode, handleCollapsedZoneRowClick],
   );
 
+  // 滚动时保留极少数正在交互的行，锚定按钮、图标弹层与拖动释放状态。
+  const anchoredIds = [editingId, createMenu?.node.id, iconPicker?.node.id, contextMenu?.id, releasingId];
+
   // ===== 渲染：目录栏布局 =====
   return (
     <aside
       ref={sidebarRef}
       className={`sidebar sidebar-${props.mode}`}
+      onKeyDown={navigateRows}
       onPointerEnter={props.onPreviewEnter}
       onPointerLeave={() => {
         // The panel's right edge moves with the pointer during resize. React
@@ -789,7 +821,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         if (!splitDraggingRef.current) props.onPreviewLeave();
       }}
     >
-      {/* 目录栏头部：左侧「目录」标题 + 右侧操作图标（与大纲栏 header 同一层视觉），筛选改为点击展开。 */}
+      {/* 目录栏头部：左侧「目录」标题 + 右侧操作图标（与大纲栏 header 同一层视觉）。 */}
       <div className="sidebar-toolbar-row desktop-only">
         <span className="sidebar-toolbar-title">目录</span>
         <div className="list-heading">
@@ -804,8 +836,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           ><Pin size={14} /></button>
         )}
         <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent refresh-btn" onClick={() => void refreshTree()} title="刷新目录" aria-label="刷新目录" disabled={refreshing}><RefreshCw size={14} className={refreshing ? "spin" : undefined} /></button>
-        <button className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent filter-btn${filter.active ? " is-active" : ""}`} onClick={filter.toggle}
-          title="筛选目录" aria-label="筛选目录" aria-pressed={filter.open}><Filter size={14} /></button>
         <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent collapse-all-btn" onClick={() => setExpanded(new Set())} title="全部收起" disabled={expanded.size === 0}><ChevronsDownUp size={14} /></button>
         <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent locate-btn" onClick={locateActive} title="定位到当前文档" disabled={!props.activeId} aria-label="定位到当前文档"><Focus size={14} /></button>
         <div className="create-menu-wrap" ref={menuRef}>
@@ -825,11 +855,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         </div>
       </div>
       </div>
-      {/* 目录筛选：只有一个 Filter 按钮/一个浮层——上段名称筛选 + 下段标签含/排除（P1 三修合并） */}
-      <DockFilterRow filter={filter} placeholder="筛选目录" className="desktop-only" />
-      {filter.open && props.tagFilter && (
-        <SidebarTagFilter tags={props.tagFilter.tags} selection={props.tagFilter.selection} onChange={props.tagFilter.onChange} />
-      )}
       {showPinnedSection && (
         <SidebarPinnedSection
           nodes={props.nodes}
@@ -843,17 +868,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           onReorder={reorderPinned}
         />
       )}
-      <nav className="note-list tree-list" ref={treeRef} onClick={(event) => { if (event.target === event.currentTarget) cancelSelection(); }}>
-        {activeRoots.map((node) => <TreeRow key={node.id} node={node} depth={0} {...treeRowProps} />)}
+      <nav className="note-list tree-list" ref={setTreeScroller} data-directory-row-count={activeRows.length} onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains("tree-window")) cancelSelection(); }}>
+        {windowDirectory && activeRows.length > 0
+          ? <TreeRowViewport ref={activeViewport} scroller={treeScroller} rows={activeRows} rowProps={treeRowProps} anchoredIds={anchoredIds} />
+          : activeRoots.map(node => <TreeRow key={node.id} node={node} depth={0} {...treeRowProps} />)}
         {activeRoots.length === 0 && <div className="empty-list">{
-          query
-            ? "没有匹配的目录项，Esc 或再点筛选图标可清空"
-            : props.tagFilter && isTagSelectionActive(props.tagFilter.selection)
-              ? "没有符合标签筛选的文档，点标签上的 × 清除筛选"
-              : collapsedRoots.length > 0
-                // 用户 261120：所有笔记本都收起时主列表空着，但不代用户把任何本"救"回来
-                ? "笔记本都在下方「已收起」里，展开分区查看"
-                : "点击 + 新建第一个笔记本"
+          collapsedRoots.length > 0
+            // 用户 261120：所有笔记本都收起时主列表空着，但不代用户把任何本"救"回来
+            ? "笔记本都在下方「已收起」里，展开分区查看"
+            : "点击 + 新建第一个笔记本"
         }</div>}
       </nav>
       {collapsedRoots.length > 0 && (
@@ -863,10 +886,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           onToggle={toggleCollapsedSection}
           height={collapsedHeight}
           containerRef={sidebarRef}
+          bodyRef={setCollapsedScroller}
           onPreviewHeight={setCollapsedHeight}
           onCommitHeight={(height) => { setCollapsedHeight(height); writeCollapsedHeight(height); }}
         >
-          {collapsedRoots.map((node) => <TreeRow key={node.id} node={node} depth={0} {...collapsedZoneRowProps} />)}
+          {windowDirectory && collapsedRows.length > 0
+            ? <TreeRowViewport ref={collapsedViewport} scroller={collapsedScroller} rows={collapsedRows} rowProps={collapsedZoneRowProps} anchoredIds={anchoredIds} />
+            : collapsedRoots.map(node => <TreeRow key={node.id} node={node} depth={0} {...collapsedZoneRowProps} />)}
         </SidebarCollapsedSection>
       )}
       {batchMenu && (
@@ -999,7 +1025,7 @@ function expandAncestors(current: Set<string>, nodes: TreeNode[], targetId: stri
     next.add(cursor.id);
     cursor = cursor.parentId ? nodes.find((n) => n.id === cursor!.parentId) : undefined;
   }
-  return next;
+  return next.size === current.size ? current : next;
 }
 
 function sameIdSet(a: Set<string>, b: Set<string>): boolean {
@@ -1025,7 +1051,7 @@ function expandAncestorChain(current: Set<string>, nodes: TreeNode[], targetId: 
     next.add(cursor.id);
     cursor = cursor.parentId ? nodes.find((n) => n.id === cursor!.parentId) : undefined;
   }
-  return next;
+  return next.size === current.size ? current : next;
 }
 
 /**

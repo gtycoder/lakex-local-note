@@ -21,10 +21,6 @@ export async function reconcileQuickOrphans(d: MobileDb, noteId: string, referen
   });
 }
 
-export async function deleteQuickOrphanRow(d: MobileDb, noteId: string, filename: string): Promise<void> {
-  await d.prepare("DELETE FROM orphan_assets WHERE space='quickNotes' AND note_id=? AND filename=?").run(noteId, filename);
-}
-
 export async function deleteQuickOrphanRowsForNote(d: MobileDb, noteId: string): Promise<void> {
   await d.prepare("DELETE FROM orphan_assets WHERE space='quickNotes' AND note_id=?").run(noteId);
 }

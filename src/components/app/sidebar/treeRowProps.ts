@@ -12,8 +12,10 @@ export type DropPosition = "before" | "inside" | "after";
 export interface TreeRowProps {
   node: TreeNode;
   depth: number;
+  siblingPosition?: number;
+  siblingCount?: number;
   treeIndex: TreeIndex;
-  query: string;
+
   activeId: string | null;
   contextId: string | null;
   expanded: Set<string>;
@@ -45,6 +47,9 @@ export interface TreeRowProps {
 
 export interface TreeRowFaceProps {
   node: TreeNode;
+  depth: number;
+  siblingPosition?: number;
+  siblingCount?: number;
   open: boolean;
   expandable: boolean;
   active: boolean;

@@ -184,6 +184,25 @@ export function extractAssetRefs(content: string): Set<string> {
   return new Set([...content.matchAll(ASSET_NAME_RE)].map((match) => match[0]));
 }
 
+/** 物理删除前兼顾导入的非标准文件名，以及正文卡片内的编码引用。 */
+export function protectedBodyAssetRefs(content: string, candidates: readonly string[]): Set<string> {
+  const refs = extractAssetRefs(content);
+  for (const name of candidates) {
+    if (refs.has(name) || canonicalAssetName.test(name)) continue;
+    const encoded = encodeURIComponent(name);
+    if (content.includes(name) || content.includes(encoded) || content.includes(encodeURIComponent(encoded))) refs.add(name);
+  }
+  return refs;
+}
+
+const canonicalAssetName = new RegExp("^" + ASSET_NAME_RE.source + "$");
+
+export function parseHistoryAssetRefs(json: string): string[] {
+  const names: unknown = JSON.parse(json);
+  if (!Array.isArray(names) || !names.every(name => typeof name === "string")) throw new Error("历史附件引用格式异常");
+  return names;
+}
+
 /** 提取文件名扩展名（最后一个点之后；无点返回空串）。 */
 export function extOf(filename: string): string {
   const i = filename.lastIndexOf(".");

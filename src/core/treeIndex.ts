@@ -38,3 +38,37 @@ export function buildTreeIndex(nodes: TreeNode[], query: string): TreeIndex {
   for (const node of nodes) matches(node);
   return { childrenByParent: children, visibleIds };
 }
+export function visibleTreeChildren(index: TreeIndex, parentId: string | null): readonly TreeNode[] {
+  return (index.childrenByParent.get(parentId) ?? []).filter(node => index.visibleIds.has(node.id));
+}
+
+export interface VisibleTreeRow {
+  node: TreeNode;
+  depth: number;
+  siblingPosition: number;
+  siblingCount: number;
+}
+
+export function visibleTreeRows(
+  index: TreeIndex,
+  roots: readonly TreeNode[],
+  expanded: ReadonlySet<string>,
+): VisibleTreeRow[] {
+  const rows: VisibleTreeRow[] = [];
+  const seen = new Set<string>();
+  const pending: VisibleTreeRow[] = [];
+  const push = (siblings: readonly TreeNode[], depth: number) => {
+    for (let i = siblings.length - 1; i >= 0; i--) {
+      pending.push({ node: siblings[i], depth, siblingPosition: i + 1, siblingCount: siblings.length });
+    }
+  };
+  push(roots, 0);
+  while (pending.length) {
+    const row = pending.pop()!;
+    if (!index.visibleIds.has(row.node.id) || seen.has(row.node.id)) continue;
+    seen.add(row.node.id);
+    rows.push(row);
+    if (expanded.has(row.node.id)) push(visibleTreeChildren(index, row.node.id), row.depth + 1);
+  }
+  return rows;
+}

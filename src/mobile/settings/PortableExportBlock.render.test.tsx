@@ -38,12 +38,11 @@ afterEach(() => {
 });
 
 describe("PortableExportBlock", () => {
-  it("入口文案：卸载前最可靠 + 下载目录 + 卸载后留存 + 明文提示", () => {
-    expect(text()).toContain("卸载前最可靠");
+  it("入口文案：下载目录 + 卸载后保留 + 未加密提示", () => {
     expect(button().textContent).toContain("导出便携包到文件");
     expect(text()).toContain("下载");
-    expect(text()).toContain("仍然留存");
-    expect(text()).toContain("明文");
+    expect(text()).toContain("卸载 App 后仍会保留");
+    expect(text()).toContain("包内笔记未加密");
   });
 
   it("进行中：按钮禁用且文案变「正在导出…」，结束后恢复", async () => {

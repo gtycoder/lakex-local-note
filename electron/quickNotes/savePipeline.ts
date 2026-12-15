@@ -221,28 +221,32 @@ export function recoverStagedSaves(deps: QuickNoteSaveDeps): void {
 function writeQuickNoteFromContent(
   deps: QuickNoteSaveDeps,
   item: { id: string; createdAt: string; updatedAt: string; isConflict: boolean },
-  parsed: StoredQuickNoteContent,
-  contentBytes: Buffer,
-  assets: { filename: string; bytes: Buffer }[],
   options: { operationType: string; dirty: 0 | 1 },
+  prepare: (directory: string) => { parsed: StoredQuickNoteContent; contentBytes: Buffer },
 ): void {
   const assetDir = assetDirOf(deps.paths, item.id);
   const itemPath = itemPathOf(deps.paths, item.id);
-  const contentHash = sha256Hex(contentBytes);
   const opId = uuid();
   const stagingKey = `${options.operationType}-${opId}`;
   const temporary = path.join(deps.paths.stagingDir, stagingKey);
   const oldAssetsBackup = `${assetDir}.bak-${opId}`;
   fs.mkdirSync(temporary, { recursive: true });
-  for (const asset of assets) {
-    atomicWriteFile(path.join(temporary, asset.filename), asset.bytes);
-  }
-  atomicWriteFile(path.join(temporary, SAVE_BODY_FILE), contentBytes);
-  const now = nowIso();
-  const journalId = Number(deps.db.prepare(
-    "INSERT INTO quick_note_file_ops(operation_type,quick_note_id,old_content_path,new_content_path,old_assets_path,new_assets_path,staging_key,content_hash,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
-  ).run(options.operationType, item.id, itemPath, path.join(temporary, SAVE_BODY_FILE), oldAssetsBackup, assetDir, stagingKey, contentHash, "prepared", now, now).lastInsertRowid);
+  let prepared: ReturnType<typeof prepare>;
   try {
+    prepared = prepare(temporary);
+    atomicWriteFile(path.join(temporary, SAVE_BODY_FILE), prepared.contentBytes);
+  } catch (error) {
+    try { fs.rmSync(temporary, { force: true, recursive: true }); } catch { /* best effort */ }
+    throw error;
+  }
+  const { parsed, contentBytes } = prepared;
+  const contentHash = sha256Hex(contentBytes);
+  const now = nowIso();
+  let journalId: number | undefined;
+  try {
+    journalId = Number(deps.db.prepare(
+      "INSERT INTO quick_note_file_ops(operation_type,quick_note_id,old_content_path,new_content_path,old_assets_path,new_assets_path,staging_key,content_hash,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+    ).run(options.operationType, item.id, itemPath, path.join(temporary, SAVE_BODY_FILE), oldAssetsBackup, assetDir, stagingKey, contentHash, "prepared", now, now).lastInsertRowid);
     const tx = deps.db.transaction(() => {
       const importMimes = JSON.stringify([...new Set(parsed.images.map((image) => image.mimeType))]);
       deps.db.prepare("INSERT INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,asset_mimes) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at,updated_at=excluded.updated_at,preview_text=excluded.preview_text,image_count=excluded.image_count,content_hash=excluded.content_hash,is_dirty=excluded.is_dirty,is_conflict=excluded.is_conflict,cloud_deleted=0,asset_mimes=excluded.asset_mimes")
@@ -253,7 +257,7 @@ function writeQuickNoteFromContent(
     });
     tx();
   } catch (error) {
-    deps.db.prepare("DELETE FROM quick_note_file_ops WHERE id=?").run(journalId);
+    if (journalId !== undefined) deps.db.prepare("DELETE FROM quick_note_file_ops WHERE id=?").run(journalId);
     try { fs.rmSync(temporary, { force: true, recursive: true }); } catch { /* best effort */ }
     throw error;
   }
@@ -279,37 +283,73 @@ export function importRemoteQuickNote(
   for (const asset of assets) {
     if (!isSafeSegment(asset.filename)) throw new AppError("InvalidInput", "远端图片文件名无效");
   }
-  writeQuickNoteFromContent(deps, item, parsed, contentBytes, assets, { operationType: "import_remote", dirty: 0 });
+  writeQuickNoteFromContent(deps, item, { operationType: "import_remote", dirty: 0 }, (directory) => {
+    for (const asset of assets) atomicWriteFile(path.join(directory, asset.filename), asset.bytes);
+    return { parsed, contentBytes };
+  });
 }
 
-/**
- * 本地「日记 → 小记」转换用：用**已构造好的内容 + 资产字节**创建一条小记。
- * 与远端导入共用同一套 journal/promote（失败不产生半成品；`is_dirty=1` 等下一轮同步上传）。
- */
+export type LocalQuickNotePreparation = (
+  stageAsset: (filename: string, input: { sourcePath: string } | { bytes: Buffer }) => { size: number; hash: string },
+) => StoredQuickNoteContent;
+
+/** 日记转换逐件暂存，沿用小记导入的 journal/promote。 */
 export function createQuickNoteFromContent(
   deps: QuickNoteSaveDeps,
-  input: { id: string; content: StoredQuickNoteContent; assets: { filename: string; bytes: Buffer }[] },
+  input: { id: string; prepare: LocalQuickNotePreparation },
 ): void {
   if (!isSafeSegment(input.id)) throw new AppError("InvalidInput", "小记 ID 无效");
-  for (const asset of input.assets) {
-    if (!isSafeSegment(asset.filename)) throw new AppError("InvalidInput", "资源文件名无效");
-  }
-  for (const image of input.content.images) {
-    const asset = input.assets.find((candidate) => candidate.filename === image.filename);
-    if (!asset || asset.bytes.length !== image.size || sha256Hex(asset.bytes) !== image.hash) {
-      throw new AppError("InvalidInput", `资源不完整: ${image.filename}`);
-    }
-  }
-  const contentBytes = Buffer.from(serializeQuickNoteContent(input.content), "utf8");
   const now = nowIso();
   writeQuickNoteFromContent(
     deps,
     { id: input.id, createdAt: now, updatedAt: now, isConflict: false },
-    input.content,
-    contentBytes,
-    input.assets,
     { operationType: "local_convert", dirty: 1 },
+    (directory) => {
+      const staged = new Map<string, { size: number; hash: string }>();
+      let buffer: Buffer | undefined;
+      const parsed = input.prepare((filename, asset) => {
+        if (!isSafeSegment(filename) || filename === SAVE_BODY_FILE || staged.has(filename)) {
+          throw new AppError("InvalidInput", "资源文件名无效");
+        }
+        const destination = path.join(directory, filename);
+        let metadata: { size: number; hash: string };
+        if ("bytes" in asset) {
+          atomicWriteFile(destination, asset.bytes);
+          metadata = { size: asset.bytes.length, hash: sha256Hex(asset.bytes) };
+        } else {
+          // 附件直接复制到暂存目录，校验时复用一块小缓冲区。
+          fs.copyFileSync(asset.sourcePath, destination);
+          buffer ??= Buffer.allocUnsafe(64 * 1024);
+          metadata = hashStagedAsset(destination, buffer);
+        }
+        staged.set(filename, metadata);
+        return metadata;
+      });
+      for (const image of parsed.images) {
+        const asset = staged.get(image.filename);
+        if (!asset || asset.size !== image.size || asset.hash !== image.hash) {
+          throw new AppError("InvalidInput", `资源不完整: ${image.filename}`);
+        }
+      }
+      return { parsed, contentBytes: Buffer.from(serializeQuickNoteContent(parsed), "utf8") };
+    },
   );
+}
+
+function hashStagedAsset(file: string, buffer: Buffer): { size: number; hash: string } {
+  const digest = crypto.createHash("sha256");
+  const fd = fs.openSync(file, "r");
+  let size = 0;
+  try {
+    let count: number;
+    while ((count = fs.readSync(fd, buffer)) > 0) {
+      digest.update(buffer.subarray(0, count));
+      size += count;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return { size, hash: digest.digest("hex") };
 }
 
 /**

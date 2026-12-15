@@ -8,14 +8,13 @@
  *  · 只读态（桌面阅读 + 移动端强制 viewer）应用筛选/排序但**无编辑入口**、不写卡值；
  *  · 卡值触顶时保存被拒、给出提示、不写。
  */
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createDataTableValue,
-  dataTableCardConfig,
-  dataTableGalleryCardConfig,
-  dataTableKanbanCardConfig,
+  DataTableCardEditor,
+  DataTableCardViewer,
 } from "./dataTableCard";
 import { addFieldOfType } from "./dataTableCard/model";
 import type { DataTableCardValue } from "../../core/dataTableCard/value";
@@ -28,10 +27,10 @@ vi.mock("./dataTableAssets", async (importOriginal) => {
 });
 
 type CardProps = { editor?: unknown; cardValue?: unknown; updateCardValue?: (value: DataTableCardValue) => void };
-const Editor = dataTableCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const Viewer = dataTableCardConfig.viewerComponent as unknown as ComponentType<CardProps>;
-const GalleryEditor = dataTableGalleryCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const KanbanEditor = dataTableKanbanCardConfig.editorComponent as unknown as ComponentType<CardProps>;
+const Editor = DataTableCardEditor;
+const Viewer = DataTableCardViewer;
+const GalleryEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "gallery" });
+const KanbanEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "kanban" });
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

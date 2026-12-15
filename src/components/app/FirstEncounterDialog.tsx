@@ -7,15 +7,15 @@ import { useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { NativeDialog } from "../ui/Overlay";
 import { clearFirstEncounterAsk, getEncounterAsk, subscribeEncounterAsk } from "../../lib/firstEncounterAsk";
-import { ENCOUNTER_OPTIONS, encounterFactsText, setPendingFirstEncounterMode, type FirstEncounterMode } from "../../core/firstEncounter.js";
+import { encounterFactsText, visibleEncounterOptions, type FirstEncounterChoice, type FirstEncounterMode } from "../../core/firstEncounter.js";
 
-export function FirstEncounterDialog({ onRetry }: { onRetry: () => void }) {
+export function FirstEncounterDialog({ onRetry }: { onRetry: (choice: FirstEncounterChoice) => void }) {
   const facts = useSyncExternalStore(subscribeEncounterAsk, getEncounterAsk);
   if (!facts) return null;
+  const options = visibleEncounterOptions(facts);
   const choose = (mode: FirstEncounterMode) => {
-    setPendingFirstEncounterMode(mode);
     clearFirstEncounterAsk();
-    onRetry();
+    onRetry({ mode, targetKey: facts.targetKey });
   };
   return (
     <NativeDialog open onDismiss={clearFirstEncounterAsk} label="首次同步：选择合并方式">
@@ -25,7 +25,7 @@ export function FirstEncounterDialog({ onRetry }: { onRetry: () => void }) {
       </header>
       <div className="ln-dialog__body">
         <p className="ln-row2__meta">{encounterFactsText(facts)}。本机与云端此前没有共同历史，请选择这次怎么合并（选定后不再询问）：</p>
-        {ENCOUNTER_OPTIONS.map((o) => (
+        {options.map((o) => (
           <p key={o.mode} className="ln-row2">
             <button type="button" className="ln-btn ln-btn--outlined" onClick={() => choose(o.mode)}>{o.label}</button>
             <span className="ln-row2__meta">{o.hint}</span>

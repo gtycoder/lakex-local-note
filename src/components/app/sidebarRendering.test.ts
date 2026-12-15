@@ -64,7 +64,6 @@ beforeEach(() => {
   props = {
     nodes,
     activeId: "n0",
-    search: "",
     mode: "docked",
     width: 220,
     minWidth: 160,
@@ -73,7 +72,6 @@ beforeEach(() => {
     revealNodeId: null,
     pendingRenameId: null,
     onSelect: vi.fn(),
-    onSearch: vi.fn(),
     onRefreshTree: vi.fn(),
     onCreate: vi.fn(),
     onRename: vi.fn(),
@@ -214,14 +212,6 @@ describe("目录行缓存：公共 Sidebar 的更新与交互", () => {
     expect(row("child")).toBeNull();
     click(row("n3").querySelector<HTMLButtonElement>(".tree-chevron")!);
     expect(row("child")).not.toBeNull();
-  });
-  it("筛选与清除后可见行集合正确", () => {
-    render();
-    render({ search: "n29" });
-    expect(row("n29")).not.toBeNull();
-    expect(row("n1")).toBeNull();
-    render({ search: "" });
-    expect(row("n1")).not.toBeNull();
   });
   it("刷新节点集合可以新增、移走和删除行", () => {
     render();

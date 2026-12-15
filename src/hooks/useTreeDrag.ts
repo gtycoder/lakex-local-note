@@ -8,9 +8,7 @@
  * 目标不支持 inside（笔记本只排序）时退化上下半区 before/after；释放后一次 click 被吞掉。
  * ghost 由 components/model/treeDrag 创建（DOM 层，pointer-events:none）。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
-import { escapeId } from "../lib/cssEscape";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TreeNode } from "../lib/types";
 import type { TreeIndex } from "../core/treeIndex";
 import { computeDropPosition, createDragGhost, isValidTreeDrop, moveDragGhost, removeDragGhost, type DragGhost } from "../components/model/treeDrag";
@@ -21,13 +19,11 @@ export interface UseTreeDragOptions {
   /** 完整树索引（不受标签筛选收窄）：拖拽排序的兄弟集合以它为准。 */
   treeIndex: TreeIndex;
   onMoveNode: (id: string, targetId: string, position: DropPosition) => void;
-  /** 目录滚动容器（ghost 定位取源行、拖拽边缘自动滚动都用它）。 */
-  treeRef: { current: HTMLElement | null };
-  /** 落点 inside 时展开目标节点。 */
-  setExpanded: Dispatch<SetStateAction<Set<string>>>;
+  directoryRef: { current: HTMLElement | null };
+  onExpandDropTarget: (id: string, collapsed: boolean) => void;
 }
 
-export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded }: UseTreeDragOptions) {
+export function useTreeDrag({ nodes, treeIndex, onMoveNode, directoryRef, onExpandDropTarget }: UseTreeDragOptions) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   // 真拖拽已开始（越过 5px 阈值）：拖拽视觉（源行变灰 .38）只在真拖时出现 ——
   // 旧实现按下即 setDraggingId ⇒ 每次点击/展开都「闪一下灰」（261123 用户报「打开都会闪烁一下」的根因）。
@@ -40,15 +36,16 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
     expectedOrder: string[];
     positions: Record<string, number>;
   } | null>(null);
-  const dragRef = useRef<{ id: string; startX: number; startY: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ id: string; row: HTMLElement; startX: number; startY: number; moved: boolean } | null>(null);
   const ghostRef = useRef<DragGhost | null>(null);
   const pointerRef = useRef({ x: 0, y: 0 });
+  const byId = useMemo(() => new Map(nodes.map(node => [node.id, node])), [nodes]);
   const dropTargetRef = useRef<{ id: string; position: DropPosition } | null>(null);
   const suppressClickRef = useRef(false);
 
   const buildExpectedOrder = (movingId: string, target: { id: string; position: DropPosition }): { parentId: string | null; order: string[] } | null => {
-    const moving = nodes.find((node) => node.id === movingId);
-    const targetNode = nodes.find((node) => node.id === target.id);
+    const moving = byId.get(movingId);
+    const targetNode = byId.get(target.id);
     if (!moving || !targetNode) return null;
     const parentId = target.position === "inside" ? targetNode.id : targetNode.parentId;
     const siblings = (treeIndex.childrenByParent.get(parentId) ?? []).map((node) => node.id).filter((id) => id !== movingId);
@@ -61,6 +58,50 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
 
   useEffect(() => {
     if (!draggingId || releaseState) return;
+    const directory = directoryRef.current;
+    if (!directory) return;
+    const scrollers = [...directory.querySelectorAll<HTMLElement>(".tree-list, .sidebar-collapsed__body")];
+    const scrollerAt = (x: number, y: number) => scrollers.find(scroller => {
+      const box = scroller.getBoundingClientRect();
+      return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+    });
+    const updateTarget = () => {
+      const drag = dragRef.current;
+      if (!drag?.moved) return;
+      const { x, y } = pointerRef.current;
+      const scroller = scrollerAt(x, y);
+      let target: { id: string; position: DropPosition } | null = null;
+      if (scroller) {
+        let row = document.elementsFromPoint(x, y)
+          .map(element => element.closest<HTMLElement>("[data-tree-node-id]"))
+          .find(candidate => candidate && scroller.contains(candidate) && candidate.dataset.treeNodeId !== drag.id);
+        if (!row) {
+          const clip = scroller.getBoundingClientRect();
+          let nearest = Infinity;
+          for (const candidate of scroller.querySelectorAll<HTMLElement>("[data-tree-node-id]")) {
+            if (candidate.dataset.treeNodeId === drag.id || candidate.closest("[inert]")) continue;
+            const box = candidate.getBoundingClientRect();
+            if (box.height <= 0 || box.bottom <= clip.top || box.top >= clip.bottom) continue;
+            const distance = Math.abs(box.top + box.height / 2 - y);
+            if (distance < nearest) { nearest = distance; row = candidate; }
+          }
+        }
+        const id = row?.dataset.treeNodeId;
+        if (row && id) {
+          const rect = row.getBoundingClientRect();
+          const source = byId.get(drag.id) ?? null;
+          const destination = byId.get(id) ?? null;
+          let position = computeDropPosition(rect, y);
+          if (!position || (position === "inside" && !isValidTreeDrop(source, destination, "inside"))) {
+            position = y < rect.top + rect.height / 2 ? "before" : "after";
+          }
+          if (isValidTreeDrop(source, destination, position)) target = { id, position };
+        }
+      }
+      if (dropTargetRef.current?.id === target?.id && dropTargetRef.current?.position === target?.position) return;
+      dropTargetRef.current = target;
+      setDropTarget(target);
+    };
     const move = (event: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
@@ -68,55 +109,15 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
         if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= 5) return;
         drag.moved = true;
         setDragMoved(true);
-        const sourceEl = treeRef.current?.querySelector<HTMLElement>(`[data-tree-node-id="${escapeId(drag.id)}"]`);
-        ghostRef.current = sourceEl ? createDragGhost(sourceEl, event.clientX, event.clientY) : null;
+        ghostRef.current = createDragGhost(drag.row, event.clientX, event.clientY);
       }
       pointerRef.current = { x: event.clientX, y: event.clientY };
       moveDragGhost(ghostRef.current, event.clientX, event.clientY);
-      // 被拖动项本身会随指针移动，elementFromPoint 可能持续命中它，
-      // 尤其是向上越过兄弟项时会导致永远无法得到真实落点。先排除源行，
-      // 再从当前可见行中选出指针所在/最近的一行。
-      // 浮层 pointer-events:none，elementFromPoint 直接命中真实行；只有命中失败才回退到就近行，
-      // 避免每次 pointermove 对全表做 getClientRects/getBoundingClientRect（实测 28ms/帧）。
-      const hit = document.elementsFromPoint(event.clientX, event.clientY)
-        .map((element) => element.closest<HTMLElement>("[data-tree-node-id]"))
-        .find((candidate) => candidate && candidate.dataset.treeNodeId !== drag.id);
-      let row = hit ?? null;
-      if (!row) {
-        let bestDist = Infinity;
-        document.querySelectorAll<HTMLElement>("[data-tree-node-id]").forEach((candidate) => {
-          if (candidate.dataset.treeNodeId === drag.id) return;
-          const box = candidate.getBoundingClientRect();
-          if (box.height <= 0) return;
-          const distance = Math.abs(box.top + box.height / 2 - event.clientY);
-          if (distance < bestDist) { bestDist = distance; row = candidate; }
-        });
-      }
-      if (!row) {
-        dropTargetRef.current = null;
-        setDropTarget(null);
-        return;
-      }
-      const rowNodeId = row.dataset.treeNodeId;
-      const rect = row.getBoundingClientRect();
-      let position = computeDropPosition(rect, event.clientY) ?? (dropTargetRef.current?.position ?? "inside");
-      const movingNode = nodes.find((node) => node.id === drag.id) ?? null;
-      const targetNode = nodes.find((node) => node.id === rowNodeId) ?? null;
-      // 目标不支持 inside（如笔记本只能排序）→ 退化为上下半区 before/after，避免中段无落点（对齐思源根节点）
-      if (position === "inside" && !isValidTreeDrop(movingNode, targetNode, "inside")) {
-        position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
-      }
-      const nextTarget = { id: rowNodeId!, position };
-      if (!isValidTreeDrop(movingNode, targetNode, nextTarget.position)) {
-        dropTargetRef.current = null;
-        setDropTarget(null);
-        return;
-      }
-      if (dropTargetRef.current?.id === nextTarget.id && dropTargetRef.current?.position === nextTarget.position) return;
-      dropTargetRef.current = nextTarget;
-      setDropTarget(nextTarget);
+      updateTarget();
     };
-    const up = () => {
+    const up = (event: PointerEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY };
+      updateTarget();
       removeDragGhost(ghostRef.current);
       ghostRef.current = null;
       const drag = dragRef.current;
@@ -125,17 +126,14 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
         const expected = buildExpectedOrder(drag.id, finalDropTarget);
         if (expected) {
           const positions: Record<string, number> = {};
-          document.querySelectorAll<HTMLElement>("[data-tree-node-id]").forEach((row) => {
+          directory.querySelectorAll<HTMLElement>("[data-tree-node-id]").forEach((row) => {
             const id = row.dataset.treeNodeId;
             if (id) positions[id] = row.getBoundingClientRect().top;
           });
           setReleaseState({ id: drag.id, target: finalDropTarget, expectedParentId: expected.parentId, expectedOrder: expected.order, positions });
           if (finalDropTarget.position === "inside") {
-            setExpanded((current) => {
-              const next = new Set(current);
-              next.add(finalDropTarget.id);
-              return next;
-            });
+            const scroller = scrollerAt(pointerRef.current.x, pointerRef.current.y);
+            onExpandDropTarget(finalDropTarget.id, scroller?.classList.contains("sidebar-collapsed__body") === true);
           }
           suppressClickRef.current = true;
           onMoveNode(drag.id, finalDropTarget.id, finalDropTarget.position);
@@ -150,35 +148,56 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
       dropTargetRef.current = null;
       setDropTarget(null);
     };
-    // 拖拽中边缘自动滚动（对齐思源 dragOverScroll）
+    const cancel = () => {
+      if (!dragRef.current) return;
+      removeDragGhost(ghostRef.current);
+      ghostRef.current = null;
+      dragRef.current = null;
+      dropTargetRef.current = null;
+      setDropTarget(null);
+      setDraggingId(null);
+      setDragMoved(false);
+    };
     let scrollRaf = 0;
+    let retargetAfterScroll = false;
     const tick = () => {
-      const scroller = treeRef.current;
-      if (scroller) {
-        const box = scroller.getBoundingClientRect();
-        const y = pointerRef.current.y;
-        const edge = 44;
-        if (y > 0 && y < box.top + edge) scroller.scrollTop -= 8;
-        else if (y > box.bottom - edge) scroller.scrollTop += 8;
+      if (retargetAfterScroll) updateTarget();
+      retargetAfterScroll = false;
+      if (dragRef.current?.moved) {
+        const { x, y } = pointerRef.current;
+        const scroller = scrollerAt(x, y);
+        if (scroller) {
+          const box = scroller.getBoundingClientRect();
+          const edge = Math.min(44, box.height / 3);
+          const before = scroller.scrollTop;
+          if (y < box.top + edge) scroller.scrollTop -= 8;
+          else if (y > box.bottom - edge) scroller.scrollTop += 8;
+          // 下一帧按滚动后已挂载的行重新命中，指针停在边缘也能更换落点。
+          retargetAfterScroll = before !== scroller.scrollTop;
+        }
       }
       scrollRaf = window.requestAnimationFrame(tick);
     };
     scrollRaf = window.requestAnimationFrame(tick);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
     return () => {
       window.cancelAnimationFrame(scrollRaf);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
     };
-  }, [draggingId, releaseState, onMoveNode, nodes]);
+  }, [draggingId, releaseState, onMoveNode, byId, treeIndex, directoryRef, onExpandDropTarget]);
 
   // 组件卸载时清掉可能残留的拖拽浮层
   useEffect(() => () => { removeDragGhost(ghostRef.current); ghostRef.current = null; }, []);
 
   const beginTreeDrag = useCallback((event: React.PointerEvent, id: string) => {
     if (event.button !== 0 || (event.target as HTMLElement).closest("input")) return;
-    dragRef.current = { id, startX: event.clientX, startY: event.clientY, moved: false };
+    dragRef.current = { id, row: event.currentTarget as HTMLElement, startX: event.clientX, startY: event.clientY, moved: false };
     setDragMoved(false);
     setReleaseState(null);
     dropTargetRef.current = null;
@@ -189,7 +208,7 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
 
   useLayoutEffect(() => {
     if (!releaseState) return;
-    const rows = [...document.querySelectorAll<HTMLElement>("[data-tree-node-id]")];
+    const rows = [...(directoryRef.current?.querySelectorAll<HTMLElement>("[data-tree-node-id]") ?? [])];
     const currentOrder = nodes
       .filter((item) => item.parentId === releaseState.expectedParentId)
       .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -234,7 +253,7 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
   useEffect(() => {
     if (!releaseState) return;
     const timer = window.setTimeout(() => {
-      document.querySelectorAll<HTMLElement>("[data-tree-node-id]").forEach((row) => { row.style.transition = ""; row.style.transform = ""; });
+      directoryRef.current?.querySelectorAll<HTMLElement>("[data-tree-node-id]").forEach((row) => { row.style.transition = ""; row.style.transform = ""; });
       setReleaseState(null);
       setDraggingId(null);
       setDragMoved(false);
@@ -243,9 +262,9 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, treeRef, setExpanded
     return () => window.clearTimeout(timer);
   }, [releaseState]);
 
-  const draggedNode = draggingId ? nodes.find((node) => node.id === draggingId) ?? null : null;
+  const draggedNode = draggingId ? byId.get(draggingId) ?? null : null;
 
-  const dropNode = dropTarget ? nodes.find((node) => node.id === dropTarget.id) ?? null : null;
+  const dropNode = dropTarget ? byId.get(dropTarget.id) ?? null : null;
   const dropParentId = dropTarget && dropNode
     ? dropTarget.position === "inside" ? dropNode.id : dropNode.parentId
     : null;

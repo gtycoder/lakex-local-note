@@ -6,7 +6,7 @@
  * - 新增类型仍只暴露移动端可编辑的 9 种；其余类型（附件/图片/关联/系统时间/AI/Markdown）不做入口。
  * - 删除带确认，并说明「所有视图里的相关配置会一并清除」；只剩一个字段时明确拒绝（core 同一判据）。
  * - **长按拖动 = 视图字段顺序**（`view.fieldOrder`，视图级配置、随正文同步；与网格列顺序同源）：
- *   手势复用 `useBitableOrderDrag`（261111 惯例：不 setPointerCapture、document move/up/cancel、
+ *   手势复用 `useOrderDrag`（261111 惯例：不 setPointerCapture、document move/up/cancel、
  *   长按唯一实现 ui/useLongPress）；行视觉 = 与「视图」列表同一套 `.mbt-viewrow`（不新造第二套行原语）。
  */
 import { useState } from "react";
@@ -18,7 +18,7 @@ import {
   type BitableTable,
 } from "../../core/bitableDoc.js";
 import { MOBILE_EDITABLE_FIELD_TYPES } from "./mobileBitableEdit";
-import { useBitableOrderDrag } from "./useBitableOrderDrag";
+import { useOrderDrag } from "../hooks/useOrderDrag";
 import type { ViewDropPosition } from "./mobileBitableViewOrder";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { showToast } from "../ui/toastBus";
@@ -47,7 +47,7 @@ export function MobileBitableFieldSheet({ table, fields, onEdit, onDelete, onAdd
   const [newType, setNewType] = useState<BitableFieldType>("text");
   /** 排序：单字段 / 父级没给回调 ⇒ 不起手。 */
   const canReorder = fields.length > 1 && !!onReorderFields;
-  const { drag, longPress, pressRow, consumeDragClick } = useBitableOrderDrag({
+  const { drag, longPress, pressRow, consumeDragClick } = useOrderDrag({
     enabled: canReorder,
     rowAttr: "data-field-id",
     onReorder: (fromId, overId, position) => onReorderFields?.(fromId, overId, position),
@@ -87,7 +87,7 @@ export function MobileBitableFieldSheet({ table, fields, onEdit, onDelete, onAdd
                 + (drag?.id === field.id ? " is-dragging" : "")
                 + (dropBefore ? " is-drop-before" : "")
                 + (dropAfter ? " is-drop-after" : "")}
-              onTouchStart={(event) => { pressRow(field.id); longPress.onTouchStart(event); }}
+              onTouchStart={(event) => pressRow(field.id, event)}
               onTouchMove={longPress.onTouchMove}
               onTouchEnd={longPress.onTouchEnd}
               onTouchCancel={longPress.onTouchCancel}

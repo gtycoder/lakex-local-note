@@ -31,7 +31,7 @@ export function TabItemVisual({ title, icon, dirty, deleted, pinned, onClose, de
     <>
       {pinned && <Pin size={12} className="tab-pin" aria-hidden="true" />}
       {icon && <span className="tab-custom-icon" aria-hidden="true">{icon}</span>}
-      <span className="tab-title">{title || "无标题"}</span>
+      <span className="tab-title ln-ellipsis">{title || "无标题"}</span>
       {dirty && <span className="tab-dirty-dot" aria-label="有未保存更改" />}
       {deleted && (
         <span className="tab-deleted-badge" title={deletedTitle ?? "文档在回收站中：只读、编辑不会保存，恢复后才能继续写"}>

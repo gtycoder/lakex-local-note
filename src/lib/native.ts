@@ -12,6 +12,7 @@
  */
 
 import type { CleanOrphanResult, DataHealthReport, DeepCleanupResult, DocumentTagLinks, DraftJournalEntry, LastHistoryCleanup, NoteDigest, NoteDocument, NoteInfo, OrphanAsset, QuickNoteDocument, QuickNoteImage, QuickNoteListSummary, QuickNoteTag, QuickNoteTrashItem, ResourceUploadInput, ResourceUploadOutput, S3GcLogItem, S3GcSettings, S3Settings, RestoreSyncConflictResult, SaveNoteResult, SaveQuickNoteInput, SyncConflictsSnapshot, SyncProgress, SyncResult, SyncSettings, SyncStatusInfo, TreeNode, WorkspaceSnapshot } from "./types";
+import type { FirstEncounterChoice } from "../core/firstEncounter";
 import type { TrashItem } from "../core/trashPolicy";
 import type { NoteKind } from "../core/noteKind";
 import type { NoteInsertPosition } from "../core/treeRules";
@@ -116,6 +117,8 @@ export interface QuickNoteStageInput {
 export interface CopyNoteAssetsRequest {
   sourceNoteId: string;
   targetNoteId: string;
+  /** 目标文档内的内核卡节点 id。关页再打开时可以复用该卡已完成的复制。 */
+  cardId?: string;
   /** 源文档 note-assets 下的**磁盘名**（{13位时间戳}_{8位hex}.{ext}）。 */
   filenames: string[];
 }
@@ -235,16 +238,16 @@ export interface LakeNative {
   confirmRelaunch(): Promise<boolean>;
   /** Batch4-A：系统选择框选一个整库备份（metadata*.sqlite3）；取消返回 null。 */
   pickBackupDatabase(): Promise<{ path: string; name: string } | null>;
-  /** Batch4-A：从备份恢复主库（校验→隔离原库→替换）；成功后需重启应用。失败抛错（含回滚说明）。 */
+  /** Batch4-A：从现行双库备份恢复（校验→隔离原库→替换）；成功后需重启应用。失败抛错（含回滚说明）。 */
   restoreWorkspaceFromBackup(filePath: string): Promise<{ ok: true; quarantinePath?: string; message?: string; requiresRestart: true }>;
   /** A3 整库导入：系统选择框选「整库备份」目录；取消返回 null。 */
   pickRestoreBackupDir(): Promise<string | null>;
   /** A3 整库导入：备份目录整目录恢复（校验→隔离当前工作区→全量拷回）；成功后需重启应用。失败抛错（含回滚说明）。 */
-  restoreWorkspaceFromBackupDir(dir: string): Promise<{ ok: true; quarantinePath?: string; quickNotesRestored?: boolean; message?: string; requiresRestart: true }>;
+  restoreWorkspaceFromBackupDir(dir: string): Promise<{ ok: true; quarantinePath?: string; message?: string; requiresRestart: true }>;
   /** 便携包导入：系统文件选择框选 .zip.lln；取消返回 null。 */
   portableImportPickFile(): Promise<string | null>;
   /** 便携包导入（覆盖式）：校验→staging 换位（失败回滚）；成功后需重启应用。失败抛错（含回滚说明）。 */
-  portableImportRun(): Promise<{ ok: boolean; quarantinePath?: string; quickNotesRestored?: boolean; requiresRestart?: boolean; message?: string }>;
+  portableImportRun(): Promise<{ ok: boolean; quarantinePath?: string; requiresRestart?: boolean; message?: string }>;
   /** 261105：低频文件↔元数据扫描配置（小时，0 = 关闭后台扫描）。 */
   getFileScanSettings(): Promise<{ intervalHours: number }>;
   saveFileScanSettings(settings: { intervalHours: number }): Promise<{ intervalHours: number }>;
@@ -388,7 +391,8 @@ export interface LakeNative {
   testS3Connection(): Promise<string>;
   getSyncSettings(): Promise<SyncSettings>;
   saveSyncSettings(settings: SyncSettings): Promise<SyncSettings & { alignWarning?: string }>;
-  syncNow(): Promise<SyncResult>;
+  /** 首次相遇的选择及弹窗对应的云端目标。 */
+  syncNow(choice?: FirstEncounterChoice): Promise<SyncResult>;
   getSyncStatus(): Promise<SyncStatusInfo>;
   getSyncPendingSummary(): Promise<import("./types").SyncPendingSummary>;
   /** 列表只回投影（DT-05：不读正文）；单条完整文档用 readQuickNote。 */
@@ -461,7 +465,7 @@ export interface LakeNative {
   ackSyncConflicts(ids?: string[]): Promise<{ acked: number; unacked: number }>;
   /** 恢复「本地被覆盖版」：用历史快照恢复并按 local-wins 重传（失败给可读原因）。 */
   restoreSyncConflict(id: string): Promise<RestoreSyncConflictResult>;
-  /** 文档标签（P1）：整表关系（noteId → tagIds，本机 position 顺序）；主库 tag_links(kind='note')。 */
+  /** 文档标签（P1）：整表关系（noteId → tagIds，本机 position 顺序）；桌面存于小记库 tag_links(kind='note')。 */
   listNoteTagLinks(): Promise<DocumentTagLinks>;
   /** 文档标签（P1）：整组替换某文档的标签关系（不创建标签；返回落库顺序）。 */
   setNoteTags(noteId: string, tagIds: string[]): Promise<string[]>;
@@ -666,7 +670,7 @@ export const native = {
   testS3Connection: () => api().testS3Connection(),
   getSyncSettings: () => api().getSyncSettings(),
   saveSyncSettings: (settings: SyncSettings) => api().saveSyncSettings(settings),
-  syncNow: () => api().syncNow(),
+  syncNow: (choice?: FirstEncounterChoice) => api().syncNow(choice),
   getSyncStatus: () => api().getSyncStatus(),
   getSyncPendingSummary: () => api().getSyncPendingSummary(),
   listQuickNotes: () => api().listQuickNotes(),

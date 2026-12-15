@@ -156,6 +156,18 @@ AK/SK 只存本机加密 settings；**不要把真实桶名/Endpoint/密钥写�
 
 结构一句话：`MobileApp.tsx`（路由/外壳/键盘与返回栈）→ `home/HomePage`（五格 Dock + 中央＋）与各空间页 → `bridge.ts` + `bridge/*`（域方法）→ `data/*`（SQLite 仓储）/ `v3/*`（S3 v3 适配）/ `native/*`（Capacitor 插件封装）→ Kotlin 插件（BodyStore / AssetSync / AssetServer / AiChat / SecureStore / PortablePackage / Update …）。**正文 = 文件**，SQLite 只做元数据/账本/派生索引；移动端 UI 与样式不得共享桌面（护栏 `mobileIndependence.test.ts`、`mobileLayers.test.ts`）。
 
+### 桌面目录可见行与批量选择
+
+目录按排序后的根节点、各分区及其展开状态生成逻辑行序列。渲染树与该序列共用子行筛选，Shift、全选和键盘定位由序列驱动。折叠会同时裁剪选中行和 Shift 锚点，滚动不会改变选择范围。置顶副本是快捷入口，批量选择按原目录行计算。单批上限 500，父文档的子树删除沿用回收站规则。
+
+工作区超过 120 个节点时，主目录与「已收起」分区按各自的滚动视口挂载行。定位、键盘跳转与拖拽通过逻辑行 ID 查找，滚动时保留少量正在交互的锚点；拖动停在边缘会按新挂载的目标更新落点。小工作区保留原有子树开合动效。
+
+### 附件按用途读取
+
+历史面板文本预览最多读取 256 KiB 前缀，显示前 65,536 个 UTF-16 代码单元。图片预览先检查 32 MiB 上限，再在文件描述符上限定完整读取。桌面 AI 在读取资料附件前核对类型、张数与剩余预算，在实际读盘时再次限制字节数。资源列表和图片选择器用资源服务缩略档，明确打开或导出时再取原件。
+
+Android 的便携包清单上限为 2 MiB。按 ZIP 声明大小预检，再对输入流的实际字节计数，UTF-8 解码与 JSON 校验在限额检查之后。
+
 ## 六、关键文件索引（按目录）
 
 | 目录/文件 | 职责 |
@@ -165,6 +177,7 @@ AK/SK 只存本机加密 settings；**不要把真实桶名/Endpoint/密钥写�
 | `electron/store.ts` / `electron/quickNotes.ts` | Lake 与小记两个存储空间（隔离） |
 | `electron/s3v3/desktopSync.ts` / `syncEngine.ts` / `desktopStoreAdapter.ts` / `desktopPlatformPort.ts` | S3 v3 桌面适配与同步编排 |
 | `electron/assetServer.ts` | 本机资源 HTTP 服务（图片/附件/缩略/复制原图） |
+| `src/core/assetUrl.ts` | 预览和剪贴板共用本机资产显示参数清理；各入口核对本机 URL 并处理令牌 |
 | `electron/quickNoteConversion.ts` | 唯一跨空间「小记 → Lake」转换协调器 |
 | `electron/settingsRepository.ts` / `electron/secretCipher.ts` | 设置与密钥（fail-closed） |
 | `electron/trashRepository.ts` / `trashLifecycle.ts` / `historyRepository.ts` | 回收站与历史保留链 |

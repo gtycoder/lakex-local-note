@@ -51,9 +51,8 @@ const EXEMPT_RULES: { file: string; sel: string; why: string }[] = [
   { file: "mobile/pad/pad.css", sel: ".pad-outline__head .mb-iconbtn.is-on", why: "同上" },
 ];
 const CROSS_OWNERSHIP_BASELINE = 0;
-/** 开态原语（261125 D-03）的跨域挂载点类：三件套视觉归 kit.css，但类名与其余几何归 usheet 域文件
- *  （基座 flex/尺寸都在 usheet-chrome.css）⇒ 适配规则只是借用它们当挂载点，不算原语类、不入原语宇宙。 */
-const ADAPTER_HOST_CLASSES = new Set(["mb-usheet-dock__btn", "mb-usheet-fbtn"]);
+/** 261215：表格已复用文档 .med-* 开态类，原先借用 kit 原语的两个 usheet 挂载点类已删，不再有适配宿主。 */
+const ADAPTER_HOST_CLASSES = new Set<string>();
 
 function primitiveClasses(): Set<string> {
   const names = new Set<string>();

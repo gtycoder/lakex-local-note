@@ -127,16 +127,19 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
    * 保证「结束当帧就是完整内容」，不残留截断。
    */
   const streamCoalescerRef = useRef<Coalescer<AiWritingStream> | null>(null);
-  if (streamCoalescerRef.current === null) {
-    streamCoalescerRef.current = createFrameCoalescer<AiWritingStream>((value) => setStream(value));
-  }
-  useEffect(() => () => { streamCoalescerRef.current?.cancel(); }, []);
 
   /**
    * 生成 epoch（review P1-1）：任何「结束当前视图/切换模式/会话」的动作递增 epoch 并 abort 当前 turn；
    * 所有 await 后校验 epoch + 当前会话身份，旧异步不得回写新视图，也不得用新 composerRef 组装旧请求。
    */
   const epochRef = useRef(0);
+  useEffect(() => () => {
+    epochRef.current += 1;
+    turnRef.current?.stop();
+    turnRef.current = null;
+    streamCoalescerRef.current?.cancel();
+    streamCoalescerRef.current = null;
+  }, []);
   const bumpEpoch = useCallback((): number => {
     epochRef.current += 1;
     return epochRef.current;
@@ -146,6 +149,7 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     turnRef.current?.stop();
     turnRef.current = null;
     streamCoalescerRef.current?.cancel();
+    streamCoalescerRef.current = null;
     setStream(null);
     busyRef.current = false;
     setBusy(false);
@@ -178,8 +182,6 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     conversationRef.current = null;
     setActiveConversation(null);
     setMessages([]);
-    streamCoalescerRef.current?.cancel();
-    setStream(null);
     setPromptTextState(null);
     setDocRefsState([]);
     setAttachRefs([]);
@@ -404,6 +406,10 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     } = params;
     const isStale = () => epoch !== epochRef.current || conversationRef.current?.id !== conversation.id;
     if (isStale()) return;
+    const streamCoalescer = createFrameCoalescer<AiWritingStream>((value) => {
+      if (!isStale()) setStream(value);
+    });
+    streamCoalescerRef.current = streamCoalescer;
     busyRef.current = true;
     setBusy(true);
     setLoadError(null);
@@ -446,7 +452,7 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
         onPartial: (content, reasoning) => {
           // 切换后旧 turn 的 delta 一律丢弃（合帧器可能还有一帧待提交）。
           if (isStale()) return;
-          streamCoalescerRef.current?.push({ messageId: placeholderMessage.id, content, reasoning });
+          streamCoalescer.push({ messageId: placeholderMessage.id, content, reasoning });
         },
       });
       turnRef.current = turn;
@@ -475,13 +481,13 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
       }
     } finally {
       if (turn && turnRef.current === turn) turnRef.current = null;
+      if (streamCoalescerRef.current === streamCoalescer) streamCoalescerRef.current = null;
       if (isStale()) {
-        // 新视图/新会话已接管：不要 flush 旧 delta、不要清新视图的 busy/stream。
-        streamCoalescerRef.current?.cancel();
+        streamCoalescer.cancel();
         return;
       }
-      // **结束/停止当帧完整**：先同步 flush 最新 delta（避免最后一帧被合帧吞掉），再清空流。
-      streamCoalescerRef.current?.flush();
+      // 结束或停止当帧提交最新片段，再清空流。
+      streamCoalescer.flush();
       setStream(null);
       busyRef.current = false;
       setBusy(false);
@@ -547,7 +553,7 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
       } catch (error) {
         if (epoch === epochRef.current) setLoadError(getNativeErrorMessage(error) || "发送失败");
       } finally {
-        sendingRef.current = false;
+        if (epoch === epochRef.current) sendingRef.current = false;
       }
     })();
   }, [input, runAssistant]);

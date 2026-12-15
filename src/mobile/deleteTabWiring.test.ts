@@ -93,7 +93,7 @@ describe("删除入口：关闭已打开标签（与桌面 deleteTreeNode 一致
 
   it("G2/G4/G5：恢复支持 note 作父；purge 清 orphan_assets 行 + 只允许回收站行 / kind 由 DB 派生", () => {
     expect(TRASH).toMatch(/SELECT id FROM notes WHERE id=\? AND trashed_at IS NULL/);
-    expect(TRASH).toContain("DELETE FROM orphan_assets WHERE note_id=?");
+    expect(TRASH).toContain("DELETE FROM orphan_assets WHERE space='lake' AND note_id=?");
     expect(TRASH).toContain("rootRow.trashed_at == null");
     expect(TRASH).toMatch(/derivedKind !== kind/);
   });

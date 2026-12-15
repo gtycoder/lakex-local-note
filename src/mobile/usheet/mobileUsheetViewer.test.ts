@@ -28,13 +28,15 @@ const calls: {
   insertSheet: number;
   /** 内核 CommandExecuted 回调（测试里手动触发，模拟选区/命令变化）。 */
   commandHandler?: (event: { id?: string }) => void;
+  /** 内核事件回调（按 Event.* 名分组；CommandExecuted 另写 commandHandler 兼容旧测试）。 */
+  eventHandlers: Record<string, (event: { id?: string; cancel?: boolean; stage?: number }) => void>;
   /** executeCommand 调用记录（「选中区域被盖住才最小滚动」的护栏）。 */
   commands: Array<{ id: string; params?: Record<string, unknown> }>;
   /** 测试可替换的内核 save() 快照（CORE-03：模拟真实改动 / 改回原样）。 */
   savedBook: Record<string, unknown> | null;
   /** 单元格图片写入记录（insertCellImageAsync 的 source）。 */
   images: string[];
-} = { created: 0, disposed: 0, editable: [], core: null, container: null, setValue: [], setFormula: [], fontSize: [], insertSheet: 0, commands: [], savedBook: null, images: [] };
+} = { created: 0, disposed: 0, editable: [], core: null, container: null, setValue: [], setFormula: [], fontSize: [], insertSheet: 0, commands: [], savedBook: null, images: [], eventHandlers: {} };
 
 /** 表单视图读数据用的区域（getRange(0,0,rows,cols) 走它）。 */
 const formRange = {
@@ -111,10 +113,15 @@ vi.mock("@univerjs/presets", () => ({
         }),
         setTheme: () => undefined,
         getActiveWorkbook: () => workbook,
-        addEvent: (_name: string, cb: (event: { id?: string }) => void) => { calls.commandHandler = cb; return { dispose: () => undefined }; },
+        addEvent: (name: string, cb: (event: { id?: string; cancel?: boolean; stage?: number }) => void) => {
+          calls.eventHandlers[name] = cb;
+          if (name === "command-executed") calls.commandHandler = cb;
+          return { dispose: () => { if (calls.eventHandlers[name] === cb) delete calls.eventHandlers[name]; } };
+        },
         executeCommand: (id: string, params?: Record<string, unknown>) => { calls.commands.push({ id, params }); return true; },
         getSheets: () => [sheet],
-        Event: { CommandExecuted: "command-executed" },
+        getCurrentLifecycleStage: () => 1,
+        Event: { CommandExecuted: "command-executed", BeforeCommandExecute: "before-command", LifeCycleChanged: "life-cycle" },
       },
     };
   },
@@ -260,6 +267,34 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     root.unmount();
   });
 
+  it("只读：行列移动/尺寸命令被 BeforeCommandExecute 取消，Rendered 后重放只读；筛选与编辑态不受影响", async () => {
+    const readOnly = await mount(true, false);
+    const before = calls.eventHandlers["before-command"];
+    expect(before).toBeTypeOf("function");
+    const move = { id: "sheet.command.move-rows", cancel: false };
+    before!(move);
+    expect(move.cancel).toBe(true);
+    const resize = { id: "sheet.command.delta-row-height", cancel: false };
+    before!(resize);
+    expect(resize.cancel).toBe(true);
+    const filter = { id: "sheet.command.set-filter-range", cancel: false };
+    before!(filter);
+    expect(filter.cancel).toBe(false);
+
+    // 初始 setEditable(false) 之后，内核首帧权限初始化可能覆盖；Rendered 生命周期事件要再补一次。
+    calls.editable.length = 0;
+    calls.eventHandlers["life-cycle"]?.({ stage: 2 });
+    expect(calls.editable).toEqual([false]);
+    readOnly.root.unmount();
+
+    calls.created = 0; calls.editable.length = 0; calls.core = null;
+    const editing = await mount(true, true);
+    const moveEditing = { id: "sheet.command.move-rows", cancel: false };
+    calls.eventHandlers["before-command"]?.(moveEditing);
+    expect(moveEditing.cancel).toBe(false);
+    editing.root.unmount();
+  });
+
   it("面板：点「文字格式」→ 按钮变 ✕ + 面板出现（dock 在面板上方）；再点收起", async () => {
     const { root, host } = await mount(true, true);
     await click(host, "文字格式");
@@ -272,9 +307,10 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     for (const label of ["加粗", "斜体", "下划线", "删除线", "清除格式", "水平对齐 左", "垂直对齐 上", "减小字号", "增大字号"]) {
       expect(panel!.querySelector('button[aria-label="' + label + '"]')).toBeTruthy();
     }
-    expect(panel!.querySelector(".mb-usheet-fsize__value")?.textContent).toBe("14");
-    // 8 个字体色 + 14 个填充色 = 22 个方块色板
-    expect(panel!.querySelectorAll(".mb-usheet-ccolor").length).toBe(22);
+    expect(panel!.querySelector(".med-f-step__value")?.textContent).toBe("14");
+    // 8 个字体色 + 14 个填充色 = 22 个色钮（复用文档 med-f / med-f-sw 原语）
+    expect(panel!.querySelectorAll(".med-f-colors .med-f-btn").length).toBe(8);
+    expect(panel!.querySelectorAll(".med-f-board .med-f-sw").length).toBe(14);
     await click(host, "关闭文字格式");
     // 关闭后要么保持挂载（closingHold，等键盘盖住）且 data-open=0，要么已卸载（jsdom 无键盘）。
     const closingPanel = host.querySelector(".mb-usheet-panel");
@@ -319,7 +355,7 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     expect(fillRed.className).toContain("is-on");
     expect(fillRed.getAttribute("aria-pressed")).toBe("true");
     expect(panel.querySelector<HTMLButtonElement>('button[aria-label="背景填充 无填充"]')!.className).not.toContain("is-on");
-    expect(fontRed.className).toContain("is-on");
+    expect(fontRed.className).toContain("med-f-on");
     expect(fontRed.getAttribute("aria-pressed")).toBe("true");
     expect(bold.getAttribute("aria-pressed")).toBe("true");
     root.unmount();
@@ -340,8 +376,8 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     const { root, host } = await mount(true, true);
     await click(host, "插入");
     const panel = host.querySelector(".mb-usheet-panel")!;
-    expect(panel.querySelectorAll(".mb-usheet-inserter__btn").length).toBe(4);
-    expect(panel.querySelectorAll(".mb-usheet-tile").length).toBe(4);
+    expect(panel.querySelectorAll('[role="group"][aria-label="插入行列"] .med-f-btn').length).toBe(4);
+    expect(panel.querySelectorAll('[role="group"][aria-label="插入内容"] .med-ins-item').length).toBe(4);
     for (const label of ["在上方插入行", "在下方插入行", "在左侧插入列", "在右侧插入列", "单元格图片", "手写签名", "链接", "日期"]) {
       expect(panel.querySelector('button[aria-label="' + label + '"]')).toBeTruthy();
     }
@@ -350,7 +386,7 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     }
     expect(panel.querySelector('button[aria-label="公式"]')).toBeNull();
     // 白块不再置灰：每一项都有真实动作。
-    expect(panel.querySelectorAll(".mb-usheet-tile.is-disabled").length).toBe(0);
+    expect(panel.querySelectorAll(".med-ins-item.is-disabled").length).toBe(0);
     root.unmount();
   });
 

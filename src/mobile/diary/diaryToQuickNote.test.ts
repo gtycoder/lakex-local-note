@@ -17,12 +17,15 @@ import { sha256Sync } from "../../core/sha256Sync.js";
 import { convertDiaryToQuickNote, type ConvertDiaryToQuickNoteDeps } from "./diaryToQuickNote.js";
 
 const NOTE = "note-diary-1";
+const DIARY = "notebook-diary-test";
 const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
 const PDF = Uint8Array.from([1, 2, 3, 4]);
 
 async function freshDb(): Promise<SqlJsAsyncDb> {
   const db = new SqlJsAsyncDb(await SqlJsDb.open());
   await applyMobileSchema(db);
+  await db.prepare("INSERT INTO folders (id,title,node_type,space,sort_order,updated_at) VALUES (?,?,?,?,?,?)")
+    .run(DIARY, "日记", "notebook", "diary", 0, "2026-12-15");
   return db;
 }
 
@@ -58,7 +61,7 @@ describe("日记条目 → 小记（task-106）", () => {
   it("原文带子文档：软删返回整棵级联 ids（关标签不漏子文档）", async () => {
     const db = await freshDb();
     const { deps } = memoryAssets();
-    await createNote(db, NOTE, "2026-11-13", "<p>无资产引用</p>", null, new Map());
+    await createNote(db, NOTE, "2026-11-13", "<p>无资产引用</p>", DIARY, new Map());
     await createNote(db, NOTE + "-child", "子文档", "<p>child</p>", NOTE, new Map());
     const result = await convertDiaryToQuickNote(db, NOTE, deps);
     expect(new Set(result.trashedNoteIds)).toEqual(new Set([NOTE, NOTE + "-child"]));
@@ -69,7 +72,7 @@ describe("日记条目 → 小记（task-106）", () => {
     const { map, deps } = memoryAssets();
     map.set(NOTE + "/img.png", PNG);
     map.set(NOTE + "/doc.pdf", PDF);
-    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), null, new Map());
+    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), DIARY, new Map());
 
     const result = await convertDiaryToQuickNote(db, NOTE, deps);
     // 261113 用户裁决：卡片零剥离（字段保留但恒为空）。
@@ -115,11 +118,33 @@ describe("日记条目 → 小记（task-106）", () => {
   it("正文引用的资产文件缺失 ⇒ 明确拒绝，且不建小记、不软删原文", async () => {
     const db = await freshDb();
     const { deps } = memoryAssets();
-    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), null, new Map());
+    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), DIARY, new Map());
     await expect(convertDiaryToQuickNote(db, NOTE, deps)).rejects.toThrow(/资源文件缺失/);
     expect(await quickNoteCount(db)).toBe(0);
     const row = await db.prepare("SELECT trashed_at FROM notes WHERE id=?").get(NOTE) as { trashed_at: string | null };
     expect(row.trashed_at).toBeNull();
+    await db.close();
+  });
+
+  it("普通文档调用时拒绝转换，原稿原位保留", async () => {
+    const db = await freshDb();
+    const { deps } = memoryAssets();
+    await createNote(db, "ordinary-doc", "普通文档", "<p>保留</p>", null, new Map());
+    await expect(convertDiaryToQuickNote(db, "ordinary-doc", deps)).rejects.toThrow("不在日记空间中");
+    expect(await quickNoteCount(db)).toBe(0);
+    expect((await db.prepare("SELECT trashed_at FROM notes WHERE id=?").get("ordinary-doc"))).toMatchObject({ trashed_at: null });
+    await db.close();
+  });
+
+  it("索引更新失败时保留已经提交的小记与原稿回收站副本", async () => {
+    const db = await freshDb();
+    const { deps } = memoryAssets();
+    await createNote(db, NOTE, "2026-11-13", "<p>保留</p>", DIARY, new Map());
+    deps.reconcileIndex = async () => { throw new Error("index write failed"); };
+    const result = await convertDiaryToQuickNote(db, NOTE, deps);
+    expect(await quickNoteCount(db)).toBe(1);
+    expect((await readQuickNote(db, result.quickNoteId))?.content.body).toBe("<p>保留</p>");
+    expect((await db.prepare("SELECT trashed_at FROM notes WHERE id=?").get(NOTE))).toMatchObject({ trashed_at: expect.any(String) });
     await db.close();
   });
 
@@ -139,7 +164,7 @@ describe("日记条目 → 小记（task-106）", () => {
     map.set(NOTE + "/doc.pdf", PDF);
     let writes = 0;
     deps.saveAssetFile = async (k, b) => { if (++writes === 2) throw new Error("disk boom"); map.set(k, b); };
-    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), null, new Map());
+    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), DIARY, new Map());
     await expect(convertDiaryToQuickNote(db, NOTE, deps)).rejects.toThrow("disk boom");
     expect(await quickNoteCount(db)).toBe(0);
     expect([...map.keys()].filter((k) => k.startsWith("quick-notes/"))).toEqual([]);
@@ -153,7 +178,7 @@ describe("日记条目 → 小记（task-106）", () => {
     const { map, deps } = memoryAssets();
     map.set(NOTE + "/img.png", PNG);
     map.set(NOTE + "/doc.pdf", PDF);
-    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), null, new Map());
+    await createNote(db, NOTE, "2026-11-13", diaryBody(NOTE), DIARY, new Map());
     deps.trashNote = async () => { throw new Error("trash boom"); };
     await expect(convertDiaryToQuickNote(db, NOTE, deps)).rejects.toThrow("trash boom");
     expect(await quickNoteCount(db)).toBe(0);

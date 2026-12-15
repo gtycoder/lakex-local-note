@@ -1,12 +1,11 @@
 import { useCallback, useEffect, type MutableRefObject } from "react";
-import { bridge } from "../bridge";
 import { pushBackHandler } from "../ui/backStack";
 import { SELF_REGISTERED_OVERLAY_KINDS, type WorkspaceOverlayKind } from "./useWorkspaceOverlays";
 import type { NotebookTab } from "./useNotebookTabs";
 import type { NotebookTreeItem } from "./useNotebookTreeData";
-import { reportMobileActionError } from "../lib/reportMobileActionError";
-import { getNativeErrorMessage } from "../../lib/nativeErrors";
-import { beginSyncBubble, settleSyncBubble } from "../sync/syncBubble";
+import { requestManualSync } from "../sync/requestManualSync";
+import { readSyncProgress, subscribeSyncProgress } from "../sync/syncProgressStore";
+import { installAssetErrorTracker, takeNotesWithMissingImages } from "../../lib/assetErrorTracker";
 
 /**
  * 工作区「返回栈 + 同步」逻辑（261103 P11-②，原 NotebookWorkspace 内联代码逐字搬移，未改行为）：
@@ -21,13 +20,15 @@ export interface UseWorkspaceSyncOptions {
   tabsRef: MutableRefObject<NotebookTab[]>;
   activeId: string | null;
   loadTabBody: (id: string, force?: boolean) => Promise<void>;
+  /** 261215：同步补齐本地图片后，重建有缺图的 clean 标签（编辑中标签不打断）。 */
+  remountTabs: (ids: Iterable<string>) => void;
   /** 依赖数组与旧实现逐字一致（openTab 未在体内使用，但保留在原 deps 里）。 */
   openTab: (id: string, options?: { enterEditor?: boolean }) => Promise<void>;
   onActiveNoteChange?: (id: string | null) => void;
 }
 
 export function useWorkspaceSync(options: UseWorkspaceSyncOptions) {
-  const { overlayKind, closeOverlay, loadTree, tabsRef, activeId, loadTabBody, openTab, onActiveNoteChange } = options;
+  const { overlayKind, closeOverlay, loadTree, tabsRef, activeId, loadTabBody, remountTabs, onActiveNoteChange } = options;
 
   /**
    * 返回键（MOB-01）：工作区浮层必须自己消费返回，否则会落回父层「退出工作区」
@@ -43,23 +44,43 @@ export function useWorkspaceSync(options: UseWorkspaceSyncOptions) {
     return pushBackHandler(() => { closeOverlay(overlayKind); return true; });
   }, [overlayKind, closeOverlay]);
 
-  // 立即同步（思源顶栏右侧的云图标就是同步状态/触发器）
-  // 261127：与首页同一套气泡（进行中/收尾同一个 id，成功后自动关）——不得再另起一条结果 toast，
-  // 否则首页进度 effect 的收尾气泡 + 这里的 toast 会叠成两条。
-  const runSync = useCallback(async () => {
-    beginSyncBubble();
+  // 右上角云图标 = 唯一手动同步入口（闸门/开启确认/首次相遇弹窗/气泡统一在 manualSync）。
+  const runSync = useCallback(async () => { await requestManualSync(); }, []);
+
+  /** 同步落地后的视图刷新（目录 + 阅读态当前文档；编辑态不打断）。 */
+  const reloadFromSync = useCallback(async () => {
     try {
-      const r = await bridge.syncNow();
-      // 同步可能改了远端标题/正文：刷新目录，并在阅读态强制重读当前文档（编辑态不打断）。
       await loadTree();
       const activeTab = tabsRef.current.find((t) => t.id === activeId);
       if (activeTab && !activeTab.editing) await loadTabBody(activeTab.id, true);
-      settleSyncBubble(r.message || "已同步");
-    } catch (e) {
-      reportMobileActionError("同步", e);
-      settleSyncBubble("同步失败：" + getNativeErrorMessage(e));
-    }
-  }, [loadTree, openTab, activeId]);
+    } catch { /* 刷新失败不影响同步本身 */ }
+  }, [loadTree, loadTabBody, activeId, tabsRef]);
+
+  // 261215：打开文档后图片加载失败 ⇒ 同步收尾时强制重建这些文档（内核占位 → 真图）。
+  useEffect(() => installAssetErrorTracker(document), []);
+
+  // 首拉渐进落库（apply 阶段）节流刷新 + 同步收尾（progress 清空）再刷一次；不依赖谁触发同步。
+  useEffect(() => {
+    let lastRefreshAt = 0;
+    let active = false;
+    return subscribeSyncProgress(() => {
+      const p = readSyncProgress();
+      if (!p) {
+        if (!active) return;
+        active = false;
+        const missingAssetNoteIds = takeNotesWithMissingImages();
+        if (missingAssetNoteIds.size > 0) remountTabs(missingAssetNoteIds);
+        void reloadFromSync();
+        return;
+      }
+      active = true;
+      if (p.phase !== "apply") return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 2000) return;
+      lastRefreshAt = now;
+      void reloadFromSync();
+    });
+  }, [reloadFromSync, remountTabs]);
 
   // 活动文档上报（MobileApp 的定时自动快照按当前文档留档）
   useEffect(() => { onActiveNoteChange?.(activeId); }, [activeId, onActiveNoteChange]);

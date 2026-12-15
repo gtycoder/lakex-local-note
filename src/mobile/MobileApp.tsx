@@ -1,10 +1,11 @@
+import { retryableModule } from "../lib/retryableLazy";
 /**
  * 移动端产品壳（结构与入口分工口径 = AGENTS §3「移动端入口分工」+ docs/MOBILE-TECH-STACK.md；原 MobilePocApp/§3.2 旧编号已废）。
  * - 路由栈：home（小记/知识库）→ notebook → document（viewer/editor）；Sheet/Drawer 作 overlay。
  * - 数据：直接走 bridge 真实端口（folders CRUD/notes/搜索/同步已就绪），不做 fixture。
  * - 复杂卡片（画板/思维导图/流程图）：内核只读 viewer 渲染，编辑入口置灰。
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import type { LocalNoteSummary } from "./data/noteRepository";
 import { isGoneNote } from "../core/syncDecisions";
@@ -17,21 +18,18 @@ import { setNoteRefMobileUi } from "../features/editor/noteRefMobileUi";
 import type { TreeNode } from "../lib/types";
 import { HomePage, type MobileQuickNote } from "./home/HomePage";
 import type { HomeTab } from "./home/tabPager";
-import { consumeSharedContent, readSharedContentBytes, sharedContentKind, sharedContentToSeed, sharedContentUnsupportedHint, sharedMarkdownFiles, subscribeSharedContent, type QuickNoteSeed, type SharedContent, type SharedMarkdownFile } from "./native/sharedContent";
+import { consumeSharedContent, sharedContentKind, sharedContentToSeed, sharedContentUnsupportedHint, sharedMarkdownFiles, subscribeSharedContent, type QuickNoteSeed, type SharedContent, type SharedMarkdownFile } from "./native/sharedContent";
 import { readImportDefaultNotebook, writeImportDefaultNotebook } from "./settings/importSettings";
 import { readDefaultHomeTab } from "./settings/defaultSpace";
 import { useHiddenHomeTabs } from "./settings/useHiddenHomeTabs";
 import type { DefaultNotebookOption } from "./settings/DefaultNotebookPickerSheet";
-const DefaultNotebookPickerSheet = lazy(() => import("./settings/DefaultNotebookPickerSheet").then((m) => ({ default: m.DefaultNotebookPickerSheet })));
+const DefaultNotebookPickerSheet = lazy(() => import("./settings/DefaultNotebookPickerSheet").then(m => ({ default: m.DefaultNotebookPickerSheet })));
 /** 261120 用户点单：文档引用的移动端弹层 = 底部可拖动 Sheet（按需加载，不占入口 chunk）。 */
-const NoteRefPickerSheetLazy = lazy(() => import("./editor/NoteRefSheets").then((m) => ({ default: m.NoteRefPickerSheet })));
-const NoteRefEditorSheetLazy = lazy(() => import("./editor/NoteRefSheets").then((m) => ({ default: m.NoteRefEditorSheet })));
+const NoteRefPickerSheetLazy = lazy(() => import("./editor/NoteRefSheets").then(m => ({ default: m.NoteRefPickerSheet })));
+const NoteRefEditorSheetLazy = lazy(() => import("./editor/NoteRefSheets").then(m => ({ default: m.NoteRefEditorSheet })));
 import { SHARE_QUEUE_FULL_HINT, ShareQueue } from "./ink/shareQueue";
-import { sha256Sync } from "../core/sha256Sync.js";
 import { scheduleComposerPrewarm, scheduleKernelPrewarm } from "./native/kernelPrewarm";
 import { QuickNoteComposerLazy, loadQuickNoteComposer } from "./home/quickNoteComposerLazy";
-import { quickNoteBodyFromTextAndImages, type StoredQuickNoteImage } from "../core/quickNoteModel.js";
-import { localAssetHttpUrl } from "../core/assetUrl.js";
 import { buildQuickNoteTagIndex, buildQuickNoteTagOptions, type QuickNoteTag } from "../core/quickNoteTags.js";
 import { subscribeHistorySettings } from "./lib/historySettingsSync";
 import { useFormFactor } from "./pad/useFormFactor";
@@ -44,17 +42,18 @@ import { usePadShortcuts } from "./pad/usePadShortcuts";
  * 懒加载保持入口 chunk 不含内核。
  */
 // 小记编辑器 = 按需加载壳（预取过则同步渲染；未预取先骨架）——见 home/quickNoteComposerLazy.tsx
-const CreateNotebookSheet = lazy(() => import("./settings/CreateNotebookSheet").then((m) => ({ default: m.CreateNotebookSheet })));
+const CreateNotebookSheet = lazy(() => import("./settings/CreateNotebookSheet").then(m => ({ default: m.CreateNotebookSheet })));
 import { useBackHandler } from "./hooks/useBackHandler";
 import { useDoubleBackExit } from "./hooks/useDoubleBackExit";
 import { useRouteTransition } from "./hooks/useRouteTransition";
 import { useAutoSync } from "./hooks/useAutoSync";
 import { useUpdateAutoCheck } from "./hooks/useUpdateAutoCheck";
 import { readSyncProgress, subscribeSyncProgress } from "./sync/syncProgressStore";
+const MobileSyncHost = lazy(() => import("./sync/MobileSyncHost").then(m => ({ default: m.MobileSyncHost })));
 import { Toasts } from "./ui/Toasts";
 // 261116：MobileTitleTips 改空闲后动态加载（entry 预算吃紧；长按提示不是首屏能力）
-const AttachmentPreview = lazy(() => import("../features/attachment/AttachmentPreview").then((m) => ({ default: m.AttachmentPreview })));
-const ImageLightbox = lazy(() => import("../features/editor/ImageLightbox").then((m) => ({ default: m.ImageLightbox })));
+const AttachmentPreview = lazy(() => import("../features/attachment/AttachmentPreview").then(m => ({ default: m.AttachmentPreview })));
+const ImageLightbox = lazy(() => import("../features/editor/ImageLightbox").then(m => ({ default: m.ImageLightbox })));
 // 启动三页（启动失败/坏库/冷启动骨架）已拆到 ./MobileBootPages（M-06② 纯搬移）。
 import { MobileBootErrorPage, MobileDatabaseProblemPage, MobileHomeSkeleton } from "./MobileBootPages";
 import { subscribeQuickNoteShortcut, type QuickNoteCaptureMode } from "./native/quickNoteShortcut";
@@ -93,17 +92,17 @@ import { PanelLoading } from "./ui/PanelLoading";
 import { consumeBack, pushBackHandler } from "./ui/backStack";
 import { DeferredPanel } from "./ui/DeferredPanel";
 import { toastActionError } from "./lib/actionError";
-const NotebookWorkspace = lazy(() => import("./notebook/NotebookWorkspace").then((m) => ({ default: m.NotebookWorkspace })));
+const NotebookWorkspace = retryableModule(() => import("./notebook/NotebookWorkspace"), "NotebookWorkspace");
 /** AI 全屏页按需加载：不进首页首屏（与内核/表格一样不加重入口）。 */
 /** 搜索 Sheet 按需加载（MOB-15 首屏预算）：只在点「搜索」时打开，静态引入会把它的依赖链
  *  （reportMobileActionError → toastBus/nativeErrors）拆成入口预加载 chunk（261028 实测 +3）。 */
-const SearchSheet = lazy(() => import("./settings/SearchSheet").then((m) => ({ default: m.SearchSheet })));
+const SearchSheet = retryableModule(() => import("./settings/SearchSheet"), "SearchSheet");
 /** 设置抽屉按需加载（261103 P10）：它是入口图里最后一块大依赖（含 core/s3v3Report 诊断格式化、S3 表单等），
  *  打开设置才需要；懒加载后首屏不用付这份解析成本。Suspense 由渲染处兜底（短暂空抽屉）。 */
-const SettingsDrawer = lazy(() => import("./settings/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })));
+const SettingsDrawer = retryableModule(() => import("./settings/SettingsDrawer"), "SettingsDrawer");
 /** 回收站文档只读打开（Q04B，261112 第二轮）：复用设置里那条预览页（自带内核样式 + 懒加载边界，
  *  与 SettingsDrawer → TrashPreviewPage 同一个分包；入口 chunk 不新增内核字节）。 */
-const TrashPreviewPage = lazy(() => import("./trash/TrashPreviewPage").then((m) => ({ default: m.TrashPreviewPage })));
+const TrashPreviewPage = retryableModule(() => import("./trash/TrashPreviewPage"), "TrashPreviewPage");
 
 /**
  * 退出 App（Android：结束任务）。
@@ -290,9 +289,18 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    */
   useEffect(() => {
     let lastRefreshAt = 0;
+    let active = false;
     return subscribeSyncProgress(() => {
       const p = readSyncProgress();
-      if (!p || (p.phase !== "bodies" && p.phase !== "apply")) return;
+      if (!p) {
+        // 本轮同步收尾（成功/失败/中断后恢复）：再刷一次，任何入口触发都覆盖得到。
+        if (!active) return;
+        active = false;
+        void refreshAll().catch(() => undefined);
+        return;
+      }
+      active = true;
+      if (p.phase !== "bodies" && p.phase !== "apply") return;
       const now = Date.now();
       if (now - lastRefreshAt < 2000) return;
       lastRefreshAt = now;
@@ -614,17 +622,10 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
       return;
     }
     if (sharedContentKind(content) === "pdf") {
-      const payload = await readSharedContentBytes(content);
-      if (!payload) {
-        // 读不到（文件损坏/权限/旧 APK）：保留提示，文件仍在 shared-inbox 可重试；不进小记
-        showToast(sharedContentUnsupportedHint(content) ?? "PDF 读取失败，文件已保留可重试", { type: "error" });
-        return;
-      }
-      showToast("正在导入 PDF…");
       try {
-        // 261111 首屏瘦身：PDF→手写板导入链（pdfImport + 手写板历史）只在分享 PDF 时用 ⇒ 动态 import。
-        const { importSharedPdfAsInkNote, sharedPdfImportToast } = await import("./ink/mobilePdfImport");
-        const imported = await importSharedPdfAsInkNote(payload);
+        const { importSharedPdf, sharedPdfImportToast } = await import("./ink/mobilePdfImport");
+        const imported = await importSharedPdf(content);
+        if (!imported) return;
         workspaceOriginTabRef.current = null;
         setRoute({ kind: "notebook", notebookId: imported.notebookId, initialNoteId: imported.noteId });
         // 一句话说清三态（成功 / 截断 / 部分页失败），只弹一个 toast。
@@ -686,29 +687,8 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
     setSeedReady(false);
     void (async () => {
       try {
-        const id = crypto.randomUUID();
-        const images: StoredQuickNoteImage[] = [];
-        for (const img of captureSeed.images) {
-          try {
-            const staged = await bridge.stageQuickNoteAsset(id, { filename: img.filename, bytes: img.bytes });
-            images.push({
-              id: crypto.randomUUID(),
-              filename: staged.filename,
-              mimeType: staged.mimeType,
-              width: null,
-              height: null,
-              size: staged.size,
-              hash: sha256Sync(img.bytes),
-            });
-          } catch { /* 坏图跳过，不阻断带入 */ }
-        }
-        const body = quickNoteBodyFromTextAndImages(
-          captureSeed.text,
-          images,
-          (filename) => localAssetHttpUrl(id, filename, { space: "quick-notes" }),
-          () => crypto.randomUUID(),
-        );
-        await bridge.saveQuickNoteDraft({ id, text: captureSeed.text, body, images });
+        const { saveQuickNoteCaptureSeed } = await import("./home/saveQuickNoteCaptureSeed");
+        if (alive) await saveQuickNoteCaptureSeed(captureSeed);
       } catch (error) {
         reportNativeActionError("带入分享内容", error);
       } finally {
@@ -935,10 +915,12 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
 
   return (
     <div className="mobile-app">
+      {/* 顶部常驻同步进度条 + 首次同步合并方式弹窗（全局唯一挂载点；同步逻辑在 sync/manualSync）。 */}
+      <Suspense fallback={null}><MobileSyncHost /></Suspense>
 
       <DeferredPanel open={drawerOpen} fallback={<PanelLoading kind="settings" title="设置" onClose={() => setDrawerOpen(false)} />}>
         {/* 大面板各自一层隔离（261105）：设置崩了不连累首页/工作区。 */}
-        <MobileErrorBoundary scope="settings" title="设置面板加载失败">
+        <MobileErrorBoundary scope="settings" onClose={() => setDrawerOpen(false)} title="设置面板加载失败">
           <SettingsDrawer
             open={drawerOpen}
             onClose={() => setDrawerOpen(false)}
@@ -996,7 +978,7 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
             <span className="mb-skel mb-route-skeleton__line" />
           </div>
         }>
-        <MobileErrorBoundary scope="workspace" key={route.notebookId} title="这个工作区加载失败">
+        <MobileErrorBoundary scope="workspace" onClose={closeWorkspace} key={route.notebookId} title="这个工作区加载失败">
         <NotebookWorkspace
           key={route.notebookId}
           notebookId={route.notebookId}
@@ -1040,7 +1022,7 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
         }}
       /></Suspense>
       <DeferredPanel open={searchOpen} fallback={<PanelLoading kind="search" title="搜索" onClose={() => setSearchOpen(false)} />}>
-        <MobileErrorBoundary scope="search" title="搜索面板加载失败">
+        <MobileErrorBoundary scope="search" onClose={() => setSearchOpen(false)} title="搜索面板加载失败">
           <SearchSheet
             open={searchOpen}
             onClose={() => setSearchOpen(false)}

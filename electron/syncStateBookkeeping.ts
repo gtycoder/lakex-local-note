@@ -12,6 +12,7 @@ import type { DbLike } from "./dbLike.js";
 import type { SyncReconciliation } from "./syncReconciliation.js";
 import { isSafePathSegment } from "../src/core/storeUtils.js";
 import type { S3v3DiagnosticReport } from "../src/core/s3v3Report.js";
+import { parseFirstEncounterChoice, type FirstEncounterChoice } from "../src/core/firstEncounter.js";
 import type { HistoryCleanupResult } from "./storeTypes.js";
 
 /** 同步账本上下文：db + 合并语义实现（由 Store 装配；与 SyncReconciliation 同层、复用同一 db）。 */
@@ -143,6 +144,19 @@ export class SyncStateBookkeeping {
   getSyncInterruptedAt(): string | null {
     const row = this.ctx.db.prepare("SELECT value FROM device_state WHERE key='sync_interrupted_at'").get() as { value: string } | undefined;
     return row?.value ?? null;
+  }
+
+  readFirstEncounterChoice(): FirstEncounterChoice | undefined {
+    const row = this.ctx.db.prepare("SELECT value FROM device_state WHERE key='sync_first_encounter'").get() as { value: string } | undefined;
+    return row ? parseFirstEncounterChoice(row.value) : undefined;
+  }
+
+  writeFirstEncounterChoice(choice: FirstEncounterChoice): void {
+    this.ctx.db.prepare("INSERT INTO device_state(key,value) VALUES('sync_first_encounter',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(choice));
+  }
+
+  clearFirstEncounterChoice(): void {
+    this.ctx.db.prepare("DELETE FROM device_state WHERE key='sync_first_encounter'").run();
   }
 
   // ===== 以下 = 同步对账（SyncReconciliation）的账本门面：实现见 syncReconciliation.ts，这里只转递 =====

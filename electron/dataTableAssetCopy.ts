@@ -69,8 +69,18 @@ export interface NoteAssetCopyResult {
 interface NoteAssetCopyRequest {
   sourceNoteId: string;
   targetNoteId: string;
+  cardId?: string;
   filenames: string[];
 }
+
+interface CopyReceipt {
+  filename: string;
+  sourceInode: number;
+  sourceMtime: number;
+  targetMtime: number;
+  size: number;
+}
+type CopyReceipts = Map<string, Map<string, CopyReceipt>>;
 
 function parseRequest(raw: unknown): NoteAssetCopyRequest {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -94,7 +104,11 @@ function parseRequest(raw: unknown): NoteAssetCopyRequest {
     if (typeof item !== "string") throw new IpcInputError("filenames 只能包含字符串");
     filenames.push(item);
   }
-  return { sourceNoteId, targetNoteId, filenames };
+  const cardId = record.cardId;
+  if (cardId !== undefined && (typeof cardId !== "string" || cardId.length > 256 || !isSafePathSegment(cardId))) {
+    throw new IpcInputError("目标数据表卡 id 无效");
+  }
+  return { sourceNoteId, targetNoteId, cardId, filenames };
 }
 
 /** 保序去重（同一批里同一源文件名只复制一次）。 */
@@ -120,7 +134,7 @@ function describeCopyError(error: unknown): string {
  *
  * @throws IpcInputError 仅当请求本身非法（id 不是安全路径段 / filenames 形状不对）。
  */
-export function copyNoteAssets(deps: NoteAssetCopyDeps, raw: unknown): NoteAssetCopyResult {
+export function copyNoteAssets(deps: NoteAssetCopyDeps, raw: unknown, receipts?: CopyReceipts): NoteAssetCopyResult {
   const request = parseRequest(raw);
   const filenames = uniqueFilenames(request.filenames);
   if (filenames.length === 0) return { refs: [], failures: [] };
@@ -134,6 +148,7 @@ export function copyNoteAssets(deps: NoteAssetCopyDeps, raw: unknown): NoteAsset
   }
 
   const targetDir = deps.noteAssetsDirFor(request.targetNoteId);
+  const cardReceipts = receipts && request.cardId ? receiptsFor(receipts, targetDir, request.cardId) : undefined;
   let targetReady = false;
   const ensureTargetDir = (): void => {
     if (targetReady) return;
@@ -164,11 +179,28 @@ export function copyNoteAssets(deps: NoteAssetCopyDeps, raw: unknown): NoteAsset
         });
         continue;
       }
-      ensureTargetDir();
-      const targetFilename = allocateTargetFilename(targetDir, sourceFilename);
-      copyFileAtomic(sourcePath, path.join(targetDir, targetFilename));
+      const receiptKey = request.sourceNoteId + "\u0000" + sourceFilename;
+      let targetFilename = reusableCopy(cardReceipts?.get(receiptKey), targetDir, stat);
+      if (!targetFilename) {
+        ensureTargetDir();
+        targetFilename = allocateTargetFilename(targetDir, sourceFilename);
+        const targetPath = path.join(targetDir, targetFilename);
+        copyFileAtomic(sourcePath, targetPath);
+        try {
+          const targetMtime = cardReceipts ? fs.lstatSync(targetPath).mtimeMs : undefined;
+          deps.registerOrphan(request.targetNoteId, targetFilename, stat.size, mimeTypeForFilename(targetFilename));
+          if (targetMtime !== undefined) {
+            cardReceipts?.set(receiptKey, {
+              filename: targetFilename, size: stat.size, sourceInode: stat.ino, sourceMtime: stat.mtimeMs, targetMtime,
+            });
+          }
+        } catch (error) {
+          // 卡片还没拿到新引用，可以撤掉本次新建的文件。
+          try { fs.unlinkSync(targetPath); } catch { /* 已不存在或无法撤回 */ }
+          throw error;
+        }
+      }
       const mime = mimeTypeForFilename(targetFilename);
-      deps.registerOrphan(request.targetNoteId, targetFilename, stat.size, mime);
       refs.push({
         sourceFilename,
         filename: targetFilename,
@@ -186,6 +218,35 @@ export function copyNoteAssets(deps: NoteAssetCopyDeps, raw: unknown): NoteAsset
   }
 
   return { refs, failures };
+}
+
+/** 缓存最近粘贴卡的复制回执，重开标签时再次核对文件。 */
+export function createNoteAssetCopier(deps: NoteAssetCopyDeps): (raw: unknown) => NoteAssetCopyResult {
+  const receipts: CopyReceipts = new Map();
+  return (raw) => copyNoteAssets(deps, raw, receipts);
+}
+
+function receiptsFor(receipts: CopyReceipts, targetDir: string, cardId: string): Map<string, CopyReceipt> {
+  const key = targetDir + "\u0000" + cardId;
+  const current = receipts.get(key) ?? new Map<string, CopyReceipt>();
+  receipts.delete(key);
+  receipts.set(key, current);
+  if (receipts.size > 256) {
+    const oldest = receipts.keys().next().value;
+    if (oldest !== undefined) receipts.delete(oldest);
+  }
+  return current;
+}
+
+function reusableCopy(receipt: CopyReceipt | undefined, targetDir: string, source: fs.Stats): string | undefined {
+  if (!receipt || receipt.size !== source.size || receipt.sourceInode !== source.ino || receipt.sourceMtime !== source.mtimeMs) {
+    return undefined;
+  }
+  try {
+    const target = fs.lstatSync(path.join(targetDir, receipt.filename), { throwIfNoEntry: false });
+    if (target?.isFile() && target.size === receipt.size && target.mtimeMs === receipt.targetMtime) return receipt.filename;
+  } catch { /* 目标文件已变，重新复制 */ }
+  return undefined;
 }
 
 /** 目标磁盘名：新时间戳 + 新随机段，扩展名沿用源磁盘名；极小概率撞名则重生成。 */

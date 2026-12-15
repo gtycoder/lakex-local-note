@@ -15,6 +15,7 @@ vi.mock("electron", () => ({
   net: { fetch: vi.fn() },
 }));
 
+import { QuickNotesStore } from "../quickNotes.js";
 import { Store } from "../store.js";
 import { registerDuplicateNotesIpc, runDesktopDuplicateNotes, type DuplicateNotesIpcDeps } from "./registerDuplicateNotes.js";
 import type { DuplicateNotesResultShape } from "../../src/lib/types.js";
@@ -25,10 +26,12 @@ import type { DuplicateNotesResultShape } from "../../src/lib/types.js";
  */
 let root: string;
 let store: Store;
+let quickNotes: QuickNotesStore;
 
 function fresh() {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "lake-duplicate-notes-"));
   store = new Store(root);
+  quickNotes = new QuickNotesStore(root);
   store.bootstrap();
   return store.createNotebook("笔记本");
 }
@@ -36,10 +39,11 @@ function fresh() {
 beforeEach(() => { fresh(); });
 afterEach(() => {
   try { store.close(); } catch { /* ignore */ }
+  quickNotes.databaseHandle.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-const deps = (over: Partial<DuplicateNotesIpcDeps> = {}): DuplicateNotesIpcDeps => ({ store, ...over });
+const deps = (over: Partial<DuplicateNotesIpcDeps> = {}): DuplicateNotesIpcDeps => ({ store, documentTags: quickNotes.documentTags, ...over });
 const run = (payload: unknown, over: Partial<DuplicateNotesIpcDeps> = {}): Promise<DuplicateNotesResultShape> =>
   runDesktopDuplicateNotes(payload, deps(over)) as Promise<DuplicateNotesResultShape>;
 
@@ -188,13 +192,13 @@ describe("duplicate_notes：通道与基本语义", () => {
   it("标签关系复制（新笔记独立关系）", async () => {
     const notebook = store.createNotebook("N");
     const src = store.createNoteIn(notebook.id, "带标签");
-    store.documentTags.setNoteTags(src.id, ["t_0123456789abcdef", "t_fedcba9876543210"]);
+    quickNotes.documentTags.setNoteTags(src.id, ["t_0123456789abcdef", "t_fedcba9876543210"]);
     const result = await run({ ids: [src.id] });
     const newId = result.results[0].newId!;
-    expect(store.documentTags.getDocumentTagIds(newId)).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
+    expect(quickNotes.documentTags.getDocumentTagIds(newId)).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
     // 改副本标签不影响源（完全独立）
-    store.documentTags.setNoteTags(newId, ["t_0123456789abcdef"]);
-    expect(store.documentTags.getDocumentTagIds(src.id)).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
+    quickNotes.documentTags.setNoteTags(newId, ["t_0123456789abcdef"]);
+    expect(quickNotes.documentTags.getDocumentTagIds(src.id)).toEqual(["t_0123456789abcdef", "t_fedcba9876543210"]);
   });
 });
 

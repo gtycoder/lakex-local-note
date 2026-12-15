@@ -51,6 +51,11 @@ export function useBootstrap({
       void native.getSyncStatus().then((info) => {
         const superseded = info.lastResult?.supersededNotes ?? [];
         if (superseded.length > 0) setConflictSnapshotNotice(superseded.map((item) => ({ noteId: item.id, title: item.title })));
+        // 261215：bootstrap 的 sync 是初始占位（lastSyncedAt:null）；不把落盘的 last_synced_at 回填，
+        // 每次重启状态栏都误显示「仅本地保存」、浮层「上次同步 暂无记录」（即使 lastResult 仍能读出）。
+        const persistedLastSyncedAt = info.lastSyncedAt;
+        // 若启动自动同步已先完成，不回写更旧的启动时间（current 已有值就保留）。
+        if (persistedLastSyncedAt) setSync((current) => (current.lastSyncedAt ? current : { ...current, lastSyncedAt: persistedLastSyncedAt }));
       }).catch((error) => reportNativeActionError("启动读取", error));
       void native.getSyncPendingSummary().then(setPendingSummary).catch((error) => reportNativeActionError("启动读取", error));
       void native.listDraftJournals().then((entries) => {

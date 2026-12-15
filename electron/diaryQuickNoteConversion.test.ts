@@ -119,6 +119,35 @@ describe("日记 → 小记（正文原样承载 + 媒体搬运）", () => {
     expect(quick.content.images).toEqual([]);
   });
 
+  it("复制第二个附件中断时清理暂存，原稿及已读的资产仍可使用", () => {
+    const { noteId } = store.openDiaryDate("2026-11-09");
+    const directory = assetDir(noteId);
+    fs.mkdirSync(directory, { recursive: true });
+    for (const name of ["a.pdf", "b.pdf"]) fs.writeFileSync(path.join(directory, name), PDF);
+    const body = ["a.pdf", "b.pdf"].map((name) =>
+      cardParagraph("file", { src: `http://127.0.0.1:19876/${noteId}/${name}`, name }),
+    ).join("");
+    fs.writeFileSync(bodyPath(noteId), body, "utf8");
+
+    const copyFile = fs.copyFileSync;
+    let copies = 0;
+    const spy = vi.spyOn(fs, "copyFileSync").mockImplementation((from, to, mode) => {
+      if (++copies === 2) throw new Error("第二个附件复制中断");
+      return copyFile(from, to, mode);
+    });
+    try {
+      expect(() => convertDiaryNoteToQuickNote(quickNotes, store, noteId)).toThrow("第二个附件复制中断");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(copies).toBe(2);
+    expect(quickNotes.countQuickNotes()).toBe(0);
+    expect(store.trashRepository.list()).toEqual([]);
+    expect(fs.readFileSync(bodyPath(noteId), "utf8")).toBe(body);
+    expect(fs.readdirSync(directory)).toEqual(["a.pdf", "b.pdf"]);
+    expect(fs.readdirSync(path.join(root, "quick-notes", "staging")).filter((name) => name.startsWith("local_convert-"))).toEqual([]);
+  });
+
   it("失败注入（资产文件缺失）：抛错且不产生小记、日记未软删", () => {
     const opened = store.openDiaryDate("2026-11-09");
     fs.mkdirSync(assetDir(opened.noteId), { recursive: true });

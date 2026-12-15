@@ -34,15 +34,15 @@ First time here? Continue with the [user manual](guide/README.md).
 
 > **First time here? Start with the user manual → [guide/README.md](guide/README.md)** (5-minute quick start · UI overview · Lake documents / Sheets / Bitables / Boards / Quick notes / Diaries / AI assistant & AI Writing / cloud sync (including **the correct behavior of multi-device sync**) · moving to a new device & the portable package · update center · settings item by item · FAQ, with step-by-step screenshots for desktop and Android).
 
-- Read online (GitHub): <https://github.com/gtycoder/lakex-local-note/blob/master/guide/README.md>
-- Read online (Gitee): <https://gitee.com/gtycoder/lakex-local-note/blob/master/guide/README.md> (mirror repository; log in first if it is a private repo)
+- [GitHub project](https://github.com/gtycoder/lakex-local-note) · [User guide](guide/README.md) · [Downloads](https://github.com/gtycoder/lakex-local-note/releases)
+- [Gitee mirror](https://gitee.com/gtycoder/lakex-local-note). Open `guide/README.md` from the repository root.
 - In the app: the "Welcome" quick note / welcome document shown on first launch also links to it
 
 ## Project Introduction
 
 LakexLocalNote is a personal notes app that keeps its data with you: notes, Sheets, Bitables, Boards, and Quick notes are all stored locally (SQLite + files), while S3 (Qiniu Kodo / S3-compatible) is used only for multi-device backup and sync. There is no account system, no team collaboration, and no cloud dependency; writing and search work fully without a network.
 
-**Five top-level spaces** (same names on both ends; switch on desktop with `⌘1`–`⌘5`): Knowledge base, Quick note, Tags, AI Writing, Diary (the closable AI Writing / Diary come last).
+The desktop app includes Knowledge Base, Quick Notes, Tags, AI Writing, and Diary. Use `⌘1`–`⌘5` to switch. On Android, the AI tab opens AI Assistant.
 
 - Desktop: Electron 45 + React 18, macOS first
 - Mobile: Vite + Capacitor, with Android as a production target
@@ -62,7 +62,7 @@ LakexLocalNote is a personal notes app that keeps its data with you: notes, Shee
 - **Diary**: standalone space (desktop ⌘5 / fifth slot in the mobile home Dock) — the data is still ordinary Lake documents ("Diary" notebook + title is the date + automatic year/month grouping); write today, browse history, search within the space; the Diary notebook is fixed and immutable, and single entries can be "converted to a Lake document / converted to a Quick note"; no tags, no missing-day reminders
 - **AI Writing** (desktop ⌘4): standalone space — conversations / multi-document reasoning / prompt library / deep thinking; answers render in the kernel read-only view and can be generated into a Notebook or saved to Quick notes; conversations stay on the local machine only and are not synced
 - **Space switching shortcuts**: ⌘1 Knowledge base · ⌘2 Quick note · ⌘3 Tags · ⌘4 AI Writing · ⌘5 Diary; Diary / AI Writing can be turned off (hides the top-level entry, does not delete data, does not block internal navigation)
-- Document tags: tag from the properties panel, Tags space (read-only aggregation + tag management + jump), sidebar filtering by tag; mobile "Tags" top-level page (Tags space + management: create / rename / merge / delete / drag) + view and remove document tags
+- Document tags: tag from the properties panel, Tags space (read-only aggregation + tag management + jump); mobile "Tags" top-level page (Tags space + management: create / rename / merge / delete / drag) + view and remove document tags
 - **Import / export**: on desktop, "+ → Import" lists items by type — Markdown / Word (.docx) / Excel (.xlsx) / CSV (multi-select; Markdown images are materialized, frontmatter and remote images are downgraded, Word converts to Lake documents, Excel/CSV convert to Sheets); mobile system share accepts Markdown only (into the "Default Notebook"); batch export defaults to editable formats in one directory — Lake documents → Markdown bundle, Sheets → CSV, Bitables → CSV, Ink pads → PDF, Boards → PDF
 - Sync log: a ledger of recent "overwritten / deleted on another device / disk changed during save" events (badge + list + one-click restore of the local version)
 - Outline, history snapshots, Trash (soft delete + tombstone + restore marker), attachment and image management, full-text search (FTS5), edit locks (read-only, propagate with sync), an immediate read-only banner when a document open in an editor is deleted

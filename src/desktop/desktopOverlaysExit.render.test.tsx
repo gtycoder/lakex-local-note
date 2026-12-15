@@ -127,3 +127,16 @@ describe("顶栏下拉常驻化：关闭留 150ms 退场", () => {
     expect(surface("top-menu--more")).not.toBeNull();
   });
 });
+
+describe("桌面同步 toast 注入本轮进度（261215）", () => {
+  it("busy toast 使用 sync.progress 显示本轮计数与百分比", () => {
+    render(overlayProps({
+      syncToast: { kind: "busy", title: "正在同步", message: "正在同步本地与云端…", progress: null },
+      syncProgress: { phase: "download", message: "v3：下载附件 2/4", current: 2, total: 4 },
+    }));
+    const toast = surface("sync-toast");
+    expect(toast).not.toBeNull();
+    expect(toast!.textContent).toContain("下载附件 2/4");
+    expect(toast!.textContent).toContain("50%");
+  });
+});

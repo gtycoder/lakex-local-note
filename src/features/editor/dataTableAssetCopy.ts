@@ -54,6 +54,7 @@ export async function copyDataTableAssetsToDocument(
   sourceNoteId: string,
   targetNoteId: string,
   refs: readonly DataTableAttachmentRef[],
+  cardId?: string,
 ): Promise<DataTableAssetCopyResult> {
   if (typeof sourceNoteId !== "string" || sourceNoteId.trim() === "") {
     throw new Error("跨文档复制资产缺少源文档 id（sourceNoteId）");
@@ -86,6 +87,7 @@ export async function copyDataTableAssetsToDocument(
     response = await native.copyNoteAssets({
       sourceNoteId,
       targetNoteId,
+      ...(cardId ? { cardId } : {}),
       filenames: unique.map((ref) => ref.filename),
     });
   } catch (error) {

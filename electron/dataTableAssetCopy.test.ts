@@ -16,6 +16,7 @@ import {
   ASSET_NAME_FULL_RE,
   DATA_TABLE_COPY_MAX_BYTES,
   copyNoteAssets,
+  createNoteAssetCopier,
   type NoteAssetCopyDeps,
 } from "./dataTableAssetCopy";
 
@@ -83,6 +84,30 @@ describe("copyNoteAssets：主进程复制资产", () => {
     expect(registerOrphan).toHaveBeenCalledWith(TARGET_ID, ref.filename, ref.size, "application/pdf");
     // 源文件保持原样（复制不是搬运）。
     expect(fs.existsSync(path.join(sourceDir, sourceFilename))).toBe(true);
+  });
+
+  it("卡节点重开复用本卡回执；其它卡或已清理的目标文件会重新复制", () => {
+    const { deps, registerOrphan, sourceDir, targetDir } = makeHarness();
+    const filename = "1700000000000_aaaaaaaa.pdf";
+    writeAsset(sourceDir, filename, "source");
+    writeAsset(targetDir, "1700000000001_bbbbbbbb.pdf", "target-existing");
+    const copy = createNoteAssetCopier(deps);
+    const input = { ...request([filename]), cardId: "card-1" };
+    const first = copy(input);
+    expect(first.failures).toEqual([]);
+    expect(copy(input)).toEqual(first);
+    expect(registerOrphan).toHaveBeenCalledTimes(1);
+
+    const second = copy({ ...input, cardId: "card-2" });
+    expect(second.refs[0].filename).not.toBe(first.refs[0].filename);
+    expect(registerOrphan).toHaveBeenCalledTimes(2);
+
+    fs.unlinkSync(path.join(targetDir, first.refs[0].filename));
+    const retried = copy(input);
+    expect(retried.failures).toEqual([]);
+    expect(retried.refs[0].filename).not.toBe(first.refs[0].filename);
+    expect(fs.readFileSync(path.join(sourceDir, filename), "utf8")).toBe("source");
+    expect(fs.readFileSync(path.join(targetDir, "1700000000001_bbbbbbbb.pdf"), "utf8")).toBe("target-existing");
   });
 
   it("源文档资产目录不存在 ⇒ 每条失败、不抛整体", () => {

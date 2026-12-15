@@ -24,6 +24,7 @@ import { createUsheetUniver, type UsheetUniverCore } from "./usheetUniverFactory
 import { editorCaretPoint, shouldPlaceCaretAfterDoubleClick } from "./usheetCellEdit";
 import { emptyUsheetWorkbook, mapUsheetImageSources, normalizeUsheetWorkbook, parseUsheetBody, usheetAutoHeightOnlyDiff, usheetToBody, type UsheetWorkbook } from "../../core/usheetDoc.js";
 import { scheduleUsheetAutoHeightHeal } from "./usheetAutoHeightHeal.js";
+import { installUsheetReadOnlyCommandGuard, setUsheetDimensionPermissions, subscribeUsheetReadOnlyAfterRender } from "./usheetReadOnlyGuard";
 import { checkDocBody } from "../../core/docBodySafety.js";
 import { docBaselineSettled } from "../../core/docBaseline.js";
 import { rlog } from "../../lib/log";
@@ -324,6 +325,15 @@ export function UniverSheetEditor({ noteId, content, visible, readOnly: readOnly
       const canonicalBody = usheetToBody(canonical);
       lastBodyRef.current = canonicalBody;
       instanceRef.current = { ...created, last: canonicalBody };
+      // 只读：行/列 resize 权限不随 WorkbookEdit 关闭；命令守卫兜底权限初始化竞态。
+      setUsheetDimensionPermissions(created.univer, created.univerAPI, readOnlyRef.current);
+      disposables.push(installUsheetReadOnlyCommandGuard(created.univerAPI, () => readOnlyRef.current));
+      disposables.push(subscribeUsheetReadOnlyAfterRender(created.univerAPI, () => {
+        const state = instanceRef.current;
+        if (!state) return;
+        try { state.book.setEditable(!readOnlyRef.current); } catch { /* 内核销毁中 */ }
+        setUsheetDimensionPermissions(state.univer, state.univerAPI, readOnlyRef.current);
+      }));
       // 导出 CSV 要知道「用户正看着哪张工作表」（本机视图：不写正文、不进 S3）。
       // 只登记可编辑的实例：历史快照预览也是 usheet，但它的工作表选择不属于当前文档。
       if (!readOnlyRef.current) {
@@ -690,6 +700,7 @@ export function UniverSheetEditor({ noteId, content, visible, readOnly: readOnly
     const state = instanceRef.current;
     if (!state) return;
     try { state.book.setEditable(!readOnly); } catch { /* ignore */ }
+    setUsheetDimensionPermissions(state.univer, state.univerAPI, readOnly);
   }, [readOnly, ready]);
 
   /**

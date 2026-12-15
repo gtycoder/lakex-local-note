@@ -5,17 +5,17 @@
  */
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { registerPlugin } from "@capacitor/core";
-import { loadAssetBytesFs, removeAssetBytesFs, removeAssetBytesManyFs, saveAssetBytesFs, bytesToBase64, listQuickNoteAssetKeysFs, scanQuickAssetDirsFs } from "../native/assetFs";
+import { loadAssetBytesFs, removeAssetBytesFs, saveAssetBytesFs, bytesToBase64, listQuickNoteAssetKeysFs, scanQuickAssetDirsFs } from "../native/assetFs";
 import { NativeAssetSync, nativeAssetSyncSupported } from "../native/nativeAssetSync";
-import { buildAssetFilename, extractAssetRefs, isSafeShellOpenFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
+import { buildAssetFilename, isSafeShellOpenFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { isSafePathSegment } from "../../core/storeUtils.js";
 import { localAssetHttpUrl } from "../../core/assetUrl.js";
-import { normalizeNoteKind } from "../../core/noteKind.js";
 import { quickNoteSummary } from "../../core/quickNoteModel.js";
-import { readNoteBody, readQuickNoteBody } from "../data/noteBodies";
-import { deleteQuickOrphanRow, reconcileQuickOrphans } from "../data/quickOrphanLedger";
+import { readQuickNoteBody } from "../data/noteBodies";
+import { reconcileQuickOrphans } from "../data/quickOrphanLedger";
 import { assets, assertResourceBytes, ensureDb, runWrite } from "./context";
 import * as orphanAssetRepository from "../data/orphanAssetRepository";
+import type { OrphanTarget } from "../data/orphanAssetCleanup";
 import { readAssetUsage } from "../native/assetUsage";
 
 /** 原生 OpenFile 插件（android/.../OpenFilePlugin.java）：系统默认应用打开/另存本地文件。
@@ -35,31 +35,17 @@ export async function openLocalAssetFile(noteId: string, filename: string): Prom
   await OpenFile.open({ path: uri.uri.replace(/^file:\/\//, "") });
 }
 
-/**
- * 261214：清理孤儿资源后把受影响文档标记为「资产域变更」（device_state.assets_dirty）。
- * 下一轮同步会因此重新发布该篇的资产声明（正文没变不会重传正文）⇒ 云端声明随之去掉这些文件，
- * 其他端据此把它们标成「云端已删除·仅本地」。设备本地标记，不进 S3。
- */
-async function markAssetsDirty(d: Awaited<ReturnType<typeof ensureDb>>, noteIds: Iterable<string>): Promise<void> {
-  const ids = new Set<string>(noteIds);
-  if (ids.size === 0) return;
-  try {
-    const row = await d.prepare("SELECT value FROM device_state WHERE key='assets_dirty'").get() as { value?: string } | undefined;
-    const set = new Set<string>(row?.value ? JSON.parse(row.value) : []);
-    let changed = false;
-    for (const id of ids) if (!set.has(id)) { set.add(id); changed = true; }
-    if (!changed) return;
-    await d.prepare("INSERT INTO device_state(key,value) VALUES('assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-      .run(JSON.stringify([...set]));
-  } catch { /* 标记失败不阻断清理（下次保存对账会再触发） */ }
+async function cleanTargets(d: Awaited<ReturnType<typeof ensureDb>>, targets: readonly OrphanTarget[], requireLedger = true) {
+  const { cleanAssets } = await import("../data/orphanAssetCleanup");
+  return cleanAssets(d, { assets, removeAssetFile: removeAssetBytesFs }, targets, requireLedger);
 }
 
 export const assetsDomain = {
   async readAssetPreview(noteId: string, filename: string) {
     const mimeType = mimeTypeForFilename(filename);
     if (!mimeType.startsWith("image/")) return { filename, mimeType, supported: false };
-    const bytes = await loadAssetBytesFs(`${noteId}/${filename}`);
-    if (!bytes || bytes.length > 32 * 1024 * 1024) return { filename, mimeType, supported: false };
+    const bytes = await loadAssetBytesFs(`${noteId}/${filename}`, 32 * 1024 * 1024);
+    if (!bytes) return { filename, mimeType, supported: false };
     return { filename, mimeType, supported: true, dataUrl: `data:${mimeType};base64,${bytesToBase64(bytes)}` };
   },
 
@@ -141,46 +127,30 @@ export const assetsDomain = {
     return out;
   },
 
-  /** 261214：删单个小记孤儿文件（删前再读正文复核）；删成功写 quick_assets_dirty 让声明重发。 */
-  async deleteQuickOrphanAsset(noteId: string, filename: string): Promise<{ deleted: boolean }> {
-    if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) return { deleted: false };
-    return await runWrite("deleteQuickOrphanAsset", async () => {
-      const d = await ensureDb();
-      try {
-        const body = await readQuickNoteBody(noteId);
-        const parsed = body ? JSON.parse(body) as { images?: Array<{ filename?: unknown }> } : null;
-        const referenced = new Set((parsed?.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
-        if (referenced.has(filename)) return { deleted: false };
-      } catch { return { deleted: false }; }
-      // 261214：走批量原生删除（单条时就是一次桥往返；旧 APK 自动回退 removeLocal）。
-      await removeAssetBytesManyFs(["quick-notes/" + noteId + "/" + filename]);
-      await deleteQuickOrphanRow(d, noteId, filename);
-      await markAssetsDirty(d, []);
-      const row = await d.prepare("SELECT value FROM device_state WHERE key='quick_assets_dirty'").get() as { value?: string } | undefined;
-      const set = new Set<string>(row?.value ? JSON.parse(row.value) : []);
-      set.add(noteId);
-      await d.prepare("INSERT INTO device_state(key,value) VALUES('quick_assets_dirty',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify([...set]));
-      return { deleted: true };
+  async deleteQuickOrphanAsset(noteId: string, filename: string) {
+    return runWrite("deleteQuickOrphanAsset", async () => {
+      const [result] = await cleanTargets(await ensureDb(), [{ space: "quickNotes", noteId, filename }]);
+      return { deleted: result.status === "deleted", ...result };
     });
   },
 
-  /** 删除单个孤儿资源（本地文件 + 登记）。 */
-  async deleteOrphanAsset(id: number): Promise<void> {
-    await runWrite("deleteOrphanAsset", async () => {
-      const d = await ensureDb();
-      const row = await d.prepare("SELECT note_id FROM orphan_assets WHERE id=?").get(id) as { note_id?: string } | undefined;
-      await orphanAssetRepository.deleteOrphanAsset(d, id, { assets, removeAssetFile: removeAssetBytesFs });
-      if (row?.note_id) await markAssetsDirty(d, [row.note_id]);
+  async deleteOrphanAsset(id: number) {
+    return runWrite("deleteOrphanAsset", async () => {
+      const db = await ensureDb();
+      const row = await db.prepare("SELECT note_id,filename FROM orphan_assets WHERE space='lake' AND id=?").get(id);
+      if (!row) return { deleted: false };
+      const [result] = await cleanTargets(db, [{ space: "lake", noteId: String(row.note_id), filename: String(row.filename) }]);
+      return { deleted: result.status === "deleted", ...result };
     });
   },
 
-  /** 清理全部孤儿资源（本地文件 + 登记）。 */
-  async cleanOrphanAssets(): Promise<void> {
-    await runWrite("cleanOrphanAssets", async () => {
-      const d = await ensureDb();
-      const rows = await d.prepare("SELECT DISTINCT note_id FROM orphan_assets").all() as Array<{ note_id: string }>;
-      await orphanAssetRepository.cleanOrphanAssets(d, { assets, removeAssetFile: removeAssetBytesFs });
-      await markAssetsDirty(d, rows.map((r) => r.note_id));
+  async cleanOrphanAssets(targets?: readonly OrphanTarget[]) {
+    return runWrite("cleanOrphanAssets", async () => {
+      const db = await ensureDb();
+      const candidates = targets ?? (await orphanAssetRepository.listOrphanAssets(db)).map(row => ({
+        space: "lake" as const, noteId: row.noteId, filename: row.filename,
+      }));
+      return cleanTargets(db, candidates);
     });
   },
 
@@ -235,35 +205,12 @@ export const assetsDomain = {
     return { url: canonicalUrl, resourceRef: canonicalUrl, filename: meta.filename, mimeType, size: meta.size };
   },
 
-  /**
-   * 按 filename 删除本笔记里**当前正文未引用**的资产（P7：PDF 导入失败/取消清已上传页图 + 删暂存 PDF）。
-   * 桌面版 = cleanNoteOrphans（当前正文 ∪ 历史 ∪ 草稿保护，按 DB 登记 + 文件系统对账）；
-   * 移动端这里只做「定向 + 当前正文保护」——调用方只会传**本轮新上传**的 filename（从未进过历史/草稿），
-   * 所以不需要移动端再去扫历史 refs。未列 filenames = 不删（不做全局扫）。
-   */
+  /** PDF 导入撤销时只清理该操作新上传的文件；这些文件可能尚未登记为孤儿。 */
   async cleanNoteOrphans(noteId: string, filenames?: string[]): Promise<{ count: number }> {
-    if (!isSafePathSegment(noteId) || !filenames || filenames.length === 0) return { count: 0 };
+    if (!filenames?.length) return { count: 0 };
     return runWrite("cleanNoteOrphans", async () => {
-      const d = await ensureDb();
-      const protectedRefs = new Set<string>();
-      const row = await d.prepare("SELECT doc_kind FROM notes WHERE id=?").get(noteId) as { doc_kind?: string | null } | undefined;
-      if (row) {
-        const body = await readNoteBody(normalizeNoteKind(row.doc_kind), noteId);
-        if (body) for (const name of extractAssetRefs(body)) protectedRefs.add(name);
-      }
-      let count = 0;
-      for (const filename of filenames) {
-        if (!isSafePathSegment(filename) || protectedRefs.has(filename)) continue;
-        const key = noteId + "/" + filename;
-        try {
-          await removeAssetBytesFs(key);
-          assets.delete(key);
-          await d.prepare("DELETE FROM orphan_assets WHERE note_id=? AND filename=?").run(noteId, filename);
-          count += 1;
-        } catch { /* 删不掉保留登记，下次再清 */ }
-      }
-      if (count > 0) await markAssetsDirty(d, [noteId]);
-      return { count };
+      const results = await cleanTargets(await ensureDb(), filenames.map(filename => ({ space: "lake", noteId, filename })), false);
+      return { count: results.filter(item => item.status === "deleted").length };
     });
   },
 };

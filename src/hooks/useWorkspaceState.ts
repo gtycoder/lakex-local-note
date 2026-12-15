@@ -15,10 +15,9 @@ export function useWorkspaceState() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   /** 分屏（261008）：左右两栏的文档成对；null = 未分屏。**临时状态**，不落盘、不进 settings。 */
   const [splitPair, setSplitPair] = useState<{ left: string; right: string } | null>(null);
-  const [search, setSearch] = useState("");
   const [conflictSnapshotNotice, setConflictSnapshotNotice] = useState<Array<{ noteId: string; title: string }>>([]);
   const [activeHistoryCount, setActiveHistoryCount] = useState(0);
-  const [sync, setSync] = useState<SyncStatus>({ phase: "idle", message: "仅本地保存", lastSyncedAt: null, pendingChanges: 0 });
+  const [sync, setSync] = useState<SyncStatus>({ phase: "idle", message: "仅本地保存", lastSyncedAt: null, pendingChanges: 0, progress: null });
   const [cloudEnabled, setCloudEnabled] = useState(true);
   const [cloudConfigured, setCloudConfigured] = useState(false);
   const [s3Settings, setS3Settings] = useState<S3Settings | null>(null);
@@ -46,7 +45,7 @@ export function useWorkspaceState() {
 
   return {
     workspace, setWorkspace, notes, setNotes, treeNodes, setTreeNodes, openTabs, setOpenTabs,
-    activeNoteId, setActiveNoteId, splitPair, setSplitPair, search, setSearch, conflictSnapshotNotice, setConflictSnapshotNotice,
+    activeNoteId, setActiveNoteId, splitPair, setSplitPair, conflictSnapshotNotice, setConflictSnapshotNotice,
     activeHistoryCount, setActiveHistoryCount,
     moreMenuRef, moreMenuWrapRef, syncBtnRef,
     sync, setSync, cloudEnabled, setCloudEnabled, cloudConfigured, setCloudConfigured,

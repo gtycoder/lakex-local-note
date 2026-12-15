@@ -86,6 +86,23 @@ describe("planSync（v4 E1-2 决策层）", () => {
     expect(plan.publish?.quickNotes.items.find((q) => q.id === "q1")?.tagIds).toEqual(["t1"]);
   });
 
+  it("261215：正文一致但本地缺 assetsHash（渐进首拉中断）⇒ apply-remote + 读声明（补缺失附件）", () => {
+    const local = world([note("a", "h1")]);
+    const remote = world([note("a", "h1", { assetsHash: "decl-1" })]);
+    const base = world([note("a", "h1", { assetsHash: "decl-1" })]);
+    const plan = planSync({ local, base, remote, state: state() });
+    expect(plan.writes.some((w) => w.kind === "apply-remote" && w.id === "a")).toBe(true);
+    expect(plan.reads.some((r) => r.kind === "declaration" && r.space === "lake" && r.id === "a" && r.declHash === "decl-1")).toBe(true);
+  });
+
+  it("261215：小记同样在缺 assetsHash 时补声明", () => {
+    const local = world([], [], [quick("q1", "h1")]);
+    const remote = world([], [], [quick("q1", "h1", { assetsHash: "qdecl" })]);
+    const plan = planSync({ local, base: remote, remote, state: state() });
+    expect(plan.writes.some((w) => w.kind === "apply-remote" && w.space === "quickNotes" && w.id === "q1")).toBe(true);
+    expect(plan.reads.some((r) => r.kind === "declaration" && r.space === "quickNotes" && r.id === "q1")).toBe(true);
+  });
+
   it("本地 purge 意图：生成 user-purge 删除（含对象前缀）并发布", () => {
     const base = world([note("a", "h1")]);
     const local = world([]);

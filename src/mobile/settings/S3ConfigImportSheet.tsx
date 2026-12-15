@@ -72,8 +72,7 @@ export function S3ConfigImportSheet({ open, onClose, onImport }: S3ConfigImportS
     >
       <div className="mb-set-items">
         <div className="mb-form__desc">
-          粘贴另一台设备「同步设置 → 配置迁移 → 导出迁移码」得到的迁移码（LLN1. 开头）。
-          导入会覆盖本机已保存的 S3 配置（同步策略不变）。导入后请先「测试连接」，再开启云同步。
+          粘贴另一台设备生成的迁移码。导入会覆盖本机 S3 配置（同步策略不变）；请先测试连接，再启用云同步。
         </div>
         <div className="mb-input mb-input--multiline">
           <textarea
@@ -81,7 +80,7 @@ export function S3ConfigImportSheet({ open, onClose, onImport }: S3ConfigImportS
             rows={6}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="粘贴 LLN1. 开头的迁移码"
+            placeholder="粘贴迁移码"
             aria-label="S3 迁移码"
             spellCheck={false}
           />

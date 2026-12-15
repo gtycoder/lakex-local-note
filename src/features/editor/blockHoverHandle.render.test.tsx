@@ -33,6 +33,7 @@ beforeEach(() => {
   hit = null;
   hitTest = vi.fn(() => hit);
   Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitTest });
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => hit ? [hit] : [] });
   vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(80, 50, 800, 500));
   for (const [block, top] of [[a, 150], [b, 230]] as const) {
     vi.spyOn(block, "getBoundingClientRect").mockImplementation(() => new DOMRect(180, top - wrap.scrollTop, 500, 24));
@@ -44,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   Reflect.deleteProperty(document, "elementFromPoint");
+  Reflect.deleteProperty(document, "elementsFromPoint");
   document.body.replaceChildren();
   window.getSelection()?.removeAllRanges();
   vi.useRealTimers();
@@ -119,4 +121,41 @@ it("多块选区在停稳后绑定首块，指针进入句柄时才高亮整段"
   expect(document.querySelector(".ne-brick-highlight")).toBeNull();
   act(() => handle().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
   expect([...wrap.querySelectorAll(".ne-brick-highlight")]).toEqual([a, b]);
+});
+
+function startDrag() {
+  document.body.style.cursor = "crosshair";
+  a.style.pointerEvents = "auto";
+  move(a);
+  settle();
+  act(() => handle().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 175, clientY: 160 })));
+  hit = b;
+  act(() => b.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, buttons: 1, clientX: 320, clientY: 240 })));
+  expect(document.querySelector(".ne-block-drag-ghost")).not.toBeNull();
+  expect(document.querySelector(".ne-block-drag-indicator")).not.toBeNull();
+  expect(a.classList.contains("ne-block-drag-source")).toBe(true);
+  expect(a.style.pointerEvents).toBe("none");
+  expect(document.body.style.cursor).toBe("grab");
+}
+
+function expectDragCleaned() {
+  expect(document.querySelector(".ne-block-drag-ghost, .ne-block-drag-indicator, .ne-block-drag-source")).toBeNull();
+  expect(a.style.pointerEvents).toBe("auto");
+  expect(document.body.style.cursor).toBe("crosshair");
+  act(() => b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0, clientX: 320, clientY: 240 })));
+  expect(document.querySelector(".ne-block-context-menu")).toBeNull();
+}
+
+it.each(["blur", "pointercancel", "tab switch", "unmount"])("拖拽进行中 %s 会撤销监听、动画帧和拖拽样式", (reason) => {
+  const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
+  startDrag();
+  act(() => {
+    if (reason === "blur") window.dispatchEvent(new Event("blur"));
+    else if (reason === "pointercancel") document.dispatchEvent(new Event("pointercancel"));
+    else if (reason === "tab switch") mount.parentElement!.dispatchEvent(new Event("lake:block-drag-cancel"));
+    else root.render(null);
+  });
+  expectDragCleaned();
+  expect(cancelFrame).toHaveBeenCalledOnce();
+  document.body.style.cursor = "";
 });

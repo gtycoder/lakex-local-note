@@ -151,15 +151,17 @@ describe("useSettingsSectionData", () => {
     expect(seen.at(-1)?.snapshotIntervalMinutes).toBe(30);
   });
 
-  it("清理孤儿资源与单个删除都更新本地列表", async () => {
+  it("只清理提交的页签文件，保留失败项及原因，再次点击可重试", async () => {
+    const doc = { space: "lake", noteId: orphan.noteId, filename: orphan.filename };
+    mocks.listQuickOrphanAssets.mockResolvedValueOnce([{ ...orphan, noteSpace: "quick" }]);
+    mocks.cleanOrphanAssets.mockResolvedValueOnce([{ ...doc, status: "failed", reason: "磁盘错误" }])
+      .mockResolvedValueOnce([{ ...doc, status: "deleted" }]);
     await render();
+    await act(async () => { await data.cleanOrphans([1]); });
+    expect(mocks.cleanOrphanAssets).toHaveBeenCalledWith([doc]);
+    expect(data.orphans.map(row => [row.id, row.cleanupReason])).toEqual([[1, "磁盘错误"], [-1, undefined]]);
     await act(async () => { await data.deleteOrphan(1); });
-    expect(data.orphans).toEqual([]);
-
-    mocks.listOrphanAssets.mockResolvedValueOnce([orphan]);
-    await act(async () => { data.cleanOrphans(); await Promise.resolve(); });
-    expect(mocks.cleanOrphanAssets).toHaveBeenCalledTimes(1);
-    expect(data.orphans).toEqual([]);
+    expect(data.orphans.map(row => row.id)).toEqual([-1]);
     expect(data.orphanBusy).toBe(false);
   });
 

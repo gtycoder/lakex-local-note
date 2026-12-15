@@ -21,6 +21,7 @@ import type { WebServerController } from "../webApiServer.js";
 import type { UpdateService } from "../update/updateService.js";
 import type { BackupIpcRunner } from "../ipc/registerBackupIpc.js";
 import type { SafeModeState } from "../safeMode.js";
+import type { FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import type { SyncResult, SyncProgress } from "../syncTypes.js";
 import type { NoteDocument } from "../../src/lib/types.js";
 import { getQuickNotesAvailability, type QuickNotesAvailability } from "../quickNotesAvailability.js";
@@ -64,7 +65,7 @@ export interface IpcWiringDeps {
   readonly workspaceRoot: () => string;
   /** 维护域串行队列（**唯一实现在 main.ts**；本文件只注入、不定义）。 */
   readonly enqueueMaintenance: <T>(task: () => Promise<T>) => Promise<T>;
-  readonly runFullSync: (onProgress?: (p: SyncProgress) => void) => Promise<SyncResult>;
+  readonly runFullSync: (onProgress?: (p: SyncProgress) => void, choice?: FirstEncounterChoice) => Promise<SyncResult>;
   readonly broadcastSyncProgress: (p: SyncProgress) => void;
   readonly broadcastNoteBodyChanged: (saved: NoteDocument) => void;
   readonly broadcastPortableProgress: (p: PortableExportProgress) => void;
@@ -168,7 +169,10 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   // 261106 批量操作（A 方案）：core 编排 + 主进程单事务（lake 主库 / quickNotes 小记库）。
   // 删除语义只有"移入回收站"；purge/物理删除仍只在回收站入口（purgeTrashItem / 清空回收站）。
   // 261106 文档「创建副本」：逐条新 id + 新建管线（正文/资源全量复制 + URL 重写），逐条结果。
-  registerDuplicateNotesIpc(ipc, { store });
+  registerDuplicateNotesIpc(ipc, {
+    store,
+    documentTags: getQuickNotesAvailability().mode === "ok" ? quickNotes.documentTags : undefined,
+  });
   registerBatchNotesIpc(ipc, {
     store,
     getQuickNotes: () => (getQuickNotesAvailability().mode === "ok" ? quickNotes : null),

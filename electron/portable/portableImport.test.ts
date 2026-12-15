@@ -124,7 +124,6 @@ describe("portableImport（桌面导入大统一迁移包 v2）", () => {
     });
     expect(result.ok).toBe(true);
     expect(result.requiresRestart).toBe(true);
-    expect(result.quickNotesRestored).toBe(true);
     // 新工作区 = 包内容
     expect(fs.readFileSync(path.join(ws, "notes", "n1.lake"), "utf8")).toBe("<p>pkg</p>");
     const main = new Database(path.join(ws, "metadata.sqlite3"), { readonly: true });
@@ -136,6 +135,16 @@ describe("portableImport（桌面导入大统一迁移包 v2）", () => {
     expect(fs.existsSync(path.join(ws, "sync-v3", "baseline.json"))).toBe(false);
     // 旧工作区隔离保留
     expect(fs.readFileSync(path.join(result.quarantinePath!, "notes", "old.lake"), "utf8")).toBe("<p>old</p>");
+  });
+
+  it("缺少小记库的旧版单库包拒绝，不触碰当前工作区", async () => {
+    const tmp = tempDir("lakex-pkg-no-quick-");
+    const zipPath = await makeDesktopPackage(path.join(tmp, "out"), { withQuick: false });
+    const ws = makeWorkspace(tmp);
+    const result = importPortablePackageOnDesktop({ zipPath, workspaceRoot: ws, stagingParent: path.join(tmp, "portable-import") });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("旧版单库包已停止支持");
+    expect(fs.readFileSync(path.join(ws, "notes", "old.lake"), "utf8")).toBe("<p>old</p>");
   });
 
   it("261123：纯离线包合成「合并底稿」基线（bootstrap，内容哈希清单只进底稿不落原 JSON）", async () => {

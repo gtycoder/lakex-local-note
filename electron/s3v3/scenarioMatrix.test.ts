@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { S3v3SyncEngine } from "../../src/core/s3v3Engine.js";
 import type { RemoteObjectInfo, S3v3Remote } from "../../src/core/s3v3Ports.js";
 import { TRASH_NOTEBOOK_ID } from "../../src/core/syncDecisions.js";
+import { QuickNotesStore } from "../quickNotes.js";
 import { Store } from "../store.js";
 import { DesktopStoreDevice } from "./desktopStoreAdapter.js";
 
@@ -40,15 +41,16 @@ class MemoryRemote implements S3v3Remote {
   }
 }
 
-interface Desk { root: string; store: Store; device: DesktopStoreDevice; engine: S3v3SyncEngine }
+interface Desk { root: string; store: Store; quick: QuickNotesStore; device: DesktopStoreDevice; engine: S3v3SyncEngine }
 
 async function desktop(label: string, remote: S3v3Remote, storeRoot?: string): Promise<Desk> {
   const root = storeRoot ?? (await fs.mkdtemp(path.join(os.tmpdir(), "s3v3-scn-" + label + "-")));
   const store = new Store(root);
   store.bootstrap();
-  const device = new DesktopStoreDevice(store, root);
+  const quick = new QuickNotesStore(root);
+  const device = new DesktopStoreDevice(store, root, { quickNotes: quick });
   await device.init();
-  return { root, store, device, engine: new S3v3SyncEngine({ remote, device, deviceId: label }) };
+  return { root, store, quick, device, engine: new S3v3SyncEngine({ remote, device, deviceId: label }) };
 }
 
 /** 读云端 lake 索引条目（断言"云端状态"用；与引擎同一份对象，不另造口径）。 */
@@ -268,6 +270,8 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     const remote = new MemoryRemote();
     const d1 = await desktop("S74-1", remote);
     const nb = d1.store.createNotebook("NB");
+    const tag1 = d1.quick.tagService.create("项目");
+    const tag2 = d1.quick.tagService.create("重要");
     d1.store.createNoteInAtTopWithContent(nb.id, "Doc", "<p>base</p>", [], "s74-n1");
     await d1.engine.sync({ firstEncounter: { mode: "smart" }, onEmptyCloud: "upload" });
     const d2 = await desktop("S74-2", remote);
@@ -276,9 +280,9 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     await d3.engine.sync({ firstEncounter: { mode: "smart" } });
 
     // 标签：d1 先加 t1（版本 t1）；d2 后加 t1+t2（版本更晚）⇒ 集合 LWW 后写胜
-    d1.store.documentTags.setNoteTags("s74-n1", ["t_0123456789abcdef"]);
+    d1.quick.documentTags.setNoteTags("s74-n1", [tag1.id]);
     await d1.engine.sync({ firstEncounter: { mode: "smart" } });
-    d2.store.documentTags.setNoteTags("s74-n1", ["t_0123456789abcdef", "t_fedcba9876543210"]);
+    d2.quick.documentTags.setNoteTags("s74-n1", [tag1.id, tag2.id]);
     // 锁：d3 加锁（lockedAt 更晚）
     d3.store.setNoteEditLocked("s74-n1", true);
     await d2.engine.sync({ firstEncounter: { mode: "smart" } });
@@ -295,7 +299,7 @@ describe("S3 场景矩阵 A 档 · 桌面（MemoryRemote）", () => {
     // 标签集合三端一致（集合 LWW；顺序不传播）
     const tagSets = states.map((s) => [...(noteOf(s).tagIds ?? [])].sort().join(","));
     expect(new Set(tagSets).size).toBe(1);
-    expect(tagSets[0]).toContain("t_0123456789abcdef");
+    expect(tagSets[0]).toBe([tag1.id, tag2.id].sort().join(","));
     // 锁三端一致（lockedAt 字段级 LWW，不产生锁态分叉）
     const locks = states.map((s) => (noteOf(s).isLocked ? "1" : "0") + "|" + String(noteOf(s).lockedAt ?? ""));
     expect(new Set(locks).size).toBe(1);

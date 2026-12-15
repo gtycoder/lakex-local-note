@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { Clock, Cloud, CloudOff, HardDrive, History, LoaderCircle, Settings2, TriangleAlert, CloudUpload } from "lucide-react";
 import { isCloudActive } from "../../core/cloudState";
 import type { SyncStatus, SyncStatusInfo } from "../../lib/types";
-import { buildSyncStatusModel } from "./syncStatusModel";
+import { buildSyncProgressView, buildSyncStatusModel } from "./syncStatusModel";
 import { native } from "../../lib/native";
 import { formatBytesCompact } from "../../lib/formatBytes";
 import { formatDateTime } from "../../core/dateFormat";
@@ -157,6 +157,7 @@ export function SyncStatusPopover({
 
   const qn = lastResult?.quickNotes;
   const stats = lastResult;
+  const liveProgress = sync.phase === "syncing" ? buildSyncProgressView(sync.progress) : null;
   // 261028：浮窗只保留「上传/下载细分 + 状态/时间/待同步 + 异常计数」；明细进设置→同步诊断。
   const upDocs = stats?.uploadedDocuments ?? stats?.uploaded ?? 0;
   const downDocs = stats?.downloadedDocuments ?? stats?.downloaded ?? 0;
@@ -192,6 +193,8 @@ export function SyncStatusPopover({
           if (localOnly) { setOpen((value) => !value); return; }
           if (model.statusClass === "syncing") return;
           // 点击即同步（对齐思源）。只有 S3 未配置时才在下方走配置提示，绝不在此跳设置。
+          // 点击后收起“上次同步”浮层，改由 SyncToast 展示本轮实时进度（两窗切换，避免叠在一起）。
+          setOpen(false);
           onSync();
         }}
         aria-label={localOnly ? "本地空间，未开启云同步" : model.accessibleLabel}
@@ -233,6 +236,22 @@ export function SyncStatusPopover({
             <div><strong>云端同步</strong><span>{model.statusLabel}</span></div>
             <span className={`sync-status-dot ${model.statusClass}`} aria-hidden="true" />
           </header>
+          {liveProgress && (
+            <section className="sync-status-section" role="status" aria-live="polite" aria-label="本轮同步进度">
+              <div className="sync-toast-progress">
+                <div className="sync-toast-progress-row">
+                  <span>{liveProgress.label}</span>
+                  {liveProgress.percent !== null && <span>{liveProgress.percent}%</span>}
+                </div>
+                <div className="sync-toast-track">
+                  <div
+                    className={`sync-toast-bar${liveProgress.percent === null ? " indeterminate" : ""}`}
+                    style={liveProgress.percent !== null ? { width: `${liveProgress.percent}%` } : undefined}
+                  />
+                </div>
+              </div>
+            </section>
+          )}
           <section className="sync-status-section">
             <dl>
               <div><dt>上次同步</dt><dd>{formatTime(sync.lastSyncedAt)}{stats?.durationMs ? `（${formatDuration(stats.durationMs)}）` : ""}</dd></div>

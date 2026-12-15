@@ -14,7 +14,7 @@ import { createLocalSecretCipher } from "../secretCipher.js";
 import { backupDatabaseForRecovery, type StartupRecoveryDecision } from "../startupRecovery.js";
 import { showRecoveryWindow } from "../startupRecoveryWindow.js";
 import { prepareCloudRestore } from "../workspaceBackup.js";
-import { rememberRestoreCandidate, restoreMainDatabaseFromBackup } from "../workspaceRestoreFromBackup.js";
+import { rememberRestoreCandidate, restoreDatabasesFromBackup } from "../workspaceRestoreFromBackup.js";
 import { pickBackupDatabaseDialog } from "../ipc/registerNotes.js";
 import { log } from "../logger.js";
 import { errorFields, formatLogFields } from "../../src/core/logFormat.js";
@@ -84,9 +84,10 @@ export function enterStartupRecovery(
       if (!rememberRestoreCandidate(chosen)) {
         return { ok: false, message: "备份文件无效：请选择由本应用「整库备份/导出」产生的 metadata*.sqlite3 文件（其他文件名不支持）" };
       }
-      const result = restoreMainDatabaseFromBackup({
+      const result = restoreDatabasesFromBackup({
         backupPath: chosen,
         currentDbPath: path.join(deps.workspaceRoot(), "metadata.sqlite3"),
+        currentQuickNotesDbPath: path.join(deps.workspaceRoot(), "quick-notes", "metadata.sqlite3"),
         userDataDir,
       });
       if (!result.ok) {

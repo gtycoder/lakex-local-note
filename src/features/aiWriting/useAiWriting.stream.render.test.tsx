@@ -79,6 +79,7 @@ function Harness() {
       <button type="button" onClick={() => controller.setInput("问题")}>type</button>
       <button type="button" onClick={() => controller.send()}>send</button>
       <button type="button" onClick={() => controller.stop()}>stop</button>
+      <button type="button" onClick={() => controller.newConversation()}>new</button>
     </div>
   );
 }
@@ -175,4 +176,33 @@ describe("useAiWriting · 流式合帧（P1-2）", () => {
     expect(done.stream).toBeNull();
     expect(done.lastContent).toBe("部分");
   });
+  it("A 的落盘回执晚于 B 的首帧入队时，B 的流和最终回复照常提交", async () => {
+    const chatA = deferredChat();
+    const write = Promise.withResolvers<void>();
+    const updateMessage = h.native.aiWritingUpdateMessage.getMockImplementation()!;
+    h.native.aiWritingUpdateMessage.mockImplementationOnce(async (...args) => {
+      await write.promise;
+      return updateMessage(...args);
+    });
+    await startTurn();
+    chatA.resolve({ ok: true, text: "A" });
+    await flushMicro();
+    expect(h.native.aiWritingUpdateMessage).toHaveBeenCalledTimes(1);
+
+    click("new");
+    const chatB = deferredChat();
+    await startTurn();
+    expect(h.runAiChat).toHaveBeenCalledTimes(2);
+    act(() => chatB.push("B 的首段"));
+    expect(frames).toHaveLength(1);
+
+    write.resolve();
+    await flushMicro();
+    flushFrames();
+    expect(state()).toMatchObject({ busy: true, stream: "B 的首段".length });
+    chatB.resolve({ ok: true, text: "B 的最终回答" });
+    await flushMicro();
+    expect(state()).toMatchObject({ busy: false, stream: null, lastContent: "B 的最终回答" });
+  });
+
 });

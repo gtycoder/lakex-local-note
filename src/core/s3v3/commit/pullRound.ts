@@ -55,7 +55,7 @@ export async function readRemoteIndexes(pointer: S3v3Pointer, ports: Pick<RoundP
 
 /** 全量重拉：把本地状态收敛到远端索引（不发布）。 */
 export async function pullRound(
-  input: { state: PullRoundState; remote: { lake: LakeIndex; quickNotes: QuickNotesIndex }; now?: () => string; archiveLocal?: boolean; progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void },
+  input: { state: PullRoundState; remote: { lake: LakeIndex; quickNotes: QuickNotesIndex }; now?: () => string; archiveLocal?: boolean; progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void; onBodiesApplied?: (ctx: { plan: SyncPlan; apply: ApplyResult }) => void | Promise<void> },
   ports: RoundPorts,
 ): Promise<PullRoundResult> {
   const now = input.now?.() ?? new Date().toISOString();
@@ -122,6 +122,7 @@ export async function pullRound(
   }
   const apply = await applyPlan(plan, ports, {
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
+    ...(input.onBodiesApplied ? { onBodiesBatch: (partial) => input.onBodiesApplied!({ plan, apply: partial }) } : {}),
   });
   const assets = await applyAssets(plan, { declarations: apply.declarations }, ports, {
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),

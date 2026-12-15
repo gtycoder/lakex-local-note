@@ -11,6 +11,8 @@
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 import { listAssetKeysFs, loadAssetBytesFs, saveAssetBytesFs, listNoteAssetKeysFs, listQuickNoteAssetKeysFs } from "../native/assetFs";
 import type { AssetBackfillPort } from "../../core/s3v3AssetBackfill.js";
+import { ENCOUNTER_TARGET_CHANGED, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../core/firstEncounter.js";
+import { clearPendingEncounter } from "../sync/pendingEncounter";
 import { normalizeEndpoint, validateS3Settings } from "../../core/syncUtils.js";
 import type { QuickNotesSyncResult } from "../../core/quickNoteSyncTypes.js";
 import { canTouchNetwork, cloudStateHint, cloudStateOf, type CloudState } from "../../core/cloudState.js";
@@ -196,7 +198,14 @@ export async function pushSingleQuickNote(id: string, deps: { cfg?: S3Settings }
   const result = await runMobileV3PushQuickNote(d, cfg, id);
   if (result.status === "not-found") return { status: "not-found" };
   if (result.status === "full-sync") {
-    const full = await runMobileV3Sync(d, cfg);
+    // 只有退化为整轮时才进维护队列，与普通整轮共用首次相遇续传状态。
+    const full = await runMaintenance("syncNow", async () => {
+      const current = await syncDomain.getS3Settings();
+      if (!current || !sameSyncTargetKey(targetKeyOf(cfg), targetKeyOf(current))) {
+        throw new Error(ENCOUNTER_TARGET_CHANGED);
+      }
+      return runMobileV3Sync(d, current);
+    });
     return {
       status: "full-sync",
       // F-04：4 个理由原样透传（不折叠）；文案单一来源 core/quickNoteSyncTypes 的 QUICK_NOTE_FULL_SYNC_TEXT。
@@ -320,6 +329,8 @@ export const syncDomain = {
       // 旧版本明文 secret 在 saveS3Settings 时已迁移，此处兜底兼容（读到则加密回存并清明文）。
       let secret = parsed.secretAccessKey ?? "";
       const stored = await mobileSecretStore.read("s3.secretAccessKey");
+      // 密钥读取期间可能保存了其它目标。以最新落地的配置为准。
+      if (raw !== localStorage.getItem(S3_STORAGE_KEY)) return syncDomain.getS3Settings();
       if (stored !== null) secret = stored;
       else if (secret) {
         await mobileSecretStore.write("s3.secretAccessKey", secret);
@@ -352,8 +363,15 @@ export const syncDomain = {
     validateS3Settings(next);
     // P2-8（GPT 审计）：secret 加密存储失败必须让保存整体失败（否则 UI 显示已保存但同步密钥缺失）
     await mobileSecretStore.write("s3.secretAccessKey", next.secretAccessKey);
+    // 使用保存时的当前配置，避免异步密钥写入期间另一次保存让旧选择复活。
+    let previousTarget: string | undefined;
+    try {
+      const previous = localStorage.getItem(S3_STORAGE_KEY);
+      if (previous) previousTarget = targetKeyOf(JSON.parse(previous) as S3Settings);
+    } catch { /* 配置不可读，视为目标已变 */ }
     const { secretAccessKey: _s, ...rest } = next;
-    writeLocalStorage(S3_STORAGE_KEY, JSON.stringify(rest));
+    if (writeLocalStorage(S3_STORAGE_KEY, JSON.stringify(rest))
+      && !sameSyncTargetKey(previousTarget, targetKeyOf(next))) clearPendingEncounter();
   },
 
   async testS3Connection(): Promise<string> {
@@ -424,7 +442,7 @@ export const syncDomain = {
     });
   },
 
-  async syncNow(): Promise<MobileSyncResult> {
+  async syncNow(choice?: FirstEncounterChoice): Promise<MobileSyncResult> {
     // 关闭云同步 = 纯离线本地空间：直接说明原因，**零请求**（与桌面同一判据）。
     if ((await mobileCloudState()) === "offline") {
       return { message: cloudStateHint("offline") ?? "云同步已关闭", quickNotes: null };
@@ -434,13 +452,14 @@ export const syncDomain = {
       return { message: "便携包导入进行中，已暂停同步", quickNotes: null };
     }
     // 在途标记：restoreFromCloud 靠它拒绝"同步进行中恢复"（否则在途轮次收尾会把旧基线写回）。
+    if (choice && syncRoundsInFlight > 0) throw new Error("同步正在进行中，请等待本次同步完成");
     syncRoundsInFlight += 1;
     // SD-13：阶段耗时/对象数/字节收集器（成功/失败都落一轮诊断，落 device_state 同键）。
     const startedAt = Date.now();
     const diag = createS3v3PhaseCollector();
     const progress: Array<{ phase: string; ms: number }> = [];
     // 用引用包一层：赋值发生在 runMaintenance 回调里，TS 控制流看不到 ⇒ 直接 let 会被收窄成 null。
-    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number } | null } = { current: null };
+    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number; supersededNotes: NonNullable<MobileSyncResult["supersededNotes"]> } | null } = { current: null };
     try {
       beginSyncProgress();
       // 断点续传：成功才清标记；失败/被杀保留 ⇒ 下次进入自动续上（261026）。
@@ -448,19 +467,22 @@ export const syncDomain = {
       const resumeDb = await ensureDb();
       await markSyncInterrupted(resumeDb);
       const result = await runMaintenance("syncNow", async () => {
+        if (choice && !readSyncSettings().enabled) return { message: "云同步已关闭", quickNotes: null };
+        // P9：v3 引擎/编排按需加载（本路径只在真正要跑一轮同步时走；首屏不静态挂）。
+        const { runMobileV3Sync } = await import("../v3/sync.js");
         const cfg = await syncDomain.getS3Settings();
         if (!cfg) return { message: "未配置 S3", quickNotes: null };
         try { assertS3Credentials(cfg); } catch (e) { return { message: (e as Error).message, quickNotes: null }; }
-        const d = await ensureDb();
-        // P9：v3 引擎/编排按需加载（本路径只在真正要跑一轮同步时走；首屏不静态挂）。
-        const { runMobileV3Sync } = await import("../v3/sync.js");
-        const v3 = await runMobileV3Sync(d, { endpoint: cfg.endpoint, region: cfg.region, bucket: cfg.bucket, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, prefix: cfg.prefix }, {
+        const v3 = await runMobileV3Sync(resumeDb, cfg, {
+          choice,
           onPhase: (phase, ms) => { progress.push({ phase, ms }); diag.phase(phase, ms); },
+          // 进度 store 同时驱动顶部进度条与页面渐进刷新（apply 阶段 = 一批正文/框架已落库）。
           onProgress: (p) => { diag.progress(p); pushSyncProgress(p); },
+          progressive: true,
         });
         // P0-5：全文索引（text_cache/FTS reconcile）不进同步关键路径——首拉先把正文/行落库让文档可打开，
         // 派生索引在后台队列构建（失败只影响搜索，不回滚同步结果）。
-        scheduleSearchReconcile(d);
+        scheduleSearchReconcile(resumeDb);
         summaryRef.current = {
           uploaded: v3.uploadedNotes, downloaded: v3.downloadedNotes, deleted: v3.deletedObjects,
           warnings: v3.warningDetails, conflicts: v3.supersededNotes.length,
@@ -476,6 +498,7 @@ export const syncDomain = {
           // 261205 对齐桌面：标签维度（随 quick 索引同步、无正文段）。
           uploadedTags: v3.uploadedTags ?? 0,
           downloadedTags: v3.downloadedTags ?? 0,
+          supersededNotes: v3.supersededNotes,
         };
         // task-67：跳过项的「N 项被跳过（需处理/可重试）」统一由调用方用 core/syncWarningText 摘要，
         // 状态行只留计数（避免同一句话在 toast 里出现两遍）。
@@ -502,6 +525,7 @@ export const syncDomain = {
           uploadedTags: summary.uploadedTags, downloadedTags: summary.downloadedTags,
           // task-67：跳过项摘要随「上次同步」落盘（精简到 20 条 + 完整列表的分组计数），重启不丢。
           ...(summary.warnings.length > 0 ? { warnings: summary.warnings } : {}),
+          ...(summary.supersededNotes.length > 0 ? { supersededNotes: summary.supersededNotes } : {}),
         });
       }
       // 诊断落盘失败绝不影响同步结果（设置页只少一行可复制的记录）。
@@ -528,6 +552,7 @@ export const syncDomain = {
       writeSyncStatus({ at: new Date().toISOString(), ok: false, message, durationMs: Date.now() - startedAt });
       try {
         const db = await ensureDb();
+        // 首次相遇的续传标记保留：下次进入仍会自动续拉并弹合并方式（取消时由 manualSync 清标记）。
         // P9：错误分类器在 v3 引擎 chunk 内，按需加载；加载失败也不能盖掉原始同步错误。
         let errorClass = "unknown";
         try {

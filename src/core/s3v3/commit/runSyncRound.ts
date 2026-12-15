@@ -43,6 +43,8 @@ export interface RoundInput {
   now?: string;
   /** 进度上报（引擎桥到 UI；纯可选，缺省不报）。 */
   progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void;
+  /** 261215：每批正文下完后的渐进落库钩子（引擎提供；仅移动端开启）。 */
+  onBodiesApplied?: (ctx: { plan: SyncPlan; apply: ApplyResult }) => void | Promise<void>;
 }
 
 export interface RoundResult {
@@ -69,6 +71,7 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
     // 261113（P2 #10）：user-purge 的对象删除推迟到发布成功之后（先发布后清理）。
     deferUserPurgeDeletes: true,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
+    ...(input.onBodiesApplied ? { onBodiesBatch: (partial) => input.onBodiesApplied!({ plan, apply: partial }) } : {}),
   });
   // 261214 规则 2：把「上次同步的声明 hash」按 note/小记整理给资产段，用于判「云端已删（仅本地）」。
   // 基线就是上次成功同步的索引，不需要额外存储；只有本轮要发布的条目才会去取 base 声明。
@@ -141,7 +144,9 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
 
   // 意图结算：发布成功 ⇒ bump；未发布 ⇒ 按更高代 + 索引缺席清。
   const log = await ports.loadIntentLog();
-  const restoredIds = log.restorePending.filter((id) => plan.publishes.lake.includes(id) || plan.publishes.quickNotes.includes(id));
+  const failedRestoreIds = new Set([...apply.failedUploads, ...assets.failedUploads].map(item => item.id));
+  const restoredIds = log.restorePending.filter(id => !failedRestoreIds.has(id) &&
+    (plan.publishes.lake.includes(id) || plan.publishes.quickNotes.includes(id)));
   const nextPointer = commit.status === "published" ? commit.pointer : basePointer;
   const intents = commit.status === "published"
     ? settlePublished(log, { epoch: nextPointer.epoch, generation: nextPointer.generation, publishedIds: plan.deletes.map((d) => d.id), restoredIds })

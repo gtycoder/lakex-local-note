@@ -13,18 +13,23 @@ const parseIpcError = (rawMessage) => {
   return match ? { name: "IpcError", message: match[2], code: match[1] } : null;
 };
 const SYNC_ERROR_CLASSES = new Set(["retryable", "action-required", "fatal"]);
+/** 261215：contextBridge 会丢掉 Error 上的自定义属性（实测 syncCode/syncClass 到渲染层就没了）⇒
+ *  把同步错误码/分类也写进 message，渲染层 nativeErrors 从 message 解析；普通 UI 文案会剥掉这段。 */
+const SYNC_ERROR_MARKER = "__LAKE_SYNC_ERROR__";
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args).catch((raw) => {
   const rawMessage = typeof raw?.message === "string" ? raw.message : String(raw);
   const payload = parseIpcError(rawMessage);
   const code = payload?.code || raw?.code;
   const message = typeof payload?.message === "string" ? payload.message : rawMessage;
-  const error = new Error(code ? `[LAKE_IPC_CODE:${code}] ${message}` : message);
+  const syncCode = typeof payload?.syncCode === "string" ? payload.syncCode : "";
+  const syncClass = SYNC_ERROR_CLASSES.has(payload?.syncClass) ? payload.syncClass : "";
+  const syncSuffix = syncCode ? " " + SYNC_ERROR_MARKER + JSON.stringify({ syncCode, ...(syncClass ? { syncClass } : {}) }) : "";
+  const error = new Error((code ? `[LAKE_IPC_CODE:${code}] ${message}` : message) + syncSuffix);
   error.name = typeof payload?.name === "string" ? payload.name : (typeof raw?.name === "string" ? raw.name : "IpcError");
   if (code) Object.defineProperty(error, "code", { value: code, enumerable: true });
-  // 261028 P1：同步错误码/分类随 envelope 透到渲染层（src/lib/nativeErrors.ts 读取）。
-  const syncCode = typeof payload?.syncCode === "string" ? payload.syncCode : "";
+  // 261028 P1：同步错误码/分类随 envelope 透到渲染层（src/lib/nativeErrors.ts 读取）；同时写 message 兜底。
   if (syncCode) Object.defineProperty(error, "syncCode", { value: syncCode, enumerable: true });
-  if (SYNC_ERROR_CLASSES.has(payload?.syncClass)) Object.defineProperty(error, "syncClass", { value: payload.syncClass, enumerable: true });
+  if (syncClass) Object.defineProperty(error, "syncClass", { value: syncClass, enumerable: true });
   throw error;
 });
 
@@ -175,7 +180,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   testS3Connection: () => invoke("test_s3_connection"),
   getSyncSettings: () => invoke("get_sync_settings"),
   saveSyncSettings: (settings) => invoke("save_sync_settings", settings),
-  syncNow: () => invoke("sync_now"),
+  syncNow: (choice) => invoke("sync_now", choice),
   getSyncStatus: () => invoke("get_sync_status"),
   getSyncPendingSummary: () => invoke("get_sync_pending_summary"),
   listQuickNotes: () => invoke("list_quick_notes"),

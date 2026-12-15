@@ -3,13 +3,11 @@ import { Group, Item, Seg, NumField } from "../ui/settingsPrimitives";
 import type { AppSettings } from "../../lib/settings";
 import type { HistoryMobileSettings } from "../bridge";
 import type { useSettingsSectionData } from "./useSettingsSectionData";
-import { S3V3_POINTER_VERSION } from "../../core/s3v3/protocol/s3v3Types";
 import { HISTORY_SETTINGS_DEFAULTS } from "../../core/settingsDefaults";
 import { formatBytes } from "../../lib/formatBytes";
 import { formatCrashEntries, readCrashLog } from "../lib/crashLog";
 import { formatDiaryWarnings, readDiaryWarnings } from "../lib/diaryWarnLog";
 import { showToast } from "../ui/toastBus";
-const LAKEX_KERNEL_VERSION = "1.99.0";
 
 export function AppearanceSettingsSection({ settings, update }: { settings: AppSettings; update(patch: Partial<AppSettings>): void }) {
   return (
@@ -28,17 +26,17 @@ export function AppearanceSettingsSection({ settings, update }: { settings: AppS
 export function HistorySettingsSection({ hist, updateHist }: { hist: HistoryMobileSettings; updateHist(patch: Partial<HistoryMobileSettings>): void }) {
   return (
             <Group>
-              <Item itemId="history-max-snapshots" name="每文档快照上限" desc="超过后只保留最新 N 份。">
+              <Item itemId="history-max-snapshots" name="每文档快照上限" desc="超过上限时只保留最新快照。">
                 <NumField label="每文档快照上限" value={hist.maxSnapshots} min={1} max={500} floor={1} fallback={100} onSave={(n) => updateHist({ maxSnapshots: n })} />
               </Item>
-              <Item itemId="history-retention-days" name="保留天数" desc="超过该天数的快照会被清理。">
+              <Item itemId="history-retention-days" name="保留天数" desc="超过天数的快照会自动清理。">
                 <NumField label="保留天数" value={hist.retentionDays} min={1} max={365} floor={1} fallback={30} onSave={(n) => updateHist({ retentionDays: n })} />
               </Item>
               {/* 261113 用户点单：顺序对齐桌面 HistorySection（每文档上限 → 保留天数 → 定期清理 → 自动快照）。 */}
-              <Item itemId="history-cleanup-interval" name="定期清理间隔（小时）" desc="0 = 关闭定期巡检清理。">
+              <Item itemId="history-cleanup-interval" name="定期清理间隔（小时）" desc="0 = 不自动清理。">
                 <NumField label="定期清理间隔" value={hist.cleanupIntervalHours} min={0} max={168} floor={0} fallback={24} onSave={(n) => updateHist({ cleanupIntervalHours: n })} />
               </Item>
-              <Item itemId="history-snapshot-interval" name="自动快照间隔（分钟）" desc="0 = 关闭定时自动快照。">
+              <Item itemId="history-snapshot-interval" name="自动快照间隔（分钟）" desc="0 = 关闭自动快照。">
                 <NumField label="自动快照间隔" value={hist.snapshotIntervalMinutes} min={0} max={1440} floor={0} fallback={HISTORY_SETTINGS_DEFAULTS.snapshotIntervalMinutes} onSave={(n) => updateHist({ snapshotIntervalMinutes: n })} />
               </Item>
             </Group>
@@ -51,12 +49,10 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup }: { appInfo:
                 <div className="mb-set-block">
                   <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNote"}</div>
                   <div className="mb-set-item__desc">版本 {appInfo?.version ?? "…"}（构建 {appInfo?.build ?? "…"}）</div>
-                  <div className="mb-set-item__desc">平台：{appInfo?.platform === "web" ? "Web 预览（原生能力未就绪）" : "Android，Capacitor 8 + 原生 SQLite"}</div>
-                  <div className="mb-set-item__desc">编辑器：Lake 内核 v{LAKEX_KERNEL_VERSION}</div>
-                  <div className="mb-set-item__desc">Lake 为语雀闭源第三方产物，以 vendored 形式随仓库及构建产物包含；本项目与语雀/蚂蚁无关，未取得官方分发授权，详见仓库 NOTICE。</div>
-                  <div className="mb-set-item__desc">同步：S3 协议 v{String(S3V3_POINTER_VERSION)}（内容寻址）；本地是真相，S3 只做同步镜像</div>
-                  <div className="mb-set-item__desc">本地优先：正文、附件与索引都保存在本机。</div>
-                  <div className="mb-set-item__desc">字体：内置 MiSans（小米科技，依《MiSans 字体知识产权许可协议》免费商用并注明）+ JetBrains Mono（SIL OFL 1.1）</div>
+                  <div className="mb-set-item__desc">平台：{appInfo?.platform === "web" ? "Web 预览" : "Android"}</div>
+                  <div className="mb-set-item__desc">本地优先：正文、附件等数据均保存在本机，S3 仅用于多端同步。</div>
+                  <div className="mb-set-item__desc">Lake 为语雀闭源组件；本项目与语雀、蚂蚁无关，未取得官方分发授权。详见 NOTICE。</div>
+                  <div className="mb-set-item__desc">字体：MiSans、JetBrains Mono；许可信息见 NOTICE。</div>
                 </div>
             </Group>
 
@@ -66,16 +62,10 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup }: { appInfo:
                 <div className="mb-set-block">
                   <div className="mb-set-block__name">卸载前请先备份</div>
                   <div className="mb-set-item__desc">
-                    卸载会删除这台手机上保存的正文、附件与索引；云同步只是镜像，没同步过的改动会一起丢失。换机或重装前请先备份：用「备份与恢复 → 迁入迁出」导出便携包（跨端迁移的唯一出入口），或确认云同步已经同步完成。
+                    卸载会删除本机的笔记、附件等数据；未同步的修改也会丢失。换机或重装前，请先导出便携包或确保云同步已完成。
                   </div>
                   <div className="mb-set-item__desc">
-                    Android 10 及以上：走系统卸载确认框（应用信息或启动器卸载菜单）一般会出现「保留应用数据」选项，勾选后重装仍在；静默卸载（adb、应用商店）不会询问。Android 9 及以下没有这个选项。
-                  </div>
-                  <div className="mb-set-item__desc">
-                    勾选保留后重装必须是同一签名与来源（正式版与开发版签名不同，不能交叉安装）。
-                  </div>
-                  <div className="mb-set-item__desc">
-                    本机数据量通常超过系统自动备份的 25MB 限额，所以没有启用 Google 云备份；真正的迁移出口是便携包与云同步。
+                    Android 10 及以上可在系统卸载确认框中勾选「保留应用数据」；重新安装需使用同一应用来源，Android 10 以下不支持保留。
                   </div>
                 </div>
                 {/* 261122 大统一：导出/导入便携包收进「备份与恢复 → 迁入迁出」（跨端迁移的唯一出入口），

@@ -233,10 +233,13 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
       // 首相遇轮抑制上行后漂移仍在，下一个普通轮又对齐发布 = 索引抖动（261123 idlePublish 实测）。
           const cloudWinsMeta = ctx.encounter === "cloud-wins";
           const metaDrift = localMetaNewer || remoteMetaNewer || localLockNewer || remoteLockNewer;
+          // 261215：中断的渐进首拉会留下「本地索引没有 assetsHash、远端有」的状态；正文相同也要走
+          // apply-remote 去读声明并补下缺失资产（否则本地永远缺附件、同步却报无变更）。
+          const assetsNeedRestore = !!r?.assetsHash && !l?.assetsHash;
           notes.push({
           id,
           kind: "none",
-          applyRemote: wouldCycle || remoteMetaNewer || remoteLockNewer || (cloudWinsMeta && metaDrift),
+          applyRemote: wouldCycle || remoteMetaNewer || remoteLockNewer || (cloudWinsMeta && metaDrift) || assetsNeedRestore,
           uploadLocal: !cloudWinsMeta && !wouldCycle && (localMetaNewer || (!remoteMetaNewer && localLockNewer)),
           archiveLocal: false,
           local: l ?? undefined,
@@ -410,7 +413,8 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     if (!bb) {
       if (ll.contentHash === rr.contentHash) {
         const remoteMetaNewer0 = rr.updatedAt > ll.updatedAt;
-        items.push({ id, kind: "none", applyRemote: remoteMetaNewer0 || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt), uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer0 && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
+        const assetsNeedRestore0 = !!rr.assetsHash && !ll.assetsHash;
+        items.push({ id, kind: "none", applyRemote: remoteMetaNewer0 || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || assetsNeedRestore0, uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer0 && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
       } else {
         items.push({ id, kind: "remote-wins-history", applyRemote: true, uploadLocal: false, archiveLocal: true, local: ll, remote: rr });
       }
@@ -420,7 +424,8 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     const rChanged = rr.contentHash !== (bb?.contentHash ?? null);
     if (!lChanged && !rChanged) {
       const remoteMetaNewer = rr.updatedAt > ll.updatedAt;
-      items.push({ id, kind: "none", applyRemote: remoteMetaNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt), uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
+      const assetsNeedRestore = !!rr.assetsHash && !ll.assetsHash;
+      items.push({ id, kind: "none", applyRemote: remoteMetaNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || assetsNeedRestore, uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
       continue;
     }
     if (lChanged && !rChanged) {

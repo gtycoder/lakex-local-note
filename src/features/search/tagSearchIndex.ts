@@ -1,6 +1,6 @@
 /**
  * 标签搜索索引的**装载器**（渲染层拼接，不新增索引）：
- *   tags（小记库标签目录）+ noteLinks（主库 tag_links）+ noteSummaries + quickNote summaries。
+ *   tags（小记库标签目录）+ noteLinks（小记库 tag_links）+ noteSummaries + quickNote summaries。
  * 四个都是 tags 空间/小记列表本来就在用的 IPC；任何一项不可用（老主进程/浏览器测试环境）⇒ 返回 null，
  * 标签命中整体降级为「没有」，标题/正文搜索完全不受影响。
  */

@@ -24,6 +24,7 @@ import { readSyncSettings, subscribeSyncSettings } from "../sync/syncSettingsSto
 import { whenQuickNoteLaunchResolved } from "../native/quickNoteShortcut";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { hasInterruptedSync } from "../sync/syncResumeMarker";
+
 // 261120 首屏瘦身：两个定时维护任务（历史清理 / 回收站过期）都是「就绪之后才跑」的后台活，
 // 以前静态 import 会把它们的实现（≈6KB gz）打进入口 chunk。改成任务真正要跑时再动态 import
 // —— 语义不变（仍在本就绪/回前台时机触发），只是那次 import 的几百字节换成后续 chunk 加载。
@@ -49,7 +50,14 @@ export function useAutoSync(ready = true): void {
       if (inFlight) return;
       inFlight = true;
       void bridge.syncNow()
-        .catch((error) => { if (!silent) reportNativeActionError(reason, error); })
+        .catch((error) => {
+          // 261215：续传/回前台自动续拉命中首次相遇 ⇒ 亮全局合并弹窗（后台静默轮不弹）。
+          // manualSync 按需加载，不把首遇解析/弹窗实现拉进入口 chunk。
+          if (silent) return;
+          void import("../sync/manualSync")
+            .then((mod) => { if (!mod.presentEncounterFromError(error)) reportNativeActionError(reason, error); })
+            .catch(() => reportNativeActionError(reason, error));
+        })
         .finally(() => { inFlight = false; });
     };
 

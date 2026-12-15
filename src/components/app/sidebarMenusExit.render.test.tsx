@@ -35,12 +35,10 @@ function sidebarProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
   return {
     nodes: NODES,
     activeId: "n1",
-    search: "",
     mode: "docked",
     width: 260,
     minWidth: 200,
     maxWidth: 420,
-    onSearch: noop,
     onRefreshTree: noop,
     onSelect: noop,
     onCreate: noop,

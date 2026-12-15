@@ -6,9 +6,7 @@
 > 相关红线：AGENTS.md §3#14（设计系统）/ §3#21（门禁分层）/ docs/BITABLE-VIEWPORT.md；
 > 现状代码盘点见 §7（含文件:行号）。**本轮只做调研 + 样机，未改产品代码。**
 >
-> 样机：docs/mockups/mobile-bitable.html（单文件、双击即开；深链见 §9）。⚠️ 样机是 **P0 评审稿**，
-> 后续落地的「数据表抽屉/⋮ 操作」「修改字段（默认值/选项/显示格式/类型互转）」「自有日期面板」等**以设备与本文 §13 为准**。
-> 截图：docs/mockups/mobile-bitable/（01–11 = 钉钉实机；20–24 = 我们样机）
+> 当前操作见[多维表手册](../guide/05-bitable.md)，设备实测图见 `docs/mockups/mobile-bitable/`（01–11 为钉钉；30–55 为本应用）。P0 评审样机保存在 Git 历史。
 
 ---
 
@@ -192,15 +190,10 @@ type BitableRecordLayout = {
 
 ---
 
-## 9. 样机（请直接打开）
+## 9. 当前验收入口
 
-```bash
-open "$(git rev-parse --show-toplevel)/docs/mockups/mobile-bitable.html"
-```
-- 左侧是评审说明 + 状态跳转；右侧是 390 级手机框（数据为**演示样例**，不含真实笔记）。
-- 可点：视图页签 / 内容里的行与卡片 / 工具栏筛选·视图配置 / 视图列表 / 详情翻页 / 表单选择·输入·上传（模拟）·提交（会真的往样机样例里加一条）。
-- 深链（便于逐状态评审）：?state=form|content-table|content-card|detail|sheet|views，另支持 &cols=2（只支持 1/2 列）、&cover=1、&layout=card、&bare=1（隐藏说明栏）。
-- 视觉走**我们的令牌**（--lake-* / 移动端 16px 主档 / 0.5px 边 / 250ms），结构、层级、交互按钉钉；要更像钉钉的蓝可整体换 accent，不动结构。
+- 用 Android 应用打开多维表，核对表单、表格、看板、画册、日历以及视图和字段面板。操作步骤见[用户手册](../guide/05-bitable.md)。
+- 本目录保留对照产品和本应用的设备实测图，按需核验 §§10–13 的已落地状态。
 
 ---
 
@@ -322,7 +315,7 @@ open "$(git rev-parse --show-toplevel)/docs/mockups/mobile-bitable.html"
    提交与打开日期面板时也主动收。单测 3 例（input/textarea/select/空白四类落点）。
 3. **自有日期选择**：新增 `MobileBitableDateField`（`MobileSheet` + core `calendarMonthDays` 月历，今天/清除/确定），
    表单与记录面板共用；不再出现系统 Material 日期弹窗。单测覆盖"开月历→选日→确定回写"与"清除回空串"。
-   截图：45（干净表单）/ 46（自有日期面板）。`docs/mockups/mobile-bitable.html` 样机尚未同步这版（以设备为准）。
+   截图：45（干净表单）/ 46（自有日期面板）。
 
 **多数据表切换（261030 用户反馈批次）**：
 - 之前只有「>1 张表时顶部横向页签」这一条路（单表文档完全看不见，也不像钉钉）⇒ 改为**常驻 ☰ 入口 + 左侧数据表抽屉**：

@@ -3,9 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import { DocumentTagsService } from "./documentTags.js";
 import {
   inspectQuickNotesDatabase,
-  restoreMainDatabaseFromBackup,
+  restoreDatabasesFromBackup,
 } from "./workspaceRestoreFromBackup.js";
 
 const dirs: string[] = [];
@@ -45,8 +46,8 @@ function markerOf(dbPath: string): string | null {
   finally { db.close(); }
 }
 
-describe("A2：回滚不得误删未参与恢复的活小记库（261124 审计⑤P1-1）", () => {
-  it("备份无小记库 + 换位中途失败 ⇒ 回滚后活小记库原样保留（不 rmSync）", () => {
+describe("双库恢复与回滚", () => {
+  it("旧版单库备份缺少小记库 ⇒ 恢复前拒绝，两个活库都不动", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const backupRoot = tempDir();
@@ -56,33 +57,32 @@ describe("A2：回滚不得误删未参与恢复的活小记库（261124 审计�
     createMainDb(currentMain, "current-main");
     createQuickDb(currentQuick, "current-quick");
     createMainDb(backupMain, "backup-main");
-    // 备份里**没有** quick-notes/ ⇒ restoreQuickNotes=false：活小记库从未被隔离/复制。
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupMain,
       currentDbPath: currentMain,
       currentQuickNotesDbPath: currentQuick,
       userDataDir,
-      fsOps: { copyFileSync: () => { throw new Error("磁盘满（模拟换位失败）"); } },
     });
     expect(result.ok).toBe(false);
-    // 旧实现回滚用 if (currentQuickNotesDbPath) 判据 ⇒ 把活小记库 rmSync 掉且无副本（真丢数据）。
+    expect(result.reason).toContain("旧版单库备份已停止支持");
     expect(markerOf(currentQuick)).toBe("current-quick");
-    expect(markerOf(currentMain)).toBe("current-main"); // 主库回滚照常
+    expect(markerOf(currentMain)).toBe("current-main");
+    expect(fs.existsSync(path.join(userDataDir, "corrupt"))).toBe(false);
   });
 
-  it("对照：备份带小记库 + 换位失败 ⇒ 两库都回滚到原样（既有语义不回归）", () => {
+  it("备份带配套小记库 + 换位失败 ⇒ 两库都回滚到原样", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const backupRoot = tempDir();
     const currentMain = path.join(workspace, "metadata.sqlite3");
     const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
     const backupMain = path.join(backupRoot, "metadata-2026-11-24.sqlite3");
-    const backupQuick = path.join(backupRoot, "quick-notes", "metadata.sqlite3");
+    const backupQuick = path.join(backupRoot, "quicknotes-2026-11-24.sqlite3");
     createMainDb(currentMain, "current-main");
     createQuickDb(currentQuick, "current-quick");
     createMainDb(backupMain, "backup-main");
     createQuickDb(backupQuick, "backup-quick");
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupMain,
       currentDbPath: currentMain,
       currentQuickNotesDbPath: currentQuick,
@@ -95,21 +95,28 @@ describe("A2：回滚不得误删未参与恢复的活小记库（261124 审计�
   });
 });
 
-describe("从备份恢复小记库（标签存储统一前置）", () => {
-  it("主库 + 同快照小记库一起恢复；原小记库隔离保留", () => {
+describe("从备份恢复小记库", () => {
+  it("自动备份同快照两库恢复后保留小记库中的文档标签和关系版本", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const backupRoot = tempDir();
     const currentMain = path.join(workspace, "metadata.sqlite3");
     const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
     const backupMain = path.join(backupRoot, "metadata-2026-11-07.sqlite3");
-    const backupQuick = path.join(backupRoot, "quick-notes", "metadata.sqlite3");
+    const backupQuick = path.join(backupRoot, "quicknotes-2026-11-07.sqlite3");
     createMainDb(currentMain, "current-main");
     createQuickDb(currentQuick, "current-quick");
     createMainDb(backupMain, "backup-main");
     createQuickDb(backupQuick, "backup-quick");
+    const tagId = "t_aaaaaaaaaaaaaaaa";
+    const version = "2026-11-07T00:00:00.000Z";
+    const backupQuickDb = new Database(backupQuick);
+    try {
+      backupQuickDb.prepare("INSERT INTO tags VALUES(?,?)").run(tagId, "项目");
+      new DocumentTagsService(backupQuickDb).setNoteTags("doc", [tagId], version);
+    } finally { backupQuickDb.close(); }
 
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupMain,
       currentDbPath: currentMain,
       currentQuickNotesDbPath: currentQuick,
@@ -117,14 +124,19 @@ describe("从备份恢复小记库（标签存储统一前置）", () => {
       now: () => new Date("2026-11-07T03:04:05.678Z"),
     });
     expect(result.ok).toBe(true);
-    expect(result.quickNotesRestored).toBe(true);
     expect(markerOf(currentMain)).toBe("backup-main");
     expect(markerOf(currentQuick)).toBe("backup-quick");
+    const restoredQuickDb = new Database(currentQuick, { readonly: true });
+    try {
+      const links = new DocumentTagsService(restoredQuickDb);
+      expect(links.getDocumentTagIds("doc")).toEqual([tagId]);
+      expect(links.tagsUpdatedAt("doc")).toBe(version);
+    } finally { restoredQuickDb.close(); }
     expect(markerOf(path.join(result.quarantinePath!, "quick-notes-metadata.sqlite3"))).toBe("current-quick");
     expect(result.message).toContain("小记库");
   });
 
-  it("备份里没有小记库：只恢复主库，当前小记库保持不动", () => {
+  it("备份里没有小记库：拒绝，当前两库保持不动", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const backupRoot = tempDir();
@@ -135,15 +147,15 @@ describe("从备份恢复小记库（标签存储统一前置）", () => {
     createQuickDb(currentQuick, "current-quick");
     createMainDb(backupMain, "backup-main");
 
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupMain,
       currentDbPath: currentMain,
       currentQuickNotesDbPath: currentQuick,
       userDataDir,
     });
-    expect(result.ok).toBe(true);
-    expect(result.quickNotesRestored).toBe(false);
-    expect(markerOf(currentMain)).toBe("backup-main");
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("备份不完整");
+    expect(markerOf(currentMain)).toBe("current-main");
     expect(markerOf(currentQuick)).toBe("current-quick");
   });
 
@@ -154,14 +166,14 @@ describe("从备份恢复小记库（标签存储统一前置）", () => {
     const currentMain = path.join(workspace, "metadata.sqlite3");
     const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
     const backupMain = path.join(backupRoot, "metadata-2026-11-07.sqlite3");
-    const backupQuick = path.join(backupRoot, "quick-notes", "metadata.sqlite3");
+    const backupQuick = path.join(backupRoot, "quicknotes-2026-11-07.sqlite3");
     createMainDb(currentMain, "current-main");
     createQuickDb(currentQuick, "current-quick");
     createMainDb(backupMain, "backup-main");
     fs.mkdirSync(path.dirname(backupQuick), { recursive: true });
     fs.writeFileSync(backupQuick, "not sqlite");
 
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupMain,
       currentDbPath: currentMain,
       currentQuickNotesDbPath: currentQuick,

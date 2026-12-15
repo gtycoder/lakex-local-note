@@ -1,3 +1,4 @@
+import { prepareModuleRetry, retryableLazy as lazy } from "../../lib/retryableLazy";
 /**
  * 历史快照预览（kind = usheet / bitable / board / ink）。
  *
@@ -13,7 +14,7 @@
  *  2. **只读 + onChange 一律 no-op**：双保险 —— 预览永不写盘（读过 `readOnlyRef` 闸门，仍不回传）；
  *  3. 解析不了 / 编辑器加载失败 ⇒ 退化成**结构化摘要**（`snapshotPreview` 的模型），不留空白。
  */
-import { Component, Suspense, lazy, useMemo, type ErrorInfo, type ReactNode } from "react";
+import { Component, Suspense, useMemo, type ErrorInfo, type ReactNode } from "react";
 import { snapshotPreview, type SnapshotPreviewBlock } from "../../core/historyPreview";
 import { isMobileEnvironment } from "../../features/editor/clipboardHtml";
 import type { NoteKind } from "../../core/noteKind";
@@ -96,6 +97,7 @@ class PreviewErrorBoundary extends Component<{ fallback: ReactNode; children: Re
     return { failed: true };
   }
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    prepareModuleRetry(error);
     console.warn("[history] 快照编辑器预览失败，退回摘要视图", error, info.componentStack);
   }
   render(): ReactNode {

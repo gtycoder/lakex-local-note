@@ -14,15 +14,18 @@ const code = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").repla
 const HOME = code(read("src/mobile/home/HomePage.tsx"));
 const WORKSPACE = code(read("src/mobile/notebook/useWorkspaceSync.ts"));
 const BUBBLE = code(read("src/mobile/sync/syncBubble.ts"));
+const MANUAL = code(read("src/mobile/sync/manualSync.ts"));
 
-describe("同步气泡接线（261127）", () => {
-  it("两个手动同步入口都经共享气泡 begin/settle，不自己另起结果 toast", () => {
+describe("同步气泡接线（261215 入口收口）", () => {
+  it("手动同步入口统一走 manualSync；页面不再各自调 bridge.syncNow / 自建结果 toast", () => {
     for (const src of [HOME, WORKSPACE]) {
-      expect(src).toContain("beginSyncBubble()");
-      expect(src).toContain("settleSyncBubble(");
+      expect(src).toContain("requestManualSync");
+      expect(src).not.toContain("bridge.syncNow");
       expect(src).not.toContain("showToast((r.message");
       expect(src).not.toContain('toastActionError("同步"');
     }
+    expect(MANUAL).toContain("beginSyncBubble()");
+    expect(MANUAL).toContain("settleSyncBubble(");
   });
 
   it("首页进度实时写同一气泡（同 id 覆盖）", () => {

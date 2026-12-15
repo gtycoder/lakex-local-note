@@ -6,7 +6,7 @@
  *   ① 无 .edge-hotzone 残留（旧把手已删）
  *   ② 收起态指针在正文 ⇒ 不浮出
  *   ③ 指针进入活动轨（**轨中段**，不是某个边缘热区）⇒ 未到 240ms 仍不浮出
- *   ④ 驻留 ≥240ms ⇒ 浮出（.sidebar-floating，left = 轨宽 38px）
+ *   ④ 驻留 ≥240ms ⇒ 浮出（.sidebar-floating，left = 轨宽 34px，见 --lake-rail-width）
  *   ⑤ 指针移入面板（走廊并集 = .activity-rail + .sidebar）⇒ 保持悬浮
  *   ⑥ 指针移到正文 ⇒ 经 220ms 后收起
  *   ⑦ 指针回轨上等待浮出后点面板内 pin 按钮 ⇒ 固定（.sidebar-docked）

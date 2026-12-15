@@ -210,6 +210,6 @@ describe("粘贴图片（261116 用户需求）", () => {
   it("registeredLocalFileReader：与具名导出等价（IPC 装配用的就是这个对象）", async () => {
     const ref = await savePastedImage({ bytes: PNG, mimeType: "image/png", name: "r.png" });
     expect(registeredLocalFileReader.statLocalFile(ref)).toEqual(statRegisteredLocalFile(ref));
-    expect((await registeredLocalFileReader.readLocalFile(ref))!.equals(PNG)).toBe(true);
+    expect((await registeredLocalFileReader.readLocalFile(ref, PNG.length))!.equals(PNG)).toBe(true);
   });
 });

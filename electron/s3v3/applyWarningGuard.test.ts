@@ -5,7 +5,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Store } from "../store.js";
 import { syncWithV3 } from "./desktopSync.js";
-import { setPendingFirstEncounterMode } from "../../src/core/firstEncounter.js";
+import { targetKeyOf } from "../../src/core/firstEncounter.js";
 import type { RemoteObjectInfo, S3v3Remote } from "./ports.js";
 
 /**
@@ -16,6 +16,8 @@ import type { RemoteObjectInfo, S3v3Remote } from "./ports.js";
  * 注入点：平台端口把远端落本地走 `store.importRemoteNote`；这里让 n1 首次调用抛错一次，
  * 其它文档必须照常应用（同一轮继续），下一轮不再抛 ⇒ n1 应用成功。
  */
+const TEST_S3 = { endpoint: "https://s3.example.test", region: "r", bucket: "test-bucket", prefix: "test", accessKeyId: "ak", secretAccessKey: "sk", forcePathStyle: false };
+
 class MemoryRemote implements S3v3Remote {
   objects = new Map<string, { bytes: Uint8Array; gzip: boolean }>();
   async get(key: string) { const o = this.objects.get(key); if (!o) return null; return o.gzip ? new Uint8Array(gunzipSync(Buffer.from(o.bytes))) : o.bytes; }
@@ -64,8 +66,8 @@ describe("单篇 apply 失败降级（task-66）", () => {
     });
 
     // ① 整轮不抛错（降级，而不是把 syncNow 变成失败）
-    setPendingFirstEncounterMode("smart"); // B 首次相遇：显式选择合并方式
-    const round1 = await syncWithV3(b.store, undefined, { remote, deviceId: "B" });
+    b.store.settingsRepository.saveS3Settings(TEST_S3);
+    const round1 = await syncWithV3(b.store, undefined, { remote, deviceId: "B", choice: { mode: "smart", targetKey: targetKeyOf(TEST_S3)! } });
 
     // ② warning truth：kind=apply_skipped（不是 remote_incomplete），且能定位到该篇
     const applyWarning = round1.warnings?.find((w) => w.noteId === "n1");

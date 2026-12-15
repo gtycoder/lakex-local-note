@@ -8,7 +8,7 @@
  * - 写回的 fieldOrder 是**完整排列**（漏列的字段按原相对顺序追加在末尾，任何情况下都不丢字段）；
  * - **顺序没变 ⇒ 返回原 doc 引用**：viewer 的 `commit` 靠引用判断"无变化不写盘"。
  *
- * 拖拽手势不在这里（共用 `useBitableOrderDrag`，261111 惯例）；落点语义复用 `mobileBitableViewOrder`
+ * 拖拽手势不在这里（共用 `useOrderDrag`，261111 惯例）；落点语义复用 `mobileBitableViewOrder`
  * 的 `moveViewIds`（id 列表 + 一次拖拽 → 新顺序，视图/字段两个列表同一套槽位判据）。
  */
 import { orderedAllTableFields, type BitableDoc } from "../../core/bitableDoc.js";

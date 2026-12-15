@@ -16,7 +16,7 @@
  *
  * 判据定义（都写进报告，便于复查）：
  *   - firstScreenMs    = spawn → 外壳（.tab-bar）出现
- *   - treeRowsMs       = spawn → 目录树渲染出全部预期节点（10k+）
+ *   - treeRowsMs       = spawn → 目录树报告完整的逻辑行数
  *   - treeFirstRowMs   = spawn → 目录树第一行
  *   - searchHitMs      = 触发 ⌘K → 搜索结果出现（命中种子正文/标题关键词）
  *   - openDocMs        = 点击目录行 → 目标 tab 的 .ne-engine 渲染完成（首篇含内核 chunk 懒加载）
@@ -203,28 +203,41 @@ async function measureRun(index) {
       url: location.href
     })`));
 
-    // ===== 目录树（10k 节点全量渲染）=====
-    const treeWaitStart = Date.now();
-    let treeRows = 0;
-    let treeAllRowsOk = false;
-    try {
-      await waitFor(
-        cdp,
-        `document.querySelectorAll('[role=treeitem][data-tree-node-id]').length >= ${expectedTreeRows}`,
-        TREE_WAIT_TIMEOUT_MS,
-        200,
-      );
-      treeAllRowsOk = true;
-    } catch {
-      treeAllRowsOk = false;
-    }
-    run.tree.allRowsMs = Date.now() - treeWaitStart + run.startup.treeFirstRowMs;
-    treeRows = await cdp.evaluate("document.querySelectorAll('[role=treeitem][data-tree-node-id]').length");
+    // ===== 目录树：核对逻辑全集以及视口内挂载量 =====
+    const directory = ".tree-list";
+    await waitFor(cdp, `Number(document.querySelector('${directory}')?.dataset.directoryRowCount) === ${expectedTreeRows}`, TREE_WAIT_TIMEOUT_MS, 100);
+    run.tree.allRowsMs = Date.now() - t0;
+    const readDirectory = `(()=>{
+      const list=document.querySelector('${directory}');
+      return JSON.stringify({logical:Number(list.dataset.directoryRowCount),
+        mounted:list.querySelectorAll('[role=treeitem][data-tree-node-id]').length,
+        budget:Math.ceil(list.clientHeight/27)+24, windowed:!!list.querySelector('.tree-window')});
+    })()`;
+    const initial = JSON.parse(await cdp.evaluate(readDirectory));
     run.tree.expectedRows = expectedTreeRows;
-    run.tree.renderedRows = treeRows;
-    run.tree.allRowsOk = treeAllRowsOk;
-    run.tree.truncated = treeRows < expectedTreeRows;
+    run.tree.logicalRows = initial.logical;
+    run.tree.renderedRows = initial.mounted;
+    run.tree.mountBudget = initial.budget;
+    run.tree.windowed = initial.windowed;
     run.tree.domNodes = await cdp.evaluate("document.querySelectorAll('*').length");
+
+    // End 找到实际最后一行，不能用成千上万的 DOM 节点来假装可达。
+    await cdp.evaluate(`(()=>{
+      const row=document.querySelector('${directory} [role=treeitem]');
+      row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
+      return true;
+    })()`);
+    const focusMatches = (index) => initial.windowed
+      ? `Number(document.activeElement?.closest('.tree-window__row')?.dataset.index) === ${index}`
+      : `document.activeElement === [...document.querySelectorAll('${directory} [role=treeitem]')][${index}]`;
+    await waitFor(cdp, focusMatches(expectedTreeRows - 1), 5_000, 50);
+    const atEnd = JSON.parse(await cdp.evaluate(readDirectory));
+    run.tree.lastRowReachable = true;
+    run.tree.mountedAtEnd = atEnd.mounted;
+    run.tree.allRowsOk = initial.logical === expectedTreeRows && initial.mounted > 0 &&
+      (initial.windowed ? initial.mounted <= initial.budget && atEnd.mounted <= atEnd.budget : initial.mounted === expectedTreeRows);
+    await cdp.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));true");
+    await waitFor(cdp, focusMatches(0), 5_000, 50);
     // 产品 IPC 侧耗时（数据层是否跟得上 UI）
     const ipcTree = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -392,7 +405,7 @@ try {
       break;
     }
     runs.push(run);
-    console.log(`[measure] 第 ${index + 1} 轮完成：firstScreen=${run.startup.shellReadyMs}ms tree=${run.tree.allRowsMs}ms rows=${run.tree.renderedRows}/${run.tree.expectedRows} search=${run.search.hitMs}ms open=${run.openDoc.ms}ms storage=${run.storage.ms}ms`);
+    console.log(`[measure] 第 ${index + 1} 轮完成：firstScreen=${run.startup.shellReadyMs}ms tree=${run.tree.allRowsMs}ms rows=${run.tree.renderedRows}/${run.tree.logicalRows} search=${run.search.hitMs}ms open=${run.openDoc.ms}ms storage=${run.storage.ms}ms`);
     await wait(1_000);
   }
 } catch (error) {
@@ -495,7 +508,7 @@ console.log(JSON.stringify({
   hardChecks,
   budgetChecks,
   summary: statsSummary,
-  tree: runs.map((run) => ({ rows: run.tree.renderedRows, expected: run.tree.expectedRows, domNodes: run.tree.domNodes })),
+  tree: runs.map((run) => ({ mounted: run.tree.renderedRows, logical: run.tree.logicalRows, domNodes: run.tree.domNodes })),
   memory: runs.map((run) => run.memory),
   elapsedSec: report.elapsedSec,
   errors,

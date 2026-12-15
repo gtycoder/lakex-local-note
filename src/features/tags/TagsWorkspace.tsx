@@ -52,6 +52,7 @@ import {
   type TagAggregateKindFilter,
   type TagDirectoryEntry,
 } from "./tagsModel";
+import { TagResultGroup } from "./TagResultGroup";
 import "./tags.css";
 
 /** 只读预览正文（内核）必须懒加载：它静态引用 Lake 运行时（P12 桌面内核边界）。 */
@@ -62,7 +63,7 @@ export interface TagsWorkspaceProps {
   active: boolean;
   /** 标签目录（quick-notes 库 tags，active only，保持本机目录顺序）。 */
   tags: readonly QuickNoteTag[];
-  /** 文档 → 标签 id（主库关系表）。 */
+  /** 文档 → 标签 id（小记库关系表）。 */
   documentLinks: DocumentTagLinks;
   notes: readonly NoteSummary[];
   quickNotes: readonly QuickNoteListSummary[];
@@ -152,6 +153,8 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [previewItem, setPreviewItem] = useState<TagAggregateItem | null>(null);
+  const [returnFocus, setReturnFocus] = useState<TagPreviewRef | null>(null);
+  const clearReturnFocus = useCallback(() => setReturnFocus(null), []);
   const [previewBody, setPreviewBody] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -411,22 +414,14 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   } else {
     aggregateBody = (
       <div className="tags-aggregate__groups">
-        {aggregate.docs.length > 0 && (
-          <section className="tags-aggregate__group" aria-label="文档">
-            <h3 className="tags-aggregate__group-title"><FileText size={14} aria-hidden="true" />文档（{aggregate.docs.length}）</h3>
-            <ul className="tags-aggregate__list">
-              {aggregate.docs.map((item) => renderAggregateRow(item))}
-            </ul>
-          </section>
-        )}
-        {aggregate.quickNotes.length > 0 && (
-          <section className="tags-aggregate__group" aria-label="小记">
-            <h3 className="tags-aggregate__group-title"><StickyNote size={14} aria-hidden="true" />小记（{aggregate.quickNotes.length}）</h3>
-            <ul className="tags-aggregate__list">
-              {aggregate.quickNotes.map((item) => renderAggregateRow(item))}
-            </ul>
-          </section>
-        )}
+        {aggregate.docs.length > 0 && <TagResultGroup items={aggregate.docs} label="文档"
+          icon={<FileText size={14} aria-hidden="true" />} scrollRef={aggregateRef}
+          returnFocusId={returnFocus?.kind === "doc" ? returnFocus.id : null}
+          onFocusReturned={clearReturnFocus} renderItem={renderAggregateRow} />}
+        {aggregate.quickNotes.length > 0 && <TagResultGroup items={aggregate.quickNotes} label="小记"
+          icon={<StickyNote size={14} aria-hidden="true" />} scrollRef={aggregateRef}
+          returnFocusId={returnFocus?.kind === "quickNote" ? returnFocus.id : null}
+          onFocusReturned={clearReturnFocus} renderItem={renderAggregateRow} />}
       </div>
     );
   }
@@ -434,20 +429,18 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   function renderAggregateRow(item: TagAggregateItem) {
     const selectedRow = previewItem?.kind === item.kind && previewItem.id === item.id;
     return (
-      <li key={item.kind + ":" + item.id}>
-        <div className={"ln-row tags-aggregate__row" + (selectedRow ? " is-selected" : "")} title={item.title}>
-          <button type="button" className="ln-row__main ln-row__main--row tags-aggregate__open" onClick={() => void openPreview(item)}>
-            {item.kind === "doc" ? <FileText size={14} aria-hidden="true" /> : <StickyNote size={14} aria-hidden="true" />}
-            <span className="ln-ellipsis tags-aggregate__row-title">{item.title}</span>
-            <time className="tags-aggregate__row-time" dateTime={item.updatedAt}>{formatUpdated(item.updatedAt)}</time>
-          </button>
-          {/* 「移除该标签」= 可逆动作（不删标签、无二次确认）；行悬停/键盘聚焦可见 */}
-          <button type="button" className="ln-iconbtn ln-iconbtn--compact tags-aggregate__remove"
-            aria-label={"移除标签 " + (selected?.name ?? "")} title="移除该标签"
-            disabled={removingKey === item.kind + ":" + item.id}
-            onClick={() => void removeTagFromItem(item)}><X size={12} /></button>
-        </div>
-      </li>
+      <div className={"ln-row tags-aggregate__row" + (selectedRow ? " is-selected" : "")} title={item.title}>
+        <button type="button" className="ln-row__main ln-row__main--row tags-aggregate__open" onClick={() => void openPreview(item)}>
+          {item.kind === "doc" ? <FileText size={14} aria-hidden="true" /> : <StickyNote size={14} aria-hidden="true" />}
+          <span className="ln-ellipsis tags-aggregate__row-title">{item.title}</span>
+          <time className="tags-aggregate__row-time" dateTime={item.updatedAt}>{formatUpdated(item.updatedAt)}</time>
+        </button>
+        {/* 「移除该标签」= 可逆动作（不删标签、无二次确认）；行悬停/键盘聚焦可见 */}
+        <button type="button" className="ln-iconbtn ln-iconbtn--compact tags-aggregate__remove"
+          aria-label={"移除标签 " + (selected?.name ?? "")} title="移除该标签"
+          disabled={removingKey === item.kind + ":" + item.id}
+          onClick={() => void removeTagFromItem(item)}><X size={12} /></button>
+      </div>
     );
   }
 
@@ -572,7 +565,13 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
                     onClick={() => void removeTagFromItem(previewItem)} title="移除该标签">移除标签</button>
                 )}
                 <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="关闭预览" title="关闭预览"
-                  onClick={() => { setPreviewItem(null); setPreviewBody(null); setPreviewError(null); }}><X size={13} /></button>
+                  onClick={() => {
+                    const items = previewItem.kind === "doc" ? aggregate.docs : aggregate.quickNotes;
+                    if (items.some(item => item.id === previewItem.id)) setReturnFocus(previewRefOf(previewItem));
+                    setPreviewItem(null);
+                    setPreviewBody(null);
+                    setPreviewError(null);
+                  }}><X size={13} /></button>
               </header>
               <div className="tags-preview__body">
                 {previewItem.kind === "doc" ? (

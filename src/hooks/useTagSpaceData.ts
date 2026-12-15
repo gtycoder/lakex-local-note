@@ -2,12 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { native } from "../lib/native";
 import { getNativeErrorMessage } from "../lib/nativeErrors";
 import type { QuickNoteListSummary, QuickNoteTag } from "../lib/types";
-import type { QuickNoteTagSummary } from "../core/quickNoteTags";
 import { documentTagBridgeAvailable, loadDocumentTagLinks } from "../features/tags/documentTags";
 import type { DocumentTagLinks } from "../features/tags/tagsModel";
 
 /**
- * 标签空间的数据装载（P1）：标签目录（quick-notes 库，已同步）+ 文档关系（主库，IPC）+ 小记列表。
+ * 标签空间的数据装载（P1）：标签目录与文档关系都在 quick-notes 库（IPC）+ 小记列表。
  *
  * - 目录读失败（小记库降级）不发散：`error` 给可读文案，页面照常渲染空态；
  * - 文档关系数据层不可用（老主进程/浏览器端）⇒ `available:false`，由页面给提示；
@@ -20,8 +19,6 @@ export interface TagSpaceData {
   /** 目录读取失败的可读提示（成功为 null）。 */
   error: string | null;
   tags: QuickNoteTag[];
-  /** 选择器/筛选用的目录（含 0 引用的新标签）。 */
-  tagOptions: QuickNoteTagSummary[];
   links: DocumentTagLinks;
   quickNotes: QuickNoteListSummary[];
   reload(): Promise<void>;
@@ -64,7 +61,6 @@ export function useTagSpaceData(): TagSpaceData {
     available: documentTagBridgeAvailable(),
     error,
     tags,
-    tagOptions: tags.map((tag) => ({ ...tag, count: 0 })),
     links,
     quickNotes,
     reload: load,

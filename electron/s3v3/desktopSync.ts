@@ -11,7 +11,7 @@ import { assertQuickNotesSyncAvailable } from "../quickNotesAvailability.js";
 import type { QuickNotePushOutcome } from "../../src/core/quickNoteSyncTypes.js";
 import { buildS3v3DiagnosticReport, createS3v3PhaseCollector, type S3v3DiagnosticReport } from "../../src/core/s3v3Report.js";
 import { countRemoteOps, remoteOpSummary } from "../../src/core/s3v3/remoteStats.js";
-import { consumePendingFirstEncounterMode, targetKeyOf } from "../../src/core/firstEncounter.js";
+import { ENCOUNTER_TARGET_CHANGED, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { runQuickPush } from "../../src/core/s3v3/quickPush/pipeline.js";
 import { perfMessage } from "../../src/core/logFormat.js";
 import { mergeSyncWarnings, syncWarningOfApplyFailure } from "../../src/core/syncWarningMerge.js";
@@ -73,13 +73,15 @@ export async function runV3DeepCleanup(
 export async function syncWithV3(
   store: Store,
   onProgress?: (p: SyncProgress) => void,
-  deps: { remote?: S3v3Remote; deviceId?: string } = {},
+  deps: { remote?: S3v3Remote; deviceId?: string; choice?: FirstEncounterChoice } = {},
 ): Promise<SyncResult> {
   const startedAt = Date.now();
   const report = (p: SyncProgress) => { try { onProgress?.(p); } catch { /* window closed */ } };
   // SD-13：阶段耗时 + 对象数/字节（成功/失败都落 device_state，设置页可一键复制）。
   const diag = createS3v3PhaseCollector();
   const settings = store.settingsRepository.getS3Settings();
+  const targetKey = targetKeyOf(settings);
+  if (deps.choice && !sameSyncTargetKey(deps.choice.targetKey, targetKey)) throw new Error(ENCOUNTER_TARGET_CHANGED);
   if (!settings && !deps.remote) throw new Error("请先保存 S3 配置");
   const remote = deps.remote ?? new S3v3S3Remote({
     endpoint: settings!.endpoint, region: settings!.region, bucket: settings!.bucket,
@@ -90,7 +92,12 @@ export async function syncWithV3(
   // LAKE_SYNC_PROTOCOL=legacy / LAKE_S3V3_QUICK_NOTES=0 死开关于 261112 一并删除（开不出旧世界，只留半轮）。
   // Batch3-A：小记库降级时**整轮不跑**。没有小记存储时 local 小记世界为空，plan 会把远端小记判成
   // 待下载（远端有/本地缺失），落盘又因 quickNotes 未注入失败——半轮状态比明确失败更危险。
-  assertQuickNotesSyncAvailable(true);
+  assertQuickNotesSyncAvailable();
+  const pendingChoice = store.syncState.readFirstEncounterChoice();
+  const resumeChoice = sameSyncTargetKey(pendingChoice?.targetKey, targetKey) ? pendingChoice : undefined;
+  if (deps.choice) store.syncState.writeFirstEncounterChoice(deps.choice);
+  else if (pendingChoice && !resumeChoice) store.syncState.clearFirstEncounterChoice();
+  const encounterChoice = deps.choice ?? resumeChoice;
   const quickNotes = getQuickNotesStoreForV3();
   const device = new DesktopStoreDevice(store, store.rootPath, { skipQuickNotesGuard: true, ...(quickNotes ? { quickNotes } : {}) });
   await device.init();
@@ -125,7 +132,8 @@ export async function syncWithV3(
   let lastProgressPhase = "";
   const reportTransferProgress = (p: { phase: string; done?: number; total?: number }) => {
     const label = p.phase === "bodies" ? "v3：下载正文" : p.phase === "apply" ? "v3：应用到本地"
-      : p.phase === "declarations" ? "v3：读取资产声明" : p.phase === "assets" ? "v3：下载附件" : "";
+      : p.phase === "declarations" ? "v3：读取资产声明" : p.phase === "assets" ? "v3：下载附件"
+      : p.phase === "uploads" ? "v3：上传变更" : "";
     if (!label) return;
     const now = Date.now();
     if (p.phase === lastProgressPhase && now - lastProgressAt < 250) return;
@@ -133,7 +141,7 @@ export async function syncWithV3(
     lastProgressPhase = p.phase;
     const done = p.done ?? 0;
     const total = p.total ?? 0;
-    report({ phase: "download", message: label + (total > 0 ? " " + done + "/" + total : ""), current: done, total });
+    report({ phase: p.phase === "uploads" ? "upload" : "download", message: label + (total > 0 ? " " + done + "/" + total : ""), current: done, total });
   };
   // 测试/压测可用 LAKE_S3V3_RANGE_CHUNK 控制大对象分片（0 = 关闭 Range，走整对象）。
   const rangeChunkEnv = process.env.LAKE_S3V3_RANGE_CHUNK;
@@ -153,14 +161,15 @@ export async function syncWithV3(
   // 转正后默认把「云端无 v3 pointer」视为首次上传：本地就是真相（旧 manifest 不迁移，符合无历史兼容）。
   const emptyMode = (process.env.LAKE_S3V3_EMPTY_CLOUD ?? "upload") as "upload" | "stay" | "throw";
   try {
-    // 「云端首次相遇」（SYNC-PROTOCOL §21）：弹窗决策一次性注入（setPendingFirstEncounterMode）；targetKey 随基线盖章。
-    const encounterMode = consumePendingFirstEncounterMode();
     const r = await engine.sync({
       ...(emptyMode === "throw" ? {} : { onEmptyCloud: emptyMode }),
-      ...(encounterMode ? { firstEncounter: { mode: encounterMode } } : {}),
-      // 无设置行（注入式 remote 的测试路径）= 无目标身份：targetKey 留空、跳过盖章，绝不抛（SYNC-PROTOCOL §21）。
-      ...(settings ? { targetKey: targetKeyOf({ endpoint: settings.endpoint, region: settings.region, bucket: settings.bucket, prefix: settings.prefix }) } : {}),
+      ...(encounterChoice ? { firstEncounter: { mode: encounterChoice.mode } } : {}),
+      targetKey,
+      // 261215：与移动端同口径 —— 首拉正文分批落库（先小记、后文档），附件后下，UI/列表边下边长；
+      // 中断后由 partial-pull 标记续拉，baseline 仍只在成功收口时写。
+      progressiveApply: true,
     });
+    if (encounterChoice) store.syncState.clearFirstEncounterChoice();
     // SD-04 + Del-6（261027/261029）：本轮成功同步后推进「墓碑发布水线」（替代逐行 published_at 记账）。
     // 判据 = deleted_at > 水线 ⇒ 本轮之前（含本轮）的 purge 墓碑清零；下一轮新增 purge 仍待同步。
     // 记账失败不影响同步结果；下一轮成功后水线继续前进即可覆盖。
@@ -272,7 +281,7 @@ export async function pushQuickNoteWithV3(
   const settings = deps.remote ? null : store.settingsRepository.getS3Settings();
   if (!deps.remote && !settings) throw new Error("请先保存 S3 配置");
   // Batch3-A：降级时先给「小记库不可用 + 出口」的可读错误，避免落到下面泛化的「未就绪」。
-  assertQuickNotesSyncAvailable(true);
+  assertQuickNotesSyncAvailable();
   const quickNotes = getQuickNotesStoreForV3();
   if (!quickNotes) throw new Error("小记库未就绪（v3 小记通道关闭？）");
   const remote = deps.remote ?? new S3v3S3Remote({

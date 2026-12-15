@@ -3,7 +3,7 @@
  *
  * 定稿：标签空间 = **只读聚合视图 + 就地元数据管理**，不是第三个同步空间。
  * - 目录沿用 quick-notes 库的 tags（已同步；active only、含 0 引用标签）；
- * - 文档关系在主库 tag_links(target_kind='note')，经 IPC list_note_tag_links 一次性取回；
+ * - 文档关系在小记库 tag_links(target_kind='note')，经 IPC list_note_tag_links 一次性取回；
  * - 本文件只做数据整形/筛选/排序，零 IO、可单测。
  */
 import type { NoteSummary, QuickNoteListSummary, QuickNoteTag } from "../../lib/types";
@@ -131,83 +131,6 @@ export function buildTagAggregate(input: {
     quickNotes.sort(byUpdatedAtDesc);
   }
   return { docs, quickNotes, total: docs.length + quickNotes.length };
-}
-
-// ===== 侧栏「按标签筛选」=====
-
-/** 包含 / 排除（复用小记的筛选语义：包含=必须同时有；排除=不能有任何一个）。 */
-export interface TagSelection {
-  include: readonly string[];
-  exclude: readonly string[];
-}
-
-export const EMPTY_TAG_SELECTION: TagSelection = { include: [], exclude: [] };
-
-export function isTagSelectionActive(selection: TagSelection): boolean {
-  return selection.include.length > 0 || selection.exclude.length > 0;
-}
-
-/** 单选切换（同一标签不能同时出现在 include 与 exclude）。 */
-export function toggleTagSelection(selection: TagSelection, tagId: string, mode: "include" | "exclude"): TagSelection {
-  const has = (list: readonly string[]) => list.includes(tagId);
-  if (mode === "include") {
-    return {
-      include: has(selection.include) ? selection.include.filter((id) => id !== tagId) : [...selection.include, tagId],
-      exclude: selection.exclude.filter((id) => id !== tagId),
-    };
-  }
-  return {
-    include: selection.include.filter((id) => id !== tagId),
-    exclude: has(selection.exclude) ? selection.exclude.filter((id) => id !== tagId) : [...selection.exclude, tagId],
-  };
-}
-
-/** 文档是否命中当前筛选（无筛选 ⇒ 恒 true）。 */
-export function matchesTagSelection(tagIds: readonly string[], selection: TagSelection): boolean {
-  if (!isTagSelectionActive(selection)) return true;
-  if (!selection.include.every((id) => tagIds.includes(id))) return false;
-  return !selection.exclude.some((id) => tagIds.includes(id));
-}
-
-/**
- * 按标签筛选目录树：**正文/子树保持原顺序**，只隐藏不命中的文档行；
- * 非文档节点（笔记本/分组）在有可见后代时保留（否则整列空掉会让人以为目录丢了）。
- * 无筛选时原样返回（同一引用，不触发无谓 render）。
- */
-export function computeTagVisibleIds<T extends { id: string; nodeType: string; noteFileId?: string | null; parentId?: string | null }>(
-  nodes: readonly T[],
-  links: DocumentTagLinks,
-  selection: TagSelection,
-): Set<string> {
-  const byId = new Map(nodes.map((node) => [node.id, node] as const));
-  const visible = new Set<string>();
-  for (const node of nodes) {
-    if (node.nodeType !== "note") continue;
-    const tagIds = links[node.noteFileId ?? node.id] ?? [];
-    if (matchesTagSelection(tagIds, selection)) visible.add(node.id);
-  }
-  // 祖先（命中的文档 → 其分组/笔记本链）也要留下，否则树会断。
-  for (const id of [...visible]) {
-    let parentId = byId.get(id)?.parentId ?? null;
-    let guard = 0;
-    while (parentId && guard++ < 64) {
-      if (visible.has(parentId)) break;
-      visible.add(parentId);
-      parentId = byId.get(parentId)?.parentId ?? null;
-    }
-  }
-  return visible;
-}
-
-/** 按标签筛选目录树（节点数组版；侧栏只隐藏显示，拖拽排序仍用完整兄弟集合）。 */
-export function filterTreeByTagSelection<T extends { id: string; nodeType: string; noteFileId?: string | null; parentId?: string | null }>(
-  nodes: readonly T[],
-  links: DocumentTagLinks,
-  selection: TagSelection,
-): T[] {
-  if (!isTagSelectionActive(selection)) return nodes as T[];
-  const visible = computeTagVisibleIds(nodes, links, selection);
-  return nodes.filter((node) => visible.has(node.id));
 }
 
 /** 目录拖动排序：把 dragged 移到 over 之前/之后（单一来源 = core 的 moveQuickNoteTagOrder）。 */

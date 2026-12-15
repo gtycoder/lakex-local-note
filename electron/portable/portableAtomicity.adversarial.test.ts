@@ -93,6 +93,16 @@ function mainDbBytes(marker: string): Buffer {
   return fs.readFileSync(file);
 }
 
+function quickDbBytes(marker: string): Buffer {
+  const dir = tempDir("lakex-atom-quick-");
+  const file = path.join(dir, "metadata.sqlite3");
+  const db = new Database(file);
+  db.exec("CREATE TABLE quick_notes (id TEXT PRIMARY KEY); CREATE TABLE tags (id TEXT); CREATE TABLE tag_links (id TEXT); CREATE TABLE tag_link_versions (id TEXT);");
+  db.prepare("INSERT INTO quick_notes (id) VALUES (?)").run(marker);
+  db.close();
+  return fs.readFileSync(file);
+}
+
 /** 带哨兵正文的合法包：workspace 导入后出现 notes/<sentinel>.lake。 */
 function makePackage(sentinel: string, extra: RawEntry[] = [], dbBytes?: Buffer): string {
   const zip = path.join(tempDir("lakex-atom-zip-"), sentinel + ".zip.lln");
@@ -100,6 +110,7 @@ function makePackage(sentinel: string, extra: RawEntry[] = [], dbBytes?: Buffer)
     { name: "portable.json", data: S(MANIFEST) },
     { name: "desktop/notes/" + sentinel + ".lake", data: S("body-of-" + sentinel) },
     { name: "desktop/metadata.sqlite3", data: dbBytes ?? mainDbBytes("row-" + sentinel) },
+    { name: "desktop/quick-notes/metadata.sqlite3", data: quickDbBytes("quick-" + sentinel) },
     ...extra,
   ]));
   return zip;

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { IpcInputError } from "../../src/core/ipcLimits.js";
+import { targetKeyOf } from "../../src/core/firstEncounter.js";
 import type { S3Settings } from "../../src/core/syncUtils.js";
 import { resolveSecretField, S3_SECRET_MASK as CORE_S3_SECRET_MASK } from "../../src/core/s3SecretPolicy.js";
 import type { IpcRegistrar } from "./registrar.js";
@@ -43,6 +44,8 @@ function rejection(run: () => unknown): string {
 function harness(initial: S3Settings | null) {
   let settings = initial;
   const warn = vi.fn();
+  const clearFirstEncounterChoice = vi.fn();
+  const runFullSync = vi.fn<Deps["runFullSync"]>(async () => ({}));
   const handlers = new Map<string, Handler>();
   const ipc = {
     handle: (channel: string, handler: Handler) => { handlers.set(channel, handler); },
@@ -53,15 +56,16 @@ function harness(initial: S3Settings | null) {
     settingsRepository: {
       getS3Settings: () => settings,
       saveS3Settings: (next: S3Settings) => { settings = next; },
-      getSyncSettings: () => ({ enabled: false, autoMode: "manual", autoIntervalMinutes: 15 }),
+      getSyncSettings: () => ({ enabled: true, autoMode: "manual", autoIntervalMinutes: 15 }),
       saveSyncSettings: () => {},
     },
+    syncState: { clearFirstEncounterChoice },
     logScopes: { s3: { warn } },
   };
   registerSyncIpc(ipc, {
     store: store as unknown as Deps["store"],
     quickNotes: {} as Deps["quickNotes"],
-    runFullSync: async () => ({}),
+    runFullSync,
     enqueueMaintenance: async (task) => task(),
     broadcastSyncProgress: () => {},
     restartGcTimers: () => {},
@@ -69,6 +73,8 @@ function harness(initial: S3Settings | null) {
   });
   return {
     warn,
+    runFullSync,
+    clearFirstEncounterChoice,
     call: (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args),
     current: () => settings,
   };
@@ -123,6 +129,27 @@ describe("SEC-02：S3 配置保存前校验", () => {
     expect(h.warn).toHaveBeenCalledTimes(1);
     expect(String(h.warn.mock.calls[0][0])).toContain("https://evil.example");
     expect(h.current()?.endpoint).toBe("https://evil.example");
+  });
+});
+
+describe("首次同步选择按请求传递", () => {
+  it("执行入口拒绝时，后续请求没有上次被拒选择", async () => {
+    const h = harness(VALID);
+    const event = { sender: { send: vi.fn() } };
+    const choice = { mode: "cloud-wins", targetKey: targetKeyOf(VALID)! } as const;
+    h.runFullSync.mockRejectedValueOnce(new Error("同步正在进行中"));
+    await expect(h.call("sync_now", event, choice)).rejects.toThrow("同步正在进行中");
+    await h.call("sync_now", event);
+    await h.call("sync_now", event, null);
+    expect(h.runFullSync.mock.calls.map((args) => args[1])).toEqual([choice, undefined, undefined]);
+  });
+
+  it("换前缀时废弃续传选择，仅更换签名作用域时保留", () => {
+    const h = harness(VALID);
+    h.call("save_s3_settings", { ...VALID, region: "different" });
+    expect(h.clearFirstEncounterChoice).not.toHaveBeenCalled();
+    h.call("save_s3_settings", { ...VALID, prefix: "another" });
+    expect(h.clearFirstEncounterChoice).toHaveBeenCalledTimes(1);
   });
 });
 

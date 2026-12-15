@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 vi.mock("sql.js/dist/sql-wasm.wasm?url", () => ({ default: path.join(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm") }));
 import { gunzipSync, gzipSync } from "node:zlib";
 import { SqlJsAsyncDb, SqlJsDb } from "../data/sqliteDbWeb.js";
 import { applyMobileSchema } from "../data/schema.js";
-import { createNote } from "../data/noteRepository.js";
+import { setBaselineFileForDbForTest } from "../data/v3BaselineFile.js";
+import { createNote, readNote } from "../data/noteRepository.js";
 import { runMobileV3Sync } from "./sync.js";
+import { parseEncounterFacts, targetKeyOf } from "../../core/firstEncounter.js";
+import { readPendingEncounter } from "../sync/pendingEncounter";
 import type { RemoteObjectInfo, S3v3Remote } from "../../core/s3v3Ports.js";
 
 class MemoryRemote implements S3v3Remote {
@@ -30,6 +34,74 @@ describe("移动端 v3 同步编排", () => {
     expect(report.uploadedNotes).toBeGreaterThanOrEqual(1);
     expect(await remote.get("meta/pointer.json")).not.toBeNull();
     await db.close();
+  }, 30_000);
+
+  it("progressive 首拉：正文分块渐进落库后仍得到完整可读文档（真实 MobileDeviceStore）", async () => {
+    const remote = new MemoryRemote();
+    const src = new SqlJsAsyncDb(await SqlJsDb.open());
+    await applyMobileSchema(src);
+    await createNote(src, "s1", "Doc1", "body-1", null, new Map());
+    await createNote(src, "s2", "Doc2", "body-2", null, new Map());
+    await runMobileV3Sync(src, settings, { remote, deviceId: "A", emptyCloud: "upload" });
+    await src.close();
+
+    const dst = new SqlJsAsyncDb(await SqlJsDb.open());
+    await applyMobileSchema(dst);
+    await runMobileV3Sync(dst, settings, {
+      remote, deviceId: "B", progressive: true,
+      choice: { mode: "cloud-wins", targetKey: targetKeyOf(settings)! },
+    });
+    expect((await readNote(dst, "s1"))?.content).toBe("body-1");
+    expect((await readNote(dst, "s2"))?.content).toBe("body-2");
+    await dst.close();
+  }, 30_000);
+
+  it("旧弹窗目标拒绝时零远端请求；同目标已受理选择可续传并清除", async () => {
+    const remote = new MemoryRemote();
+    const src = new SqlJsAsyncDb(await SqlJsDb.open());
+    const dst = new SqlJsAsyncDb(await SqlJsDb.open());
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    try {
+      setBaselineFileForDbForTest(src, "sync-v3/test-" + randomUUID());
+      setBaselineFileForDbForTest(dst, "sync-v3/test-" + randomUUID());
+      await applyMobileSchema(src);
+      await applyMobileSchema(dst);
+      await createNote(src, "cloud-doc", "Cloud", "remote", null, new Map());
+      await createNote(dst, "local-doc", "Local", "local", null, new Map());
+      await runMobileV3Sync(src, settings, { remote, deviceId: "cloud" });
+
+      const opts = { remote, deviceId: "local" };
+      const targetKey = targetKeyOf(settings)!;
+      const otherKey = targetKeyOf({ ...settings, prefix: "another" })!;
+      const get = vi.spyOn(remote, "get");
+      await expect(runMobileV3Sync(dst, settings, { ...opts, choice: { mode: "cloud-wins", targetKey: otherKey } }))
+        .rejects.toThrow("同步目标已变更");
+      expect(get).not.toHaveBeenCalled();
+      expect(readPendingEncounter()).toBeUndefined();
+      const prompt = await runMobileV3Sync(dst, settings, opts).catch((error: Error) => error);
+      expect(prompt).toBeInstanceOf(Error);
+      expect(parseEncounterFacts((prompt as Error).message)).toMatchObject({ targetKey, localNotes: 1, cloudNotes: 1 });
+
+      const choice = { mode: "cloud-wins", targetKey } as const;
+      get.mockRejectedValueOnce(new Error("connection interrupted"));
+      await expect(runMobileV3Sync(dst, settings, { ...opts, choice })).rejects.toThrow("connection interrupted");
+      expect(readPendingEncounter()).toEqual(choice);
+
+      await runMobileV3Sync(dst, { ...settings, region: "signing-region-changed" }, opts);
+      expect((await readNote(dst, "cloud-doc"))?.content).toBe("remote");
+      const localRow = await dst.prepare("SELECT trashed_at FROM notes WHERE id='local-doc'").get();
+      expect(localRow).toMatchObject({ trashed_at: expect.any(String) });
+      expect(readPendingEncounter()).toBeUndefined();
+    } finally {
+      await src.close();
+      await dst.close();
+      vi.unstubAllGlobals();
+    }
   }, 30_000);
 
 });

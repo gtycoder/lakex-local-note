@@ -19,6 +19,8 @@ describe("桌面端断点续传 + 渐进展示（261026）", () => {
     expect(DESKTOP_SYNC).toContain("onProgress");
     expect(DESKTOP_SYNC).toContain("v3：下载正文");
     expect(DESKTOP_SYNC).toContain("v3：下载附件");
+    expect(DESKTOP_SYNC).toContain("v3：上传变更");
+    expect(DESKTOP_SYNC).toContain('phase: p.phase === "uploads" ? "upload" : "download"');
     expect(DESKTOP_SYNC).toMatch(/lastProgressAt/);
   });
 

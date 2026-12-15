@@ -14,7 +14,7 @@ import { Check, MoreHorizontal, Plus } from "lucide-react";
 import { MobileSheet } from "../ui/MobileSheet";
 import { BITABLE_VIEW_TYPE_LABEL, type BitableTable, type BitableView, type BitableViewType } from "../../core/bitableDoc.js";
 import { mobileViewTabLabel } from "./mobileBitableViewTabs";
-import { useBitableViewOrderDrag } from "./useBitableViewOrderDrag";
+import { useOrderDrag } from "../hooks/useOrderDrag";
 import type { ViewDropPosition } from "./mobileBitableViewOrder";
 
 /** 新建菜单里除表单外的类型（表单单独做成主按钮 = 「优先表单」）。 */
@@ -44,8 +44,9 @@ export function MobileBitableViewListSheet({ open, table, activeViewId, editable
   const [choosing, setChoosing] = useState(false);
   /** 排序：只读态 / 单视图 / 父级没给回调 ⇒ 不起手。 */
   const canReorder = editable && table.views.length > 1 && !!onReorderViews;
-  const { drag, longPress, pressView, consumeDragClick } = useBitableViewOrderDrag({
-    enabled: canReorder,
+  const { drag, longPress, pressRow, consumeDragClick } = useOrderDrag({
+    enabled: open && canReorder,
+    rowAttr: "data-view-id",
     onReorder: (fromId, overId, position) => onReorderViews?.(fromId, overId, position),
   });
   // 面板关闭后复位：下次打开仍从「列表 + 新建视图」这一层开始。
@@ -71,7 +72,7 @@ export function MobileBitableViewListSheet({ open, table, activeViewId, editable
                 + (drag?.id === view.id ? " is-dragging" : "")
                 + (dropBefore ? " is-drop-before" : "")
                 + (dropAfter ? " is-drop-after" : "")}
-              onTouchStart={(event) => { pressView(view.id); longPress.onTouchStart(event); }}
+              onTouchStart={(event) => pressRow(view.id, event)}
               onTouchMove={longPress.onTouchMove}
               onTouchEnd={longPress.onTouchEnd}
               onTouchCancel={longPress.onTouchCancel}

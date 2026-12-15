@@ -12,7 +12,8 @@ export const AI_MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 
 /** 主进程读取本地资产的最小端口（Store 实现；单测可注入内存实现）。 */
 export interface AiAssetReader {
-  readAssetBytes(noteId: string, filename: string): { bytes: Buffer; size: number; mimeType: string } | null;
+  statAsset(noteId: string, filename: string): { size: number; mimeType: string } | null;
+  readAssetBytes(noteId: string, filename: string, limit: number): Buffer | null;
 }
 
 function label(asset: AiAssetRef): string {
@@ -54,18 +55,28 @@ export async function resolveAiMessages(
       // 文档资产图片 / PDF（Phase 1 链路，字节从 note-assets 读）。
       if (part.type === "image" || part.type === "document") {
         const asset = part.asset;
-        const file = reader.readAssetBytes(asset.noteId, asset.filename);
+        const file = reader.statAsset(asset.noteId, asset.filename);
         if (!file) throw new AppError("NotFound", "附件文件不存在：" + label(asset));
+        const read = (limit: number) => {
+          const bytes = reader.readAssetBytes(asset.noteId, asset.filename, limit);
+          if (!bytes || bytes.length > limit) throw new AppError("InvalidInput", "附件已变化、超出读取预算或不可读取：" + label(asset));
+          return bytes;
+        };
         if (part.type === "image") {
           imageCount += 1;
           if (imageCount > AI_MAX_IMAGES) throw new AppError("InvalidInput", "一次最多发送 " + AI_MAX_IMAGES + " 张图片");
+          if (!file.mimeType.startsWith("image/")) throw new AppError("InvalidInput", "附件不是支持的图片：" + label(asset));
           if (file.size > AI_MAX_IMAGE_BYTES) throw new AppError("InvalidInput", "图片过大：" + label(asset) + "（上限 " + mb(AI_MAX_IMAGE_BYTES) + "）");
-          totalImageBytes += file.size;
-          if (totalImageBytes > AI_MAX_TOTAL_IMAGE_BYTES) throw new AppError("InvalidInput", "本次图片总大小超过上限 " + mb(AI_MAX_TOTAL_IMAGE_BYTES));
-          parts.push({ type: "image_url", image_url: { url: await toImageDataUrl(file.bytes, label(asset)) } });
+          const remaining = AI_MAX_TOTAL_IMAGE_BYTES - totalImageBytes;
+          if (file.size > remaining) throw new AppError("InvalidInput", "本次图片总大小超过上限 " + mb(AI_MAX_TOTAL_IMAGE_BYTES));
+          const bytes = read(Math.min(AI_MAX_IMAGE_BYTES, remaining));
+          totalImageBytes += bytes.length;
+          parts.push({ type: "image_url", image_url: { url: await toImageDataUrl(bytes, label(asset)) } });
         } else {
           if (!isPdf(file.mimeType, asset.filename)) throw new AppError("InvalidInput", "暂不支持读取该附件类型：" + label(asset) + "（当前仅支持 PDF）");
-          const extracted = await extractPdfText(file.bytes, asset.noteId + "/" + asset.filename + "/" + file.size);
+          if (file.size > AI_PDF_MAX_BYTES) throw new AppError("InvalidInput", "PDF 文件过大：" + label(asset) + "（上限 " + mb(AI_PDF_MAX_BYTES) + "）");
+          const bytes = read(AI_PDF_MAX_BYTES);
+          const extracted = await extractPdfText(bytes, asset.noteId + "/" + asset.filename + "/" + bytes.length);
           parts.push({ type: "text", text: "【附件：" + label(asset) + "】\n" + extracted.text });
         }
         continue;
@@ -77,25 +88,27 @@ export async function resolveAiMessages(
       if (!localStat) throw new AppError("NotFound", "本机文件附件已失效：" + part.file.name + "（应用重启或文件被移动），请重新选择");
       const localName = localStat.name;
       const kind = localAttachmentKindOf(localName);
-      const readLocal = async (): Promise<Buffer> => {
-        const bytes = await localFiles.readLocalFile(part.file);
-        if (!bytes) throw new AppError("NotFound", "本机文件附件已失效：" + localName + "（文件被移动或权限变化），请重新选择");
+      const readLocal = async (limit: number): Promise<Buffer> => {
+        const bytes = await localFiles.readLocalFile(part.file, limit);
+        if (!bytes || bytes.length > limit) throw new AppError("NotFound", "本机文件附件已失效：" + localName + "（文件被移动或权限变化），请重新选择");
         return bytes;
       };
       if (kind === "image") {
         imageCount += 1;
         if (imageCount > AI_MAX_IMAGES) throw new AppError("InvalidInput", "一次最多发送 " + AI_MAX_IMAGES + " 个图片附件");
         if (localStat.size > AI_MAX_IMAGE_BYTES) throw new AppError("InvalidInput", "图片过大：" + localName + "（上限 " + mb(AI_MAX_IMAGE_BYTES) + "）");
-        totalImageBytes += localStat.size;
-        if (totalImageBytes > AI_MAX_TOTAL_IMAGE_BYTES) throw new AppError("InvalidInput", "本次图片总大小超过上限 " + mb(AI_MAX_TOTAL_IMAGE_BYTES));
-        parts.push({ type: "image_url", image_url: { url: await toImageDataUrl(await readLocal(), localName) } });
+        const remaining = AI_MAX_TOTAL_IMAGE_BYTES - totalImageBytes;
+        if (localStat.size > remaining) throw new AppError("InvalidInput", "本次图片总大小超过上限 " + mb(AI_MAX_TOTAL_IMAGE_BYTES));
+        const bytes = await readLocal(Math.min(AI_MAX_IMAGE_BYTES, remaining));
+        totalImageBytes += bytes.length;
+        parts.push({ type: "image_url", image_url: { url: await toImageDataUrl(bytes, localName) } });
         continue;
       }
       if (kind === "text") {
         if (localStat.size > AI_LOCAL_TEXT_MAX_BYTES) {
           throw new AppError("InvalidInput", "文本附件过大：" + localName + "（上限 " + Math.round(AI_LOCAL_TEXT_MAX_BYTES / 1024) + "KB）");
         }
-        const text = (await readLocal()).toString("utf8");
+        const text = (await readLocal(AI_LOCAL_TEXT_MAX_BYTES)).toString("utf8");
         if (text.includes("\u0000")) throw new AppError("InvalidInput", "暂不支持二进制文件：" + localName + "（当前支持图片与文本/代码文件）");
         const remain = AI_LOCAL_TEXT_TOTAL_CHARS - localTextChars;
         if (remain <= 0) throw new AppError("InvalidInput", "附件总长度超过上限（" + AI_LOCAL_TEXT_TOTAL_CHARS + " 字符），请减少附件");
@@ -112,7 +125,7 @@ export async function resolveAiMessages(
         let extracted = localStat.pdf;
         if (!extracted) {
           try {
-            extracted = await extractPdfText(await readLocal(), "local/" + localName + "/" + localStat.size);
+            extracted = await extractPdfText(await readLocal(AI_PDF_MAX_BYTES), "local/" + localName + "/" + localStat.size);
           } catch (error) {
             const reason = error instanceof Error ? error.message : "文件损坏或不是有效的 PDF";
             throw new AppError("InvalidInput", "PDF 解析失败：" + localName + "（" + reason + "）。请换用可复制文字的 PDF，或取消密码保护后重试。");

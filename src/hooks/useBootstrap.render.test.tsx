@@ -38,13 +38,14 @@ const NOTES = Array.from({ length: 10 }, (_, index) => ({
 interface HarnessProps {
   restoreTabs?: (ids: string[], activeId: string | null) => Promise<number>;
   openNote: Mock;
+  setSync?: Mock;
 }
 
-function Harness({ restoreTabs, openNote }: HarnessProps) {
+function Harness({ restoreTabs, openNote, setSync }: HarnessProps) {
   useBootstrap({
     setWorkspace: () => undefined,
     setNotes: () => undefined,
-    setSync: () => undefined,
+    setSync: (setSync ?? (() => undefined)) as never,
     setCloudEnabled: () => undefined,
     setS3Settings: () => undefined,
     setCloudConfigured: () => undefined,
@@ -206,5 +207,19 @@ describe("useBootstrap 标签会话恢复（DT-15）", () => {
 
     expect(openNote).not.toHaveBeenCalled();
     expect(restoreTabs).not.toHaveBeenCalled();
+  });
+});
+
+describe("useBootstrap 启动回填上次同步时间（261215）", () => {
+  it("last_synced_at 已落盘时启动回填状态，不能一直显示仅本地保存", async () => {
+    const at = "2026-12-15T07:42:25.943Z";
+    nativeMock.getSyncStatus.mockResolvedValue({ lastSyncedAt: at, lastResult: { supersededNotes: [] } });
+    const setSync = vi.fn();
+    await render({ setSync, restoreTabs: vi.fn(async () => 0), openNote: vi.fn(async () => true) });
+    await waitFor(() => setSync.mock.calls.some((call) => typeof call[0] === "function"), "lastSyncedAt 回填");
+    const updater = setSync.mock.calls.map((call) => call[0]).find((arg) => typeof arg === "function") as ((current: { lastSyncedAt: string | null }) => { lastSyncedAt: string | null });
+    expect(updater({ lastSyncedAt: null }).lastSyncedAt).toBe(at);
+    // 启动回填是异步的：若自动同步已先完成，不能用旧值覆盖新时间。
+    expect(updater({ lastSyncedAt: "2026-12-16T00:00:00.000Z" }).lastSyncedAt).toBe("2026-12-16T00:00:00.000Z");
   });
 });

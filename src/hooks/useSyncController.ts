@@ -6,7 +6,7 @@ import type { SyncToastData } from "../components/app/SyncToast";
 import type { SyncStatus } from "../lib/types";
 import type { NoticeState } from "../desktop/desktopTypes";
 import { canTouchNetwork, cloudStateHint, cloudStateOf } from "../core/cloudState.js";
-import { parseEncounterFacts } from "../core/firstEncounter.js";
+import { parseEncounterFacts, type FirstEncounterChoice } from "../core/firstEncounter.js";
 import { askFirstEncounter } from "../lib/firstEncounterAsk";
 import {
   SYNC_EPOCH_MISMATCH_ACTION_LABEL, SYNC_EPOCH_MISMATCH_MESSAGE, SYNC_EPOCH_MISMATCH_TITLE,
@@ -42,16 +42,16 @@ export function useSyncController({
   showNoticeWithAction,
   setHistoryNoteId,
   setHistoryOpen,
-}: SyncControllerInput): () => Promise<void> {
+}: SyncControllerInput): (choice?: FirstEncounterChoice) => Promise<void> {
   // P2-6：12s 冲突提醒定时器句柄——重复触发清旧、卸载清尾
   const conflictTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (conflictTimerRef.current !== null) window.clearTimeout(conflictTimerRef.current);
   }, []);
-  return useCallback(async () => {
+  return useCallback(async (choice?: FirstEncounterChoice) => {
     const openSettings = () => { setSettingsCategory("sync"); setSettingsOpen(true); };
-    // 对齐思源：同步过程只在状态栏按钮上反映（syncing 转圈/完成还原），成功不打扰；
-    // 仅失败与未配置需要用户介入时才弹 toast。
+    // 261215 用户：悬停浮层只保留上次结果；点击开始同步后要有本轮实时进度窗（SyncToast 常驻 busy），
+    // 成功后收掉不额外打扰；失败与未配置仍需用户介入时才弹对应 toast。
     // 261107：不再临时订阅 sync-progress。进度/分类/完成刷新由常驻的 useSyncProgress 单一 owner 处理，
     // 手动同步这里只 await 结果；否则同一事件会被两套逻辑同时处理（重复刷新/双提示/错误路径分叉）。
     try {
@@ -63,26 +63,32 @@ export function useSyncController({
       setCloudEnabled(cfg.enabled);
       const state = cloudStateOf(Boolean(settings), cfg);
       if (state === "offline") {
-        setSync((current) => ({ ...current, phase: "idle", message: "云同步已关闭" }));
+        setSync((current) => ({ ...current, phase: "idle", message: "云同步已关闭", progress: null }));
         showSyncToast({ kind: "unavailable", title: "云同步已关闭", message: cloudStateHint("offline") ?? "当前按纯本地空间工作，不会联网。", onConfigure: openSettings });
         return;
       }
       if (!canTouchNetwork(state)) {
-        setSync((current) => ({ ...current, phase: "idle", message: "尚未配置云同步" }));
+        setSync((current) => ({ ...current, phase: "idle", message: "尚未配置云同步", progress: null }));
         showSyncToast({ kind: "unavailable", title: "尚未配置云同步", message: "请先配置 S3，完成后即可开始同步。", onConfigure: openSettings });
         return;
       }
+      // 261215：手动点击后弹出本轮进度窗；进度数据由 useSyncProgress 写入 SyncStatus.progress，
+      // DesktopOverlays 在渲染 SyncToast 时注入，避免再订阅一套 sync-progress。
+      showSyncToast({ kind: "busy", title: "正在同步", message: "正在同步本地与云端…", progress: null });
       // 261028 P1：可重试失败（典型 = 另一台设备持有发布锁）自动再跑一次；
       // autoRetried 是**本次调用内**的局部标志（只有一次重试，不会递归/无限重试）。
       let autoRetried = false;
       for (;;) {
         try {
-          const result = await native.syncNow();
+          // 自动重试只使用主进程已经受理的同目标续传选择。
+          const result = await native.syncNow(autoRetried ? undefined : choice);
           const quickFailed = Boolean(result.quickNotes?.error);
           const resultMessage = quickFailed
             ? "同步完成：Lake 已完成；小记同步失败"
             : `同步完成：Lake 上传 ${result.uploaded}，下载 ${result.downloaded}${result.quickNotes ? `；小记 上传 ${result.quickNotes.uploaded}，下载 ${result.quickNotes.downloaded}` : ""}`;
-          setSync((current) => ({ ...current, phase: quickFailed ? "error" : "success", message: resultMessage, lastSyncedAt: result.completedAt, pendingChanges: 0 }));
+          setSync((current) => ({ ...current, phase: quickFailed ? "error" : "success", message: resultMessage, lastSyncedAt: result.completedAt, pendingChanges: 0, progress: null }));
+          // 手动同步先收掉本轮 busy 进度窗；重试成功由下方短结果 toast 替换（普通成功不额外弹结果）。
+          setSyncToast((current) => (current?.kind === "busy" ? null : current));
           // 重试成功：把「正在重试」的常驻 busy toast 换成短提示（普通成功仍不打扰）。
           // 小记同步失败时状态已置 error，不再报「已成功」，避免自相矛盾。
           if (autoRetried) {
@@ -106,15 +112,15 @@ export function useSyncController({
           }
           return;
         } catch (error) {
+          // 任一步失败先收掉本轮 busy 进度窗；后续需要提示的分支会立刻替换成对应 toast。
+          setSyncToast((current) => (current?.kind === "busy" ? null : current));
           // V5 Phase 3：CANCELLED（用户取消同步）不弹 toast，仅归位 idle 状态
           if (getNativeErrorCode(error) === "CANCELLED") {
-            // 重试期间挂的是常驻 busy toast：取消后必须收掉，否则会一直转圈。
-            if (autoRetried) setSyncToast(null);
-            setSync((current) => ({ ...current, phase: "idle", message: "同步已取消" }));
+            setSync((current) => ({ ...current, phase: "idle", message: "同步已取消", progress: null }));
             return;
           }
           if (getNativeErrorCode(error) === "NOT_CONFIGURED") {
-            setSync((current) => ({ ...current, phase: "idle", message: "尚未配置云同步" }));
+            setSync((current) => ({ ...current, phase: "idle", message: "尚未配置云同步", progress: null }));
             showSyncToast({ kind: "unavailable", title: "尚未配置云同步", message: "请先配置 S3，完成后即可开始同步。", onConfigure: openSettings });
             return;
           }
@@ -123,7 +129,7 @@ export function useSyncController({
           // 可重试（锁被另一台设备占用等）：不当硬失败；等 2.5s 再跑一次（仅一次）。
           if (syncError?.className === "retryable" && !autoRetried) {
             autoRetried = true;
-            setSync((current) => ({ ...current, phase: "syncing", message: retryableStatusMessage(syncError.code) }));
+            setSync((current) => ({ ...current, phase: "syncing", message: retryableStatusMessage(syncError.code), progress: null }));
             // busy 常驻（不自动消失）：重试结束会被下面的 ok/error 覆盖，避免 2.5s 空档像「卡住」。
             showSyncToast({ kind: "busy", title: SYNC_RETRYABLE_TITLE, message: retryableRetryMessage(syncError.code, detail) });
             await new Promise<void>((resolve) => { window.setTimeout(resolve, SYNC_RETRY_DELAY_MS); });
@@ -133,20 +139,20 @@ export function useSyncController({
           // 只有手动同步路径走本 hook ⇒ 「手动弹窗、后台只挂状态」红线由结构保证（自动同步走 useSyncProgress）。
           if (syncError?.code === "first-encounter-decision-required") {
             const encounterFacts = parseEncounterFacts(detail);
-            setSync((current) => ({ ...current, phase: "idle", message: "首次同步：请选择合并方式" }));
+            setSync((current) => ({ ...current, phase: "idle", message: "首次同步：请选择合并方式", progress: null }));
             if (encounterFacts) askFirstEncounter(encounterFacts);
             return;
           }
           // epoch 不一致：本机与云端不是同一套数据，必须人工处理 ⇒ 直接给「从云端恢复」的指路入口。
           if (syncError?.className === "action-required" && syncError.code === "epoch-mismatch") {
-            setSync((current) => ({ ...current, phase: "error", message: SYNC_EPOCH_MISMATCH_MESSAGE }));
+            setSync((current) => ({ ...current, phase: "error", message: SYNC_EPOCH_MISMATCH_MESSAGE, progress: null }));
             showSyncToast({ kind: "error", title: SYNC_EPOCH_MISMATCH_TITLE, message: SYNC_EPOCH_MISMATCH_MESSAGE, action: { label: SYNC_EPOCH_MISMATCH_ACTION_LABEL, onClick: openSettings } });
             return;
           }
           // 真实原因必须可见（审计 260918 F2/D1）：留档失败、清单不可读等同样走这条路径，
           // 统一成"检查网络或 S3 配置"会把用户引向错误方向（自动同步路径本就广播真实 error 文案）。
           const errorMessage = detail ? `同步失败：${detail}` : "同步失败，请检查网络或 S3 配置";
-          setSync((current) => ({ ...current, phase: "error", message: errorMessage }));
+          setSync((current) => ({ ...current, phase: "error", message: errorMessage, progress: null }));
           showSyncToast({ kind: "error", title: "同步失败", message: errorMessage });
           return;
         }

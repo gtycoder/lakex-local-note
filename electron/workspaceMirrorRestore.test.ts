@@ -51,7 +51,6 @@ describe("restoreWorkspaceMirror（A3 整库导入：目录模式）", () => {
     const ws = makeWorkspace(tmp);
     const result = restoreWorkspaceMirror({ backupDir: backup, workspaceRoot: ws });
     expect(result.ok).toBe(true);
-    expect(result.quickNotesRestored).toBe(true);
     expect(result.message).toContain("重启");
     // 新工作区 = 备份内容
     expect(fs.readFileSync(path.join(ws, "notes", "a.lake"), "utf8")).toBe("<p>backup</p>");
@@ -107,14 +106,14 @@ describe("restoreWorkspaceMirror（A3 整库导入：目录模式）", () => {
     expect(result.message).not.toContain("先拉取云端再增量");
   });
 
-  it("旧备份无小记库：仍可恢复，quickNotesRestored=false", () => {
+  it("旧备份无小记库：拒绝恢复，原工作区不动", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lake-mirror-"));
     const backup = makeBackupDir(tmp, { withQuick: false });
     const ws = makeWorkspace(tmp);
     const result = restoreWorkspaceMirror({ backupDir: backup, workspaceRoot: ws });
-    expect(result.ok).toBe(true);
-    expect(result.quickNotesRestored).toBe(false);
-    expect(fs.readFileSync(path.join(ws, "notes", "a.lake"), "utf8")).toBe("<p>backup</p>");
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("旧版单库备份已停止支持");
+    expect(fs.readFileSync(path.join(ws, "notes", "old.lake"), "utf8")).toBe("<p>old</p>");
   });
 
   it("缺 metadata.sqlite3 / 坏主库 / 目录在工作区内部 ⇒ 拒绝且一个文件都没动", () => {
@@ -147,7 +146,6 @@ describe("restoreWorkspaceMirror（A3 整库导入：目录模式）", () => {
     const ws = makeWorkspace(tmp);
     const result = replaceWorkspaceWith({
       workspaceRoot: ws,
-      quickNotesRestored: true,
       describe: "测试换位",
       materialize: () => { throw new Error("staging 升格失败（模拟）"); },
     });
@@ -194,7 +192,6 @@ describe("换位崩溃恢复（261201 P2-A）", () => {
     const ws2 = makeWorkspace(tmp2);
     const failed = replaceWorkspaceWith({
       workspaceRoot: ws2,
-      quickNotesRestored: true,
       describe: "测试换位",
       materialize: () => { throw new Error("staging 升格失败（模拟）"); },
     });

@@ -63,6 +63,7 @@ const USAGE = [
   "  --env-file <path>         从 env 文件读 S3_*（也可用 S3_ENV_FILE；文件不得入库）",
   "  --cdp-base <n>            桌面 CDP 起始端口（默认 9242，实例依次 +1）",
   "  --asset-base <n>          资源服务起始端口（默认 19891，实例依次 +1）",
+  "  --packaged-executable <path>  启动已打包的本机桌面应用（跳过 Vite）",
   "  --dev-server <url>        vite dev server URL（默认 http://127.0.0.1:1421）",
   "  --no-start-vite           dev server 未运行时直接报错（默认尝试自动启动 npx vite）",
   "  --logs-dir <dir>          日志/报告目录（默认 <tmp>/lakex-s3reg-<时间戳>）",
@@ -110,6 +111,7 @@ function parseArgs(argv) {
     cdpBase: DEFAULT_CDP_BASE,
     assetBase: DEFAULT_ASSET_BASE,
     devServer: DEFAULT_DEV_SERVER,
+    packagedExecutable: null,
     logsDir: null,
     userdataRoot: null,
     timeoutMs: 120_000,
@@ -138,6 +140,7 @@ function parseArgs(argv) {
       case "--env-file": opts.envFile = takeValue(i, "--env-file"); i++; break;
       case "--cdp-base": opts.cdpBase = Number(takeValue(i, "--cdp-base")); i++; break;
       case "--asset-base": opts.assetBase = Number(takeValue(i, "--asset-base")); i++; break;
+      case "--packaged-executable": opts.packagedExecutable = path.resolve(takeValue(i, arg)); i++; break;
       case "--dev-server": opts.devServer = takeValue(i, "--dev-server"); i++; break;
       case "--logs-dir": opts.logsDir = takeValue(i, "--logs-dir"); i++; break;
       case "--userdata-root": opts.userdataRoot = takeValue(i, "--userdata-root"); i++; break;
@@ -353,7 +356,8 @@ function checkDirs() {
   return issues;
 }
 
-function electronBin() {
+function electronBin(opts) {
+  if (opts.packagedExecutable) return opts.packagedExecutable;
   return path.join(REPO_ROOT, "node_modules", ".bin", "electron");
 }
 
@@ -402,9 +406,10 @@ function createLogger(logFile) {
 function createContext(opts, prefix, cfg) {
   const stamp = prefix.replace(/^audit-/, "").replace(/[^A-Za-z0-9._-]/g, "_");
   const logsDir = opts.logsDir || path.join(os.tmpdir(), "lakex-s3reg-" + stamp);
-  const userdataRoot = opts.userdataRoot || path.join(logsDir, "instances");
   fs.mkdirSync(logsDir, { recursive: true });
-  fs.mkdirSync(userdataRoot, { recursive: true });
+  const userdataParent = opts.userdataRoot || logsDir;
+  fs.mkdirSync(userdataParent, { recursive: true });
+  const userdataRoot = fs.mkdtempSync(path.join(userdataParent, "instances-"));
   const logFile = path.join(logsDir, "regression.log");
   return {
     opts,
@@ -418,6 +423,7 @@ function createContext(opts, prefix, cfg) {
     scenarioTimings: [],
     instances: [],
     s3: null,
+    prefixWasEmpty: false,
     loopback: null,
     devServer: null,
     startedAt: new Date().toISOString(),
@@ -893,9 +899,10 @@ async function startInstance(ctx, id, cdpPort, assetPort) {
   const out = fs.openSync(logFile, "a");
   const args = [];
   if (process.platform === "darwin") args.push("--use-angle=metal");
-  args.push("--remote-debugging-port=" + cdpPort, ".");
+  args.push("--remote-debugging-port=" + cdpPort);
+  if (!ctx.opts.packagedExecutable) args.push(".");
   ctx.log.stage("start", "启动 " + id + " cdp=" + cdpPort + " asset=" + assetPort + " userData=" + dir);
-  const child = spawn(electronBin(), args, {
+  const child = spawn(electronBin(ctx.opts), args, {
     cwd: REPO_ROOT,
     env: childEnv({ LAKE_USER_DATA: dir, LAKE_ASSET_PORT: String(assetPort), LAKE_DEV_SERVER_URL: ctx.opts.devServer }),
     stdio: ["ignore", out, out],
@@ -917,6 +924,10 @@ async function waitInstanceReady(ctx, instance) {
     if (instance.exit) throw new Error(instance.id + " 提前退出 code=" + instance.exit.code + " signal=" + instance.exit.signal + "\n" + tailFile(instance.logFile));
     try {
       instance.session = await connect(instance.cdpPort, { waitMs: 5000, requestTimeoutMs: 60_000 });
+      if (ctx.opts.packagedExecutable && await instance.session.ev("location.protocol") !== "lakexlocalnote-electron:") {
+        instance.session.close();
+        throw new Error("运行页没有使用打包版应用协议");
+      }
       ctx.log.stage("start", instance.id + " CDP 就绪");
       return;
     } catch (error) {
@@ -1006,8 +1017,8 @@ async function cleanup(ctx) {
     result.devServer = { stopped: true, pid: ctx.devServer.child.pid };
     ctx.log.stage("cleanup", "已停止本脚本启动的 vite");
   }
-  if (!ctx.opts.keepCloud && ctx.s3) {
-    const prefixResult = await deletePrefix(ctx);
+  if (!ctx.opts.keepCloud && ctx.prefixWasEmpty) {
+    const prefixResult = await deletePrefix(ctx).catch((error) => ({ residual: null, error: shortError(error) }));
     result.prefix = prefixResult;
     if (prefixResult.residual === 0) {
       ctx.log.stage("cleanup", "前缀 " + ctx.prefix + " 已删除 " + prefixResult.deleted + " 个对象，ListObjectsV2 残留=0");
@@ -1062,7 +1073,8 @@ async function dryRun(opts) {
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   record(nodeMajor >= 24, "warn", "Node 版本", "v" + process.versions.node + (nodeMajor >= 24 ? "" : "（产品要求 Node 24）"));
   record(fs.existsSync(path.join(REPO_ROOT, "package.json")), "error", "仓库根", REPO_ROOT);
-  record(fs.existsSync(electronBin()) && fs.statSync(electronBin()).isFile(), "error", "electron 可执行文件", electronBin());
+  const executable = electronBin(opts);
+  record(fs.existsSync(executable) && fs.statSync(executable).isFile(), "error", "electron 可执行文件", executable);
   record(fs.existsSync(path.join(HERE, "cdpclient.mjs")), "error", "cdpclient.mjs", path.join(HERE, "cdpclient.mjs"));
   record(fs.existsSync(path.join(HERE, "loopback-s3.mjs")), "warn", "loopback-s3.mjs（--loopback 用）", path.join(HERE, "loopback-s3.mjs"));
   const sdk = loadAwsSdk();
@@ -1073,9 +1085,11 @@ async function dryRun(opts) {
   else record(true, "ok", "临时目录可写", os.tmpdir());
   const ports = await pickInstancePorts(opts);
   record(ports.busy.length === 0, "error", "实例端口", ports.busy.length ? ports.busy.join(", ") + " 被占用" : "CDP=" + ports.cdp.join("/") + " asset=" + ports.asset.join("/"));
-  let devStatus = 0;
-  try { devStatus = await httpStatus(opts.devServer); } catch { devStatus = 0; }
-  record(devStatus === 200, "warn", "dev server", devStatus === 200 ? opts.devServer + " 可达（复用）" : opts.devServer + " 不可达，" + (opts.startVite ? "实跑会尝试自动启动 vite" : "且指定了 --no-start-vite"));
+  if (!opts.packagedExecutable) {
+    let devStatus = 0;
+    try { devStatus = await httpStatus(opts.devServer); } catch { devStatus = 0; }
+    record(devStatus === 200, "warn", "dev server", devStatus === 200 ? opts.devServer + " 可达（复用）" : opts.devServer + " 不可达，" + (opts.startVite ? "实跑会尝试自动启动 vite" : "且指定了 --no-start-vite"));
+  }
   let scenarioInfo;
   try { scenarioInfo = resolveScenarioIds(opts); }
   catch (error) { record(false, "error", "场景参数", shortError(error)); scenarioInfo = null; }
@@ -1131,8 +1145,10 @@ async function execute(ctx, scenarioIds, skipNote) {
   ctx.s3 = createS3Client(sdk.sdk, ctx.cfg);
   const existing = await listPrefixKeys(ctx, ctx.prefix + "/");
   if (existing.length > 0) throw new Error("前缀 " + ctx.prefix + " 已有 " + existing.length + " 个对象，拒绝复用（换 --prefix 或先清理）");
+  ctx.prefixWasEmpty = true;
   ctx.log.stage("start", "前缀复核为空");
-  ctx.devServer = await ensureDevServer(ctx);
+  if (ctx.opts.packagedExecutable) ctx.log.stage("start", "候选包：" + ctx.opts.packagedExecutable);
+  else ctx.devServer = await ensureDevServer(ctx);
   await startAll(ctx);
   ctx.log.stage("start", "全部实例就绪，开始场景");
   for (const id of scenarioIds) {
@@ -1172,6 +1188,7 @@ function buildReport(ctx, fatal) {
     bucket: ctx.cfg ? ctx.cfg.bucket : null,
     region: ctx.cfg ? ctx.cfg.region : null,
     loopback: !!ctx.opts.loopback,
+    packagedExecutable: ctx.opts.packagedExecutable,
     instances: ctx.instances.map((instance) => ({ id: instance.id, cdpPort: instance.cdpPort, assetPort: instance.assetPort })),
     scenarios: scenarioTimings,
     checks,
@@ -1180,7 +1197,7 @@ function buildReport(ctx, fatal) {
     cleanupOk,
     fatal: fatal ? shortError(fatal) : null,
     logFile: ctx.logFile,
-    versions: { node: process.versions.node, electron: (() => { try { return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "node_modules/electron/package.json"), "utf8")).version; } catch { return null; } })() },
+    versions: { node: process.versions.node, electron: (() => { if (ctx.opts.packagedExecutable) return null; try { return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "node_modules/electron/package.json"), "utf8")).version; } catch { return null; } })() },
   };
 }
 
@@ -1224,6 +1241,15 @@ async function main() {
   try { scenarioInfo = resolveScenarioIds(opts); }
   catch (error) { console.error("参数错误: " + error.message); return 2; }
   if (opts.dryRun) return dryRun(opts);
+  if (opts.packagedExecutable) {
+    try {
+      if (!fs.statSync(opts.packagedExecutable).isFile()) throw new Error("不是文件");
+      fs.accessSync(opts.packagedExecutable, fs.constants.X_OK);
+    } catch {
+      console.error("候选包可执行文件不可用: " + opts.packagedExecutable);
+      return 2;
+    }
+  }
 
   // 实跑：先解析凭据/前缀，再建上下文（日志目录）——确保早期错误也有可读输出。
   let prefix;

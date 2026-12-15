@@ -1,4 +1,6 @@
-import { Suspense, lazy } from "react";
+import { MobileErrorBoundary } from "../ui/MobileErrorBoundary";
+import { retryableModule as lazy } from "../../lib/retryableLazy";
+import { Suspense } from "react";
 import type { LocalNote } from "../data/noteRepository";
 import { DocumentEditor } from "../editor/DocumentEditor";
 import { MobileBoardViewer } from "../board/MobileBoardViewer";
@@ -10,11 +12,11 @@ import { mobileReadonlyText } from "../lib/readonlyText";
 import { GONE_BANNER_TEXT } from "./goneBanner";
 
 /** 表格 / 多维表视图按需加载：只有真的打开这类文档才进分包（首屏不含它们）。 */
-const MobileBitableViewer = lazy(() => import("../bitable/MobileBitableViewer").then((m) => ({ default: m.MobileBitableViewer })));
+const MobileBitableViewer = lazy(() => import("../bitable/MobileBitableViewer"), "MobileBitableViewer");
 /** 表格（usheet）：与桌面同一套 Univer 内核的查看/编辑器（261020 起可编辑；运行时按需加载）。 */
-const MobileUsheetViewer = lazy(() => import("../usheet/MobileUsheetViewer").then((m) => ({ default: m.MobileUsheetViewer })));
+const MobileUsheetViewer = lazy(() => import("../usheet/MobileUsheetViewer"), "MobileUsheetViewer");
 /** 手写板：共享 InkPad + perfect-freehand，按需分包。 */
-const MobileInkPad = lazy(() => import("../ink/MobileInkPad").then((m) => ({ default: m.MobileInkPad })));
+const MobileInkPad = lazy(() => import("../ink/MobileInkPad"), "MobileInkPad");
 
 /**
  * 文档层 pane 列表（261103 P9-5b 拆件，原 NotebookWorkspace 内联 JSX，未改行为/DOM）：
@@ -60,8 +62,8 @@ export function NotePaneHost(props: NotePaneHostProps) {
         别的标签的 pane 被一起卸载、scrollTop 归零（R2：切走再切回 752→0）。
         现在骨架只是**并列的占位层**，已挂载的 pane 照常渲染（非活动页隐藏但保留滚动位置）。 */}
     {panes.map((t) => (!mountedIds.has(t.id) ? null : (
-      <div key={t.id} className={"doc-pane" + (t.id === activeId ? " active" : "") + (t.id === freshId ? " doc-pane--fresh" : "")}>
-        <>
+      <div key={t.id + ":" + (t.reloadKey ?? 0)} className={"doc-pane" + (t.id === activeId ? " active" : "") + (t.id === freshId ? " doc-pane--fresh" : "")}>
+        <MobileErrorBoundary scope={t.id} title="文档面板加载失败">
         {/* P0-1（261117）：tab gone = 只读横幅 —— 文档已被删除（云端/回收站），保存会被拦截、可从回收站恢复。
             判定单一来源 = core.isGoneNote（t.gone 由 useNotebookTabs / useWorkspaceSession 命中后标记）。
             gone 是数据事实，优先于编辑锁（与 core/capabilities/readonlyReason 的原因优先级同口径）。 */}
@@ -152,7 +154,7 @@ export function NotePaneHost(props: NotePaneHostProps) {
           }}
         />
         )}
-        </>
+        </MobileErrorBoundary>
       </div>
     )))}
     {/* 正在异步读回（刚点开、还没进 tabs）时先画骨架：避免转场落位后先闪一块空白再蹦出正文。

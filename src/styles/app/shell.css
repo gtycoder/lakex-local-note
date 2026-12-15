@@ -1,5 +1,5 @@
 /* 基础层 · 应用外壳（活动栏 / 目录栏与目录树 / 工作区与文档面板骨架）
-   260916 第二档 S3：自 src/styles.css 按职责拆出（脚本：scripts/css-audit/split-app-layer.mjs，可重跑）。
+   本文件维护该应用区域的基础规则。
    本层由 src/styles.css 的 @import 编排，整体仍在 b3 之前 —— 层间先后不得改变（见 docs/scripts/css-audit/README.md §6）。 */
 
 .app-shell { display: grid; height: 100%; }
@@ -40,6 +40,8 @@
 /* 标题恒为单行、超出列宽直接裁切——不打省略号（用户 260914：不要用 … 缩短标题）；hover ⋯ 出现时同样只是让位裁切 */
 .note-row-copy strong {display: block;}
 
+.tree-window { position: relative; }
+.tree-window__row { position: absolute; inset-inline: 0; display: flow-root; }
 .tree-list { padding-bottom: 4px; }
 
 .tree-row { grid-template-columns: 16px 22px minmax(0, 1fr) auto auto; gap: 4px; }
@@ -173,7 +175,7 @@
   .app-shell.sidebar-floating,
   .app-shell.sidebar-collapsed,
   .app-shell.quick-notes-active {
-    grid-template-columns: var(--activity-rail-width, 38px) minmax(148px, 1fr);
+    grid-template-columns: var(--activity-rail-width, 34px) minmax(148px, 1fr);
   }
 }
 /* ⑤ 宽窗（原 features/outline/outline.css）：「轨 | 目录 | 正文」三列——大纲 260922 起搬进
@@ -188,7 +190,7 @@
 }
 
 .workspace {
-  grid-column: 3;
+  grid-column: -2;
   grid-row: 1;
   /* 底部不留缝（原 4px）：正文卡底部两角是直角、本就该齐壳底；留 4px 会在窗口最底露一条 shell 灰条。
      顶部那 4px 是有意的（固定 .tab-bar 与卡片的拼接缝），保留。 */
@@ -478,10 +480,7 @@
 
 .sidebar,
 .document-pane,
-.quick-notes-pane,
-.floating-dialog,
-.settings-panel,
-.search-panel {
+.quick-notes-pane {
   border-color: var(--lake-border-1);
 }
 
@@ -509,10 +508,7 @@
 }
 
 [data-theme="dark"] .sidebar,
-[data-theme="dark"] .document-pane,
-[data-theme="dark"] .floating-dialog,
-[data-theme="dark"] .settings-panel,
-[data-theme="dark"] .search-panel {
+[data-theme="dark"] .document-pane {
   border-color: var(--lake-border-1);
 }
 
@@ -532,10 +528,7 @@
 /* B3 dark selectors use higher specificity; these aliases intentionally win only for the shell surfaces. */
 /* 261213 清透材质：sidebar 的深色底由 chrome/compat 的材质规则单一来源提供；
    这里不再用高特异性把 docked/floating 压回不透明面板（否则浅色融合、深色仍是一块深卡）。 */
-html[data-theme="dark"] .document-pane,
-html[data-theme="dark"] .floating-dialog,
-html[data-theme="dark"] .settings-panel,
-html[data-theme="dark"] .search-panel {
+html[data-theme="dark"] .document-pane {
   background: var(--lake-bg-panel);
   border-color: var(--lake-border-1);
 }
@@ -602,7 +595,8 @@ html[data-theme="dark"] .document-pane .ne-engine > ne-h6 ne-heading-content {
 
 /* ── 壳层度量令牌（原 layout-contract.css，260916 S1 并入） */
 :root {
-  --lake-rail-width: 38px;
+  /* 261215 用户点单「继续收窄一点点，左右压缩一下」：38 → 34。 */
+  --lake-rail-width: 34px;
   --activity-rail-width: var(--lake-rail-width);
 }
 /* （260922 删掉 .app-shell { --outline-collapsed-width }：大纲已不占栅格列，该令牌无引用。） */

@@ -136,3 +136,15 @@ export function withAssetWidth(raw: string, width: number | null): string {
     return raw;
   }
 }
+
+/** 去掉已确认是本机资产的 URL 上的显示参数，保留令牌、其他查询参数和片段。 */
+export function withoutAssetDisplayParams(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    parsed.searchParams.delete("w");
+    parsed.searchParams.delete("date");
+    return parsed.toString();
+  } catch {
+    return raw;
+  }
+}

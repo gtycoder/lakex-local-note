@@ -50,6 +50,66 @@ export const UNIVER_COMMAND_IDS = {
   removeSheetFilter: "sheet.command.remove-sheet-filter",
 } as const;
 
+/** 只读态必须取消的行列结构/尺寸/冻结命令（261215；排序命令由守卫按 `sheet.command.sort-range` 前缀拦）。
+ *  行/列 resize 还另由 WorksheetSetRowStyle/ColumnStyle 权限点关闭拖拽手柄；这里是命名兜底。
+ *  失效表现 = 阅读态仍能拖行/拖列/改行高列宽/增删隐藏冻结（univerContract.test.ts 会先报符号消失）。 */
+export const USHEET_READ_ONLY_BLOCKED_COMMANDS = [
+  // 行/列/区域移动
+  "sheet.command.move-rows",
+  "sheet.command.move-cols",
+  "sheet.command.move-range",
+  "sheet.command.move-range-confirm",
+  // 行高/列宽（表头拖拽、菜单、自动尺寸、粘贴列宽）
+  "sheet.command.set-row-height",
+  "sheet.command.set-worksheet-col-width",
+  "sheet.command.delta-row-height",
+  "sheet.command.delta-column-width",
+  "sheet.command.set-col-auto-width",
+  "sheet.command.set-row-is-auto-height",
+  "sheet.command.paste-col-width",
+  "sheet.command.set-row-header-width",
+  "sheet.command.set-col-header-height",
+  // 行列增删/隐藏
+  "sheet.command.insert-row",
+  "sheet.command.insert-row-before",
+  "sheet.command.insert-row-after",
+  "sheet.command.insert-row-by-range",
+  "sheet.command.insert-col",
+  "sheet.command.insert-col-before",
+  "sheet.command.insert-col-after",
+  "sheet.command.insert-col-by-range",
+  "sheet.command.insert-multi-rows-above",
+  "sheet.command.insert-multi-rows-after",
+  "sheet.command.insert-multi-cols-before",
+  "sheet.command.insert-multi-cols-right",
+  "sheet.command.append-row",
+  "sheet.command.remove-row",
+  "sheet.command.remove-col",
+  "sheet.command.remove-row-by-range",
+  "sheet.command.remove-col-by-range",
+  "sheet.command.remove-row-confirm",
+  "sheet.command.remove-col-confirm",
+  "sheet.command.hide-row-confirm",
+  "sheet.command.hide-col-confirm",
+  "sheet.command.set-rows-hidden",
+  "sheet.command.set-col-hidden",
+  "sheet.command.set-selected-rows-visible",
+  "sheet.command.set-selected-cols-visible",
+  "sheet.command.set-specific-rows-visible",
+  "sheet.command.set-col-visible-on-cols",
+  // 行列数据（直接改 rowData/columnData）
+  "sheet.command.set-row-data",
+  "sheet.command.set-col-data",
+  // 冻结
+  "sheet.command.set-frozen",
+  "sheet.command.set-row-frozen",
+  "sheet.command.set-col-frozen",
+  "sheet.command.set-first-row-frozen",
+  "sheet.command.set-first-column-frozen",
+  "sheet.command.set-selection-frozen",
+  "sheet.command.cancel-frozen",
+] as const;
+
 /** 单元格右键菜单：菜单位置 → 分组 →「插入」子菜单（facade 的 appendTo 逐段 merge，元素是**单个 key**，
  *  写成点号拼接的整串会挂到错误层级）。注意是可变数组：facade 的签名是 `string | string[]`。 */
 export const UNIVER_CONTEXT_MENU_INSERT_PATH: string[] = ["contextMenu.mainArea", "contextMenu.layout", "sheet.menu.cell-insert"];
@@ -134,6 +194,10 @@ export const UNIVER_FEATURE_NAMES = [
    *  打开后发该 Operation 让 AutoHeightService 按当前列宽/字号重算（不推 undo 栈）。
    *  失效表现 = 旧正文（缺 ah / 缓存过期）重开行高仍乱。 */
   "MarkDirtyRowAutoHeightOperation",
+  /** 只读写保护（261215）：命令取消与首帧渲染后重放权限。失效表现 = 首开阅读态仍可拖行/改列宽。 */
+  "BeforeCommandExecute",
+  "LifeCycleChanged",
+  "getCurrentLifecycleStage",
 ] as const;
 
 /** 「开始」页签里我们**不用**的内核工具项（走公开 MenuManager 的 updateMenuConfig({hidden:true}) 隐藏）。

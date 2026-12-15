@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 画册卡「记录面板」接线护栏（261209）：
- * 通过内核真正的编辑入口（dataTableGalleryCardConfig.editorComponent）验证 ——
+ * 通过画册编辑入口验证 ——
  * 打开面板不写值、面板内改字段走父层 applyDraft 的 300ms 防抖、关闭（按钮 / Esc / 点外）
  * 先把防抖窗口 flush 成一次 updateCardValue；移动端（body.lake-mobile）同样走这条路径。
  */
@@ -9,7 +9,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value";
-import { dataTableGalleryCardConfig, DATA_TABLE_COMMIT_DEBOUNCE_MS } from "../dataTableCard";
+import { DataTableCardEditor, DATA_TABLE_COMMIT_DEBOUNCE_MS } from "../dataTableCard";
 
 const HOST = "note-host";
 const FILE = "1700000000000_abcdef12.png";
@@ -42,10 +42,8 @@ function fixture(): DataTableCardValue {
   };
 }
 
-const GalleryEditor = dataTableGalleryCardConfig.editorComponent as unknown as (props: {
-  cardValue: unknown;
-  updateCardValue: (value: DataTableCardValue) => void;
-}) => JSX.Element;
+const GalleryEditor = (props: React.ComponentProps<typeof DataTableCardEditor>) =>
+  createElement(DataTableCardEditor, { ...props, template: "gallery" });
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

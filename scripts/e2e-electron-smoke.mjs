@@ -85,7 +85,7 @@ const appearance = await evaluate(`(()=>{ const item=[...document.querySelectorA
 await evaluate(`(()=>{document.querySelector('.settings-close, .settings-panel [aria-label="关闭"]')?.click(); return true})()`);
 
 const result = { baseline: JSON.parse(baseline), search: JSON.parse(search), sync: JSON.parse(sync), settings: JSON.parse(settings), appearance: JSON.parse(appearance) };
-// 261213：活动轨恢复为一级空间入口（38px）⇒ 恢复「轨存在 + 宽 = 令牌」断言；
+// 261213：活动轨恢复为一级空间入口（261215 起 34px，见 --lake-rail-width）⇒ 恢复「轨存在 + 宽 = 令牌」断言；
 // 顶栏不再显示当前空间说明（入口只在活动轨），顶栏实际高度必须等于 --topbar-height 令牌。
 if (!result.baseline.activityRail) throw new Error("活动轨未渲染");
 if (result.baseline.railWidth !== result.baseline.railToken) throw new Error("活动轨宽与 --activity-rail-width 令牌不一致：" + result.baseline.railWidth + " vs " + result.baseline.railToken);

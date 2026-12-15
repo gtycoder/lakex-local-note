@@ -224,20 +224,39 @@ describe("batch_notes：批量打标只追加（桌面契约）", () => {
     const doc = store.createNoteIn(notebook.id, "文档");
     const tagA = quickNotes.tagService.create("A");
     const tagB = quickNotes.tagService.create("B");
-    store.documentTags.setNoteTags(doc.id, [tagB.id]);
+    quickNotes.documentTags.setNoteTags(doc.id, [tagB.id]);
     expect(run({ action: "tag-add", ids: [doc.id], tagIds: [tagA.id, tagB.id] }).ok).toBe(true);
-    expect(store.documentTags.getDocumentTagIds(doc.id)).toEqual([tagB.id, tagA.id]);
+    expect(quickNotes.documentTags.getDocumentTagIds(doc.id)).toEqual([tagB.id, tagA.id]);
   });
 
   it("标签不存在 ⇒ tag-not-found，关系不变", () => {
     const notebook = store.createNotebook("标签2");
     const doc = store.createNoteIn(notebook.id, "文档");
     const tagB = quickNotes.tagService.create("B");
-    store.documentTags.setNoteTags(doc.id, [tagB.id]);
+    quickNotes.documentTags.setNoteTags(doc.id, [tagB.id]);
     const result = run({ action: "tag-add", ids: [doc.id], tagIds: ["tag-ghost"] });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe("tag-not-found");
-    expect(store.documentTags.getDocumentTagIds(doc.id)).toEqual([tagB.id]);
+    expect(quickNotes.documentTags.getDocumentTagIds(doc.id)).toEqual([tagB.id]);
+  });
+
+  it("第二条文档关系写入失败时回滚第一条关系和版本", () => {
+    const notebook = store.createNotebook("标签事务");
+    const a = store.createNoteIn(notebook.id, "A");
+    const b = store.createNoteIn(notebook.id, "B");
+    const tag = quickNotes.tagService.create("项目");
+    const result = run({ action: "tag-add", ids: [a.id, b.id], tagIds: [tag.id] }, {
+      apply: {
+        setNoteTags: (id, tagIds) => {
+          if (id === b.id) throw new Error("关系写入失败");
+          quickNotes.documentTags.setNoteTags(id, tagIds);
+        },
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(quickNotes.documentTags.getDocumentTagIds(a.id)).toEqual([]);
+    expect(quickNotes.documentTags.tagsUpdatedAt(a.id)).toBe("");
   });
 
   it("activeTagIds=null ⇒ tag-unavailable", () => {
@@ -252,7 +271,7 @@ describe("batch_notes：批量打标只追加（桌面契约）", () => {
     const notebook = store.createNotebook("标签4");
     const doc = store.createNoteIn(notebook.id, "文档");
     const tag = quickNotes.tagService.create("A");
-    store.documentTags.setNoteTags(doc.id, [tag.id]);
+    quickNotes.documentTags.setNoteTags(doc.id, [tag.id]);
     const result = run({ action: "tag-remove", ids: [doc.id], tagIds: [tag.id] });
     expect(result.results[0]).toEqual({ id: doc.id, ok: false, reason: "unsupported" });
   });

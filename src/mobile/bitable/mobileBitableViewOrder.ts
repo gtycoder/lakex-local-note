@@ -8,7 +8,7 @@
  *   core `canonicalBitableNav` 归一成「第一个视图」，所以顺序变化不会额外写一次"纯导航"；
  * - **顺序没变 ⇒ 返回原对象引用**：viewer 的 `commit` 靠引用判断"无变化不写盘"。
  *
- * 拖拽手势本身不在这里（复用 mobile 唯一长按实现 `ui/useLongPress`，见 `useBitableViewOrderDrag`）。
+ * 拖拽手势本身不在这里（复用 mobile 唯一长按实现 `ui/useLongPress`，见 `useOrderDrag`）。
  */
 import type { BitableDoc, BitableTable, BitableView } from "../../core/bitableDoc.js";
 

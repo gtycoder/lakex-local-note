@@ -1,16 +1,18 @@
 /**
  * AI 资料图片选择器（261023 P2）：只列**当前会话资料集**里的图片。
- * 选中项以 `{noteId, filename}` 引用发送（原生读文件），缩略图用 readAssetPreview。
+ * 选中项以 `{noteId, filename}` 引用发送（原生读文件），缩略图经本地资源服务按视口请求。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pushBackHandler } from "../ui/backStack";
 import { useSwipeToClose } from "../ui/useSwipeToClose";
 import { bridge } from "../bridge";
 import { AI_IMAGES_MAX, type AiPendingImage } from "./aiImages";
+import { localAssetDisplaySrc } from "../../lib/assetPort";
+import { loadVisibleImageRequests } from "./visibleImageRequests";
 import { EmptyState } from "../ui/EmptyState";
 
 interface DocRef { id: string; title: string }
-interface AssetItem { noteId: string; noteTitle: string; filename: string; mimeType: string; dataUrl?: string }
+interface AssetItem { noteId: string; noteTitle: string; filename: string; thumbnail: string }
 
 export interface AiImageSheetProps {
   open: boolean;
@@ -23,6 +25,7 @@ export interface AiImageSheetProps {
 
 export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<AssetItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -31,25 +34,21 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
   useEffect(() => {
     if (!open) return;
     setSelected(new Set());
+    setItems([]);
     let cancelled = false;
     void (async () => {
       setLoading(true);
       const collected: AssetItem[] = [];
       for (const doc of docs) {
+        if (cancelled) return;
         try {
           const assets = await bridge.aiListNoteImages(doc.id);
-          for (const asset of assets) collected.push({ noteId: doc.id, noteTitle: doc.title, filename: asset.filename, mimeType: asset.mimeType });
+          for (const asset of assets) collected.push({ noteId: doc.id, noteTitle: doc.title, filename: asset.filename, thumbnail: localAssetDisplaySrc(doc.id, asset.filename, 256) });
         } catch { /* 单篇失败跳过 */ }
       }
       if (cancelled) return;
       setItems(collected);
       setLoading(false);
-      for (const item of collected) {
-        void bridge.readAssetPreview(item.noteId, item.filename).then((preview) => {
-          if (cancelled || !("dataUrl" in preview) || !preview.supported) return;
-          setItems((prev) => prev.map((entry) => (entry.noteId === item.noteId && entry.filename === item.filename ? { ...entry, dataUrl: preview.dataUrl } : entry)));
-        }).catch(() => undefined);
-      }
     })();
     return () => { cancelled = true; };
   }, [open, docs]);
@@ -58,6 +57,11 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
     if (!open) return;
     return pushBackHandler(() => { onClose(); return true; });
   }, [open, onClose]);
+
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (open && root && items.length > 0) return loadVisibleImageRequests(root);
+  }, [open, items]);
 
   const groups = useMemo(() => {
     const map = new Map<string, AssetItem[]>();
@@ -81,7 +85,7 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
           <span className="mb-sheet__title">资料里的图片</span>
           <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={onClose}>取消</button>
         </div>
-        <div className="mb-sheet__body">
+        <div className="mb-sheet__body" ref={scrollRef}>
           {loading && <EmptyState inset>读取中…</EmptyState>}
           {!loading && items.length === 0 && <EmptyState inset>资料文档里没有可发送的图片</EmptyState>}
           {groups.map((group) => (
@@ -92,7 +96,7 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
                   const key = item.noteId + "/" + item.filename;
                   const on = selected.has(key);
                   return (
-                    <button key={key} type="button" className={"ai-img-cell" + (on ? " is-on" : "")} aria-pressed={on}
+                    <button key={key} type="button" className={"ai-img-cell" + (on ? " is-on" : "")} aria-pressed={on} aria-label={item.filename}
                       onClick={() => {
                         setSelected((prev) => {
                           const next = new Set(prev);
@@ -101,7 +105,7 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
                           return next;
                         });
                       }}>
-                      {item.dataUrl ? <img src={item.dataUrl} alt="" /> : <span className="ai-img-cell__placeholder" />}
+                      <img data-preview-src={item.thumbnail} decoding="async" alt="" />
                     </button>
                   );
                 })}
@@ -117,7 +121,7 @@ export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSh
               for (const item of items) {
                 const key = item.noteId + "/" + item.filename;
                 if (!selected.has(key)) continue;
-                picked.push({ id: key + "-" + Date.now(), kind: "asset", noteId: item.noteId, filename: item.filename, title: item.noteTitle, dataUrl: item.dataUrl });
+                picked.push({ id: key + "-" + Date.now(), kind: "asset", noteId: item.noteId, filename: item.filename, title: item.noteTitle, dataUrl: item.thumbnail });
               }
               onConfirm(picked);
             }}>添加</button>

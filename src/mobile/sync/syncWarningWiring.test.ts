@@ -20,6 +20,7 @@ const SETTINGS = code(read("src/mobile/settings/SettingsDrawer.tsx") + read("src
 const SYNC_HOOK = code(read("src/mobile/settings/useSyncSettingsForm.ts"));
 const STATUS_STORE = code(read("src/mobile/sync/syncStatusStore.ts"));
 const SYNC_BUBBLE = code(read("src/mobile/sync/syncBubble.ts"));
+const MANUAL = code(read("src/mobile/sync/manualSync.ts"));
 
 describe("task-67 同步 warning 摘要单一来源", () => {
   it("v3 同步：单篇 apply 失败用 apply_skipped（不是 remote_incomplete）", () => {
@@ -28,8 +29,9 @@ describe("task-67 同步 warning 摘要单一来源", () => {
   });
 
   it("同步收尾的跳过计数改用 core/syncWarningText 摘要（气泡单一来源 = syncBubble）", () => {
-    for (const src of [HOME, WORKSPACE_SYNC]) {
-      expect(src).toContain("settleSyncBubble(");
+    // 手动同步的收尾已收口到 manualSync（页面不再各自 settle）；页面与统一入口都不得手写跳过计数。
+    expect(MANUAL).toContain("settleSyncBubble(");
+    for (const src of [HOME, WORKSPACE_SYNC, MANUAL]) {
       expect(src).not.toContain("项被跳过");
     }
     expect(SYNC_BUBBLE).toContain("syncWarningSummaryText(");

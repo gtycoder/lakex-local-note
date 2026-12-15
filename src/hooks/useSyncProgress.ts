@@ -8,6 +8,7 @@ import {
 } from "../lib/syncFailureText";
 import { rlog } from "../lib/log";
 import { planTabReload } from "../core/planTabReload";
+import { takeNotesWithMissingImages } from "../lib/assetErrorTracker";
 import { createRequestVersion } from "../core/requestVersion";
 import type { NoteDigest, NoteSummary, SyncStatus, TreeNode } from "../lib/types";
 import type { NoticeState, OpenTab } from "../desktop/desktopTypes";
@@ -72,22 +73,23 @@ export function useSyncProgress({
         const info = getNativeSyncErrorInfo({ syncCode: progress.errorCode, syncClass: progress.errorClass });
         if (info?.className === "retryable") {
           const soft = retryableStatusMessage(info.code);
-          setSync((current) => ({ ...current, phase: "idle", message: soft }));
+          setSync((current) => ({ ...current, phase: "idle", message: soft, progress: null }));
           showNotice(soft);
           return;
         }
         if (info?.className === "action-required" && info.code === "epoch-mismatch") {
-          setSync((current) => ({ ...current, phase: "error", message: SYNC_EPOCH_MISMATCH_MESSAGE }));
+          setSync((current) => ({ ...current, phase: "error", message: SYNC_EPOCH_MISMATCH_MESSAGE, progress: null }));
           showNoticeWithAction(SYNC_EPOCH_MISMATCH_NOTICE, { label: SYNC_EPOCH_MISMATCH_ACTION_LABEL, onClick: openSyncSettings });
           return;
         }
       }
       const message = progress.message || (progress.phase === "done" ? "同步完成" : "同步中...");
-      setSync((current) => ({ ...current, phase: progress.error ? "error" : progress.phase === "done" ? "success" : "syncing", message }));
+      const terminal = Boolean(progress.error) || progress.phase === "done";
+      setSync((current) => ({ ...current, phase: progress.error ? "error" : progress.phase === "done" ? "success" : "syncing", message, progress: terminal ? null : progress }));
       if (progress.phase !== "done" && !progress.error) refreshListsProgressively();
       if (progress.phase === "done" && !progress.error) {
         void native.getSyncStatus().then((status) => {
-          setSync((current) => ({ ...current, phase: "success", message: "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0 }));
+          setSync((current) => ({ ...current, phase: "success", message: "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0, progress: null }));
         }).catch((error) => reportNativeActionError("同步后刷新", error));
         void native.getSyncSettings().then((cfg) => setCloudEnabled(cfg.enabled)).catch((error) => reportNativeActionError("同步后刷新", error));
         // 锁状态等元数据可能随同步变化，刷新摘要与树
@@ -129,7 +131,9 @@ export function useSyncProgress({
         const tabRefreshStart = performance.now();
         const reloadVersion = syncRunRef.current.next();
         const tabsAtSync = openTabsRef.current.slice();
-        rlog.debug("sync-tab", "refresh start", { open: tabsAtSync.length, superseded: supersededList.length });
+        // 261215：本轮图片曾因本地缺失而失败的文档，即使 digest 未变也要重载一次（否则内核占位永不复位）。
+        const missingAssetNoteIds = takeNotesWithMissingImages();
+        rlog.debug("sync-tab", "refresh start", { open: tabsAtSync.length, superseded: supersededList.length, missingAssets: missingAssetNoteIds.size });
         void (async () => {
           const deletedIds: string[] = [];
           let reloaded = 0;
@@ -137,6 +141,8 @@ export function useSyncProgress({
           for (const tab of tabsAtSync) {
             if (!syncRunRef.current.isCurrent(reloadVersion)) return;
             const superseded = supersededIds.has(tab.noteId);
+            const missingAssetRetry = missingAssetNoteIds.has(tab.noteId);
+            const forceReload = superseded || missingAssetRetry;
             if (!superseded && tab.dirty) { skipped += 1; continue; }
             const tabT0 = performance.now();
             let digest: NoteDigest | null = null;
@@ -155,7 +161,7 @@ export function useSyncProgress({
               digest,
               lastDigest: tab.lastDigest ?? null,
               tabDirty: tab.dirty,
-              superseded,
+              superseded: forceReload,
             });
             // deleted 分支由上方前置检查处理（digest 非空非 deleted 时 plan 不返回 deleted），此处兜底防御。
             if (plan.action === "deleted") continue;
@@ -170,7 +176,7 @@ export function useSyncProgress({
               if (!syncRunRef.current.isCurrent(reloadVersion)) return;
               const readMs = Math.round(performance.now() - readT0);
               // 正文或标题任一变化才重载（标题变化不重建 Lake 实例，只更新标签文案）。
-              if (fresh && (superseded || fresh.content !== tab.content || fresh.title !== tab.title)) {
+              if (fresh && (forceReload || fresh.content !== tab.content || fresh.title !== tab.title)) {
                 // W-3：tabsAtSync 是同步开始时的快照，异步期间用户可能已开始输入——
                 // 快照时 clean 的 tab 现在变 dirty（或 content 与快照不一致，含已落盘的防抖保存）。
                 // 此时重载会覆盖正在输入/刚保存的正文（reloadKey remount 清 contentCache）。
@@ -182,7 +188,7 @@ export function useSyncProgress({
                   continue;
                 }
                 reloaded += 1;
-                rlog.debug("sync-tab", "tab", { noteId: tab.noteId, action: superseded ? "reload-superseded" : "reload", digestMs, readMs, title: fresh.title });
+                rlog.debug("sync-tab", "tab", { noteId: tab.noteId, action: superseded ? "reload-superseded" : missingAssetRetry ? "reload-assets" : "reload", digestMs, readMs, title: fresh.title });
                 setOpenTabs((tabs) => tabs.map((t) => t.noteId === tab.noteId
                   ? { ...t, title: fresh.title, content: fresh.content, dirty: false, reloadKey: (t.reloadKey ?? 0) + 1, lastDigest: { title: digest.title, updatedAt: digest.updatedAt } }
                   : t));

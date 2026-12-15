@@ -2,6 +2,7 @@
 //
 // 整页快照（mobile-snap，9 态）与多维表专项快照（mobile-bitable-snap）共用这一份「取快照 / 折叠 / 去抖重跑 / 比对」
 // 逻辑，避免两套装置漂移（口径与阈值原样来自原 check-mobile-snap.mjs）。
+// --from 读取单份离线快照，不会现场复采第二份；有差异时明确标成「单份快照比对」并打印实际文件路径。
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -76,6 +77,7 @@ export async function runSnapGate({ snapScript, baselineName, portDefault, tagDe
   const STATES = passStates ? argOf("--states", null) : null;
   const FROM = argOf("--from", null);
   const WRITE = process.argv.includes("--write-baseline");
+  const snapshotPath = (tag) => path.resolve(process.env.LK_CSS_AUDIT_DIR || path.join(ROOT, ".css-audit"), "snap", tag + ".json");
   // 可选：把 WebView 视口钉到指定 CSS 尺寸（如 1280x800）再取样 —— 平板态在手机 AVD 上也能复现。
   // 由快照脚本读 LAKE_SNAP_VIEWPORT 自己 setDeviceMetricsOverride / 结束时清掉。
   const VIEWPORT = argOf("--viewport", null);
@@ -89,11 +91,12 @@ export async function runSnapGate({ snapScript, baselineName, portDefault, tagDe
       env: VIEWPORT ? { ...process.env, LAKE_SNAP_VIEWPORT: VIEWPORT } : process.env,
     });
     if (r.status !== 0) process.exit(r.status === null ? 1 : r.status);
-    return compact(JSON.parse(fs.readFileSync(path.join(ROOT, ".css-audit", "snap", tag + ".json"), "utf8")));
+    return compact(JSON.parse(fs.readFileSync(snapshotPath(tag), "utf8")));
   };
 
   let current;
-  if (FROM) current = compact(JSON.parse(fs.readFileSync(path.resolve(ROOT, FROM), "utf8")));
+  let currentPath = FROM ? path.resolve(ROOT, FROM) : snapshotPath(TAG);
+  if (FROM) current = compact(JSON.parse(fs.readFileSync(currentPath, "utf8")));
   else { await aliveCheck(PORT, label); current = snapshot(TAG); }
 
   // 定点验收只比较请求的态；未采集的其他基线不是缺失页面。
@@ -119,13 +122,18 @@ export async function runSnapGate({ snapScript, baselineName, portDefault, tagDe
     console.error("[" + label + "] 首次比对有差异（" + diffs.size + "/" + names.length + " 态），重跑一遍排除装置抖动：");
     for (const line of diffs.values()) console.error("  " + line);
     current = select(snapshot(TAG + "2"));
+    currentPath = snapshotPath(TAG + "2");
     const second = diffStates(base, current, unstableSet);
     flaky = [...diffs.keys()].filter((k) => !second.diffs.has(k));
     diffs = second.diffs;
+    names = second.names;
+    skipped = second.skipped;
   }
   if (diffs.size) {
-    console.error("[" + label + "] 快照有差异（" + diffs.size + "/" + names.length + " 态，两轮一致 ⇒ 真差异）：");
+    const sample = FROM ? "单份快照比对" : "现场复采比对";
+    console.error("[" + label + "] " + sample + "有差异（" + diffs.size + "/" + names.length + " 态）：");
     for (const line of diffs.values()) console.error("  " + line);
+    console.error("  差异快照：" + currentPath);
     process.exit(1);
   }
   console.log("[" + label + "] " + (names.length - skipped.length) + " 态整页计算值 0 差异（对比 " + path.relative(ROOT, BASELINE) + "）"

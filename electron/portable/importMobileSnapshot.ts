@@ -158,7 +158,6 @@ export function importMobileSnapshotPackageOnDesktop(options: PortableImportOpti
     // 6) 换位（隔离/回滚统一走 replaceWorkspaceWith；staging 与工作区需同卷）。
     const swapped = replaceWorkspaceWith({
       workspaceRoot: options.workspaceRoot,
-      quickNotesRestored: true,
       describe: "手机快照包已导入（主库 + 小记库）",
       materialize: (freshRoot) => { fs.renameSync(stagingWorkspace, freshRoot); },
     });
@@ -168,7 +167,6 @@ export function importMobileSnapshotPackageOnDesktop(options: PortableImportOpti
     return {
       ok: true,
       quarantinePath: swapped.quarantinePath,
-      quickNotesRestored: true,
       requiresRestart: true,
       message: (swapped.message ?? "") + baselineWarning,
     };

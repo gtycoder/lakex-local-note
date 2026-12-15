@@ -10,8 +10,8 @@
  * - 状态持久化到 settings（auto_backup_settings / auto_backup_state），只在本机、不进 git/同步；
  * - 备份失败不阻断主流程（调度器吞错，日志一条 [backup]）。
  *
- * 恢复范围说明（文案）：本轮「从备份恢复」入口只恢复**主库**；小记库备份文件同时保留在备份目录，
- * 需要时可手工拷贝/后续支持。
+ * 恢复范围说明：每组必须同时生成 metadata-<stamp>.sqlite3 与 quicknotes-<stamp>.sqlite3；
+ * 「从备份恢复」会自动配对并同时恢复两库，缺少配套小记库的旧版单库备份会被拒绝。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -333,6 +333,11 @@ export function runBackupCycle(opts: {
   const errors: string[] = [];
   let mainFile: string | null = null;
   let quickNotesFile: string | null = null;
+  if (!opts.quickNotesDbPath) {
+    const message = "备份失败：小记库不可用，本次未生成备份（现行备份必须同时包含主库与小记库）";
+    opts.log?.("[backup] " + message);
+    return { ran: true, reason: "ok", state: { lastBackupAt: at, result: "failed", message, fingerprint: null, mainFile: null, quickNotesFile: null }, message };
+  }
   try { fs.mkdirSync(dir, { recursive: true }); } catch (error) {
     const message = "无法创建备份目录：" + (error instanceof Error ? error.message : String(error));
     opts.log?.("[backup] " + message);
@@ -352,26 +357,31 @@ export function runBackupCycle(opts: {
         mainFile = null;
       }
     }
-    if (!opts.quickNotesDbPath) errors.push("小记库不可用：本次未备份小记库");
-    else {
-      const quick = backupDatabaseFile({ dbPath: opts.quickNotesDbPath, targetPath: path.join(dir, names.quickNotes) });
-      if (quick.ok) quickNotesFile = quick.path ?? names.quickNotes;
-      else errors.push("小记库：" + quick.message);
-      if (quick.mode === "copy") errors.push("小记库 VACUUM 失败，已文件级拷贝（可能不完整）");
-      if (quick.ok) {
-        const verify = verifySqliteBackup(path.join(dir, names.quickNotes));
-        if (!verify.ok) {
-          errors.push("小记库备份校验失败（已丢弃）：" + (verify.reason ?? "unknown"));
-          for (const suffix of ["", "-wal", "-shm"]) { try { fs.rmSync(path.join(dir, names.quickNotes + suffix), { force: true }); } catch { /* 尽力 */ } }
-          quickNotesFile = null;
-        }
+    const quick = backupDatabaseFile({ dbPath: opts.quickNotesDbPath, targetPath: path.join(dir, names.quickNotes) });
+    if (quick.ok) quickNotesFile = quick.path ?? names.quickNotes;
+    else errors.push("小记库：" + quick.message);
+    if (quick.mode === "copy") errors.push("小记库 VACUUM 失败，已文件级拷贝（可能不完整）");
+    if (quick.ok) {
+      const verify = verifySqliteBackup(path.join(dir, names.quickNotes));
+      if (!verify.ok) {
+        errors.push("小记库备份校验失败（已丢弃）：" + (verify.reason ?? "unknown"));
+        for (const suffix of ["", "-wal", "-shm"]) { try { fs.rmSync(path.join(dir, names.quickNotes + suffix), { force: true }); } catch { /* 尽力 */ } }
+        quickNotesFile = null;
       }
+    }
+    if (!mainFile || !quickNotesFile) {
+      // 成对备份是恢复前提：任一半失败就丢弃本次整组，不用单库快照挤掉旧的好备份。
+      for (const name of [names.main, names.quickNotes]) {
+        for (const suffix of ["", "-wal", "-shm"]) { try { fs.rmSync(path.join(dir, name + suffix), { force: true }); } catch { /* 尽力 */ } }
+      }
+      const message = "双库备份未完成（已丢弃不完整快照）：" + (errors.join("；") || "未知原因");
+      opts.log?.("[backup] " + message);
+      return { ran: true, reason: "ok", state: { lastBackupAt: at, result: "failed", message, fingerprint: null, mainFile: null, quickNotesFile: null }, message };
     }
     const rotation = rotateBackups({ dir, keepCount: opts.settings.keepCount, maxTotalBytes: opts.settings.maxTotalBytes, log: opts.log });
     errors.push(...rotation.warnings);
     const fingerprint = readDatabaseFingerprint(opts.mainDbPath);
-    // 主库校验失败被丢弃时也按 failed 报（不能对用户显示「成功」）。
-    const result: AutoBackupState["result"] = !main.ok || !mainFile ? "failed" : errors.length > 0 ? "partial" : "ok";
+    const result: AutoBackupState["result"] = errors.length > 0 ? "partial" : "ok";
     const message = (mainFile ? "已备份主库：" + mainFile : "主库备份失败") + (quickNotesFile ? "；小记库：" + quickNotesFile : "") + (errors.length > 0 ? "；注意：" + errors.join("；") : "");
     opts.log?.("[backup] " + JSON.stringify({ result, at, main: names.main, quickNotes: opts.quickNotesDbPath ? names.quickNotes : null, deleted: rotation.deleted.length, kept: rotation.kept, bytes: rotation.totalBytes }));
     return { ran: true, reason: "ok", state: { lastBackupAt: at, result, message, fingerprint, mainFile, quickNotesFile }, message };

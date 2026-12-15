@@ -107,10 +107,10 @@ renderer: list_tree_nodes（含 space）
 - 入口：桌面条目**右键菜单**两项（「转为文档…」= `Menu` + `usePopoverPosition`；「转为小记」）；移动端条目行 ⋯（`MobileSheetMenu`）**同一组两项**（261113 task-106 补齐「转为小记」）。
 - **桌面「转为文档」弹窗 = 与 AI 写作「生成文档」同一个共享实现**（261112 task-91 用户裁决）：`src/components/app/PublishDocDialog.tsx`（浮动窗、样式 `styles/app/dialogs.css` 的 `.publish-doc*`）。只选知识库（笔记本）这一层、**不选分组、不出现日记本**、**标题默认日期键但可改**；确认后先 `move` 再 `rename`（日记条目不接受改名，AGENTS §3#25），失败一律可见（移动失败不动标题；改名失败明说「已移出、但改名失败」），随后刷新目录树。移动端目标选择仍用 `MoveTargetTreeSheet`。
 - **「转为小记」实现口径（261113 用户裁决 = 复制 + 原稿进回收站，两端同语义）**：桌面 `electron/diaryQuickNoteConversion.ts` / 移动 `src/mobile/diary/diaryToQuickNote.ts` ——
-  1. **类型门**：`kind !== "doc"` 直接拒绝（表格/多维表/画板/手写板正文不是 Lake 文本，提示先转为文档）；
-  2. **正文原样承载（只改作用域）**：正文里 `/<noteId>/` 改写成 `/quick-notes/<newId>/`（原样 / 单编码 / 双编码三层）；**卡片零剥离**（同一内核 Lake 正文原样，无白名单、无 `stripUnsupportedCards`；`droppedKinds` 字段保留但恒空）；
+  1. 两端只接受日记空间里的 `doc` 条目。其它类型提示先转为文档。
+  2. 两端共用 `planDiaryAssetTransfer`，核对原样、单编码和双编码的本日记资源地址，只改写实际复制的引用，保留同名文字、外链和所有卡片。现有接口继续返回空的 `droppedKinds`。
   3. **资产 = 复制正文引用到的文件**到小记资产目录（`quick-notes/assets/<newId>/`）；**原资产保留**，原稿从回收站恢复后仍完整；
-  4. **原子落库**：桌面 `quickNotes.createQuickNoteFromContent`（journal 4 态）/ 移动 `saveQuickNoteContent` → 成功后才 `deleteTreeNode` / `trashTreeItem` **软删**原文（进回收站，**可恢复**、不写墓碑）；任一步失败回滚刚建的小记（从未同步 ⇒ 硬删、不写墓碑），原文不动；
+  4. 桌面逐件暂存再写小记导入日志并提交，普通附件用 64 KiB 共用缓冲区校验，图片逐件提取尺寸。Android 顺序复制，再写小记。目标保存成功后才软删原稿。复制或软删失败时撤回本轮目标，派生搜索索引失败时保留已提交结果，等后续对账。
   5. **正文引用的资产文件缺失 ⇒ 整篇拒绝**（不产生指向不存在文件的半成品；原稿与其它资产原样保留）；
   6. **提示文案**：`diaryToQuickNoteNotice(...)` →「已转为小记（含图片/附件）；日记已移入回收站，可恢复」；纯文本镜像 = 标题 + 正文纯文本（预览/搜索/降级显示）。
 - **两端入口都先确认**（说清「复制一份到小记、原稿进回收站可恢复」）：桌面条目右键 → `useConfirm`；移动端条目 ⋯ → `confirmMobile`。

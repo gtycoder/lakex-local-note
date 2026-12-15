@@ -61,7 +61,7 @@ export function OutlineSidebar({
     controller ? controller.getVersion : noopVersion
   );
   const [filterDraft, setFilterDraft] = useState("");
-  // 筛选输入框默认隐藏，点头部图标展开（与目录栏共用同一状态机与视觉）
+  // 筛选输入框默认隐藏，点头部图标展开（复用 DockFilterBar 的状态机与视觉）
   const filter = useDockFilter(filterDraft, setFilterDraft);
   const filterTimer = useRef<number | null>(null);
   const [railHovered, setRailHovered] = useState(false);

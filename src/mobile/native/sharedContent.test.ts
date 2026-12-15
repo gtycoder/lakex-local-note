@@ -50,7 +50,8 @@ describe("系统分享接入（ACTION_SEND）", () => {
     // 261102 T2-C：PDF/文件分享先给可见提示，不静默当图片
     expect(app).toMatch(/sharedContentUnsupportedHint\(content\)/);
     expect(app).toMatch(/showToast\(unsupported, \{ type: "error" \}\)/);
-    expect(app).toMatch(/saveQuickNoteDraft\(\{ id, text: captureSeed\.text, body, images \}\)/);
+    expect(app).toMatch(/await saveQuickNoteCaptureSeed\(captureSeed\)/);
+    expect(read("../home/saveQuickNoteCaptureSeed.ts")).toMatch(/saveQuickNoteDraft\(\{ id, text: captureSeed\.text, body, images \}\)/);
     expect(app).toMatch(/<QuickNoteComposerLazy[\s\S]{0,200}draft/);
     const share = read("./sharedContent.ts");
     expect(share).toMatch(/Directory\.Data/);

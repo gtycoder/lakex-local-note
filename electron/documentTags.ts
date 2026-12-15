@@ -1,13 +1,9 @@
 /**
- * 文档 ↔ 标签**关系**（主库）：只拥有 tag_links / tag_link_versions 的 target_kind='note' 行。
- *
- * 261105 P1 定稿：
- * - **目录单一来源 = quick-notes 库的 tags 表（已随 quick-notes 索引同步）**；本库不再维护标签目录
- *   （旧主库 tags 表按「可重建」原则丢弃/不读，不写兼容；删除/重命名/合并由主进程跨库协调）。
- * - 关系是唯一事实；展示/应用时过滤「目录里不存在」的 tag id（干净兜底，启动自检另有孤儿清理）。
- * - 关系按**集合 + 关系版本** LWW 同步（与小记 tagIds 同口径）：保留本机顺序、远端新增插最前。
+ * 小记库中的文档标签关系与版本。
+ * 标签目录始终来自小记库。同步先应用关系，目录合并后再清理失效关系。
  */
 import type { DbLike } from "./dbLike.js";
+import { replaceTagLinks, writeTagLinkVersion } from "./tagLinkWrites.js";
 import { normalizeQuickNoteTagIds, QuickNoteTagError, shouldSkipEmptyTagDirectoryCleanup } from "../src/core/quickNoteTags.js";
 import { AppError } from "../src/core/storeErrors.js";
 
@@ -16,26 +12,7 @@ const KIND = "note";
 function nowIso(): string { return new Date().toISOString(); }
 
 export class DocumentTagsService {
-  constructor(private readonly db: DbLike) {
-    // 只建关系/版本表；**不再创建/读取主库 tags 目录**（目录唯一来源 = quick-notes 库）。
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS tag_links (
-        target_kind TEXT NOT NULL,
-        target_id TEXT NOT NULL,
-        tag_id TEXT NOT NULL,
-        position INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY(target_kind, target_id, tag_id)
-      );
-      CREATE TABLE IF NOT EXISTS tag_link_versions (
-        target_kind TEXT NOT NULL,
-        target_id TEXT NOT NULL,
-        links_updated_at TEXT NOT NULL,
-        PRIMARY KEY(target_kind, target_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_tag_links_tag ON tag_links(tag_id);
-      CREATE INDEX IF NOT EXISTS idx_tag_links_target ON tag_links(target_kind, target_id);
-    `);
-  }
+  constructor(private readonly db: DbLike) {}
 
   /** 单文档关系（本机顺序）。 */
   getDocumentTagIds(noteId: string): string[] {
@@ -74,14 +51,14 @@ export class DocumentTagsService {
   setNoteTags(noteId: string, rawTagIds: readonly string[], at = nowIso()): string[] {
     const tagIds = this.normalize(rawTagIds);
     this.db.transaction(() => {
-      this.writeLinks(noteId, tagIds);
-      this.upsertVersion(noteId, at);
+      replaceTagLinks(this.db, KIND, noteId, tagIds);
+      writeTagLinkVersion(this.db, KIND, noteId, at);
     })();
     return tagIds;
   }
 
   /**
-   * 远端关系 LWW：版本更新才覆盖；只接受 `allowedTagIds`（目录里 active 的标签）。
+   * 远端关系 LWW：只应用更新版本。目录清理在同一同步轮的标签目录合并之后。
    * **保留本机顺序、远端新增插最前**（与小记 applyRemote 同语义）。
    */
   applyRemote(noteId: string, rawTagIds: readonly string[], remoteUpdatedAt: string): boolean {
@@ -93,15 +70,15 @@ export class DocumentTagsService {
     const added = tagIds.filter((tagId) => !local.includes(tagId));
     const next = [...added, ...local.filter((tagId) => remoteSet.has(tagId))];
     this.db.transaction(() => {
-      this.writeLinks(noteId, next);
+      replaceTagLinks(this.db, KIND, noteId, next);
       // 允许远端引用尚未到达的标签 ID：目录随同一份 quick-notes 索引同步，下一轮即可解析名称。
-      this.upsertVersion(noteId, remoteUpdatedAt);
+      writeTagLinkVersion(this.db, KIND, noteId, remoteUpdatedAt);
     })();
     return true;
   }
 
   /**
-   * 删除标签（跨库协调的主库半边）：清该标签全部文档关系，并把受影响文档的关系版本推进到 `at`
+   * 删除标签：清该标签全部文档关系，并把受影响文档的关系版本推进到 `at`
    *（关系变更是本机新动作，必须能在 LWW 里胜出）。
    */
   removeTag(tagId: string, at = nowIso()): number {
@@ -109,7 +86,7 @@ export class DocumentTagsService {
     if (targets.length === 0) return 0;
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM tag_links WHERE target_kind=? AND tag_id=?").run(KIND, tagId);
-      for (const target of targets) this.upsertVersion(target.target_id, at);
+      for (const target of targets) writeTagLinkVersion(this.db, KIND, target.target_id, at);
     })();
     return targets.length;
   }
@@ -127,8 +104,8 @@ export class DocumentTagsService {
           const value = tagId === sourceId ? targetId : tagId;
           if (!next.includes(value)) next.push(value);
         }
-        this.writeLinks(target.target_id, next);
-        this.upsertVersion(target.target_id, at);
+        replaceTagLinks(this.db, KIND, target.target_id, next);
+        writeTagLinkVersion(this.db, KIND, target.target_id, at);
       }
     })();
     return targets.length;
@@ -152,22 +129,10 @@ export class DocumentTagsService {
     this.db.transaction(() => {
       for (const orphan of orphans) {
         this.db.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=? AND tag_id=?").run(KIND, orphan.target_id, orphan.tag_id);
-        this.upsertVersion(orphan.target_id, at);
+        writeTagLinkVersion(this.db, KIND, orphan.target_id, at);
       }
     })();
     return { links: orphans.length, tags: tags.size };
-  }
-
-  private writeLinks(noteId: string, tagIds: readonly string[]): void {
-    this.db.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=?").run(KIND, noteId);
-    const insert = this.db.prepare("INSERT OR IGNORE INTO tag_links(target_kind, target_id, tag_id, position) VALUES(?,?,?,?)");
-    tagIds.forEach((tagId, index) => insert.run(KIND, noteId, tagId, index));
-  }
-
-  private upsertVersion(noteId: string, at: string): void {
-    this.db.prepare(
-      "INSERT INTO tag_link_versions(target_kind,target_id,links_updated_at) VALUES(?,?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at",
-    ).run(KIND, noteId, at);
   }
 
   private normalize(rawTagIds: readonly string[]): string[] {

@@ -101,7 +101,7 @@ export type RestoreSyncConflictResult =
   | { ok: true; noteId: string; restoredFromHistory: boolean }
   | { ok: false; reason: "history-missing" | "history-expired" | "not-found" | string; message?: string };
 
-/** 文档 ↔ 标签关系（主库 tag_links(target_kind='note')）：noteId → tagIds（本机 position 顺序）。 */
+/** 文档 ↔ 标签关系（桌面小记库 tag_links(target_kind='note')）：noteId → tagIds（本机 position 顺序）。 */
 export type DocumentTagLinks = Record<string, string[]>;
 
 // ===== 保存版本守卫（Batch4-D）：外部/他端改过正文时不静默覆盖 =====
@@ -191,6 +191,8 @@ export interface SyncStatus {
   message: string;
   lastSyncedAt: string | null;
   pendingChanges: number;
+  /** 本轮同步的实时进度（仅 phase=syncing 时有意义；261215 桌面浮层同样显示动态计数）。 */
+  progress?: SyncProgress | null;
 }
 
 export interface DraftJournalEntry {

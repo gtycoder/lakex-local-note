@@ -14,7 +14,7 @@ import { decodeS3ConfigTransfer, s3ConfigTransferFileName, summarizeS3Settings }
 import { readS3ConfigFile, writeS3ConfigFile } from "../s3ConfigTransferFile.js";
 import { IpcInputError } from "../ipcLimits.js";
 import { normalizeEndpoint, validateS3Settings, type S3Settings } from "../../src/core/syncUtils.js";
-import { probeCloudTarget } from "../../src/core/firstEncounter.js";
+import { probeCloudTarget, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { S3v3S3Remote } from "../s3v3/s3Remote.js";
 import type { IpcRegistrar } from "./registrar.js";
 
@@ -76,7 +76,7 @@ interface SyncIpcDeps {
   quickNotes: QuickNotesStore;
   /** 小记库可用性（Batch3-A）：降级时在「同步诊断」里插一条可读告警；缺省 = 正常。 */
   quickNotesAvailability?(): QuickNotesAvailability;
-  runFullSync(onProgress?: (progress: SyncProgress) => void): Promise<unknown>;
+  runFullSync(onProgress?: (progress: SyncProgress) => void, choice?: FirstEncounterChoice): Promise<unknown>;
   enqueueMaintenance<T>(task: () => Promise<T>): Promise<T>;
   broadcastSyncProgress(progress: SyncProgress): void;
   restartGcTimers(): void;
@@ -114,6 +114,10 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
       return { kind: "empty", hint: null, error: String((e as Error)?.message ?? e) };
     }
   });
+  const saveTargetSettings = (next: ValidatedS3Settings, previous = store.settingsRepository.getS3Settings()) => {
+    store.settingsRepository.saveS3Settings(next);
+    if (!sameSyncTargetKey(targetKeyOf(previous), targetKeyOf(next))) store.syncState.clearFirstEncounterChoice();
+  };
   ipc.handle("save_s3_settings", (settings: unknown) => {
     const raw = (settings ?? {}) as Record<string, unknown>;
     // M-10（裁决同源 core/s3SecretPolicy）：掩码/留空 = 用户未改密钥 → 保留存储中的原值（含未配置时保持空）。
@@ -125,7 +129,7 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     assertS3Settings(prepared);
     const next = { ...(prepared as Parameters<Store["settingsRepository"]["saveS3Settings"]>[0]) };
     const previous = store.settingsRepository.getS3Settings();
-    store.settingsRepository.saveS3Settings(next);
+    saveTargetSettings(next, previous);
     // SEC-02：同步目标被改向时只记一条 warn（不弹窗打扰用户），事后能对账"什么时候传到哪儿去了"。
     if (previous && !sameS3Endpoint(previous.endpoint, next.endpoint)) {
       store.logScopes.s3.warn(`[s3] 同步目标 endpoint 已变更: ${previous.endpoint} -> ${next.endpoint}`);
@@ -157,13 +161,13 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     });
     if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true };
     const settings = await readS3ConfigFile(result.filePaths[0]);
-    store.settingsRepository.saveS3Settings(settings);
+    saveTargetSettings(settings);
     return { ok: true, summary: summarizeS3Settings(settings) };
   });
   ipc.handle("import_s3_config", async (code: unknown) => {
     if (typeof code !== "string" || code.length > 16 * 1024) throw new IpcInputError("S3 迁移码格式无效");
     const settings = await decodeS3ConfigTransfer(code);
-    store.settingsRepository.saveS3Settings(settings);
+    saveTargetSettings(settings);
     return { summary: summarizeS3Settings(settings) };
   });
   ipc.handle("test_s3_connection", () => testConnection(store));
@@ -233,12 +237,12 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
       return { dryRun: !!dryRun, deleted: result.deleted, kept: result.kept };
     });
   });
-  ipc.handleEvent("sync_now", (event: IpcMainInvokeEvent) => {
+  ipc.handleEvent("sync_now", (event: IpcMainInvokeEvent, choice?: FirstEncounterChoice | null) => {
     requireCloud();   // 没配置 / 关闭云同步 ⇒ 一个请求都不发（渲染层也拦，这里是兜底）
     const send = (progress: SyncProgress) => {
       try { event.sender.send("sync-progress", progress); } catch { /* 窗口已关闭 */ }
     };
-    return runFullSync(send);
+    return runFullSync(send, choice ?? undefined);
   });
   // SD-13：同一个通道带出最近 3 轮 v3 同步诊断（不再新增 IPC 通道；渲染层按可选字段消费）。
   ipc.handle("get_sync_status", () => {

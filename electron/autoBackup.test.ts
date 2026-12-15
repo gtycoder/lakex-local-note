@@ -197,7 +197,7 @@ describe("runBackupCycle：端到端（主库+小记库、状态、轮转、失�
     expect(logs.some((line) => line.includes("[backup]"))).toBe(true);
   });
 
-  it("小记库不可用（降级）⇒ partial，但主库备份照常；不抛", () => {
+  it("小记库不可用 ⇒ failed，不生成无法恢复的单库快照，不抛", () => {
     const userDataDir = tempDir();
     const mainDb = path.join(userDataDir, "workspace-default", "metadata.sqlite3");
     createDb(mainDb, "main");
@@ -206,8 +206,9 @@ describe("runBackupCycle：端到端（主库+小记库、状态、轮转、失�
       settings: { ...AUTO_BACKUP_DEFAULTS },
       now: new Date("2026-11-05T00:00:00.000Z"),
     });
-    expect(result.state?.result).toBe("partial");
+    expect(result.state?.result).toBe("failed");
     expect(result.message).toContain("小记库");
+    expect(listBackupGroups(backupsDir(userDataDir))).toEqual([]);
   });
 
   it("主库不存在 ⇒ failed 状态（不抛、不阻断）", () => {
@@ -220,7 +221,7 @@ describe("runBackupCycle：端到端（主库+小记库、状态、轮转、失�
     expect(result.message).toContain("失败");
   });
 
-  it("备份文件名能被「从备份恢复」白名单识别（主库），小记库不在恢复范围", () => {
+  it("备份主库文件名能被选择白名单识别，配套小记库按时间戳自动配对", () => {
     const names = backupFileNames(new Date("2026-11-05T00:00:00.000Z"));
     expect(isAcceptableBackupPath(path.join(tempDir(), names.main))).toBe(true);
     expect(isAcceptableBackupPath(path.join(tempDir(), names.quickNotes))).toBe(false);

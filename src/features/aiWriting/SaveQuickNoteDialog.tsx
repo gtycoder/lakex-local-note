@@ -9,6 +9,7 @@ import { Dialog } from "../../components/ui/Overlay";
 import { DialogResizeHandles } from "../../components/ui/DialogResizeHandles";
 import { useFloatingDialog } from "../../components/hooks/useFloatingDialog";
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
+import { AiAnswerBoundary } from "./AiAnswerBoundary";
 
 /**
  * 内核只读渲染 = **lazy 边界**（内核 chunk 约 1.6MB gz，绝不能进入口静态图；与答案消息共用同一个组件）。
@@ -56,9 +57,11 @@ export function SaveQuickNoteDialog({ open, content, busy, error, onConfirm, onC
             {/* 流式期间/内核未就绪/内核失败都用 MarkdownView 兜底，任何时候都有正文。 */}
             {(!richReady || richFailed) && <MarkdownView source={content} />}
             {!richFailed && (
-              <Suspense fallback={null}>
-                <AiAnswerPreview markdown={content} onReady={() => setRichReady(true)} onError={() => setRichFailed(true)} />
-              </Suspense>
+              <AiAnswerBoundary onError={() => setRichFailed(true)}>
+                <Suspense fallback={null}>
+                  <AiAnswerPreview markdown={content} onReady={() => setRichReady(true)} onError={() => setRichFailed(true)} />
+                </Suspense>
+              </AiAnswerBoundary>
             )}
           </div>
           {error && <p className="aiw-quicknote__error" role="alert">{error}</p>}

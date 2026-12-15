@@ -10,21 +10,20 @@
  *  ⑤ 卸载后不再写值；
  *  ⑥ viewer 只读不复制，只给静态提示。
  */
-import { act, createElement, type ComponentType, type ReactElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./dataTableAssetCopy", () => ({ copyDataTableAssetsToDocument: vi.fn() }));
 
 import { copyDataTableAssetsToDocument, type DataTableAssetCopyResult } from "./dataTableAssetCopy";
-import { dataTableCardConfig } from "./dataTableCard";
+import { DataTableCardEditor, DataTableCardViewer } from "./dataTableCard";
 import { addFieldOfType, createDataTableValue } from "./dataTableCard/model";
 import { updateCell } from "../../core/dataTableCard/ops";
 import type { DataTableAttachmentRef, DataTableCardValue } from "../../core/dataTableCard/value";
 
-type CardProps = { editor?: unknown; cardValue?: unknown; updateCardValue?: (value: DataTableCardValue) => void };
-const Editor = dataTableCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const Viewer = dataTableCardConfig.viewerComponent as unknown as ComponentType<CardProps>;
+const Editor = DataTableCardEditor;
+const Viewer = DataTableCardViewer;
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -196,23 +195,45 @@ describe("数据表卡：跨文档粘贴补全", () => {
     expect(written.records[1].values[value.fields[0].id]).toBe("同时编辑");
   });
 
-  it("组件卸载后复制才完成：不再回写卡值", async () => {
+  it("关页后旧任务不写值；重开同一内核卡时交给同一个复制所有者", async () => {
     const a1 = ref("note-a", "a1.png");
     const { value } = valueWith([[a1]]);
-    let resolveCopy!: (result: DataTableAssetCopyResult) => void;
-    vi.mocked(copyDataTableAssetsToDocument).mockReturnValue(new Promise<DataTableAssetCopyResult>((resolve) => {
-      resolveCopy = resolve;
-    }));
+    const copy = Promise.withResolvers<DataTableAssetCopyResult>();
+    const result = { refs: [{ ...a1, filename: "new-a1.png", url: "http://127.0.0.1:19876/note-b/new-a1.png" }], failures: [] };
+    vi.mocked(copyDataTableAssetsToDocument).mockReturnValueOnce(copy.promise).mockResolvedValueOnce(result);
+    const card = (updateCardValue: (value: DataTableCardValue) => void) =>
+      createElement("ne-card", { id: "paste-card" }, createElement(Editor, { cardValue: value, updateCardValue }));
 
+    const closed = vi.fn();
+    mount(card(closed));
+    await flush();
+    expect(copyDataTableAssetsToDocument).toHaveBeenLastCalledWith("note-a", "note-b", [a1], "paste-card");
+    act(() => root.unmount());
+    root = createRoot(host);
+    const reopened = vi.fn();
+    mount(card(reopened));
+    await flush();
+    expect(copyDataTableAssetsToDocument).toHaveBeenNthCalledWith(2, "note-a", "note-b", [a1], "paste-card");
+    expect(reopened).toHaveBeenCalledTimes(1);
+
+    await act(async () => { copy.resolve(result); });
+    expect(closed).not.toHaveBeenCalled();
+    expect(reopened).toHaveBeenCalledTimes(1);
+  });
+
+  it("复制完成前已撤销附件引用，不把旧附件加回当前卡值", async () => {
+    const a1 = ref("note-a", "a1.png");
+    const { value, fieldId } = valueWith([[a1]]);
+    const copy = Promise.withResolvers<DataTableAssetCopyResult>();
+    vi.mocked(copyDataTableAssetsToDocument).mockReturnValueOnce(copy.promise);
     const onUpdate = vi.fn();
     mount(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
     await flush();
-    expect(copyDataTableAssetsToDocument).toHaveBeenCalledTimes(1);
 
-    act(() => { root.unmount(); });
-    mounted = false;
+    const undone = updateCell(value, value.records[0].id, fieldId, []);
+    mount(createElement(Editor, { cardValue: undone, updateCardValue: onUpdate }));
     await act(async () => {
-      resolveCopy({ refs: [{ ...a1, filename: "new-a1.png", url: "http://127.0.0.1:19876/note-b/new-a1.png" }], failures: [] });
+      copy.resolve({ refs: [{ ...a1, filename: "new.png", url: "http://127.0.0.1:19876/note-b/new.png" }], failures: [] });
     });
     await flush();
     expect(onUpdate).not.toHaveBeenCalled();

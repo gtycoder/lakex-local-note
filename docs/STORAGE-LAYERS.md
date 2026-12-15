@@ -70,7 +70,7 @@ userData/
 
 - **标签目录 + 所有关系（含桌面文档标签 `target_kind='note'`）+ 版本 单一归属小记库**（261107 迁移，见 `TAG-SYSTEM-DESIGN.md`）。
 - 标签顺序与拖拽记忆是**设备本地视图**，不进 S3（置顶已删除，不要恢复）；标签删除 = 物理删行 = 缺席（**禁止墓碑**）。
-- 备份/恢复必须**同时覆盖两库**（`workspaceRestoreFromBackup` 已支持；旧备份无小记库时只恢复主库）。
+- 备份/恢复必须**同时覆盖两库**。自动备份按同时间戳配对 `metadata-<stamp>.sqlite3` 与 `quicknotes-<stamp>.sqlite3`，整库目录包含 `metadata.sqlite3` 与 `quick-notes/metadata.sqlite3`；缺少小记库的旧版单库备份直接拒绝，不做单库恢复或迁移。
 
 ### 2.4 移动端（App 私有 `Directory.Data`）
 

@@ -48,6 +48,16 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("search_notes", ["lakex", Number.NaN])).toThrow(IpcInputError);
   });
 
+  it("sync_now：选择必须同时携带合法的目标键", () => {
+    const targetKey = ["https://s3.example.test", "r", "b", "prefix"].join("\u0000");
+    expect(() => validateIpcArgs("sync_now", [])).not.toThrow();
+    expect(() => validateIpcArgs("sync_now", [null])).not.toThrow();
+    expect(() => validateIpcArgs("sync_now", [{ mode: "cloud-wins", targetKey }])).not.toThrow();
+    for (const bad of ["smart", { mode: "smart" }, { mode: "smart", targetKey: "b" }, { mode: "unknown", targetKey }]) {
+      expect(() => validateIpcArgs("sync_now", [bad])).toThrow(IpcInputError);
+    }
+  });
+
   it("标签数组必须全是字符串", () => {
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", "t2"]])).not.toThrow();
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", 2]])).toThrow(IpcInputError);

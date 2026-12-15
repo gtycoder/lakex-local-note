@@ -22,6 +22,8 @@ export interface NotebookTab {
   editLocked?: boolean;
   /** tab gone（P0-1）：文档已进回收站/被他端删除（判定单一来源 core.isGoneNote）⇒ 只读 + 只读横幅。 */
   gone?: boolean;
+  /** 261215：同步补齐附件后强制重建内核（未拉取图片占位 → 真图）；只在 clean tab 上递增。 */
+  reloadKey?: number;
 }
 
 export interface OpenNotebookTabOptions {
@@ -303,6 +305,21 @@ export function useNotebookTabs(opts: UseNotebookTabsOptions) {
     setTabs((prev) => prev.map((tab) => tab.id === id ? { ...tab, ...patch } : tab));
   }, []);
 
+  /** 261215：同步补齐本地附件后，只重建有图片缺失的 clean 标签（保留编辑中标签，避免打断输入）。 */
+  const remountTabs = useCallback((ids: Iterable<string>) => {
+    const targets = new Set(ids);
+    if (targets.size === 0) return;
+    setTabs((prev) => {
+      let changed = false;
+      const next = prev.map((tab) => {
+        if (!targets.has(tab.id) || tab.editing) return tab;
+        changed = true;
+        return { ...tab, reloadKey: (tab.reloadKey ?? 0) + 1 };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   const active = useMemo(() => tabs.find((tab) => tab.id === activeId) ?? null, [tabs, activeId]);
 
   // 标签保持：变化即落本地（仅本机，不参与同步）。首帧写回的 = initial state 里那份存档（幂等），
@@ -371,5 +388,6 @@ export function useNotebookTabs(opts: UseNotebookTabsOptions) {
     removeTabs,
     clearTabs,
     updateTab,
+    remountTabs,
   };
 }

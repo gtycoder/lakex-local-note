@@ -15,17 +15,11 @@ import { describe, expect, it } from "vitest";
 import { isTemplateValue } from "./dataTableCard/model";
 import {
   DATA_TABLE_CARD_META,
-  DATA_TABLE_CARD_NAME,
-  DATA_TABLE_GALLERY_CARD_NAME,
-  DATA_TABLE_GALLERY_INITIAL_VALUE,
   DATA_TABLE_GALLERY_MAIN_SEARCH,
   DATA_TABLE_GALLERY_SLASH_ITEM,
   DATA_TABLE_GALLERY_ICON_ID,
   DATA_TABLE_ICON_ID,
   DATA_TABLE_KANBAN_ICON_ID,
-  DATA_TABLE_INITIAL_VALUE,
-  DATA_TABLE_KANBAN_CARD_NAME,
-  DATA_TABLE_KANBAN_INITIAL_VALUE,
   DATA_TABLE_KANBAN_MAIN_SEARCH,
   DATA_TABLE_KANBAN_SLASH_ITEM,
   DATA_TABLE_MAIN_SEARCH,
@@ -33,16 +27,24 @@ import {
   DATA_TABLE_SLASH_ITEM,
   DATA_TABLE_SLASH_ITEMS,
   DataTableIconSymbol,
-  addFieldOfType,
-  createDataTableValue,
   dataTableCardConfig,
-  dataTableCardJsonBytes,
   dataTableGalleryCardConfig,
   dataTableKanbanCardConfig,
-  dataTableWriteHtml,
-  dataTableWriteText,
   registerDataTableCard,
   withDataTableSlashGroup,
+} from "./dataTableCardRegistration";
+import {
+  DATA_TABLE_CARD_NAME,
+  DATA_TABLE_GALLERY_CARD_NAME,
+  DATA_TABLE_GALLERY_INITIAL_VALUE,
+  DATA_TABLE_INITIAL_VALUE,
+  DATA_TABLE_KANBAN_CARD_NAME,
+  DATA_TABLE_KANBAN_INITIAL_VALUE,
+  addFieldOfType,
+  createDataTableValue,
+  dataTableCardJsonBytes,
+  dataTableWriteHtml,
+  dataTableWriteText,
 } from "./dataTableCard";
 import { dataTableCapsOf, DATA_TABLE_FIELD_TYPE_LABEL, patchView } from "./dataTableCard/model";
 import { addRecord, deleteRecord, updateCell } from "../../core/dataTableCard/ops";

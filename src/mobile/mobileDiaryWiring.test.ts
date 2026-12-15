@@ -122,7 +122,8 @@ describe("日记「转为小记」接线（261113 task-106，与桌面同语义�
     expect(BRIDGE).toContain("diaryToQuickNote");
     expect(BRIDGE).toContain('runWrite("diaryToQuickNote"');
     expect(BRIDGE).toContain("convertDiaryToQuickNote(");
-    expect(CONVERT).toContain("rewriteQuickNoteAssetScope(");
+    expect(CONVERT).toContain("planDiaryAssetTransfer(");
+    expect(CONVERT).toContain("await diaryNotebookOf(d, noteId)");
     expect(CONVERT).toContain("removeUnsyncedQuickNote(");
     expect(CONVERT).toContain("trashRepository.trashTreeItem(");
     // 261113 用户裁决：卡片零剥离 ⇒ 不再有白名单/剥离函数（droppedKinds 字段只为 IPC 形状保留）。

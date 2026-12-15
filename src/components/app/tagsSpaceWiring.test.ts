@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
  * 标签空间的**接线**护栏（P1）：数据层在 main/preload（task-33），这里钉渲染层四件事：
  * ① 一级入口「标签」在空间类型/顶栏菜单/App 视图里真的接上了；
  * ② App 用 lazy 挂载 TagsWorkspace（小记预览在组件内再懒一层 ⇒ 不破桌面内核边界）；
- * ③ 侧栏按标签筛选接到 Sidebar（visibleIds 只收窄显示，不参与拖拽兄弟集合）；
+ * ③ 目录栏筛选已彻底移除（无筛选图标、名称筛选与标签筛选入口）；
  * ④ 属性面板挂上标签编辑行。
  */
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -13,6 +13,7 @@ const APP = read("../../App.tsx");
 // 261112 R2 S6：内部组件搬到 ./sidebar/ ⇒ 按「组件 + 子件」聚合读（源码级护栏不因搬家变假红）。
 // 261125 D-04：导入/多选批量/树拖拽状态机搬到 src/hooks/useSidebarImport|useTreeSelectionBatch|useTreeDrag，
 // 源码级护栏同样按「Sidebar + 拆出件」聚合读（护栏不因搬家变假红，也不失去对语义落点的钉力）。
+const TAGS_MODEL = read("../../features/tags/tagsModel.ts");
 const SIDEBAR = [
   "./sidebar/ContextMenu.tsx", "./sidebar/TreeRowFace.tsx", "./sidebar/TreeRow.tsx", "./Sidebar.tsx",
   "../../hooks/useSidebarImport.ts", "../../hooks/useTreeSelectionBatch.ts", "../../hooks/useTreeDrag.ts",
@@ -51,25 +52,20 @@ describe("标签空间接线（P1）", () => {
     expect(APP).not.toContain('import { TagPreviewBody }');
   });
 
+  it("目录栏筛选已移除：筛选图标/名称筛选/标签筛选均不再存在", () => {
+    expect(SIDEBAR).not.toContain("筛选目录");
+    expect(SIDEBAR).not.toContain("SidebarTagFilter");
+    expect(SIDEBAR).not.toContain("DockFilterRow");
+    expect(APP).not.toContain("tagSelection");
+    expect(APP).not.toContain("tagVisibleIds");
+    expect(TAGS_MODEL).not.toContain("TagSelection");
+  });
+
   it("三修①：标签空间隐藏左侧目录栏（shell 类 + chrome.css 与回收站/资源同口径）", () => {
     expect(APP).toContain('desktopWorkspace === "tags" ? "tags-space-active" : ""');
     expect(CHROME).toContain(".app-shell.tags-space-active .sidebar { display: none; }");
     expect(CHROME).toContain(".app-shell.tags-space-active .statusbar { display: none; }");
     expect(CHROME).toMatch(/.app-shell.tags-space-active \{[\s\S]{0,160}grid-template-columns: var\(--activity-rail-width\) 0 minmax\(0, 1fr\);/);
-  });
-
-  it("三修②：只有一个 Filter——标签含/排除并进同一浮层，无独立标签图标", () => {
-    // 只有 filter.open 时渲染标签段；不再有独立的 SidebarTagFilter 触发按钮
-    expect(SIDEBAR).toContain("{filter.open && props.tagFilter && (");
-    expect(SIDEBAR).toContain("<SidebarTagFilter tags={props.tagFilter.tags}");
-    expect(SIDEBAR).not.toContain('aria-label="按标签筛选"');
-    // 状态仍由 App 的 tagSelection 持有（不新增第二份状态）
-    expect(APP).toContain("const [tagSelection, setTagSelection] = useState<TagSelection>(EMPTY_TAG_SELECTION);");
-    // 三修② 之后：标签段在 filter.open 时才渲染（不是独立图标/弹层）
-    expect(APP).toContain("tagFilter={{ tags: tagSpace.tagOptions, selection: tagSelection, visibleIds: tagVisibleIds, onChange: setTagSelection }}");
-    // Sidebar 仍只收窄显示；拖拽兄弟集合来自完整 treeIndex
-    expect(SIDEBAR).toContain("tagFilter.visibleIds.has(id)");
-    expect(SIDEBAR).toContain("const siblings = (treeIndex.childrenByParent.get(parentId)");
   });
 
   it("新建标签：目录头部/空目录入口 → onCreateTag → native.createQuickNoteTag（目录唯一来源）", () => {

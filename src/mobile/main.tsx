@@ -116,7 +116,7 @@ if (initialCapture) void loadQuickNoteComposer().catch(() => undefined);
 // 根隔离层（261105）：任何组件渲染异常都不再卸载整棵树（移动端此前 0 个 ErrorBoundary）。
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <MobileErrorBoundary scope="app">
+    <MobileErrorBoundary scope="app" title="页面遇到问题">
       <MobileApp initialCapture={initialCapture} initialCaptureMode={initialCaptureMode} />
     </MobileErrorBoundary>
   </React.StrictMode>

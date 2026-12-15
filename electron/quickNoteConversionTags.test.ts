@@ -40,8 +40,8 @@ describe("小记 → 文档转换继承标签（261105 P1）", () => {
       const note = quickNotes.createQuickNote({ text: "带标签小记", draftId: "d-conv", stagedImageIds: [] });
       quickNotes.setQuickNoteTags(note.id, [tagA.id, tagB.id]);
       const target = convertQuickNoteToLake(quickNotes, store, note.id, notebook.id);
-      expect(store.documentTags.getDocumentTagIds(target.id)).toEqual([tagA.id, tagB.id]);
-      expect(store.documentTags.tagsUpdatedAt(target.id)).not.toBe("");
+      expect(quickNotes.documentTags.getDocumentTagIds(target.id)).toEqual([tagA.id, tagB.id]);
+      expect(quickNotes.documentTags.tagsUpdatedAt(target.id)).not.toBe("");
       expect(quickNotes.listQuickNotes().some((item) => item.id === note.id)).toBe(false);
       expect(quickNotes.listAllDeleted().map((item) => item.id)).toContain(note.id);
     } finally {
@@ -58,8 +58,8 @@ describe("小记 → 文档转换继承标签（261105 P1）", () => {
       quickNotes.setQuickNoteTags(tagged.id, [tag.id]);
       const taggedTarget = convertQuickNoteToLake(quickNotes, store, tagged.id, notebook.id);
       const plainTarget = convertQuickNoteToLake(quickNotes, store, plain.id, notebook.id);
-      expect(store.documentTags.getDocumentTagIds(plainTarget.id)).toEqual([]);
-      expect(store.documentTags.getDocumentTagIds(taggedTarget.id)).toEqual([tag.id]);
+      expect(quickNotes.documentTags.getDocumentTagIds(plainTarget.id)).toEqual([]);
+      expect(quickNotes.documentTags.getDocumentTagIds(taggedTarget.id)).toEqual([tag.id]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

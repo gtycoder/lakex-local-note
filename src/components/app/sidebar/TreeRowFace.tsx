@@ -16,6 +16,10 @@ export const TreeRowFace = memo(function TreeRowFace(props: TreeRowFaceProps) {
       tabIndex={0}
       data-tree-node-id={props.node.id}
       className={`note-row tree-row type-${props.node.nodeType} ${props.active ? "active" : ""} ${props.selected ? "is-multi-selected" : ""} ${props.context ? "context" : ""} ${props.dragging ? "dragging" : ""} ${props.releasing ? "releasing" : ""} ${props.dropParent ? "drop-parent" : ""} ${props.sameLevelLine ? `drop-line-${props.dropPosition}` : ""}`}
+      aria-level={props.depth + 1}
+      aria-posinset={props.siblingPosition}
+      aria-setsize={props.siblingCount}
+      aria-expanded={props.expandable ? props.open : undefined}
       aria-selected={props.selected || undefined}
       onClick={(event) => {
         if (props.consumeSuppressedClick()) return;

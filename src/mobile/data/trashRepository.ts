@@ -386,7 +386,7 @@ export async function purgeTreeItem(
           statements.push({ statement: "DELETE FROM notes WHERE id=?", values: [n.id] });
           statements.push({ statement: "DELETE FROM note_history WHERE note_id=?", values: [n.id] });
           // G4（桌面同口径）：purge 后孤儿资源行不得残留（附件目录在事务外删，行先清）。
-          statements.push({ statement: "DELETE FROM orphan_assets WHERE note_id=?", values: [n.id] });
+          statements.push({ statement: "DELETE FROM orphan_assets WHERE space='lake' AND note_id=?", values: [n.id] });
         }
       }
       await executeBatchInTransaction(d, statements);
@@ -417,7 +417,7 @@ export async function purgeTreeItem(
       statements.push({ statement: "DELETE FROM notes WHERE id=?", values: [n.id] });
       statements.push({ statement: "DELETE FROM note_history WHERE note_id=?", values: [n.id] });
       // G4（桌面同口径）：purge 后孤儿资源行不得残留。
-      statements.push({ statement: "DELETE FROM orphan_assets WHERE note_id=?", values: [n.id] });
+      statements.push({ statement: "DELETE FROM orphan_assets WHERE space='lake' AND note_id=?", values: [n.id] });
     }
     await executeBatchInTransaction(d, statements);
     return true;

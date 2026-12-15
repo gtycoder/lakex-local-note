@@ -56,12 +56,11 @@ describe("进程内 availability 状态 + 同步前置断言", () => {
 
   it("降级 + 小记通道启用 ⇒ 同步前置断言抛可读错误；通道关闭/正常状态不拦", () => {
     setQuickNotesAvailability(decideQuickNotesAvailability({ openError: new Error("bad db"), now: fixedNow }));
-    expect(() => assertQuickNotesSyncAvailable(true)).toThrow(/小记库不可用，已暂停同步/);
-    expect(() => assertQuickNotesSyncAvailable(true)).toThrow(/从云端恢复/);
-    // 显式关闭小记通道（调试/无小记场景）不拦；正常状态也不拦。
-    expect(() => assertQuickNotesSyncAvailable(false)).not.toThrow();
+    expect(() => assertQuickNotesSyncAvailable()).toThrow(/小记库不可用，已暂停同步/);
+    expect(() => assertQuickNotesSyncAvailable()).toThrow(/从云端恢复/);
+    // 正常状态放行。
     setQuickNotesAvailability({ mode: "ok" });
-    expect(() => assertQuickNotesSyncAvailable(true)).not.toThrow();
+    expect(() => assertQuickNotesSyncAvailable()).not.toThrow();
   });
 });
 

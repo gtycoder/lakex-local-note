@@ -12,12 +12,12 @@
 - Node 24：`export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH"`
 - 仓库依赖已安装（`node_modules` 存在；需要 `node_modules/.bin/electron`、`@aws-sdk/client-s3`）
 - 桌面 dev server：默认 `http://127.0.0.1:1421`。已在跑则复用；**未跑时脚本会自己 `npx vite` 启动并在结束时关掉**；
-  不想要这个行为用 `--no-start-vite`。
+  使用 `--packaged-executable <path>` 时启动本机候选包并校验私有协议。开发构建可用 `--no-start-vite` 禁止脚本启动 Vite。
 - 端口默认：桌面 CDP `9242/9243/9244`，资源服务 `19891/19892/19893`（实例依次 +1）；
   被占用时脚本在启动前报错，用 `--cdp-base/--asset-base` 换一组。
 - **不要用用户自己的 9222 / 19876/19877 实例**；本入口只 spawn 自己的实例、只 kill 自己的子进程。
 - 隔离数据：默认写在 `<tmp>/lakex-s3reg-<时间戳>/instances`（每个实例独立 `LAKE_USER_DATA`），结束删除；
-  `--keep` 可保留实例与目录排障。**绝不触碰正式数据目录 `~/Library/Application Support/lakex-local-notes`**。
+  `--userdata-root <dir>` 指定父目录，脚本只管理父目录下为本次运行创建的随机子目录。`--keep` 可保留实例与目录排障。**绝不触碰正式数据目录 `~/Library/Application Support/lakex-local-notes`**。
 
 ## 凭据来源（不落仓库、不打印）
 
@@ -47,17 +47,20 @@ node scripts/multi-end-sync/regression.mjs --dry-run --scenarios all --instances
 # 3) 本机无凭据时的冒烟：内存 loopback S3（只监听 127.0.0.1，无外部网络）
 node scripts/multi-end-sync/regression.mjs --loopback --scenarios A,B
 
-# 4) 真实桶（默认 A,B 两实例）
+# 4) 本机候选包 + 本地 S3 替身，三实例
+node scripts/multi-end-sync/regression.mjs --loopback --scenarios all --instances 3 --packaged-executable /path/to/LakexLocalNote
+
+# 5) 真实桶（默认 A,B 两实例）
 S3_ENV_FILE=/tmp/lake5/creds.env node scripts/multi-end-sync/regression.mjs --scenarios A,B
 
-# 5) 真实桶全量（2 端场景）+ 3 实例的 K
+# 6) 真实桶全量（2 端场景）+ 3 实例的 K
 S3_ENV_FILE=/tmp/lake5/creds.env node scripts/multi-end-sync/regression.mjs --scenarios all
 S3_ENV_FILE=/tmp/lake5/creds.env node scripts/multi-end-sync/regression.mjs --scenarios K --instances 3
 
-# 6) 指定对象根前缀（例如用户桶里的项目前缀；清理只动 <base>/<唯一前缀>）
+# 7) 指定对象根前缀（例如用户桶里的项目前缀；清理只动 <base>/<唯一前缀>）
 S3_ENV_FILE=/tmp/lake5/creds.env node scripts/multi-end-sync/regression.mjs --scenarios all --base-prefix lakex-notes-dev3
 
-# 6) 指定前缀 / 保留现场排障
+# 8) 指定前缀 / 保留现场排障
 node scripts/multi-end-sync/regression.mjs --loopback --prefix audit-my-check-001 --keep
 ```
 
@@ -81,8 +84,7 @@ Node/Electron 版本），失败时打印路径。`--logs-dir` 可指定。
 | J | 2 | D2 改错误 endpoint 后编辑并同步失败 → 恢复后两端正文逐字节一致、恢复轮 warnings=0 | 对应 21 的 J（用错误 endpoint 模拟断网，桌面等价） |
 | K | 3 | D1 建 → D2 改 → D3 删 → 三端都在回收站、无活跃副本、云端 trashedAt 非空、D2 保留最后编辑正文并留历史 | 对应 21 的 K |
 
-默认 `--scenarios A,B`（两实例，最小冒烟）。`--scenarios all` = `A,B,C,D,E,F,I,J`；
-`K` 需要 `--instances 3`（显式 `--scenarios K` 而未给 3 会直接报参数错误）。
+默认 `--scenarios A,B`（两实例）。`--scenarios all` 含 A、B、C、D、E、F、I、J，使用 `--instances 3` 时额外运行 K。脚本只有在预检确认前缀为空后才启用收尾清理。
 
 ### 移动端（本轮未纳入入口）
 
@@ -194,6 +196,7 @@ Node/Electron 版本），失败时打印路径。`--logs-dir` 可指定。
   - `--scenarios K --instances 3 --base-prefix lakex-notes-dev3` → **14/14 PASS**，9 对象删除后 residual=0；
   - 收尾对整个 `lakex-notes-dev3/` ListObjectsV2 = **0 对象**（凭据用后删除，不落仓库）；
   - 结果：真实桶桌面多实例 A–K 全部通过；**移动端/真机仍不在本入口**（`--with-mobile` 明确未实现）。
+- **v2.0.0 候选包复验（261215）**：同一真实桶与对象根前缀，`2.0.0` macOS 候选包三实例运行 A–K 全场景 **108/108 PASS**；44 个测试对象已清理，子前缀 `ListObjectsV2` 残留为 **0**。仅操作脚本自动生成的唯一子前缀，未改动该根前缀下原有对象；凭据未入库。证据在项目交接 §0 所列临时目录。
 
 ## 数据安全（务必遵守）
 

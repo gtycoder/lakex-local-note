@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * P1-4（b）字段拖拽重排（261117）：「字段」面板长按行拖动 = **视图字段顺序**（view.fieldOrder，视图级配置）。
- * 手势 = useBitableOrderDrag（与视图列表同一份实现：长按 ui/useLongPress、document move/up/cancel、
+ * 手势 = useOrderDrag（与视图列表同一份实现：长按 ui/useLongPress、document move/up/cancel、
  * 行中线判 before/after、拖完吞一次 click）；写回 = mobileBitableFieldOrder 纯函数（桌面同语义）。
  */
 import { act, createElement } from "react";
@@ -32,11 +32,12 @@ beforeEach(() => { host = document.createElement("div"); document.body.append(ho
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 /** jsdom 没有 Touch/TouchEvent：手工造一个带 touches 的原生事件（与视图拖拽同一套测试口径）。 */
-function dispatchTouch(target: EventTarget, type: string, clientY: number): void {
+function dispatchTouch(target: EventTarget, type: string, clientY: number, clientX = 10): void {
   const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "touches", {
-    value: type === "touchend" ? [] : [{ clientX: 10, clientY, identifier: 1 }],
-    configurable: true,
+  const point = { clientX, clientY, identifier: 1 };
+  Object.defineProperties(event, {
+    touches: { value: type === "touchend" || type === "touchcancel" ? [] : [point] },
+    changedTouches: { value: [point] },
   });
   target.dispatchEvent(event);
 }
@@ -68,6 +69,38 @@ describe("MobileBitableFieldSheet（字段长按拖拽重排）", () => {
       table, fields: list, onEdit: () => undefined, onDelete: () => undefined, onAdd: () => undefined,
       onReorderFields: () => undefined, onClose: () => undefined, ...extra,
     }));
+  });
+
+  it.each(["系统取消", "释放时移出列表", "长按前滚动", "正常释放"])("%s 只提交有效落点一次", (mode) => {
+    const onReorderFields = vi.fn();
+    renderSheet({ onReorderFields });
+    const [source, target] = rows();
+    const prior = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: (x: number) => x < 100 ? target : null,
+    });
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        dispatchTouch(source, "touchstart", 5);
+        if (mode === "长按前滚动") dispatchTouch(source, "touchmove", 38);
+        vi.advanceTimersByTime(350);
+      });
+      expect(source.classList.contains("is-dragging")).toBe(mode !== "长按前滚动");
+      act(() => dispatchTouch(document, "touchmove", 38));
+      if (mode === "系统取消") act(() => dispatchTouch(document, "touchcancel", 38));
+      act(() => {
+        dispatchTouch(document, "touchend", 38, mode === "释放时移出列表" ? 200 : 10);
+        dispatchTouch(document, "touchend", 38);
+      });
+      expect(onReorderFields).toHaveBeenCalledTimes(mode === "正常释放" ? 1 : 0);
+      expect(host.querySelector("[data-field-id].is-dragging,[data-field-id].is-drop-before,[data-field-id].is-drop-after")).toBeNull();
+    } finally {
+      if (prior) Object.defineProperty(document, "elementFromPoint", prior);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+      vi.useRealTimers();
+    }
   });
 
   it("行按传入顺序渲染（= 视图字段顺序）并给「长按拖动可排序」提示；单字段不起手", () => {

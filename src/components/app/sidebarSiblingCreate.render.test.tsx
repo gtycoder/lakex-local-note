@@ -55,8 +55,8 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   props = {
-    nodes: NODES, activeId: null, search: "", mode: "docked", width: 260, minWidth: 200, maxWidth: 480,
-    onSearch: () => {}, onRefreshTree: () => {}, onSelect: () => {},
+    nodes: NODES, activeId: null, mode: "docked", width: 260, minWidth: 200, maxWidth: 480,
+    onRefreshTree: () => {}, onSelect: () => {},
     onCreate: vi.fn(), onRename: () => {}, onMoveNode: () => {}, onRequestDelete: () => {},
     onCopyMarkdown: () => {}, onExportAs: () => {}, onCopyPaths: () => {}, onSetIcon: () => {},
     onShowInfo: () => {}, onOpenHistory: () => {}, lockedNoteIds: new Set(),

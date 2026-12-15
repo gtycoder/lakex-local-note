@@ -164,8 +164,8 @@
 
 资源选择器：
 - 范围 = **会话资料集（A+B）的资源并集**，**与「本轮发送清单」无关**：例如资料 = A+B、本轮只发 A 的正文，仍可挑 B 里的图片；按文档分组（组头 = 文档标题）。
-- 数据源：AssetSyncPlugin.listAssets({noteId})（`android/app/src/main/java/com/lakexlocalnote-electron/android/AssetSyncPlugin.kt`）只取 filename/size；**不要在这里算 sha256**（现有实现会算，附件多的文档会卡；P1 加一个 listAssetsLite 或按目录读）。
-- 缩略图：readAssetPreview(noteId, filename)（`src/mobile/bridge/assets.ts`）返回 dataUrl，**只用于画缩略图**。
+- 数据源为原生 `AssetSyncPlugin.listImageAssets` 的文件名与大小投影。
+- 缩略图走资源服务的 256 px 档。仅调度视口及约 100 px 缓冲区内的候选图，最多同时请求 3 张。滑出后撤销尚未发出的请求，关闭后释放队列。发送时仍传文档资产引用。
 - 只允许图片（image/*），其它置灰 + 理由「暂只支持图片」。
 - 多选 ≤10 张；选中项在输入栏上方显示缩略图 ×（可删）。
 

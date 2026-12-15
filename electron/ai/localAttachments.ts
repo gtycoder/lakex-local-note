@@ -109,6 +109,24 @@ export interface PickedLocalFile {
   kind: LocalAttachmentKind;
 }
 
+async function readSmallFile(file: string, limit: number): Promise<Buffer | null> {
+  const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > limit) return null;
+    const data = Buffer.allocUnsafe(stat.size + 1);
+    let size = 0;
+    while (size < data.length) {
+      const { bytesRead } = await handle.read(data, size, data.length - size, size);
+      if (bytesRead === 0) break;
+      size += bytesRead;
+    }
+    return size === stat.size ? data.subarray(0, size) : null;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * dialog 选中的绝对路径 → 不透明引用（stat 失败/目录直接跳过）。
  * PDF 在这里**解析一次**（带文件名/页数回渲染层做 chips 提示；解析结果缓存，发送时复用）。
@@ -131,7 +149,9 @@ export async function registerPickedLocalFile(absPath: string): Promise<PickedLo
       }
       let extracted: CachedPdfText;
       try {
-        extracted = await extractPdfText(await fs.promises.readFile(absPath), "local/" + name + "/" + stat.size);
+        const bytes = await readSmallFile(absPath, AI_PDF_MAX_BYTES);
+        if (!bytes) throw new Error("PDF 在选择后变化或过大");
+        extracted = await extractPdfText(bytes, "local/" + name + "/" + bytes.length);
       } catch (error) {
         throw new AppError("InvalidInput", pdfAttachmentErrorMessage(name, error));
       }
@@ -168,7 +188,7 @@ export interface AiLocalFileReader {
   /** 只读元数据（同步 stat，μs 级）。返回 null = token 失效 / 文件被移走。 */
   statLocalFile(ref: AiLocalFileRef): AiLocalFileStat | null;
   /** 读字节（异步）。**调用方必须先 statLocalFile 判过限额。** 返回 null = 读不到。 */
-  readLocalFile(ref: AiLocalFileRef): Promise<Buffer | null>;
+  readLocalFile(ref: AiLocalFileRef, limit: number): Promise<Buffer | null>;
 }
 
 interface ResolvedEntry {
@@ -212,11 +232,11 @@ export function statRegisteredLocalFile(ref: AiLocalFileRef): AiLocalFileStat | 
 }
 
 /** 异步读字节（调用方必须先判限额，见 AiLocalFileReader 注释）。 */
-export async function readRegisteredLocalFile(ref: AiLocalFileRef): Promise<Buffer | null> {
+export async function readRegisteredLocalFile(ref: AiLocalFileRef, limit = AI_PDF_MAX_BYTES): Promise<Buffer | null> {
   const entry = resolveEntry(ref);
   if (!entry) return null;
   try {
-    return await fs.promises.readFile(entry.path);
+    return await readSmallFile(entry.path, limit);
   } catch {
     return null;
   }

@@ -111,6 +111,21 @@ describe("E2-1 Applier：正文下载", () => {
     expect(r.downloaded).toEqual({ documents: 1, quickNotes: 0, bytes: 2 });
   });
 
+  it("261215：小记正文优先于文档下载（首拉先让独立小记区可读）", async () => {
+    const ports = new FakePorts();
+    ports.remote.set(lakeBodyKey("a", H("a")), enc("a"));
+    ports.remote.set(lakeBodyKey("b", H("b")), enc("b"));
+    ports.remote.set(quickNoteBodyKey(H("q")), enc("q"));
+    await applyPlan(plan({
+      reads: [
+        { kind: "body", space: "lake", id: "a", hash: H("a") },
+        { kind: "body", space: "lake", id: "b", hash: H("b") },
+        { kind: "body", space: "quickNotes", id: "q", hash: H("q") },
+      ],
+    }), ports, { concurrency: 1 });
+    expect(ports.written).toEqual(["quickNotes:q", "lake:a", "lake:b"]);
+  });
+
   it("云端正文缺失 ⇒ 不写盘 + remote_incomplete（本地旧正文保持不动）", async () => {
     const ports = new FakePorts();
     ports.local.set("lake:a", enc("old"));

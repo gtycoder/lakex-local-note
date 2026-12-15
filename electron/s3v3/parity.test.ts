@@ -2,13 +2,15 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Store } from "../store.js";
 import type { SyncProgress } from "../syncTypes.js";
 import { syncWithV3 } from "./desktopSync.js";
-import { setPendingFirstEncounterMode } from "../../src/core/firstEncounter.js";
+import { parseEncounterFacts, targetKeyOf } from "../../src/core/firstEncounter.js";
 import { restoreMissingBodyFromCloud } from "../syncEngineController.js";
 import type { RemoteObjectInfo, S3v3Remote } from "../../src/core/s3v3Ports.js";
+
+const TEST_S3 = { endpoint: "https://s3.example.test", region: "r", bucket: "test-bucket", prefix: "test", accessKeyId: "ak", secretAccessKey: "sk", forcePathStyle: false };
 
 class MemoryRemote implements S3v3Remote {
   objects = new Map<string, { bytes: Uint8Array; gzip: boolean }>();
@@ -31,8 +33,8 @@ describe("v3 与旧协议对齐（261026 parity：进度/冲突留档/警告/缺
     const nb = a.store.createNotebook("NB");
     a.store.createNoteInAtTopWithContent(nb.id, "Doc1", "v1", [], "n1");
     await syncWithV3(a.store, undefined, { remote, deviceId: "A" });
-    setPendingFirstEncounterMode("smart"); // B 首次相遇：显式选择合并方式（同 firstEncounter.s3 既有用法）
-    await syncWithV3(b.store, undefined, { remote, deviceId: "B" });
+    b.store.settingsRepository.saveS3Settings(TEST_S3);
+    await syncWithV3(b.store, undefined, { remote, deviceId: "B", choice: { mode: "smart", targetKey: targetKeyOf(TEST_S3)! } });
     a.store.saveNote("n1", "Doc1", "v2-A");
     await syncWithV3(a.store, undefined, { remote, deviceId: "A" });
     b.store.saveNote("n1", "Doc1", "v2-B");
@@ -55,14 +57,58 @@ describe("v3 与旧协议对齐（261026 parity：进度/冲突留档/警告/缺
     expect(hist.length).toBeGreaterThan(0);
   }, 60_000);
 
+  it("拒绝错目标选择后重新询问；已受理轮次中断并重开库后只在同目标续用", async () => {
+    const remote = new MemoryRemote();
+    const cloud = await device("encounter-cloud");
+    const local = await device("encounter-local");
+    let store = local.store;
+    try {
+      const cloudNotebook = cloud.store.createNotebook("Cloud");
+      cloud.store.createNoteInAtTopWithContent(cloudNotebook.id, "Cloud", "remote", [], "cloud");
+      await syncWithV3(cloud.store, undefined, { remote, deviceId: "cloud" });
+      const localNotebook = store.createNotebook("Local");
+      store.createNoteInAtTopWithContent(localNotebook.id, "Local", "local", [], "local");
+      store.settingsRepository.saveS3Settings(TEST_S3);
+      const opts = { remote, deviceId: "local" };
+      const targetKey = targetKeyOf(TEST_S3)!;
+      const otherKey = targetKeyOf({ ...TEST_S3, prefix: "another" })!;
+      const read = vi.spyOn(remote, "get");
+      await expect(syncWithV3(store, undefined, { ...opts, choice: { mode: "cloud-wins", targetKey: otherKey } }))
+        .rejects.toThrow("同步目标已变更");
+      expect(read).not.toHaveBeenCalled();
+      expect(store.syncState.readFirstEncounterChoice()).toBeUndefined();
+      const prompt = await syncWithV3(store, undefined, opts).catch((error: Error) => error);
+      expect(prompt).toBeInstanceOf(Error);
+      expect(parseEncounterFacts((prompt as Error).message)).toMatchObject({ targetKey, localNotes: 1, cloudNotes: 1 });
+
+      const choice = { mode: "cloud-wins", targetKey } as const;
+      read.mockRejectedValueOnce(new Error("connection interrupted"));
+      await expect(syncWithV3(store, undefined, { ...opts, choice })).rejects.toThrow("connection interrupted");
+      expect(store.syncState.readFirstEncounterChoice()).toEqual(choice);
+
+      store.close();
+      store = new Store(local.root);
+      store.bootstrap();
+      await syncWithV3(store, undefined, opts);
+      expect(store.readNote("cloud").content).toBe("remote");
+      expect(store.readNote("local").trashedAt).toBeTruthy();
+      expect(store.syncState.readFirstEncounterChoice()).toBeUndefined();
+    } finally {
+      store.close();
+      cloud.store.close();
+      await fs.rm(local.root, { recursive: true, force: true });
+      await fs.rm(cloud.root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("编辑锁跨端传播（锁变更不 bump updatedAt，靠字段级 LWW）", async () => {
     const remote = new MemoryRemote();
     const a = await device("la"); const b = await device("lb");
     const nb = a.store.createNotebook("NB");
     a.store.createNoteInAtTopWithContent(nb.id, "LockMe", "body-lock", [], "n1");
     await syncWithV3(a.store, undefined, { remote, deviceId: "A" });
-    setPendingFirstEncounterMode("smart");
-    await syncWithV3(b.store, undefined, { remote, deviceId: "B" });
+    b.store.settingsRepository.saveS3Settings(TEST_S3);
+    await syncWithV3(b.store, undefined, { remote, deviceId: "B", choice: { mode: "smart", targetKey: targetKeyOf(TEST_S3)! } });
     a.store.setNoteEditLocked("n1", true); // 只写 is_locked/locked_at，不 bump updated_at
     await syncWithV3(a.store, undefined, { remote, deviceId: "A" });
     await syncWithV3(b.store, undefined, { remote, deviceId: "B" });

@@ -1,3 +1,4 @@
+import type { AssetChange, AssetSpace } from "../../src/core/assetDirty.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
@@ -31,6 +32,8 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   private readonly store: Store;
   private readonly stateFile: string;
   private readonly baselineFile: string;
+  /** 261215：渐进首拉进度标记；中断续拉时与首遇闸门区分（同目标才有效）。 */
+  private readonly partialPullFile: string;
   private readonly stagedBodies = new Map<string, Uint8Array>();
   /** 已登记删除的资产目录：延迟到该篇正文/行落库之后再真删（P0-3 顺序要求）。 */
   private readonly clearedAssets = new Set<string>();
@@ -52,6 +55,7 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
     const dir = path.join(storeRoot, "sync-v3");
     this.stateFile = opts.stateFile ?? path.join(dir, "state.json");
     this.baselineFile = opts.baselineFile ?? path.join(dir, "baseline.json.gz");
+    this.partialPullFile = path.join(dir, "partial-pull.json");
     const files = createNodeFileDriver();
     const quick = this.quickNotes;
     this.assetIo = createFileBackedAssetIo({
@@ -149,6 +153,23 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   async loadBaseline(): Promise<DeviceBaseline | null> {
     try { return JSON.parse(gunzipSync(await fs.readFile(this.baselineFile)).toString("utf8")) as DeviceBaseline; } catch { return null; }
   }
+  /** 261215：首拉渐进中断续拉标记（与移动端 device_state 标记同语义）。 */
+  async markPartialPull(targetKey?: string): Promise<void> {
+    if (!targetKey) return;
+    try { await this.writeAtomic(this.partialPullFile, JSON.stringify({ targetKey })); } catch { /* 续拉优化，不阻断同步 */ }
+  }
+  async readPartialPull(targetKey?: string): Promise<boolean> {
+    if (!targetKey) return false;
+    try {
+      const saved = JSON.parse(await fs.readFile(this.partialPullFile, "utf8")) as { targetKey?: string };
+      if (saved.targetKey === targetKey) return true;
+      await this.clearPartialPull();
+      return false;
+    } catch { return false; }
+  }
+  async clearPartialPull(): Promise<void> {
+    try { await fs.rm(this.partialPullFile, { force: true }); } catch { /* ignore */ }
+  }
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     await this.writeAtomic(this.baselineFile, gzipSync(Buffer.from(JSON.stringify(baseline)), { level: 1 }));
     // baseline 只在发布成功后写 ⇒ 这里清 UI dirty；但必须守卫：只清本地 updated_at 仍等于基线快照的行，
@@ -193,12 +214,15 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   // ===== 261214「云端已删除·仅本地」与资产域 dirty（回收站语义，见 AGENTS §3#11） =====
   async listCloudDeletedAssets(id: string): Promise<string[]> { return this.store.orphanLifecycle.listCloudDeletedAssets(id); }
   async markAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> { this.store.orphanLifecycle.markAssetsCloudDeleted(id, filenames); }
-  async listAssetDirtyNoteIds(): Promise<string[]> { return this.store.orphanLifecycle.listAssetDirtyNoteIds(); }
-  async clearAssetDirtyNoteIds(ids: string[]): Promise<void> { this.store.orphanLifecycle.clearAssetDirtyNoteIds(ids); }
+  async listAssetChanges(space: AssetSpace): Promise<AssetChange[]> {
+    return space === "lake" ? this.store.orphanLifecycle.listAssetChanges() : this.quickNotes?.listAssetChanges() ?? [];
+  }
+  async confirmAssetChanges(space: AssetSpace, entries: AssetChange[]): Promise<void> {
+    if (space === "lake") this.store.orphanLifecycle.confirmAssetChanges(entries);
+    else this.quickNotes?.confirmAssetChanges(entries);
+  }
   async listQuickCloudDeletedAssets(id: string): Promise<string[]> { return this.quickNotes?.listQuickCloudDeletedAssets(id) ?? []; }
   async markQuickAssetsCloudDeleted(id: string, filenames: string[]): Promise<void> { this.quickNotes?.markQuickAssetsCloudDeleted(id, filenames); }
-  async listQuickAssetDirtyNoteIds(): Promise<string[]> { return this.quickNotes?.listQuickAssetsDirtyIds() ?? []; }
-  async clearQuickAssetDirtyNoteIds(ids: string[]): Promise<void> { this.quickNotes?.clearQuickAssetsDirtyIds(ids); }
   async listAssetSettled(space: string, id: string): Promise<string[]> { return this.store.orphanLifecycle.listAssetSettled(space, id); }
   async markAssetsSettled(space: string, id: string, filenames: string[]): Promise<void> { this.store.orphanLifecycle.markAssetsSettled(space, id, filenames); }
 

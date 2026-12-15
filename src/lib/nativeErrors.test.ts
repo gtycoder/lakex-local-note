@@ -38,6 +38,12 @@ describe("getNativeSyncErrorInfo（同步错误码 + 分类，261028 P1）", () 
     });
   });
 
+  it("261215：contextBridge 丢字段后从 message 标记读取同步码/分类，并剥离 UI 文案", () => {
+    const error = new Error('[LAKE_IPC_CODE:INTERNAL] {"localNotes":0,"cloudNotes":1} __LAKE_SYNC_ERROR__{"syncCode":"first-encounter-decision-required","syncClass":"action-required"}');
+    expect(getNativeSyncErrorInfo(error)).toEqual({ code: "first-encounter-decision-required", className: "action-required" });
+    expect(getNativeErrorMessage(error)).toBe('{"localNotes":0,"cloudNotes":1}');
+  });
+
   it("没有同步字段的普通错误返回 null（走原来的错误路径）", () => {
     expect(getNativeSyncErrorInfo(new Error("offline"))).toBeNull();
     expect(getNativeSyncErrorInfo({ code: "INTERNAL", message: "普通 IPC 错误" })).toBeNull();

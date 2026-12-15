@@ -3,6 +3,9 @@ package com.lakexlocalnote.electron.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
+import java.io.ByteArrayInputStream
+import java.io.IOException
 import org.junit.Test
 
 /**
@@ -42,6 +45,25 @@ class PortablePackageRulesTest {
         // 261110 用户定稿：旧 .zip 不兼容（不写历史数据兼容，AGENTS §3#7）
         assertFalse(PortablePackageRules.hasPortableExtension("backup.zip"))
         assertFalse(PortablePackageRules.hasPortableExtension("backup.lln"))
+    }
+
+    @Test
+    fun manifestLimitCountsUtf8BytesAndUntrustedLengths() {
+        val text = "便携包 · 你好 🌏"
+        val encoded = text.toByteArray(Charsets.UTF_8)
+        assertEquals(text, PortablePackageRules.readManifest(ByteArrayInputStream(encoded), encoded.size.toLong()))
+
+        val cap = PortablePackageRules.MAX_MANIFEST_BYTES
+        val oversized = "中".repeat(cap / 3 + 1).toByteArray(Charsets.UTF_8)
+        assertTrue(oversized.size > cap)
+        val declaredFailure = assertThrows(IOException::class.java) {
+            PortablePackageRules.readManifest(ByteArrayInputStream(oversized), oversized.size.toLong())
+        }
+        assertEquals("portable.json 过大", declaredFailure.message)
+        val actualFailure = assertThrows(IOException::class.java) {
+            PortablePackageRules.readManifest(ByteArrayInputStream(oversized), 1)
+        }
+        assertEquals("portable.json 过大", actualFailure.message)
     }
 
     @Test

@@ -22,16 +22,17 @@ vi.mock("../lib/native", () => ({ isDesktop: h.isDesktop, native: h }));
 
 import { useSyncProgress } from "./useSyncProgress";
 import type { OpenTab } from "../desktop/desktopTypes";
+import type { SyncStatus } from "../lib/types";
 
 let emit: ((progress: never) => void) | null = null;
 const refreshQuickNotes = vi.fn();
 const quickNotesRef = { current: { refresh: refreshQuickNotes } as never };
 const openTabsRef: { current: OpenTab[] } = { current: [] };
 
-function Harness({ reloadTagSpace }: { reloadTagSpace?: () => void | Promise<void> }) {
+function Harness({ reloadTagSpace, setSync }: { reloadTagSpace?: () => void | Promise<void>; setSync?: (updater: (current: SyncStatus) => SyncStatus) => void }) {
   const noop = () => undefined;
   useSyncProgress({
-    setSync: noop as never,
+    setSync: (setSync ?? noop) as never,
     setCloudEnabled: noop as never,
     setNotes: noop as never,
     setTreeNodes: noop as never,
@@ -114,5 +115,18 @@ describe("useSyncProgress 同步完成后刷新标签空间（261208）", () => 
     act(() => root.render(createElement(Harness)));
     await act(async () => { emit!(done); await tick(); await tick(); });
     expect(refreshQuickNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("同步进行中把实时进度写入状态，done 时清空", async () => {
+    const setSync = vi.fn();
+    act(() => root.render(createElement(Harness, { setSync })));
+    const live = { phase: "download", message: "v3：下载附件 1/2", current: 1, total: 2 } as never;
+    await act(async () => { emit!(live); await tick(); });
+    const update = setSync.mock.calls.at(-1)?.[0] as ((current: SyncStatus) => SyncStatus) | undefined;
+    expect(update?.({ phase: "idle", message: "", lastSyncedAt: null, pendingChanges: 0 })).toMatchObject({ phase: "syncing", progress: live });
+    setSync.mockReset();
+    await act(async () => { emit!(done); await tick(); await tick(); });
+    const doneUpdate = setSync.mock.calls.at(-1)?.[0] as ((current: SyncStatus) => SyncStatus) | undefined;
+    expect(doneUpdate?.({ phase: "syncing", message: "", lastSyncedAt: null, pendingChanges: 0, progress: live as never })).toMatchObject({ phase: "success", progress: null });
   });
 });

@@ -272,7 +272,7 @@ describe("MultiTabEditor 宿主层（DT-04 试点）", () => {
 
   it("单个编辑器渲染抛错只隔离该标签（错误边界兜住 board）", async () => {
     harness.boardThrow = true;
-    const host = await mountHost({ tabs: [ALL_TABS[1], ALL_TABS[3]], activeNoteId: "sheet-1" });
+    const host = await mountHost({ tabs: [ALL_TABS[1], ALL_TABS[3]], activeNoteId: "board-1" });
     try {
       await waitFor(() => (host.container.textContent ?? "").includes("该类型编辑器渲染出错"), "board 降级文案");
       // 同一次渲染里的表格标签不受影响。

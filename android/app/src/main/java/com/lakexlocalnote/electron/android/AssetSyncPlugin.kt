@@ -9,7 +9,9 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -18,7 +20,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * `localKey` 是**相对 filesDir 的完整资产路径**（261027 起）：
@@ -65,6 +69,38 @@ class AssetSyncPlugin : Plugin() {
         Thread(runnable, "LakeAssetSync-io").apply { isDaemon = true }
     }
 
+    private val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    override fun handleOnDestroy() {
+        ioPool.shutdownNow()
+        // 线程中断不能唤醒阻塞的 socket read，主动断开每个在途请求。
+        for (connection in activeConnections) runCatching { connection.disconnect() }
+        config = null
+        super.handleOnDestroy()
+    }
+
+    private fun enqueueIo(task: () -> Unit) {
+        try {
+            ioPool.execute { if (!ioPool.isShutdown) task() }
+        } catch (_: RejectedExecutionException) {
+            // Activity 已销毁，旧 WebView 不再接收回调。
+        }
+    }
+
+    private fun resolveActive(call: PluginCall, result: JSObject) {
+        if (!ioPool.isShutdown) call.resolve(result)
+    }
+
+    private fun rejectActive(call: PluginCall, message: String) {
+        if (!ioPool.isShutdown) call.reject(message)
+    }
+
+    private fun ensureIoActive() {
+        if (ioPool.isShutdown || Thread.currentThread().isInterrupted) {
+            throw InterruptedIOException("AssetSync Activity destroyed")
+        }
+    }
+
     @PluginMethod
     fun configure(call: PluginCall) {
         val endpoint = call.getString("endpoint")
@@ -75,16 +111,16 @@ class AssetSyncPlugin : Plugin() {
         if (endpoint.isNullOrEmpty() || region.isNullOrEmpty() || bucket.isNullOrEmpty()
             || accessKeyId.isNullOrEmpty() || secretAccessKey.isNullOrEmpty()
         ) {
-            call.reject("incomplete S3 config")
+            rejectActive(call, "incomplete S3 config")
             return
         }
         config = Config(endpoint, region, bucket, accessKeyId, secretAccessKey, call.getBoolean("forcePathStyle", false) ?: false)
-        call.resolve(JSObject().put("ok", true))
+        resolveActive(call, JSObject().put("ok", true))
     }
 
     @PluginMethod
     fun isAvailable(call: PluginCall) {
-        call.resolve(JSObject().put("available", true))
+        resolveActive(call, JSObject().put("available", true))
     }
 
     /**
@@ -97,25 +133,25 @@ class AssetSyncPlugin : Plugin() {
         val sourceDirKey = call.getString("sourceDir")
         val targetDirKey = call.getString("targetDir")
         if (sourceDirKey.isNullOrEmpty() || targetDirKey.isNullOrEmpty()) {
-            call.reject("sourceDir/targetDir required")
+            rejectActive(call, "sourceDir/targetDir required")
             return
         }
         if (sourceDirKey == targetDirKey) {
-            call.reject("source and target must differ")
+            rejectActive(call, "source and target must differ")
             return
         }
-        ioPool.execute {
+        enqueueIo {
             try {
                 val sourceDir = resolveLocalAssetFile(getContext().filesDir, "$sourceDirKey/__probe__").parentFile
                 val targetDir = resolveLocalAssetFile(getContext().filesDir, "$targetDirKey/__probe__").parentFile
                 if (sourceDir == null || targetDir == null) {
-                    call.reject("invalid asset dir")
-                    return@execute
+                    rejectActive(call, "invalid asset dir")
+                    return@enqueueIo
                 }
                 // 源目录不存在 = 该笔记本来就没有资产（正常情况）⇒ 返回 0，不制造 plugin error 噪声。
                 if (!sourceDir.isDirectory) {
-                    call.resolve(JSObject().put("copied", 0).put("bytes", 0L))
-                    return@execute
+                    resolveActive(call, JSObject().put("copied", 0).put("bytes", 0L))
+                    return@enqueueIo
                 }
                 targetDir.mkdirs()
                 var copied = 0
@@ -124,15 +160,15 @@ class AssetSyncPlugin : Plugin() {
                     // M-03：残留过滤统一 AtomicFiles.isTemp（原只判 ".tmp" 结尾，认不出 ".tmp-*" 前缀残留）
                     if (!file.isFile || AtomicFiles.isTemp(file.name)) return@forEach
                     val destination = File(targetDir, file.name)
-                    FileInputStream(file).use { input ->
-                        FileOutputStream(destination).use { output -> input.copyTo(output, 64 * 1024) }
+                    AtomicFiles.streamAtomic(destination, sync = false) { output ->
+                        FileInputStream(file).use { input -> copyWhileActive(input, output) }
                     }
                     copied += 1
                     bytes += destination.length()
                 }
-                call.resolve(JSObject().put("copied", copied).put("bytes", bytes))
+                resolveActive(call, JSObject().put("copied", copied).put("bytes", bytes))
             } catch (error: Exception) {
-                call.reject(error.message ?: "copy failed")
+                rejectActive(call, error.message ?: "copy failed")
             }
         }
     }
@@ -144,21 +180,21 @@ class AssetSyncPlugin : Plugin() {
         val localKey = call.getString("localKey")
         val cfg = config
         if (key.isNullOrEmpty() || localKey.isNullOrEmpty()) {
-            call.reject("key/localKey required")
+            rejectActive(call, "key/localKey required")
             return
         }
         if (cfg == null) {
-            call.reject("not configured")
+            rejectActive(call, "not configured")
             return
         }
-        ioPool.execute { performPut(call, cfg, key, localKey) }
+        enqueueIo { performPut(call, cfg, key, localKey) }
     }
 
     private fun performPut(call: PluginCall, cfg: Config, key: String, localKey: String) {
         try {
             val file = localAssetFile(localKey)
             if (!file.isFile) {
-                call.reject("local asset missing: " + localKey)
+                rejectActive(call, "local asset missing: " + localKey)
                 return
             }
             val size = file.length()
@@ -175,23 +211,26 @@ class AssetSyncPlugin : Plugin() {
                 cfg.region, cfg.accessKeyId, cfg.secretAccessKey,
             )
             val conn = openConnection(request.url)
-            conn.requestMethod = "PUT"
-            conn.doOutput = true
-            conn.setFixedLengthStreamingMode(size)
-            conn.setRequestProperty("x-amz-content-sha256", payloadHash)
-            conn.setRequestProperty("x-amz-date", now.first)
-            conn.setRequestProperty("Authorization", auth)
-            FileInputStream(file).use { input -> conn.outputStream.use { out -> input.copyTo(out) } }
-            val status = conn.responseCode
-            conn.disconnect()
+            val status = try {
+                conn.requestMethod = "PUT"
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(size)
+                conn.setRequestProperty("x-amz-content-sha256", payloadHash)
+                conn.setRequestProperty("x-amz-date", now.first)
+                conn.setRequestProperty("Authorization", auth)
+                FileInputStream(file).use { input -> conn.outputStream.use { out -> copyWhileActive(input, out) } }
+                conn.responseCode
+            } finally {
+                closeConnection(conn)
+            }
             if (status in 200..299) {
-                call.resolve(JSObject().put("status", status).put("bytes", size))
+                resolveActive(call, JSObject().put("status", status).put("bytes", size))
             } else {
-                call.reject("PUT failed: HTTP " + status)
+                rejectActive(call, "PUT failed: HTTP " + status)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "putFile failed: " + e.message, e)
-            call.reject("PUT failed: " + e.message)
+            if (!ioPool.isShutdown) Log.e(TAG, "putFile failed: " + e.message, e)
+            rejectActive(call, "PUT failed: " + e.message)
         }
     }
 
@@ -202,17 +241,17 @@ class AssetSyncPlugin : Plugin() {
         val localKey = call.getString("localKey")
         val cfg = config
         if (key.isNullOrEmpty() || localKey.isNullOrEmpty()) {
-            call.reject("key/localKey required")
+            rejectActive(call, "key/localKey required")
             return
         }
         if (cfg == null) {
-            call.reject("not configured")
+            rejectActive(call, "not configured")
             return
         }
         val maxBytes = (call.getInt("maxBytes") ?: Int.MAX_VALUE).toLong()
         val expectedSize = call.getLong("expectedSize")
         val expectedSha256 = call.getString("expectedSha256")
-        ioPool.execute { performGet(call, cfg, key, localKey, maxBytes, expectedSize, expectedSha256) }
+        enqueueIo { performGet(call, cfg, key, localKey, maxBytes, expectedSize, expectedSha256) }
     }
 
     private fun performGet(
@@ -239,26 +278,24 @@ class AssetSyncPlugin : Plugin() {
                 cfg.region, cfg.accessKeyId, cfg.secretAccessKey,
             )
             val conn = openConnection(request.url)
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("x-amz-content-sha256", emptyHash)
-            conn.setRequestProperty("x-amz-date", now.first)
-            conn.setRequestProperty("Authorization", auth)
-            val status = conn.responseCode
-            if (status == 404) {
-                conn.disconnect()
-                call.resolve(JSObject().put("status", 404))
-                return
-            }
-            if (status !in 200..299) {
-                conn.disconnect()
-                call.reject("GET failed: HTTP " + status)
-                return
-            }
-            dest.parentFile?.mkdirs()
-            val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
             var sha = ""
             try {
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("x-amz-content-sha256", emptyHash)
+                conn.setRequestProperty("x-amz-date", now.first)
+                conn.setRequestProperty("Authorization", auth)
+                val status = conn.responseCode
+                if (status == 404) {
+                    resolveActive(call, JSObject().put("status", 404))
+                    return
+                }
+                if (status !in 200..299) {
+                    rejectActive(call, "GET failed: HTTP " + status)
+                    return
+                }
+                dest.parentFile?.mkdirs()
+                val digest = MessageDigest.getInstance("SHA-256")
                 // M-03：原子收尾收口 [AtomicFiles]（tmp 命名 / rename 重试 / 中断清理同源）。
                 // 期望校验（可选）必须在收尾前做：不符抛 AbortWrite ⇒ 临时文件被清理、正式路径不动，
                 // 绝不把坏字节落到正式路径。
@@ -267,6 +304,7 @@ class AssetSyncPlugin : Plugin() {
                         val buf = ByteArray(64 * 1024)
                         var n = input.read(buf)
                         while (n > 0) {
+                            ensureIoActive()
                             total += n
                             if (total > maxBytes) throw Exception("object exceeds maxBytes (" + maxBytes + ")")
                             output.write(buf, 0, n)
@@ -274,21 +312,22 @@ class AssetSyncPlugin : Plugin() {
                             n = input.read(buf)
                         }
                     }
+                    ensureIoActive()
                     sha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
                     val sizeMismatch = expectedSize != null && expectedSize != total
                     val hashMismatch = expectedSha256 != null && !expectedSha256.equals(sha, ignoreCase = true)
                     if (sizeMismatch || hashMismatch) throw AtomicFiles.AbortWrite("corrupt")
                 }
             } catch (corrupt: AtomicFiles.AbortWrite) {
-                call.resolve(JSObject().put("status", "corrupt").put("size", total).put("sha256", sha))
+                resolveActive(call, JSObject().put("status", "corrupt").put("size", total).put("sha256", sha))
                 return
             } finally {
-                conn.disconnect()
+                closeConnection(conn)
             }
-            call.resolve(JSObject().put("status", "ok").put("size", total).put("sha256", sha))
+            resolveActive(call, JSObject().put("status", "ok").put("size", total).put("sha256", sha))
         } catch (e: Exception) {
-            Log.e(TAG, "getFile failed: " + e.message, e)
-            call.reject("GET failed: " + e.message)
+            if (!ioPool.isShutdown) Log.e(TAG, "getFile failed: " + e.message, e)
+            rejectActive(call, "GET failed: " + e.message)
         }
     }
 
@@ -297,7 +336,7 @@ class AssetSyncPlugin : Plugin() {
     fun listAssets(call: PluginCall) {
         val noteId = call.getString("noteId")
         if (noteId.isNullOrEmpty()) {
-            call.reject("noteId required")
+            rejectActive(call, "noteId required")
             return
         }
         try {
@@ -313,10 +352,10 @@ class AssetSyncPlugin : Plugin() {
                     arr.put(obj)
                 }
             }
-            call.resolve(JSObject().put("assets", arr))
+            resolveActive(call, JSObject().put("assets", arr))
         } catch (e: Exception) {
             Log.e(TAG, "listAssets failed: " + e.message, e)
-            call.reject("listAssets failed: " + e.message)
+            rejectActive(call, "listAssets failed: " + e.message)
         }
     }
 
@@ -327,7 +366,7 @@ class AssetSyncPlugin : Plugin() {
      */
     @PluginMethod
     fun listAllAssets(call: PluginCall) {
-        ioPool.execute {
+        enqueueIo {
             try {
                 val notes = JSObject()
                 val noteRoot = File(getContext().filesDir, "note-assets")
@@ -345,10 +384,10 @@ class AssetSyncPlugin : Plugin() {
                     for (f in dir.listFiles() ?: emptyArray()) if (f.isFile && !AtomicFiles.isTemp(f.name)) arr.put(f.name)
                     quick.put(dir.name, arr)
                 }
-                call.resolve(JSObject().put("notes", notes).put("quickNotes", quick))
+                resolveActive(call, JSObject().put("notes", notes).put("quickNotes", quick))
             } catch (e: Exception) {
                 Log.e(TAG, "listAllAssets failed: " + e.message, e)
-                call.reject("listAllAssets failed: " + e.message)
+                rejectActive(call, "listAllAssets failed: " + e.message)
             }
         }
     }
@@ -361,10 +400,10 @@ class AssetSyncPlugin : Plugin() {
     fun statLocal(call: PluginCall) {
         val dir = resolveAssetFsPath(call.getString("path"))
         if (dir == null) {
-            call.reject("非法资产路径")
+            rejectActive(call, "非法资产路径")
             return
         }
-        ioPool.execute {
+        enqueueIo {
             try {
                 val arr = JSArray()
                 if (dir.isDirectory) {
@@ -374,10 +413,10 @@ class AssetSyncPlugin : Plugin() {
                         arr.put(JSObject().put("name", f.name).put("size", f.length()))
                     }
                 }
-                call.resolve(JSObject().put("files", arr))
+                resolveActive(call, JSObject().put("files", arr))
             } catch (e: Exception) {
                 Log.e(TAG, "statLocal failed: " + e.message, e)
-                call.reject("statLocal failed: " + e.message)
+                rejectActive(call, "statLocal failed: " + e.message)
             }
         }
     }
@@ -400,33 +439,45 @@ class AssetSyncPlugin : Plugin() {
 
     @PluginMethod
     fun writeLocal(call: PluginCall) {
-        val target = resolveAssetFsPath(call.getString("path")) ?: run { call.reject("非法资产路径"); return }
-        val data = call.getString("data") ?: run { call.reject("data 必填"); return }
-        ioPool.execute {
+        val target = resolveAssetFsPath(call.getString("path")) ?: run { rejectActive(call, "非法资产路径"); return }
+        val data = call.getString("data") ?: run { rejectActive(call, "data 必填"); return }
+        enqueueIo {
             try {
                 val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
                 AtomicFiles.writeAtomic(target, bytes)
-                call.resolve(JSObject().put("size", target.length()))
+                resolveActive(call, JSObject().put("size", target.length()))
             } catch (e: Exception) {
                 Log.e(TAG, "writeLocal failed: " + e.message, e)
-                call.reject("writeLocal failed: " + e.message)
+                rejectActive(call, "writeLocal failed: " + e.message)
             }
         }
     }
 
     @PluginMethod
     fun readLocal(call: PluginCall) {
-        val target = resolveAssetFsPath(call.getString("path")) ?: run { call.reject("非法资产路径"); return }
-        ioPool.execute {
+        val target = resolveAssetFsPath(call.getString("path")) ?: run { rejectActive(call, "非法资产路径"); return }
+        val limit = call.getInt("maxBytes")
+        if (limit != null && limit < 0) { rejectActive(call, "读取预算无效"); return }
+        enqueueIo {
             try {
                 if (!target.isFile) {
-                    call.resolve(JSObject().put("exists", false))
-                    return@execute
+                    resolveActive(call, JSObject().put("exists", false))
+                    return@enqueueIo
                 }
-                val bytes = target.readBytes()
-                call.resolve(JSObject().put("exists", true).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+                val bytes = if (limit == null) target.readBytes() else FileInputStream(target).use { input ->
+                    val size = input.channel.size()
+                    if (size > limit) return@use null
+                    val buffer = ByteArray(size.toInt())
+                    java.io.DataInputStream(input).readFully(buffer)
+                    if (input.read() < 0) buffer else null
+                }
+                if (bytes == null) {
+                    resolveActive(call, JSObject().put("exists", true).put("tooLarge", true))
+                    return@enqueueIo
+                }
+                resolveActive(call, JSObject().put("exists", true).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
             } catch (e: Exception) {
-                call.reject("readLocal failed: " + e.message)
+                rejectActive(call, "readLocal failed: " + e.message)
             }
         }
     }
@@ -434,7 +485,7 @@ class AssetSyncPlugin : Plugin() {
     /** 261214：一次列出所有小记资产目录（{ id: [filenames] }），JS 只做差集，避免逐篇过桥。 */
     @PluginMethod
     fun scanQuickAssetDirs(call: PluginCall) {
-        ioPool.execute {
+        enqueueIo {
             try {
                 val root = File(File(getContext().filesDir, "quick-notes/assets"), "")
                 val dirs = JSObject()
@@ -448,45 +499,58 @@ class AssetSyncPlugin : Plugin() {
                         dirs.put(dir.name, arr)
                     }
                 }
-                call.resolve(JSObject().put("dirs", dirs))
+                resolveActive(call, JSObject().put("dirs", dirs))
             } catch (e: Exception) {
-                call.reject("scanQuickAssetDirs failed: " + e.message)
+                rejectActive(call, "scanQuickAssetDirs failed: " + e.message)
             }
+        }
+    }
+
+    /** 只有路径已不存在时才视为幂等完成；目录或文件系统错误要回传给调用方。 */
+    private fun deleteLocalAsset(target: File): Boolean {
+        try {
+            val mode = android.system.Os.lstat(target.path).st_mode
+            if (!android.system.OsConstants.S_ISREG(mode)) throw java.io.IOException("资产不是普通文件")
+            android.system.Os.remove(target.path)
+            return true
+        } catch (e: android.system.ErrnoException) {
+            if (e.errno == android.system.OsConstants.ENOENT) return false
+            throw e
         }
     }
 
     /** 261214：批量删除本地资产文件（一次桥往返；路径与 removeLocal 同口径）。 */
     @PluginMethod
     fun removeMany(call: PluginCall) {
-        val paths = call.getArray("paths") ?: run { call.reject("paths required"); return }
+        val paths = call.getArray("paths") ?: run { rejectActive(call, "paths required"); return }
         val keys = mutableListOf<String>()
         for (i in 0 until paths.length()) {
             val key = paths.getString(i)
             if (!key.isNullOrEmpty()) keys.add(key)
         }
-        ioPool.execute {
+        enqueueIo {
             try {
                 var deleted = 0
                 for (key in keys) {
-                    val target = resolveAssetFsPath(key) ?: continue
-                    if (target.isFile && target.delete()) deleted++
+                    val target = resolveAssetFsPath(key) ?: throw IllegalArgumentException("非法资产路径")
+                    if (deleteLocalAsset(target)) deleted++
                 }
-                call.resolve(JSObject().put("deleted", deleted))
+                resolveActive(call, JSObject().put("deleted", deleted))
             } catch (e: Exception) {
-                call.reject("removeMany failed: " + e.message)
+                rejectActive(call, "removeMany failed: " + e.message)
             }
         }
     }
 
     @PluginMethod
     fun removeLocal(call: PluginCall) {
-        val target = resolveAssetFsPath(call.getString("path")) ?: run { call.reject("非法资产路径"); return }
-        ioPool.execute {
+        val target = resolveAssetFsPath(call.getString("path")) ?: run { rejectActive(call, "非法资产路径"); return }
+        enqueueIo {
             try {
-                if (target.isFile) target.delete()
-                call.resolve(JSObject().put("ok", true))
+                val deleted = deleteLocalAsset(target)
+                resolveActive(call, JSObject().put("ok", true).put("deleted", deleted))
             } catch (e: Exception) {
-                call.reject("removeLocal failed: " + e.message)
+                rejectActive(call, "removeLocal failed: " + e.message)
             }
         }
     }
@@ -494,16 +558,16 @@ class AssetSyncPlugin : Plugin() {
     @PluginMethod
     fun listLocal(call: PluginCall) {
         val target = resolveAssetFsPath(call.getString("path")?.trimEnd('/')) ?: run {
-            call.reject("非法资产目录")
+            rejectActive(call, "非法资产目录")
             return
         }
-        ioPool.execute {
+        enqueueIo {
             try {
                 val arr = JSArray()
                 if (target.isDirectory) for (f in target.listFiles() ?: emptyArray()) if (f.isFile && !AtomicFiles.isTemp(f.name)) arr.put(f.name)
-                call.resolve(JSObject().put("files", arr))
+                resolveActive(call, JSObject().put("files", arr))
             } catch (e: Exception) {
-                call.reject("listLocal failed: " + e.message)
+                rejectActive(call, "listLocal failed: " + e.message)
             }
         }
     }
@@ -512,8 +576,8 @@ class AssetSyncPlugin : Plugin() {
     @PluginMethod
     fun listQuickAssets(call: PluginCall) {
         val noteId = call.getString("noteId")
-        if (noteId.isNullOrEmpty()) { call.reject("noteId required"); return }
-        ioPool.execute {
+        if (noteId.isNullOrEmpty()) { rejectActive(call, "noteId required"); return }
+        enqueueIo {
             try {
                 val dir = File(File(getContext().filesDir, "quick-notes/assets"), noteId)
                 val arr = JSArray()
@@ -527,10 +591,10 @@ class AssetSyncPlugin : Plugin() {
                         arr.put(obj)
                     }
                 }
-                call.resolve(JSObject().put("assets", arr))
+                resolveActive(call, JSObject().put("assets", arr))
             } catch (e: Exception) {
                 Log.e(TAG, "listQuickAssets failed: " + e.message, e)
-                call.reject("listQuickAssets failed: " + e.message)
+                rejectActive(call, "listQuickAssets failed: " + e.message)
             }
         }
     }
@@ -543,7 +607,7 @@ class AssetSyncPlugin : Plugin() {
     fun listImageAssets(call: PluginCall) {
         val noteId = call.getString("noteId")
         if (noteId.isNullOrEmpty()) {
-            call.reject("noteId required")
+            rejectActive(call, "noteId required")
             return
         }
         try {
@@ -561,10 +625,10 @@ class AssetSyncPlugin : Plugin() {
                     arr.put(obj)
                 }
             }
-            call.resolve(JSObject().put("assets", arr))
+            resolveActive(call, JSObject().put("assets", arr))
         } catch (e: Exception) {
             Log.e(TAG, "listImageAssets failed: " + e.message, e)
-            call.reject("listImageAssets failed: " + e.message)
+            rejectActive(call, "listImageAssets failed: " + e.message)
         }
     }
 
@@ -582,13 +646,13 @@ class AssetSyncPlugin : Plugin() {
         val url = call.getString("url")
         val noteId = call.getString("noteId")
         if (url.isNullOrEmpty() || noteId.isNullOrEmpty()) {
-            call.reject("url/noteId required")
+            rejectActive(call, "url/noteId required")
             return
         }
         val space = call.getString("space") ?: "note"
         val timeoutMs = (call.getInt("timeoutMs") ?: 15_000).coerceIn(1_000, 60_000)
         val maxAttempts = (call.getInt("maxAttempts") ?: 3).coerceIn(1, 5)
-        ioPool.execute { performRemoteDownload(call, url, noteId, space, timeoutMs, maxAttempts) }
+        enqueueIo { performRemoteDownload(call, url, noteId, space, timeoutMs, maxAttempts) }
     }
 
 /** 永久失败：地址不可用 / 反盗链网页 / 超限 / 非图片，重试没有意义。 */
@@ -598,20 +662,24 @@ class AssetSyncPlugin : Plugin() {
         var lastError: String? = null
         for (attempt in 1..maxAttempts) {
             try {
-                call.resolve(fetchRemoteAssetToDisk(url, noteId, space, timeoutMs))
+                resolveActive(call, fetchRemoteAssetToDisk(url, noteId, space, timeoutMs))
                 return
             } catch (e: PermanentFetchException) {
-                call.reject(e.message ?: "下载失败")
+                rejectActive(call, e.message ?: "下载失败")
                 return
             } catch (e: Exception) {
+                if (ioPool.isShutdown || Thread.currentThread().isInterrupted) return
                 lastError = e.message ?: "网络错误"
                 Log.w(TAG, "downloadRemoteAsset attempt " + attempt + " failed: " + lastError)
                 if (attempt < maxAttempts) {
-                    try { Thread.sleep(attempt * 500L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                    try { Thread.sleep(attempt * 500L) } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return
+                    }
                 }
             }
         }
-        call.reject(lastError ?: "下载失败")
+        rejectActive(call, lastError ?: "下载失败")
     }
 
     private fun fetchRemoteAssetToDisk(url: String, noteId: String, space: String, timeoutMs: Int): JSObject {
@@ -626,7 +694,7 @@ class AssetSyncPlugin : Plugin() {
             if (scheme != "http" && scheme != "https") throw PermanentFetchException("图片地址仅支持 HTTP 或 HTTPS")
             val host = uri.host ?: throw PermanentFetchException("资源地址无效")
             if (RemoteAssetRules.isForbiddenHost(host)) throw PermanentFetchException("不允许下载本机或私网地址")
-            val conn = URL(current).openConnection() as HttpURLConnection
+            val conn = openConnection(current)
             try {
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = timeoutMs
@@ -669,6 +737,7 @@ class AssetSyncPlugin : Plugin() {
                     val head = ByteArray(16)
                     var headLen = 0
                     while (headLen < head.size) {
+                        ensureIoActive()
                         val n = input.read(head, headLen, head.size - headLen)
                         if (n <= 0) break
                         headLen += n
@@ -685,16 +754,18 @@ class AssetSyncPlugin : Plugin() {
                         val buf = ByteArray(64 * 1024)
                         var n = input.read(buf)
                         while (n > 0) {
+                            ensureIoActive()
                             total += n
                             if (total > RemoteAssetRules.MAX_BYTES) throw PermanentFetchException("图片超过 25 MiB")
                             output.write(buf, 0, n)
                             n = input.read(buf)
                         }
+                        ensureIoActive()
                     }
                     return JSObject().put("filename", filename).put("size", total).put("mimeType", sniffed.mimeType)
                 }
             } finally {
-                conn.disconnect()
+                closeConnection(conn)
             }
         }
         throw PermanentFetchException("重定向次数过多")
@@ -723,10 +794,33 @@ class AssetSyncPlugin : Plugin() {
     }
 
     private fun openConnection(url: String): HttpURLConnection {
+        ensureIoActive()
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 120_000
         conn.readTimeout = 120_000
+        activeConnections.add(conn)
+        try {
+            ensureIoActive()
+        } catch (error: InterruptedIOException) {
+            closeConnection(conn)
+            throw error
+        }
         return conn
+    }
+
+    private fun closeConnection(conn: HttpURLConnection) {
+        try { conn.disconnect() } finally { activeConnections.remove(conn) }
+    }
+
+    private fun copyWhileActive(input: InputStream, output: OutputStream) {
+        val buffer = ByteArray(64 * 1024)
+        var count = input.read(buffer)
+        while (count > 0) {
+            ensureIoActive()
+            output.write(buffer, 0, count)
+            count = input.read(buffer)
+        }
+        ensureIoActive()
     }
 
     private fun localAssetFile(localKey: String): File = resolveLocalAssetFile(getContext().filesDir, localKey)
@@ -737,6 +831,7 @@ class AssetSyncPlugin : Plugin() {
             val buf = ByteArray(64 * 1024)
             var n = input.read(buf)
             while (n > 0) {
+                ensureIoActive()
                 digest.update(buf, 0, n)
                 n = input.read(buf)
             }

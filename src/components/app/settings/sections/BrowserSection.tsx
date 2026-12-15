@@ -9,9 +9,9 @@ export function BrowserSection({ c }: { c: SettingsPanelContext }) {
     <>
               <>
               <Group title="浏览器端" icon={<Globe size={16} />}>
-                <Switch itemId="browser-enabled" name="启用浏览器端" desc="在本机浏览器使用（同一份本地数据，仅监听 127.0.0.1）；开关即时生效，重启后恢复关闭。" checked={webStatus?.enabled ?? false} disabled={!webStatus || webRun.busy} onChange={(checked) => void setWeb(checked)} />
-                <Block name="这是什么" desc="同一份本地库经 http://127.0.0.1:19880/ 提供给浏览器，数据不经过网络、不向局域网开放。" />
-                <Block name="现状" desc="读写同一份本地数据；导出、整库备份等需系统目录框的操作仍在桌面端使用。" />
+                <Switch itemId="browser-enabled" name="启用浏览器端" desc="在本机浏览器中使用；开启后立即生效，重启应用后自动关闭。" checked={webStatus?.enabled ?? false} disabled={!webStatus || webRun.busy} onChange={(checked) => void setWeb(checked)} />
+                <Block name="用途" desc="通过本机浏览器访问当前数据，不向局域网开放。" />
+                <Block name="范围" desc="浏览器端与桌面端共用同一份数据；系统文件操作需在桌面端完成。" />
                 {webStatus?.enabled && (
                   <Item itemId="browser-open" name="在本机浏览器打开" desc={webStatus.url}>
                     <button className="ln-btn ln-btn--outlined" onClick={() => void openWeb()}><ExternalLink size={14} /> 打开浏览器</button>

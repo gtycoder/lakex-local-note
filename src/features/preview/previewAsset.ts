@@ -14,7 +14,7 @@
  *
  * 非本地资产（data: / blob: / 外部 http）一律原样返回：我们无权也无需缩放或物化。
  */
-import { localAssetHttpUrl, parseLocalAssetUrl } from "../../core/assetUrl.js";
+import { localAssetHttpUrl, parseLocalAssetUrl, withoutAssetDisplayParams } from "../../core/assetUrl.js";
 import { withLocalImageThumb } from "../../lib/assetPort.js";
 import type { PreviewAssetIntent, PreviewAssetRef } from "./types";
 
@@ -39,28 +39,9 @@ export function resolvePreviewAssetUrl(ref: PreviewAssetRef, intent: PreviewAsse
   // 非本地资源（外链/data/blob）：三种 intent 都原样。
   if (!parseLocalAssetUrl(raw)) return raw;
   if (intent === "display") return withLocalImageThumb(raw, PREVIEW_DISPLAY_THUMB_WIDTH);
-  const original = stripDisplayParams(raw);
+  const original = withoutAssetDisplayParams(raw);
   if (intent === "original") return original;
   return withMaterializedParam(original);
-}
-
-/**
- * 去掉显示用参数（w/date），保留 token 等其它 query。
- *
- * 为什么这里自己写而不 import features/editor/clipboardHtml 的 canonicalAssetUrlForCopy：
- * 预览层依赖剪贴板模块会让任何 mock 了 clipboardHtml 的 render 测试把这里带崩（本批实测踩到），
- * 而且语义上"预览档位"不该依赖"复制路径"。两边逻辑一致（都是删 w/date），
- * 后续若要上收，落点应是 core/assetUrl.ts（单一来源），不是本文件。
- */
-function stripDisplayParams(raw: string): string {
-  try {
-    const parsed = new URL(raw);
-    parsed.searchParams.delete("w");
-    parsed.searchParams.delete("date");
-    return parsed.toString();
-  } catch {
-    return raw;
-  }
 }
 
 /** 物化请求：加 base64=1（资产服务直接回原文件 data URL；已存在则覆盖为 1）。 */

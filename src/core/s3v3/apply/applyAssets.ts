@@ -63,6 +63,8 @@ export interface ApplyAssetsResult {
   /** 261113（P1）：本条目有附件没传上去 ⇒ 本轮不写新声明、索引条目回退远端旧版本（下轮重试）。
    *  与 applyPlan.failedUploads 同形，供 buildPublishIndex 的「绝不引用未落盘字节」规则消费。 */
   failedUploads: Array<{ space: Space; id: string }>;
+  /** 本机尚未落地而保留远端声明，不能据此确认本地清理。 */
+  keptRemote?: Array<{ space: Space; id: string }>;
   downloaded: { files: number; bytes: number };
   /** 声明 hash 落到索引条目的结果（Commit 消费）；本机无资产且云端有声明时不出现（保留远端 hash）。 */
   assetsHashes: Array<{ space: Space; id: string; assetsHash: string | undefined }>;
@@ -120,7 +122,16 @@ export async function applyAssets(
   const warnInvalidAssetName = (space: Space, id: string | undefined, filename: string, detail: string) => {
     warn({ code: "asset_invalid_name", space, ...(id ? { id } : {}), filename, detail });
   };
-  const declOf = (space: Space, id: string) => ctx.declarations.find((d) => d.space === space && d.id === id);
+  const declarations = new Map<string, AssetContext["declarations"][number]>();
+  const unavailable = new Set<string>();
+  if (plan.publishes.lake.length || plan.publishes.quickNotes.length) {
+    for (const decl of ctx.declarations) declarations.set(decl.space + ":" + decl.id, decl);
+    for (const read of plan.reads) {
+      if (read.kind !== "declaration") continue;
+      const key = read.space + ":" + read.id;
+      if (declarations.get(key)?.declHash !== read.declHash) unavailable.add(key);
+    }
+  }
   /** 每条目「计划上传 / 成功」计数（space:id）。成功数 < 计划数 ⇒ 该条目不得写新声明（261113 P1）。 */
   const plannedByItem = new Map<string, number>();
   const okByItem = new Map<string, number>();
@@ -139,7 +150,9 @@ export async function applyAssets(
   for (const space of ["lake", "quickNotes"] as const) {
     for (const id of plan.publishes[space]) {
       try {
-        const remote = declOf(space, id);
+        const key = space + ":" + id;
+        if (unavailable.has(key)) throw new Error("远端声明未能读回或校验");
+        const remote = declarations.get(key);
         // 快路径（与旧 uploadAssets 同口径）：只列文件名，声明里已有的同名资产直接复用远端 size/hash，
         // 只有**新增**文件才读字节算 hash ⇒ 改正文/元数据时 readAsset 0 次。
         // stats 端口在「不支持原生清单」的平台会抛错 ⇒ 退化为文件名/读字节路径（不影响正确性）。
@@ -214,6 +227,10 @@ export async function applyAssets(
         if (local.length > 0 && ports.markAssetsSettled) {
           await ports.markAssetsSettled(space, id, local.map((a) => a.filename));
         }
+        if (failedUploadItems.has(space + ":" + id)) {
+          result.failedUploads.push({ space, id });
+          continue;
+        }
         const remoteRemaining = (remote?.assets ?? []).filter((a) => !cloudDeleted.has(a.filename));
         // 已清空（远端剩下的文件都曾在本机落地过）⇒ 视为用户删光/清理，允许发布空声明。
         const clearedByUser = local.length === 0 && remoteRemaining.length > 0
@@ -229,6 +246,7 @@ export async function applyAssets(
           }
           if (remoteUsable.length > 0) getTasks.push(...remoteUsable.map((asset) => ({ space, id, asset })));
           // 声明**保持远端版本**（必须回填给 Commit，否则新索引会丢掉 assetsHash）。
+          (result.keptRemote ??= []).push({ space, id });
           result.assetsHashes.push({ space, id, assetsHash: remote?.declHash });
           continue;
         }
@@ -245,8 +263,11 @@ export async function applyAssets(
           plannedByItem.set(space + ":" + id, (plannedByItem.get(space + ":" + id) ?? 0) + 1);
         }
         declPuts.push({ space, id, key: declarationKey(space, id, built.declHash), bytes: new TextEncoder().encode(built.serialized), declHash: built.declHash });
-        result.assetsHashes.push({ space, id, assetsHash: built.declHash });
-      } catch (error) { result.errors.push({ op: "asset-plan-put", detail: space + ":" + id, error }); }
+      } catch (error) {
+        result.errors.push({ op: "asset-plan-put", detail: space + ":" + id, error });
+        result.failedUploads.push({ space, id });
+        warn({ code: "asset_missing", space, id, detail: "无法核对本地附件，保留旧版本等待重试" });
+      }
     }
   }
 
@@ -324,7 +345,6 @@ export async function applyAssets(
     const itemKey = d.space + ":" + d.id;
     if (failedDeclItems.has(itemKey)) {
       result.failedUploads.push({ space: d.space, id: d.id });
-      result.assetsHashes = result.assetsHashes.filter((hash) => !(hash.space === d.space && hash.id === d.id));
       // 已有具体原因（hash_mismatch / 读不出 / 单文件缺失）就不再补一条泛化警告，避免同一件事两条。
       const alreadyWarned = result.warnings.some((w) => w.space === d.space && w.id === d.id
         && (w.code === "hash_mismatch" || w.code === "asset_missing" || w.code === "asset_invalid_name"));
@@ -334,16 +354,22 @@ export async function applyAssets(
       continue;
     }
     try {
-      await ports.putRemote(d.key, d.bytes);
-      // 内容寻址自校验：落盘前确认 key 与自己序列化的 hash 一致（防声明 key/内容错配）。
       const parsed = JSON.parse(new TextDecoder().decode(d.bytes)) as { assets?: AssetDeclEntry[] };
-      if (declarationHashOf({ assets: parsed.assets ?? [] }) !== d.declHash) {
-        warn({ code: "hash_mismatch", space: d.space, id: d.id, detail: "声明 hash 自校验失败: " + d.declHash });
-      }
-    } catch (error) { result.errors.push({ op: "declaration-put", detail: d.space + ":" + d.id, error }); }
+      if (declarationHashOf({ assets: parsed.assets ?? [] }) !== d.declHash) throw new Error("声明 hash 自校验失败");
+      await ports.putRemote(d.key, d.bytes);
+      result.assetsHashes.push({ space: d.space, id: d.id, assetsHash: d.declHash });
+    } catch (error) {
+      result.errors.push({ op: "declaration-put", detail: d.space + ":" + d.id, error });
+      result.failedUploads.push({ space: d.space, id: d.id });
+      warn({ code: "remote_incomplete", space: d.space, id: d.id, detail: "资产声明写入失败，下次同步重试" });
+    }
   }
 
   // ---- 执行：资产 GET（261214：去掉按需下载，声明里的资产一律全量下载） ----
+  // 261215：小记资产先下（与正文同口径；小记区更早完整呈现，图片不必等全部文档附件）。
+  if (getTasks.length > 1) {
+    getTasks.sort((a, b) => (a.space === "quickNotes" ? 0 : 1) - (b.space === "quickNotes" ? 0 : 1));
+  }
   if (getTasks.length > 0) {
     const getRun = await runTransferPipeline(getTasks, concurrency, async (t) => {
       const key = t.space === "lake" ? assetKey(t.id, t.asset.filename) : quickNoteAssetKey(t.id, t.asset.filename);

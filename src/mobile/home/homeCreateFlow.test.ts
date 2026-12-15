@@ -104,7 +104,7 @@ describe("首页新建流（261014）", () => {
   });
 
   it("同步反馈走一个气泡（261124 点单 + 261127 报障收口）：点云立刻反馈、进度/收尾同 id、收尾自动关", () => {
-    expect(HOME).toContain("beginSyncBubble()"); // 点击立刻给反馈（零进度轮也看得到）
+    expect(HOME).toContain("requestManualSync"); // 入口统一：点击经 manualSync 立刻给反馈（零进度轮也看得到）
     expect(HOME).toContain("updateSyncBubbleProgress(syncProgress)"); // 进度实时进同一气泡
     expect(HOME).toContain("settleSyncBubble("); // 收尾写同一 id（内部自动关，不再常驻）
     // 气泡写入/关闭单一来源 = sync/syncBubble.ts（禁止在页面里另起一条同步 toast ⇒ 同屏两条）

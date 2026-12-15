@@ -253,11 +253,6 @@
 .mbt-record-actions {
   margin-top: 16px;
 }
-.mbt-option-add {
-  min-height: var(--mb-ctl-h-sm);
-  padding: 0 8px;
-  width: 148px;
-}
 .mbt-rating-btn {
   padding: 2px 1px;
   border: 0;

@@ -47,9 +47,9 @@ describe("ResourceCleanupSheet", () => {
     const onDeleteOrphan = vi.fn();
     const onCleanOrphans = vi.fn();
     const onPreviewOrphan = vi.fn();
-    const m = await mount({ onDeleteOrphan, onCleanOrphans, onPreviewOrphan });
+    const m = await mount({ onDeleteOrphan, onCleanOrphans, onPreviewOrphan, orphans: [...ORPHANS, { ...ORPHANS[0], id: -1, noteSpace: "quick" }] });
     try {
-      expect(m.container.textContent).toContain("未引用的本地文件（2）");
+      expect(m.container.textContent).toContain("未引用的本地文件（3）");
       expect(m.container.textContent).toContain("a.png");
       const del = m.container.querySelector('[aria-label="删除 a.png"]') as HTMLButtonElement;
       await act(async () => del.click());
@@ -59,7 +59,7 @@ describe("ResourceCleanupSheet", () => {
       const bulk = buttonByText(m.container, "清理全部（2）");
       expect(bulk).toBeTruthy();
       await act(async () => bulk!.click());
-      expect(onCleanOrphans).toHaveBeenCalledTimes(1);
+      expect(onCleanOrphans).toHaveBeenCalledWith([1, 2]);
     } finally { await m.unmount(); }
   });
 

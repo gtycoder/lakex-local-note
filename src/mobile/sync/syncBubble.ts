@@ -48,7 +48,7 @@ export function updateSyncBubbleProgress(progress: SyncProgressSnapshot | null):
  * - 两者都没有 ⇒ 直接收掉气泡（不留下永不消失的「正在同步」）。
  * @returns 是否写入了结果气泡（false = 已收掉）。
  */
-export function settleSyncBubble(fallbackText?: string): boolean {
+export function settleSyncBubble(fallbackText?: string, opts: { preferFallback?: boolean; type?: "info" | "error" } = {}): boolean {
   const startedAt = roundStartedAt;
   roundStartedAt = 0;
   const status = readSyncStatus();
@@ -58,7 +58,16 @@ export function settleSyncBubble(fallbackText?: string): boolean {
     ? status !== null && Date.now() - statusAt < 30_000
     // 本轮 writeSyncStatus 必然发生在 begin 之后 ⇒ 早于起点的状态是上一轮，不能冒充。
     : Number.isFinite(statusAt) && statusAt >= startedAt;
-  if (status && belongsToRound) {
+  // 首次相遇不是失败：bridge 会落一轮 action-required 状态（message 是 facts JSON），
+  // 这里统一显示「请选择合并方式」，避免 progress effect 收尾把它写成「同步失败：{...}」。
+  // 轻量特征判断（不 import core/firstEncounter，否则会把首遇模块拉进入口 chunk）。
+  const looksLikeEncounter = status !== null && !status.ok && status.message.startsWith("{")
+    && status.message.includes('"localNotes"') && status.message.includes('"cloudNotes"') && status.message.includes('"overlapNotes"');
+  if (status && belongsToRound && !opts.preferFallback && looksLikeEncounter) {
+    showToast("首次同步：请选择合并方式", { id: SYNC_BUBBLE_ID, type: "info", timeout: RESULT_TIMEOUT_OK_MS, closable: true });
+    return true;
+  }
+  if (status && belongsToRound && !opts.preferFallback) {
     showToast(resultText(status), {
       id: SYNC_BUBBLE_ID,
       type: status.ok ? "info" : "error",
@@ -70,7 +79,7 @@ export function settleSyncBubble(fallbackText?: string): boolean {
     return true;
   }
   if (fallbackText) {
-    showToast(fallbackText, { id: SYNC_BUBBLE_ID, timeout: RESULT_TIMEOUT_OK_MS, closable: true });
+    showToast(fallbackText, { id: SYNC_BUBBLE_ID, type: opts.type ?? "info", timeout: RESULT_TIMEOUT_OK_MS, closable: true });
     return true;
   }
   hideToast(SYNC_BUBBLE_ID);

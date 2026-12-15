@@ -36,8 +36,12 @@ import {
   type QuickNotesIndex } from "./s3v3/protocol/s3v3Index.js";
 import type { S3v3Pointer } from "./s3v3/protocol/s3v3Types.js";
 import { validatePointer } from "./s3v3/protocol/s3v3Types.js";
-import { runSyncRound } from "./s3v3/commit/runSyncRound.js";
-import { initialRound } from "./s3v3/commit/initialRound.js";
+import { runSyncRound, type RoundResult } from "./s3v3/commit/runSyncRound.js";
+import type { ApplyResult } from "./s3v3/apply/applyPlan.js";
+import type { ApplyAssetsResult } from "./s3v3/apply/applyAssets.js";
+import type { SyncPlan } from "./s3v3/plan/types.js";
+import type { AssetChange, AssetSpace } from "./assetDirty.js";
+import { initialRound, type InitialRoundResult } from "./s3v3/commit/initialRound.js";
 import { pullRound, readRemoteIndexes } from "./s3v3/commit/pullRound.js";
 import { fieldChangedIdsOf, finalizeRemotePurged, mergeRoundIntoState, planStateOf, planWorldOf, tagChangeDirections } from "./s3v3/commit/engineBridge.js";
 import { createRoundPorts } from "./s3v3/commit/roundPorts.js";
@@ -48,6 +52,7 @@ import type { SyncWarning } from "./sharedTypes.js";
 import type { S3v3Remote } from "./s3v3Ports.js";
 import { selectConflictEvents, type SyncConflictEvent } from "./syncConflictLog.js";
 import { sameSyncTargetKey } from "./firstEncounter.js";
+import { WELCOME_NOTE_ID, WELCOME_QUICK_NOTE_ID } from "./lakeDocForm.js";
 import { runQuickPush } from "./s3v3/quickPush/pipeline.js";
 import type { QuickPushResult } from "./s3v3/quickPush/types.js";
 import { runTransferPipeline } from "./s3v3Transfer.js";
@@ -91,6 +96,8 @@ export interface S3v3SyncOptions {
   firstEncounter?: { mode: import("./firstEncounter.js").FirstEncounterMode };
   /** 当前云端目标身份（targetKeyOf）：随基线盖章，换目标 = 重新判定首次相遇。 */
   targetKey?: string;
+  /** 261215：正文分块渐进落库（移动端开启；桌面默认 false 保持既有落库节奏）。 */
+  progressiveApply?: boolean;
 }
 export interface S3v3SyncReport {
   downloadedNotes: number;
@@ -200,6 +207,7 @@ export class S3v3SyncEngine {
   private readonly transferConcurrency: number;
   /** 大对象分片阈值（261027）：超过则按 Range 并发下载；0 = 关闭。 */
   private readonly largeAssetChunkBytes: number;
+  private progressiveApply = false;
   private phaseStart = 0;
 
   /**
@@ -252,6 +260,78 @@ export class S3v3SyncEngine {
     try { this.onProgress?.(progress); } catch { /* UI 回调自行负责 */ }
   }
 
+  /** applyPlan/applyAssets 的粗粒度阶段 → 引擎进度阶段（正文/附件分开，UI 才能如实显示进度）。 */
+  private emitApplyProgress(p: { phase: string; done: number; total: number; bytesDone: number }): void {
+    const phase: S3v3Progress["phase"] =
+      p.phase === "reads" ? "bodies" :
+      p.phase === "asset-get" ? "assets" :
+      p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
+    this.emitProgress({ phase, done: p.done, total: p.total, bytesDone: p.bytesDone });
+  }
+
+  /**
+   * 261215 渐进落库：每批正文下完就把「已有正文的远端条目」合并进当前状态并 saveState，
+   * 让 UI 先看到框架/文档/小记正文；附件与后续批次继续跑。**不写 baseline、不发布**，
+   * 中途被杀时 resume 标记仍在，下一轮从头合并（已落正文复用本地，不丢数据）。
+   * 只接受「已成功落盘正文」的条目（bodyFailed 标出未完成者）；saveState 对无 staging 的新行本就会跳过，
+   * 这里显式挡掉已有行被提前改写成远端 contentHash 的风险。
+   */
+  private async persistProgressiveApply(state: DeviceState, plan: SyncPlan, apply: ApplyResult, pointer: S3v3Pointer): Promise<boolean> {
+    if (!this.progressiveApply) return false;
+    try {
+      const appliedKeys = new Set(apply.entries.filter((e) => e.status === "applied").map((e) => e.space + ":" + e.id));
+      const bodyFailed = new Set<string>();
+      let total = 0;
+      for (const r of plan.reads) {
+        if (r.kind !== "body") continue;
+        total += 1;
+        const key = r.space + ":" + r.id;
+        if (!appliedKeys.has(key)) bodyFailed.add(key);
+      }
+      // 没有正文下载的轮次（纯增量/纯上传）不做额外落库：渐进展示只服务「拉」。
+      if (total === 0) return false;
+      // 重要（261215）：正文批已落库、附件尚未下载 —— partial 状态绝不能把远端 assetsHash 写进索引，
+      // 否则本机会被当成「声明已持有」，续拉时连声明都不读，缺失附件永远补不回来。
+      const assets: ApplyAssetsResult = {
+        uploaded: { files: 0, bytes: 0 }, downloaded: { files: 0, bytes: 0 },
+        assetsHashes: [], warnings: [], errors: [], failedDownloads: [], failedUploads: [],
+      };
+      const stub: RoundResult = {
+        plan, apply, assets,
+        publish: null,
+        commit: { status: "skipped", reason: "no-publish-plan" },
+        deleted: 0,
+        remainingPending: state.pending,
+        intents: { intents: state.intents, restorePending: state.restorePending ?? [] },
+        nextPointer: pointer,
+        warnings: [],
+      };
+      const merged = mergeRoundIntoState(state, stub, { bodyFailed });
+      // 对「本轮 apply-remote 的条目」移除 assetsHash（含 prev 遗留的旧 hash，防止 fallback 把旧声明留下）：
+      // 续拉时本地索引缺声明 ⇒ plan 触发 apply-remote ⇒ 读声明并补下缺失附件。
+      const touched = new Set(plan.writes.filter((w) => w.kind === "apply-remote").map((w) => w.space + ":" + w.id));
+      const stripAssets = <T extends { id: string; assetsHash?: string }>(list: T[], space: string): T[] =>
+        list.map((entry) => {
+          if (!touched.has(space + ":" + entry.id)) return entry;
+          const copy = { ...entry };
+          delete copy.assetsHash;
+          return copy;
+        });
+      const partial: DeviceState = {
+        ...merged,
+        lake: { ...merged.lake, notes: stripAssets(merged.lake.notes, "lake") },
+        quickNotes: { ...merged.quickNotes, items: stripAssets(merged.quickNotes.items, "quickNotes") },
+      };
+      await this.device.saveState(partial, state);
+      this.emitProgress({ phase: "apply", done: appliedKeys.size, total });
+      return true;
+    } catch (error) {
+      // 渐进落库只是展示优化；失败不得把整轮同步打红（最终 saveState 仍会整轮落库）。
+      console.warn("[sync][progressive] 渐进落库失败（不阻断同步）", error);
+      return false;
+    }
+  }
+
   /** 记录一条结构化警告（同时保留一行式消息给日志/旧调用方）。 */
   private warn(message: string, extra: Omit<SyncWarning, "message"> = { kind: "remote_incomplete" }): void {
     this.warnings.push(message);
@@ -261,6 +341,7 @@ export class S3v3SyncEngine {
   /** 正常同步（先拉后推 + 发布锁 + 待删门禁）。 */
   async sync(opts: S3v3SyncOptions = {}): Promise<S3v3SyncReport> {
     this.phaseStart = Date.now();
+    this.progressiveApply = opts.progressiveApply === true;
     let lastErr: unknown = null;
     let raceRetries = 0;
     for (let attempt = 0; attempt < MAX_PUBLISH_RETRIES; attempt++) {
@@ -269,6 +350,8 @@ export class S3v3SyncEngine {
       this.supersededNotes.length = 0;
       try {
         const result = await this.syncOnce(opts);
+        // 成功收口：渐进落库的 partial-pull 标记不再需要（下次按正常基线合并）。
+        if (this.device.clearPartialPull) await this.device.clearPartialPull().catch(() => undefined);
         this.phase("total");
         return result;
       } catch (e) {
@@ -280,7 +363,7 @@ export class S3v3SyncEngine {
         }
         // 首轮并发现身（pointer 还没写、对象已在 Cloud）⇒ 等一拍重试；有基线时的 pointer 缺失是真损坏，照抛。
         if (e instanceof S3v3SyncError && e.code === "pointer-corrupt" && raceRetries < MAX_CLOUD_RACE_RETRIES) {
-          const baseline = await this.device.loadBaseline().catch(() => null);
+          const baseline = await this.device.loadBaseline(opts.targetKey).catch(() => null);
           if (!baseline) {
             raceRetries++;
             await sleep(150 + Math.floor(Math.random() * 250));
@@ -385,7 +468,7 @@ export class S3v3SyncEngine {
     const state = (await this.device.loadState()) ?? emptyState();
     // 待补资产账本（261027）：与 state 同一引用；适配器持久化，失败记账、成功销账。
     state.pendingAssets ??= [];
-    const rawBaseline = await this.device.loadBaseline();
+    const rawBaseline = await this.device.loadBaseline(opts.targetKey);
     const pointer = await this.readPointer();
     // 261123（便携包零基线迁移，docs/PORTABLE-TRANSFER.md §3.1）：bootstrap 基线 = 导出时刻内容快照当
     // 三方合并底稿、谱系未定。有 pointer ⇒ **血缘对齐**后走正常合并轮（谱系检查免做：从未同步过的设备
@@ -407,15 +490,32 @@ export class S3v3SyncEngine {
     // 否则用户后续每次编辑都会被覆盖映射吃掉（idlePublish 实测：A 的 v2 编辑被 cloud-wins 映射成远端胜）。
     const roundOpts: S3v3SyncOptions = noRelationship ? opts : { ...opts, firstEncounter: undefined };
     if (noRelationship && pointer && localNonEmpty && !encounter) {
-      const remoteLake = (await this.readIndex("lake", pointer.lake.commit)) as LakeIndex;
-      const localActive = new Set(state.lake.notes.filter((n) => !n.trashedAt).map((n) => n.id));
-      const cloudActive = remoteLake.notes.filter((n) => !n.trashedAt);
-      const facts = {
-        localNotes: localActive.size,
-        cloudNotes: cloudActive.length,
-        overlapNotes: cloudActive.filter((n) => localActive.has(n.id)).length,
-      };
-      throw new S3v3SyncError("first-encounter-decision-required", JSON.stringify(facts));
+      // 261215：中断的渐进首拉已落下部分远端文档（无基线）⇒ 继续 pullAll，别把续拉误判成新的首次相遇。
+      const partialPull = (await this.device.readPartialPull?.(opts.targetKey)) ?? false;
+      if (!partialPull) {
+        const [remoteLake, remoteQuick] = await Promise.all([
+          this.readIndex("lake", pointer.lake.commit) as Promise<LakeIndex>,
+          this.readIndex("quickNotes", pointer.quickNotes.commit) as Promise<QuickNotesIndex>,
+        ]);
+        // 自动创建的欢迎文档/小记都不算「有内容」（261215 用户口径：本地空不含自动创建的小记）。
+        const localActive = new Set(state.lake.notes.filter((n) => !n.trashedAt && n.id !== WELCOME_NOTE_ID).map((n) => n.id));
+        const cloudActive = remoteLake.notes.filter((n) => !n.trashedAt && n.id !== WELCOME_NOTE_ID);
+        const localDeletedQuick = new Set([...(state.quickDeletes ?? []), ...(state.quickPurges ?? [])]);
+        const localQuickNotes = state.quickNotes.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID && !localDeletedQuick.has(q.id)).length;
+        const cloudQuickNotes = remoteQuick.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID).length;
+        const facts = {
+          localNotes: localActive.size,
+          cloudNotes: cloudActive.length,
+          overlapNotes: cloudActive.filter((n) => localActive.has(n.id)).length,
+          ...(opts.targetKey ? { targetKey: opts.targetKey } : {}),
+          ...(localQuickNotes > 0 ? { localQuickNotes } : {}),
+          ...(cloudQuickNotes > 0 ? { cloudQuickNotes } : {}),
+        };
+        // 261215 用户确认：两边都没有用户内容（只剩自动创建的欢迎文档/小记等种子）⇒ 不弹合并方式。
+        const localHasContent = facts.localNotes > 0 || localQuickNotes > 0;
+        const cloudHasContent = facts.cloudNotes > 0 || cloudQuickNotes > 0;
+        if (localHasContent || cloudHasContent) throw new S3v3SyncError("first-encounter-decision-required", JSON.stringify(facts));
+      }
     }
     // v4 四相内核是唯一实现（旧 v3 增量/首拉/重拉路径已删除）。四条分支覆盖全部入口。
     if (pointer && rawBaseline && !noRelationship) {
@@ -758,10 +858,14 @@ export class S3v3SyncEngine {
       remote,
       now: () => this.iso(),
       archiveLocal: true,
-      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => {
-        const phase = p.phase === "reads" || p.phase === "asset-get" ? "bodies" : p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
-        this.emitProgress({ phase, done: p.done, total: p.total, bytesDone: p.bytesDone });
-      } }, ports);
+      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => this.emitApplyProgress(p),
+      ...(this.progressiveApply ? {
+        onBodiesApplied: async ({ plan, apply }: { plan: SyncPlan; apply: ApplyResult }) => {
+          const saved = await this.persistProgressiveApply(state, plan, apply, pointer);
+          if (saved) await this.device.markPartialPull?.(this.targetKey);
+        },
+      } : {}),
+    }, ports);
     const nextState: DeviceState = {
       ...emptyState(),
       lake: out.state.lake,
@@ -805,6 +909,34 @@ export class S3v3SyncEngine {
     return report;
   }
 
+  private async snapshotAssetChanges(): Promise<Record<AssetSpace, AssetChange[]>> {
+    return {
+      lake: await this.device.listAssetChanges?.("lake") ?? [],
+      quickNotes: await this.device.listAssetChanges?.("quickNotes") ?? [],
+    };
+  }
+
+  private async confirmPublishedAssets(round: InitialRoundResult, snapshot: Record<AssetSpace, AssetChange[]>) {
+    if (!round.publish || (round.commit.status !== "published" && round.commit.status !== "unchanged")) return;
+    if (!snapshot.lake.length && !snapshot.quickNotes.length) return;
+    const incomplete = new Set([...round.apply.failedUploads, ...round.assets.failedUploads, ...(round.assets.keptRemote ?? [])]
+      .map(item => item.space + ":" + item.id));
+    const desired = new Map(round.assets.assetsHashes.map(item => [item.space + ":" + item.id, item.assetsHash]));
+    for (const space of ["lake", "quickNotes"] as const) {
+      if (!snapshot[space].length) continue;
+      const entries = space === "lake" ? round.publish.lake.notes : round.publish.quickNotes.items;
+      const committed = new Map(entries.map(item => [item.id, item.assetsHash]));
+      const confirmed = snapshot[space].filter(({ id }) => {
+        const key = space + ":" + id;
+        return !incomplete.has(key) && desired.has(key) && committed.has(id) && committed.get(id) === desired.get(key);
+      });
+      if (confirmed.length) {
+        try { await this.device.confirmAssetChanges?.(space, confirmed); }
+        catch { this.warn("远端附件已确认，本机标记等待下次结算", { kind: "remote_incomplete" }); }
+      }
+    }
+  }
+
   /** v4 首传（空桶/无 pointer）：本地就是真相，全部上传后发布 generation 1。 */
   private async syncFirstRound(state: DeviceState, report: S3v3SyncReport, opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
     const hasLocal = state.lake.notes.length > 0 || state.quickNotes.items.length > 0 || state.folders.length > 0;
@@ -820,14 +952,17 @@ export class S3v3SyncEngine {
       saveIntentLog: async (log) => { state.intents = log.intents; state.restorePending = log.restorePending; },
       loadPending: async () => state.pending,
       savePending: async (pending) => { state.pending = pending; } });
+    const assetChanges = await this.snapshotAssetChanges();
     const round = await initialRound({
       local: planWorldOf(state), deviceId: this.deviceId,
       // 261113（P2 #11）：首传也带本地意图（purge/恢复/小记 purged 墓碑），索引当轮就裁剪干净。
       state: planStateOf(state),
-      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => {
-        const phase = p.phase === "reads" || p.phase === "asset-get" ? "bodies" : p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
-        this.emitProgress({ phase, done: p.done, total: p.total, bytesDone: p.bytesDone });
-      } }, ports, { lockWaitMs: this.publishLockWaitMs });
+      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => this.emitApplyProgress(p),
+    }, ports, { lockWaitMs: this.publishLockWaitMs });
+    for (const w of [...round.apply.warnings, ...round.assets.warnings]) {
+      this.warn(w.code + " " + (w.detail ?? "") + (w.id ? " [" + w.id + "]" : ""), { kind: w.code === "hash_mismatch" || w.code === "cleanup_failed" ? "remote_incomplete" : w.code, noteId: w.id });
+    }
+    report.warnings = this.warnings;
     if (round.commit.status !== "published" || !round.publish) return report;
     const nextState = mergeRoundIntoState(state, { ...round, nextPointer: round.commit.pointer, deleted: 0, remainingPending: state.pending, intents: { intents: state.intents, restorePending: state.restorePending ?? [] } } as never);
     await this.device.saveState(nextState, state);
@@ -835,6 +970,7 @@ export class S3v3SyncEngine {
       epoch: round.commit.pointer.epoch, generation: round.commit.pointer.generation,
       lakeCommit: round.commit.lakeCommit, quickNotesCommit: round.commit.quickNotesCommit,
       lake: round.publish.lake, quickNotes: round.publish.quickNotes });
+    await this.confirmPublishedAssets(round, assetChanges);
     report.published = true;
     report.generation = round.commit.generation;
     report.uploadedDocuments = round.apply.uploaded.documents;
@@ -863,9 +999,9 @@ export class S3v3SyncEngine {
     // 旧裸比较让回收站条目每轮误判字段变更 ⇒ 零变更短路永久失效 + restoresIds 污染）。
     const fieldChangedIds = fieldChangedIdsOf(state.lake.notes, baseById);
     // 261214（回收站语义·资产域）：用户清理了这篇的孤儿资产 ⇒ 下一轮必须重新发布它的声明（正文没变不 PUT 正文）。
-    const assetDirtyIds = (await this.device.listAssetDirtyNoteIds?.()) ?? [];
-    // 261214：小记资产域变更（清理小记孤儿资产）⇒ 下一轮重发该条小记声明（正文没变不重传正文）。
-    const quickAssetDirtyIds = (await this.device.listQuickAssetDirtyNoteIds?.()) ?? [];
+    const assetChanges = await this.snapshotAssetChanges();
+    const assetDirtyIds = assetChanges.lake.map(item => item.id);
+    const quickAssetDirtyIds = assetChanges.quickNotes.map(item => item.id);
     // P1-4 正文突变保护：找出「hash 变了但行没动 + 内容像坏了」的篇（正常编辑 updatedAt 前进 ⇒ 永不在候选里）。
     // 成本：正常轮候选为空 = 零 IO；只有可疑候选才读正文判内容。
     // 261124 A8：**正文恢复队列里的条目按可疑抑制**（P1-4 同一闸）——下载失败后本地旧字节在
@@ -889,29 +1025,19 @@ export class S3v3SyncEngine {
         ...(suspiciousBodyIds.length > 0 ? { suspiciousBodyIds } : {}),
         ...(forcePublish ? { forcePublish: true } : {}),
       },
-      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => {
-        const phase = p.phase === "reads" || p.phase === "asset-get" ? "bodies" : p.phase === "uploads" || p.phase === "asset-put" ? "uploads" : "apply";
-        this.emitProgress({ phase, done: p.done, total: p.total, bytesDone: p.bytesDone });
-      },
+      progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => this.emitApplyProgress(p),
+      ...(this.progressiveApply ? {
+        onBodiesApplied: async ({ plan, apply }: { plan: SyncPlan; apply: ApplyResult }) => {
+          const saved = await this.persistProgressiveApply(state, plan, apply, pointer);
+          // 首遇合并轮也可能只落了部分正文就中断；标同目标 partial-pull，让下次 loadBaseline 放行续拉。
+          if (saved) await this.device.markPartialPull?.(this.targetKey);
+        },
+      } : {}),
       // opts 已在 syncOnceInner 按「仅首相遇轮生效」门控（roundOpts 剥离后续轮的 firstEncounter）。
       encounter: opts.firstEncounter?.mode,
       now: this.iso(),
       commitOptions: { lockWaitMs: this.publishLockWaitMs } }, ports);
-    // 资产域 dirty 只在本轮**真的发布了这些条目**后清除；否则保留（下一轮重试）。
-    if (assetDirtyIds.length > 0 && round.commit.status === "published") {
-      const published = new Set(round.plan.publishes.lake);
-      const cleared = assetDirtyIds.filter((id) => published.has(id));
-      if (cleared.length > 0) {
-        try { await this.device.clearAssetDirtyNoteIds?.(cleared); } catch { /* 清理失败：下轮重发一次，幂等 */ }
-      }
-    }
-    if (quickAssetDirtyIds.length > 0 && round.commit.status === "published") {
-      const publishedQuick = new Set(round.plan.publishes.quickNotes);
-      const clearedQuick = quickAssetDirtyIds.filter((id) => publishedQuick.has(id));
-      if (clearedQuick.length > 0) {
-        try { await this.device.clearQuickAssetDirtyNoteIds?.(clearedQuick); } catch { /* 下轮重发一次，幂等 */ }
-      }
-    }
+    await this.confirmPublishedAssets(round, assetChanges);
     return round;
   }
 

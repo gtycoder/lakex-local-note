@@ -129,19 +129,24 @@ export async function copyNoteAssetsDirNativeFs(sourceNoteId: string, targetNote
   }
 }
 
-export async function loadAssetBytesFs(key: string): Promise<Uint8Array | null> {
+export async function loadAssetBytesFs(key: string, maxBytes?: number): Promise<Uint8Array | null> {
   const path = requireAssetPath(key);
   if (nativeAssetFsAvailable()) {
     const readStart = Date.now();
-    const res = await NativeAssetSync.readLocal({ path });
-    if (!res.exists || typeof res.data !== "string") return null;
+    const res = await NativeAssetSync.readLocal({ path, ...(maxBytes === undefined ? {} : { maxBytes }) });
+    if (!res.exists || res.tooLarge || typeof res.data !== "string") return null;
+    if (maxBytes !== undefined && res.data.length > Math.ceil(maxBytes / 3) * 4) return null;
     const decodeStart = Date.now();
     const bytes = base64ToBytes(res.data);
     recordPerf(assetPerf.b64Decode, Date.now() - decodeStart, bytes.length);
     recordPerf(assetPerf.fsRead, Date.now() - readStart, bytes.length);
-    return bytes;
+    return maxBytes !== undefined && bytes.length > maxBytes ? null : bytes;
   }
   try {
+    if (maxBytes !== undefined) {
+      const stat = await Filesystem.stat({ path, directory: Directory.Data });
+      if (stat.size > maxBytes) return null;
+    }
     const readStart = Date.now();
     const res = await Filesystem.readFile({
       path,
@@ -153,9 +158,20 @@ export async function loadAssetBytesFs(key: string): Promise<Uint8Array | null> 
     const bytes = base64ToBytes(String(res.data));
     recordPerf(assetPerf.b64Decode, Date.now() - decodeStart, bytes.length);
     recordPerf(assetPerf.fsRead, readMs, bytes.length);
-    return bytes;
+    return maxBytes !== undefined && bytes.length > maxBytes ? null : bytes;
   } catch (error) {
     if (isMissingFileError(error)) return null;
+    throw error;
+  }
+}
+
+/** 供未完成删除意图核对；读取属性即可，权限或 I/O 错误必须交给调用方。 */
+export async function assetFileExists(key: string): Promise<boolean> {
+  try {
+    await Filesystem.stat({ path: requireAssetPath(key), directory: Directory.Data });
+    return true;
+  } catch (error) {
+    if (isMissingFileError(error)) return false;
     throw error;
   }
 }
@@ -244,20 +260,6 @@ export async function scanQuickAssetDirsFs(): Promise<Map<string, string[]> | nu
     }
     return map;
   } catch { return null; }
-}
-
-/** 261214：批量删除资产文件（原生一次往返；旧 APK 回退逐条 removeLocal）。 */
-export async function removeAssetBytesManyFs(keys: string[]): Promise<number> {
-  if (keys.length === 0) return 0;
-  const plugin = NativeAssetSync as unknown as { removeMany?: (o: { paths: string[] }) => Promise<{ deleted: number }> };
-  if (typeof plugin.removeMany === "function" && nativeAssetSyncSupported()) {
-    try { return Number((await plugin.removeMany({ paths: keys })).deleted) || 0; } catch { /* 回退逐条 */ }
-  }
-  let deleted = 0;
-  for (const key of keys) {
-    try { await removeAssetBytesFs(key); deleted += 1; } catch { /* 单条失败继续 */ }
-  }
-  return deleted;
 }
 
 /** 列出全部已持久化资产键；仅供诊断/缓存统计，同步与保存路径应使用按笔记目录的函数。 */

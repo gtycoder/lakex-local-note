@@ -31,8 +31,7 @@ export default async ({ page, args }) => {
       await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       await page.sleep(300);
       if (SCREENS[screen]) await SCREENS[screen](page);
-      // 校正侧栏状态：`nav.rail(0)` 在"资料库"视图里其实是**切换侧栏**，跨屏会漂移；
-      // 状态漂移会把"抽屉开/关"当成巨大像素差异（本轮踩到过 29%）。
+      // 固定侧栏状态，避免把抽屉开关作为样式差异。
       const shellCls = await page.evaluate(`document.querySelector(".app-shell").className`);
       if (!/\bsidebar-docked\b/.test(shellCls)) {
         await page.evaluate(`localStorage.setItem("lakex-local-notes-v2.sidebar-mode","docked")`);
@@ -49,7 +48,7 @@ export default async ({ page, args }) => {
         const r = el.getBoundingClientRect();
         return [Math.round(r.x + 140), Math.round(r.y + r.height / 2)];
       })()`);
-      if (notePt && screen !== "quicknotes") { await page.click(notePt[0], notePt[1]); await page.sleep(900); }
+      if (notePt && ["library", "hover-tab"].includes(screen)) { await page.click(notePt[0], notePt[1]); await page.sleep(900); }
       await page.move(400, 600);
       await page.sleep(200);
       await page.move(Math.max(60, Math.round(w / 2)), 700);

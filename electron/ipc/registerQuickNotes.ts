@@ -42,28 +42,15 @@ export function registerQuickNotesIpc(
   ipc.handle("create_quick_note_tag", (name: string) => quickNotes.tagService.create(name));
   ipc.handle("update_quick_note_tag", (id: string, patch: { name?: string }) => quickNotes.tagService.update(id, patch));
   ipc.handle("reorder_quick_note_tags", (ids: string[]) => quickNotes.tagService.reorder(ids));
-  // 261105 P1：目录唯一来源 = 小记库 tags；文档关系在**主库**，删除/合并由主进程跨库协调。
-  // 261107：标签关系已统一到小记库 ⇒ 目录变更 + 文档关系清理在**同一事务**里完成（不再吞异常）。
-  ipc.handle("merge_quick_note_tags", (sourceId: string, targetId: string) => {
-    return store.runTagMutation(quickNotes.databaseHandle, () => {
-      const result = quickNotes.tagService.merge(sourceId, targetId);
-      store.documentTags.mergeTag(sourceId, targetId);
-      return result;
-    });
-  });
-  ipc.handle("delete_quick_note_tag", (id: string) => {
-    return store.runTagMutation(quickNotes.databaseHandle, () => {
-      const result = quickNotes.tagService.delete(id);
-      store.documentTags.removeTag(id);
-      return result;
-    });
-  });
-  // ---- 文档标签关系（261105 P1）：目录沿用 list_quick_note_tags；这里只读写主库关系 ----
+  ipc.handle("merge_quick_note_tags", (sourceId: string, targetId: string) => quickNotes.tagService.merge(sourceId, targetId));
+  ipc.handle("delete_quick_note_tag", (id: string) => quickNotes.tagService.delete(id));
+  // 文档标签目录与关系均由小记库提供。
   ipc.handle("list_note_tag_links", () => {
-    // 只返回目录里 active 的 tag id（目录不可用/降级 = 空目录 ⇒ 返回空映射，读类不抛）。
+    if (getQuickNotesAvailability().mode === "degraded") return {};
+    // 只返回目录里 active 的 tag id。
     const allowed = new Set(quickNotes.tagService.list().map((tag) => tag.id));
     const out: Record<string, string[]> = {};
-    for (const [noteId, tagIds] of store.documentTags.listAll()) {
+    for (const [noteId, tagIds] of quickNotes.documentTags.listAll()) {
       const filtered = tagIds.filter((tagId) => allowed.has(tagId));
       if (filtered.length > 0) out[noteId] = filtered;
     }
@@ -77,7 +64,7 @@ export function registerQuickNotesIpc(
     const existing = new Set(quickNotes.tagService.list().map((tag) => tag.id));
     const unknown = rawTagIds.filter((tagId) => typeof tagId !== "string" || !existing.has(tagId));
     if (unknown.length > 0) throw new IpcInputError("标签不存在或已删除：" + unknown.map(String).join("、"));
-    return store.documentTags.setNoteTags(noteId, rawTagIds);
+    return quickNotes.documentTags.setNoteTags(noteId, rawTagIds);
   });
   ipc.handle("set_quick_note_tags", (id: string, tagIds: string[]) => {
     quickNotes.setQuickNoteTags(id, tagIds);

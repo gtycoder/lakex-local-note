@@ -112,7 +112,7 @@ describe("垂直几何：令牌单一来源（PANEL-CONTRACT §1）", () => {
       ".app-shell.quick-notes-active { grid-template-columns: var(--activity-rail-width) 0 minmax(0, 1fr); }",
       ".app-shell.ai-writing-active { grid-template-columns: var(--activity-rail-width) 0 minmax(0, 1fr); }",
       ".app-shell.focus-mode { grid-template-columns: 0 0 minmax(0, 1fr); }",
-      "var(--activity-rail-width, 38px) minmax(148px, 1fr)",
+      "var(--activity-rail-width, 34px) minmax(148px, 1fr)",
       "var(--activity-rail-width) var(--sidebar-grid-w, var(--sidebar-width)) minmax(0, 1fr)",
     ];
     let prev = -1;

@@ -31,6 +31,30 @@ beforeEach(() => {
 });
 
 describe("QuickNotesStore", () => {
+  it("合并和删除标签时，同一事务更新文档与小记关系", () => {
+    const source = quickNotes.tagService.create("待合并");
+    const target = quickNotes.tagService.create("目标");
+    const note = quickNotes.createQuickNote({ text: "小记", draftId: crypto.randomUUID(), stagedImageIds: [] });
+    quickNotes.setQuickNoteTags(note.id, [source.id]);
+    quickNotes.documentTags.setNoteTags("doc", [source.id, target.id], "2026-11-01T00:00:00.000Z");
+
+    const remove = vi.spyOn(quickNotes.tags, "remove").mockImplementationOnce(() => { throw new Error("目录写入失败"); });
+    expect(() => quickNotes.tagService.merge(source.id, target.id)).toThrow("目录写入失败");
+    expect(quickNotes.documentTags.getDocumentTagIds("doc")).toEqual([source.id, target.id]);
+    expect(quickNotes.listQuickNoteTagIds(note.id)).toEqual([source.id]);
+    remove.mockRestore();
+
+    quickNotes.tagService.merge(source.id, target.id);
+    expect(quickNotes.documentTags.getDocumentTagIds("doc")).toEqual([target.id]);
+    expect(quickNotes.listQuickNoteTagIds(note.id)).toEqual([target.id]);
+    expect(quickNotes.documentTags.tagsUpdatedAt("doc") > "2026-11-01T00:00:00.000Z").toBe(true);
+
+    quickNotes.tagService.delete(target.id);
+    expect(quickNotes.documentTags.getDocumentTagIds("doc")).toEqual([]);
+    expect(quickNotes.documentTags.tagsUpdatedAt("doc")).not.toBe("");
+    expect(quickNotes.listQuickNoteTagIds(note.id)).toEqual([]);
+  });
+
   it("pending 摘要按未同步小记和图片事实计数；墓碑按「晚于成功同步水线」计数（Del-6）", async () => {
     const draftId = crypto.randomUUID();
     const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "summary.png" });

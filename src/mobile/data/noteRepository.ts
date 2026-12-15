@@ -119,7 +119,7 @@ export async function detectOrphans(
   let sizes: Map<string, number> | null = null;
   try { sizes = await statNoteAssetSizesFs(noteId); } catch { sizes = null; }
   const insert = d.prepare("INSERT OR IGNORE INTO orphan_assets (note_id, filename, file_path, size, mime_type) VALUES (?,?,?,?,?)");
-  const unorphan = d.prepare("DELETE FROM orphan_assets WHERE note_id=? AND filename=?");
+  const unorphan = d.prepare("DELETE FROM orphan_assets WHERE space='lake' AND note_id=? AND filename=?");
   for (const filename of keys) {
     if (referenced.has(filename) || historyRefs.has(filename)) {
       await unorphan.run(noteId, filename);
@@ -133,7 +133,7 @@ export async function detectOrphans(
 
 /** 某笔记的孤儿文件名集合（listLocalAssets 跳过 → 孤儿不上传，对齐桌面适配器（manifest 时代 syncAdapters 已删，语义由 delta 判据承担））。 */
 export async function orphanFilenamesForNote(d: MobileDb, noteId: string): Promise<Set<string>> {
-  const rows = await d.prepare("SELECT filename FROM orphan_assets WHERE note_id=?").all(noteId) as Array<{ filename: string }>;
+  const rows = await d.prepare("SELECT filename FROM orphan_assets WHERE space='lake' AND note_id=?").all(noteId) as Array<{ filename: string }>;
   return new Set(rows.map((r) => r.filename));
 }
 

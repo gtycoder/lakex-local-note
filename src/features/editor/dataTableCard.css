@@ -1223,14 +1223,6 @@
   max-height: min(58vh, 480px);
 }
 
-.lake-data-table__rulepanel-empty {
-  margin: 0;
-  padding: var(--lake-space-md) 0;
-  color: var(--lake-text-4);
-  font-size: var(--lake-font-size-small);
-  text-align: center;
-}
-
 .lake-data-table__rulepanel-error {
   margin: 0;
   color: var(--lake-status-error);

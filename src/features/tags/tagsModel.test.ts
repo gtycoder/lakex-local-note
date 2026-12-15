@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  EMPTY_TAG_SELECTION,
   buildTagAggregate,
   buildTagDirectory,
   documentCountByTag,
-  filterTreeByTagSelection,
-  isTagSelectionActive,
-  matchesTagSelection,
   normalizeDocumentTagLinks,
   quickNoteCountByTag,
-  toggleTagSelection,
 } from "./tagsModel";
 import type { NoteSummary, QuickNoteListSummary, QuickNoteTag } from "../../lib/types";
 
@@ -73,47 +68,5 @@ describe("标签聚合列表（文档分组 + 小记分组，按更新时间倒�
     const same = [note("b", "B", "2026-11-05T00:00:00.000Z"), note("a", "A", "2026-11-05T00:00:00.000Z")];
     const result = buildTagAggregate({ tagId: "t1", documentLinks: { a: ["t1"], b: ["t1"] }, notes: same, quickNotes: [] });
     expect(result.docs.map((item) => item.id)).toEqual(["a", "b"]); // 261107：两端统一为时间倒序 + id 升序
-  });
-});
-
-describe("侧栏按标签筛选（包含/排除，reuse 小记语义）", () => {
-  it("包含=必须同时具备；排除=不能出现任何一个；无筛选恒 true", () => {
-    expect(matchesTagSelection([], EMPTY_TAG_SELECTION)).toBe(true);
-    const include = { include: ["t1", "t2"], exclude: [] };
-    expect(matchesTagSelection(["t1", "t2", "t3"], include)).toBe(true);
-    expect(matchesTagSelection(["t1"], include)).toBe(false);
-    const exclude = { include: [], exclude: ["t2"] };
-    expect(matchesTagSelection(["t1"], exclude)).toBe(true);
-    expect(matchesTagSelection(["t1", "t2"], exclude)).toBe(false);
-    expect(isTagSelectionActive(EMPTY_TAG_SELECTION)).toBe(false);
-  });
-
-  it("切换同一标签在包含/排除之间互斥", () => {
-    let selection = toggleTagSelection(EMPTY_TAG_SELECTION, "t1", "include");
-    expect(selection).toEqual({ include: ["t1"], exclude: [] });
-    selection = toggleTagSelection(selection, "t1", "exclude");
-    expect(selection).toEqual({ include: [], exclude: ["t1"] });
-    selection = toggleTagSelection(selection, "t1", "exclude");
-    expect(selection).toEqual({ include: [], exclude: [] });
-    selection = toggleTagSelection({ include: ["t2"], exclude: ["t1"] }, "t1", "include");
-    expect(selection).toEqual({ include: ["t2", "t1"], exclude: [] });
-  });
-
-  it("筛选目录树：文档按关系命中，祖先链保留，无筛选返回原引用", () => {
-    const nodes = [
-      { id: "nb1", nodeType: "notebook", parentId: null, noteFileId: null },
-      { id: "g1", nodeType: "group", parentId: "nb1", noteFileId: null },
-      { id: "n1", nodeType: "note", parentId: "g1", noteFileId: "n1" },
-      { id: "n2", nodeType: "note", parentId: "nb1", noteFileId: "n2" },
-      { id: "nb2", nodeType: "notebook", parentId: null, noteFileId: null },
-      { id: "n3", nodeType: "note", parentId: "nb2", noteFileId: "n3" },
-    ];
-    const links = { n1: ["t1"], n2: ["t2"], n3: ["t1"] };
-    expect(filterTreeByTagSelection(nodes, links, EMPTY_TAG_SELECTION)).toBe(nodes);
-    const filtered = filterTreeByTagSelection(nodes, links, { include: ["t1"], exclude: [] });
-    expect(filtered.map((node) => node.id)).toEqual(["nb1", "g1", "n1", "nb2", "n3"]);
-    // 空树不会误删祖先：只留命中文档的祖先链
-    const excluded = filterTreeByTagSelection(nodes, links, { include: [], exclude: ["t1"] });
-    expect(excluded.map((node) => node.id)).toEqual(["nb1", "n2"]);
   });
 });

@@ -28,6 +28,19 @@ import {
   type PdfRenderPage,
 } from "../native/pdfRender";
 
+import { readSharedContentBytes, sharedContentUnsupportedHint, type SharedContent } from "../native/sharedContent";
+import { showToast } from "../ui/toastBus";
+
+export async function importSharedPdf(content: SharedContent): Promise<SharedPdfImportResult | null> {
+  const payload = await readSharedContentBytes(content);
+  if (!payload) {
+    showToast(sharedContentUnsupportedHint(content) ?? "PDF 读取失败，文件已保留可重试", { type: "error" });
+    return null;
+  }
+  showToast("正在导入 PDF…");
+  return importSharedPdfAsInkNote(payload);
+}
+
 export interface MobilePdfImportInput {
   noteId: string;
   bytes: Uint8Array;

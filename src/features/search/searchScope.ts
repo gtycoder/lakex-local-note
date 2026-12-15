@@ -54,7 +54,7 @@ export function filterByScope<T extends Pick<SearchHit, "matchType">>(hits: read
 /** 标签命中所需的最小数据（全部来自既有 IPC，不含索引）。 */
 export interface TagSearchIndex {
   tags: Array<{ id: string; name: string }>;
-  /** noteId → tagIds（主库 tag_links，tags 空间同一来源）。 */
+  /** noteId → tagIds（小记库 tag_links，tags 空间同一来源）。 */
   noteLinks: Record<string, string[]>;
   notes: Array<{ id: string; title: string; kind?: string; updatedAt?: string; parentTitle?: string | null }>;
   quickNotes: Array<{ id: string; previewText: string; updatedAt?: string; tagIds?: string[] }>;

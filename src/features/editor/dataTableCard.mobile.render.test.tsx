@@ -20,16 +20,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DATA_TABLE_GALLERY_INITIAL_VALUE,
   DATA_TABLE_KANBAN_INITIAL_VALUE,
   createDataTableValue,
-  dataTableCardConfig,
-  dataTableGalleryCardConfig,
-  dataTableKanbanCardConfig,
+  DataTableCardEditor,
+  DataTableCardViewer,
 } from "./dataTableCard";
 import { addFieldOfType, DATA_TABLE_FIELD_TYPES } from "./dataTableCard/model";
 import { DATA_TABLE_MAX_FIELDS, type DataTableCardValue } from "../../core/dataTableCard/value";
@@ -62,10 +61,10 @@ import { openImagePreview } from "./imagePreview";
 import { openAssetEntry } from "../attachment/openAssetEntry";
 
 type CardProps = { editor?: unknown; cardValue?: unknown; updateCardValue?: (value: DataTableCardValue) => void };
-const Editor = dataTableCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const Viewer = dataTableCardConfig.viewerComponent as unknown as ComponentType<CardProps>;
-const GalleryEditor = dataTableGalleryCardConfig.editorComponent as unknown as ComponentType<CardProps>;
-const KanbanEditor = dataTableKanbanCardConfig.editorComponent as unknown as ComponentType<CardProps>;
+const Editor = DataTableCardEditor;
+const Viewer = DataTableCardViewer;
+const GalleryEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "gallery" });
+const KanbanEditor = (props: CardProps) => createElement(DataTableCardEditor, { ...props, template: "kanban" });
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CARD_CSS = readFileSync(path.join(HERE, "dataTableCard.css"), "utf8");

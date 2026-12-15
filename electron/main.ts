@@ -7,6 +7,7 @@ import type { FileMetadataReconciler } from "./fileMetadataReconcile.js";
 import { shouldSyncOnOpenClose } from "../src/core/syncModes.js";
 import type { QuickNotesStore } from "./quickNotes.js";
 import { getQuickNotesAvailability } from "./quickNotesAvailability.js";
+import type { FirstEncounterChoice } from "../src/core/firstEncounter.js";
 import type { SyncResult, SyncProgress } from "./syncTypes.js";
 import type { NoteDocument } from "../src/lib/types.js";
 import { syncNowViaEngine } from "./syncEngineController.js";
@@ -166,7 +167,7 @@ function clearQuitDeadline(): void {
   }
 }
 
-async function runFullSync(onProgress?: (p: SyncProgress) => void): Promise<SyncResult> {
+async function runFullSync(onProgress?: (p: SyncProgress) => void, choice?: FirstEncounterChoice): Promise<SyncResult> {
   assertNativeSha256Installed("runFullSync"); // 时序④：hash 计算前必须已注入原生 sha256
   if (syncInFlight) throw new Error("同步正在进行中，请等待本次同步完成");
   syncInFlight = true;
@@ -181,7 +182,8 @@ async function runFullSync(onProgress?: (p: SyncProgress) => void): Promise<Sync
         if (onProgress) { try { onProgress(p); } catch { /* 渲染层已关闭 */ } }
         else { broadcastSyncProgress(p); }
       };
-      const result = await syncNowViaEngine(store, report);
+      if (choice && !store.settingsRepository.getSyncSettings().enabled) throw new Error("云同步已关闭");
+      const result = await syncNowViaEngine(store, report, choice);
       quickNotes.markTargetNotesSynced();
       // 小记已随 v3 同一轮同步；旧 quick-notes 通道已移除。
       result.quickNotes = { uploaded: 0, downloaded: 0, conflicts: 0, completedAt: new Date().toISOString() };

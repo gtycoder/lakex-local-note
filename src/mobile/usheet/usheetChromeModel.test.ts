@@ -84,10 +84,10 @@ describe("移动端表格编辑态 dock 模型（261023 v5：对齐文档 dock�
     expect(sheetColorEquals("#F05252", "")).toBe(false);
   });
 
-  it("面板下限高度放得下最高的常驻面板（更多 6 行 = 254；T = 300 仍是最高）", () => {
-    // 行高 40（border-box 含 1px 分隔）+ 内距 14 —— 与 usheet-chrome.css 的 .mb-usheet-row / .mb-usheet-panel__inner 对齐。
-    const moreContent = SHEET_MORE_ROWS.length * 40 + 14;
-    expect(moreContent).toBe(254);
+  it("面板下限高度放得下常驻的更多面板（6 项按 2 列卡片 = 3 行；下钻列表可滚动）", () => {
+    // 卡高 44（40 钮 + 2×卡内距）+ 2 条 6px 行距 + 面板上下各 6px 内距；与文档 med-f-row / med-f-card 同几何。
+    const moreContent = Math.ceil(SHEET_MORE_ROWS.length / 2) * 44 + (Math.ceil(SHEET_MORE_ROWS.length / 2) - 1) * 6 + 12;
+    expect(moreContent).toBe(156);
     expect(SHEET_PANEL_MIN_HEIGHT).toBe(300);
     expect(SHEET_PANEL_MIN_HEIGHT).toBeGreaterThanOrEqual(moreContent);
   });

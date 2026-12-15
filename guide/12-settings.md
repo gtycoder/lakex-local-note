@@ -147,6 +147,8 @@
 | 更新中心 | 检查更新、自动检查与间隔、自动下载、仅 Wi-Fi 自动下载、更新日志，见 [19](19-update-center.md) |
 | 关于 | 版本、平台、内置字体说明与数据诊断（文档、分组、小记、资源、快照数量与库大小），可截图反馈问题 |
 
+在 Android 的「资源管理 → 未引用的本地文件 → 查看」里，先切到文档、小记或日记，再点「清理全部」。括号里的数量只包含当前页签。删除前会重新核对引用。仍被正文、历史或草稿引用的文件，以及读取或删除失败的文件，会显示保留原因，随后可以重试。
+
 ![Android 关于页](assets/screenshots/android-settings-about.png)
 
 ![Android 设置 常规](assets/screenshots/android-settings-editor.png)

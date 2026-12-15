@@ -9,6 +9,7 @@
 //
 // 去抖：内核原生大纲（ne-normal-toc vs ne-small-toc）在窄窗下是 hover/resize 时序态，偶发会翻 →
 // 首次比对有差异时【自动重跑一遍】，只有【两轮都差异】才判失败；只在一轮出现的记为 flaky（点名、不判失败）。
+// --from 读取单份离线快照，不会现场复采第二份；有差异时明确标成「单份快照比对」并打印实际文件路径。
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -29,6 +30,7 @@ const TAG = argOf("--tag", "after");
 const STATES = argOf("--states", null);
 const FROM = argOf("--from", null);
 const WRITE = process.argv.includes("--write-baseline");
+const snapshotPath = (tag) => path.resolve(process.env.LK_CSS_AUDIT_DIR || path.join(ROOT, ".css-audit"), "snap", tag + ".json");
 
 const fold = (rows) => {
   let h = 5381;
@@ -58,7 +60,7 @@ const snapshot = (tag) => {
   if (STATES) driveArgs.push(STATES);
   const r = spawnSync(process.execPath, driveArgs, { stdio: "inherit", cwd: ROOT });
   if (r.status !== 0) process.exit(r.status === null ? 1 : r.status);
-  return compact(JSON.parse(fs.readFileSync(path.join(ROOT, ".css-audit", "snap", tag + ".json"), "utf8")));
+  return compact(JSON.parse(fs.readFileSync(snapshotPath(tag), "utf8")));
 };
 // 窄窗（560/760）装置不稳定：内核原生大纲的展开/收起是 hover/resize 时序态，**跨"实例世代"漂移** ——
 // 实测：同一份代码 + 全新同构实例，在不同时间捕获，560/760 的 6 个态系统性不同（且回滚实验已排除"删 reset 层"这个嫌疑），
@@ -79,12 +81,7 @@ const UNSTABLE = /:(?:560|760):/;
  *  - settings-about：关于页依赖清单异步加载，几何在加载完成前后不同。
  * 与窄窗名单同理：基线照常采集/入库，严格比对跳过并点名；等把「异步内容加载完成」钉进 pin() 再撤。
  */
-/**
- * 261213：四类「小记内核预览」态跨实例不稳定 —— 预览内容由内核从正文重建时会**新生成块 UUID**，
- * 元素数/几何完全一致、只有行 key（含 UUID）不同（实测 r1 vs r2 两实例：quicknotes 3 态 + hover-card；
- * 判据 snapdiff 只报 ~旧UUID / +新UUID，值相同）。基线照常采集，严格比对跳过并点名。
- */
-const FLAKY_ASYNC = /^(?:note-info|settings-about|quicknotes|hover-card|rm-quicknotes):1315:/;
+const FLAKY_ASYNC = /^(?:note-info|settings-about):1315:/;
 const unstable = (name) => UNSTABLE.test(name) || FLAKY_ASYNC.test(name);
 /** 带了 --states 就是"只验这几个态"：没采的态不在作用域内，不能报成差异
  *  （态自包含之后，改一处界面只需验 1~2 态；见 README「快照重烤的快速路径」）。 */
@@ -105,9 +102,9 @@ const diffStates = (base, cur) => {
 };
 
 let current;
-let currentTag = TAG;
+let currentPath = FROM ? path.resolve(ROOT, FROM) : snapshotPath(TAG);
 if (FROM) {
-  current = compact(JSON.parse(fs.readFileSync(path.resolve(ROOT, FROM), "utf8")));
+  current = compact(JSON.parse(fs.readFileSync(currentPath, "utf8")));
 } else {
   await aliveCheck();
   current = snapshot(TAG);
@@ -116,7 +113,7 @@ if (FROM) {
 if (WRITE) {
   fs.mkdirSync(path.dirname(BASELINE), { recursive: true });
   fs.writeFileSync(BASELINE, JSON.stringify(current, null, 1) + NL);
-  console.log("[gate] 基线已写入 " + path.relative(ROOT, BASELINE) + "（" + Object.keys(current.states).length + " 态，来源 " + (FROM || currentTag) + "）");
+  console.log("[gate] 基线已写入 " + path.relative(ROOT, BASELINE) + "（" + Object.keys(current.states).length + " 态，来源 " + currentPath + "）");
   process.exit(0);
 }
 
@@ -132,15 +129,19 @@ if (diffs.size && !FROM) {
   console.error("[gate] 首次比对有差异（" + diffs.size + "/" + names.length + " 态），重跑一遍排除装置抖动：");
   for (const line of diffs.values()) console.error("  " + line);
   current = snapshot(TAG + "2");
+  currentPath = snapshotPath(TAG + "2");
   const second = diffStates(base, current);
   flaky = [...diffs.keys()].filter((k) => !second.diffs.has(k));
   diffs = second.diffs;
+  names = second.names;
+  skipped = second.skipped;
 }
 
 if (diffs.size) {
-  console.error("[gate] 快照有差异（" + diffs.size + "/" + names.length + " 态，两轮一致 ⇒ 真差异）：");
+  const sample = FROM ? "单份快照比对" : "现场复采比对";
+  console.error("[gate] " + sample + "有差异（" + diffs.size + "/" + names.length + " 态）：");
   for (const line of diffs.values()) console.error("  " + line);
-  console.error("  定位：VERBOSE=1 node scripts/css-audit/snapdiff.mjs <基线快照> .css-audit/snap/" + (FROM ? path.basename(FROM) : TAG) + ".json");
+  console.error("  差异快照：" + currentPath);
   process.exit(1);
 }
 console.log("[gate] " + (SCOPED ? Object.keys(current.states).length + " 态（--states 指定）" : (names.length - skipped.length) + " 态") + "整页计算值 0 差异（对比 " + path.relative(ROOT, BASELINE) + "）"

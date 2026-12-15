@@ -29,8 +29,8 @@ import {
 
 /** 单条落地动作（测试可注入覆盖以实现"执行期异常/回滚"用例）。 */
 export interface BatchNotesApplyDeps {
-  /** 该空间对应的库事务（lake = 主库；quickNotes = 小记库）。 */
-  transaction<T>(space: BatchNotesSpace, fn: () => T): T;
+  /** 文档标签与小记操作走小记库，文档树操作走主库。 */
+  transaction<T>(database: "main" | "quickNotes", fn: () => T): T;
   nextSortOrder(parentId: string | null): number;
   moveToEnd(id: string, parentId: string | null, sortOrder: number): void;
   /** lake：移入回收站（软删）。 */
@@ -64,7 +64,8 @@ export function applyBatchNotesItems(items: readonly BatchNotesItem[], deps: Bat
     else bySpace.set(item.space, [item]);
   }
   for (const [space, list] of bySpace) {
-    deps.transaction(space, () => {
+    const database = space === "quickNotes" || list[0]?.action === "tag-add" ? "quickNotes" : "main";
+    deps.transaction(database, () => {
       /** 同一目标父级的多条移动要依次追加，不能都拿同一个 sortOrder。 */
       const nextOrder = new Map<string | null, number>();
       for (const item of list) {
@@ -92,7 +93,7 @@ export function applyBatchNotesItems(items: readonly BatchNotesItem[], deps: Bat
 }
 
 /** 小记库端口（space=quickNotes 的 describe/trash）；降级时返回 null ⇒ 该空间条目按 not-found 处理。 */
-export type BatchNotesQuickNotesPort = Pick<QuickNotesStore, "readQuickNote" | "deleteQuickNote" | "deletedRecord" | "batchTransaction">;
+export type BatchNotesQuickNotesPort = Pick<QuickNotesStore, "readQuickNote" | "deleteQuickNote" | "deletedRecord" | "batchTransaction" | "documentTags">;
 
 export interface BatchNotesIpcDeps {
   store: Store;
@@ -123,18 +124,21 @@ function describeQuickNote(quickNotes: BatchNotesQuickNotesPort, id: string): Ba
 /** 组装桌面 executor（导出便于单测直接跑 core 编排）。 */
 export function createDesktopBatchExecutor(deps: BatchNotesIpcDeps): BatchNotesExecutor {
   const { store } = deps;
+  const requireQuickNotes = () => {
+    const quick = deps.getQuickNotes();
+    if (!quick) throw new Error("小记库不可用，无法执行此操作");
+    return quick;
+  };
   const apply: BatchNotesApplyDeps = {
-    transaction: (space, fn) => {
-      if (space !== "quickNotes") return store.batchNotes.transaction(fn);
-      const quick = deps.getQuickNotes();
-      return quick ? quick.batchTransaction(fn) : fn();
-    },
+    transaction: (database, fn) => database === "main"
+      ? store.batchNotes.transaction(fn)
+      : requireQuickNotes().batchTransaction(fn),
     nextSortOrder: (parentId) => store.batchNotes.nextSortOrder(parentId),
     moveToEnd: (id, parentId, sortOrder) => { store.moveTreeNode(id, parentId, sortOrder); },
     trashNode: (id) => { store.deleteTreeNode(id); },
     trashQuickNote: (id) => { deps.getQuickNotes()?.deleteQuickNote(id); },
-    getNoteTagIds: (id) => store.documentTags.getDocumentTagIds(id),
-    setNoteTags: (id, tagIds) => { store.documentTags.setNoteTags(id, tagIds); },
+    getNoteTagIds: (id) => requireQuickNotes().documentTags.getDocumentTagIds(id),
+    setNoteTags: (id, tagIds) => { requireQuickNotes().documentTags.setNoteTags(id, tagIds); },
     ...deps.apply,
   };
   return {

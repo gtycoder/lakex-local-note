@@ -1,3 +1,4 @@
+import { retryableLazy as lazy } from "../../lib/retryableLazy";
 /**
  * MultiTabEditor —— 桌面多标签**宿主**（D-10/D-13 头注释，261125）：宿主分派（5 种 kind 各挂各的内核）+ 分屏布局。
  *
@@ -10,7 +11,7 @@
  * 已知坑：内核 floating 层被补丁 portal 到 body ⇒ 按当前可见标签收起其它实例浮层（MutationObserver 兜底）；
  * 分屏组 = Edge 式合并标签（点它回分屏、右键 = 分屏专属两项，不混入单页语义）。
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { EditorErrorBoundary } from "./EditorErrorBoundary";
 import { File, TriangleAlert } from "lucide-react";
 // D-10（261125）：标签条 + 切换器浮层 + 标签右键菜单在 ./TabStrip，拖拽排序 + FLIP 在 hooks/useTabStripDrag。
@@ -18,7 +19,6 @@ import { TabStrip } from "./TabStrip";
 import { SplitHandle } from "../../components/ui/SplitHandle";
 import { SPLIT_WIDTH_LIMITS, clampSplitLeft } from "./splitGeometry";
 // 261111：懒加载兜底 = 编辑器同构骨架（纯静态、无内核依赖，不改变 lazy 边界）。
-import { EditorLoadingSkeleton } from "./EditorLoadingSkeleton";
 /** Lake 文档编辑器（闭源内核，入口里占 ≈1.78MB gz）：**按需加载**。
  *  P12（261103）：与 Univer/Bitable/Board/Ink 同一模式；已有的 Suspense（下方「正在加载编辑器…」）
  *  顺带承担首 tab / 自动恢复会话的占位；不要改回静态 import（会让 6.1MB 内核回到入口）。 */
@@ -363,7 +363,7 @@ export function MultiTabEditor({
           <h2>开始写第一篇笔记</h2>
           <p className="empty-workspace-hint">新建文档开始记录，或按 ⌘K 搜索已有笔记</p>
           {emptyAction}
-        </section> : <Suspense fallback={<EditorLoadingSkeleton />}>{tabs.map((tab) => (
+        </section> : tabs.map((tab) => (
           tab.bodyMissing ? (
             <MissingBodyPanel
               key={"mb-" + tab.noteId}
@@ -373,7 +373,7 @@ export function MultiTabEditor({
               onTabClose={onTabClose}
             />
           ) : tab.kind === "usheet" ? (
-            <EditorErrorBoundary key={"us-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId}>
+            <EditorErrorBoundary key={"us-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId} hidden={!visible || !paneVisible(tab.noteId)} onClose={() => onTabClose(tab.noteId)}>
               <UniverSheetEditor
                 noteId={tab.noteId}
                 content={tab.content}
@@ -387,7 +387,7 @@ export function MultiTabEditor({
               />
             </EditorErrorBoundary>
           ) : tab.kind === "bitable" ? (
-            <EditorErrorBoundary key={"bt-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId}>
+            <EditorErrorBoundary key={"bt-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId} hidden={!visible || !paneVisible(tab.noteId)} onClose={() => onTabClose(tab.noteId)}>
               <BitableEditor
                 noteId={tab.noteId}
                 content={tab.content}
@@ -405,7 +405,7 @@ export function MultiTabEditor({
               />
             </EditorErrorBoundary>
           ) : tab.kind === "board" ? (
-            <EditorErrorBoundary key={"bd-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId}>
+            <EditorErrorBoundary key={"bd-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId} hidden={!visible || !paneVisible(tab.noteId)} onClose={() => onTabClose(tab.noteId)}>
               <BoardEditor
                 noteId={tab.noteId}
                 content={tab.content}
@@ -419,7 +419,7 @@ export function MultiTabEditor({
               />
             </EditorErrorBoundary>
           ) : tab.kind === "ink" ? (
-            <EditorErrorBoundary key={"ink-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId}>
+            <EditorErrorBoundary key={"ink-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId} hidden={!visible || !paneVisible(tab.noteId)} onClose={() => onTabClose(tab.noteId)}>
               <DesktopInkPad
                 noteId={tab.noteId}
                 content={tab.content}
@@ -435,7 +435,7 @@ export function MultiTabEditor({
           ) : (
           /* DT-01（261027）：doc 是唯一挂闭源 Lake 内核的 kind，必须与其余四支一样按标签隔离 ——
              内核 render 抛错时只坏该标签，不能打穿整个 React 根（其余标签的未落盘编辑会一起丢）。 */
-          <EditorErrorBoundary key={"doc-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId}>
+          <EditorErrorBoundary key={"doc-" + tab.noteId + "-" + (tab.reloadKey ?? 0)} noteId={tab.noteId} hidden={!visible || !paneVisible(tab.noteId)} onClose={() => onTabClose(tab.noteId)}>
           <EditorTab
             key={`${tab.noteId}-${tab.reloadKey ?? 0}`}
             noteId={tab.noteId}
@@ -461,7 +461,7 @@ export function MultiTabEditor({
           />
           </EditorErrorBoundary>
           )
-        ))}</Suspense>}
+        ))}
         {splitActive && (
           <SplitHandle
             className="split-view-handle"

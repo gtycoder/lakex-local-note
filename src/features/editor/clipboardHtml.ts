@@ -12,6 +12,7 @@
 
 import { sniffImageFormat } from "./imageFormat";
 import { imageSizeFromDataUrl } from "../../core/editor/imageDimensions";
+import { withoutAssetDisplayParams } from "../../core/assetUrl.js";
 import { assetToken, LOCAL_ASSET_PREFIX } from "../../lib/assetPort";
 import { rlog } from "../../lib/log";
 
@@ -296,15 +297,7 @@ function copySafeAttributes(source: Element, target: HTMLElement): void {
  * 非本地资产 URL 原样返回（外部图不归我们处理）。
  */
 export function canonicalAssetUrlForCopy(url: string): string {
-  if (!url.startsWith(LOCAL_ASSET_PREFIX)) return url;
-  try {
-    const parsed = new URL(url);
-    parsed.searchParams.delete("w");
-    parsed.searchParams.delete("date");
-    return parsed.toString();
-  } catch {
-    return url;
-  }
+  return url.startsWith(LOCAL_ASSET_PREFIX) ? withoutAssetDisplayParams(url) : url;
 }
 
 /** 组装资产服务器「取 data URL」请求。URL 已带 ?token= 时不能再拼第二个 ?（会把 base64 参数吞掉、返回二进制→裂图）。 */

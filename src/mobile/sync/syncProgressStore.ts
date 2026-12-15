@@ -37,7 +37,9 @@ export function subscribeSyncProgress(listener: () => void): () => void {
 }
 
 export function beginSyncProgress(): void {
-  current = null; lastEmitAt = 0; lastPct = -1; lastPhase = "";
+  // 261215：一开工就有「连接 S3」占位（顶部进度条立即可见；引擎首条进度会覆盖它）。
+  current = { phase: "connect", at: Date.now() };
+  lastEmitAt = 0; lastPct = -1; lastPhase = "";
   emit();
 }
 
@@ -60,6 +62,7 @@ export function pushSyncProgress(p: S3v3Progress): void {
 }
 
 const PHASE_LABEL: Record<string, string> = {
+  connect: "连接 S3",
   metadata: "读取云端索引",
   bodies: "下载正文",
   apply: "应用到本地",
@@ -69,6 +72,16 @@ const PHASE_LABEL: Record<string, string> = {
   finalize: "收尾",
   done: "完成",
 };
+
+/** 进度条百分比（0–100）；无法判断（无总数/无进度）返回 null，UI 用不确定态。 */
+export function syncProgressPercent(p: SyncProgressSnapshot | null): number | null {
+  if (!p) return null;
+  const ratio = (done: number | undefined, total: number | undefined): number | null => {
+    if (done === undefined || total === undefined || !Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return null;
+    return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+  };
+  return ratio(p.done, p.total) ?? ratio(p.bytesDone, p.bytesTotal);
+}
 
 export function formatBytesShort(n: number | undefined): string {
   if (!n || n <= 0) return "0B";

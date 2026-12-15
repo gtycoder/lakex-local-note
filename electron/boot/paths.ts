@@ -12,6 +12,7 @@
  */
 import { app } from "electron";
 import path from "node:path";
+import { PROJECT_LINKS } from "../../src/core/projectLinks.js";
 import { LOG_FILE_NAME } from "../logFileName.js";
 
 /** dev = 未打包（菜单 isDev / 日志档位 / dev S3 seed 分支共用同一判据）。 */
@@ -20,7 +21,7 @@ export const isDev = !app.isPackaged;
 /** 产品显示名（macOS 菜单/关于面板；与 package.json productName 一致）。 */
 export const APP_DISPLAY_NAME = "LakexLocalNote";
 /** 项目主页（帮助菜单：使用文档 / 反馈问题）。 */
-export const PROJECT_URL = "https://github.com/gtycoder/lakex-local-note";
+export const PROJECT_URL = PROJECT_LINKS.home;
 
 // dev server 地址可经 LAKE_DEV_SERVER_URL 覆盖：多端/隔离冒烟时避开默认 1421（IPC 信任判定同用此值）。
 export const DEV_SERVER_URL = process.env.LAKE_DEV_SERVER_URL?.trim() || "http://127.0.0.1:1421";

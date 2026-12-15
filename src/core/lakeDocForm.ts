@@ -13,6 +13,8 @@
  * 随机 id 由调用方生成后传入。
  */
 
+import { PROJECT_LINKS } from "./projectLinks.js";
+
 /** 新建空文档的正文。纯文本级、无媒体 —— 实测内核打开时原样保留（不重写 / 不脏 / 不上传）。 */
 export function emptyLakeBody(noteId: string): string {
   return `<p id="${noteId}-body" class="ne-p"><br></p>`;
@@ -20,12 +22,14 @@ export function emptyLakeBody(noteId: string): string {
 
 /** 首启欢迎页：桌面欢迎文档与 Android 默认小记共用同一份内容（固定标题/正文块）。 */
 export const WELCOME_TITLE = "欢迎来到 LakexLocalNote";
+/** 桌面首启默认欢迎文档的固定 id（自动创建，不算用户内容）。 */
+export const WELCOME_NOTE_ID = "welcome-note";
 /** Android 首启默认小记的固定 id（与桌面 welcome-note 同理：全设备一致，同步不产生重复）。 */
 export const WELCOME_QUICK_NOTE_ID = "welcome-quick-note";
 /** 项目主页（使用说明放在 README 首屏的醒目位置；此前直接链 guide/README.md 在 Gitee 会 404）。 */
 export const WELCOME_GUIDE_LINKS = [
-  { label: "项目主页（Gitee）", url: "https://gitee.com/gtycoder/lakex-local-note" },
-  { label: "项目主页（GitHub）", url: "https://github.com/gtycoder/lakex-local-note" },
+  { label: "项目主页（Gitee）", url: PROJECT_LINKS.mirror },
+  { label: "项目主页（GitHub）", url: PROJECT_LINKS.home },
 ] as const;
 
 const WELCOME_INTRO = [

@@ -113,12 +113,12 @@ const onOpenNote = vi.fn();
 const onOpenQuickNote = vi.fn();
 const onChanged = vi.fn(async () => undefined);
 
-const renderTab = async (over: { active?: boolean; tags?: QuickNoteTag[] } = {}): Promise<void> => {
+const renderTab = async (over: { active?: boolean; tags?: QuickNoteTag[]; notes?: LocalNoteSummary[] } = {}): Promise<void> => {
   await act(async () => {
     root.render(
       <TagsHomeTab
         tags={over.tags ?? TAGS}
-        notes={NOTES}
+        notes={over.notes ?? NOTES}
         quickNotes={QUICKS}
         active={over.active ?? true}
         onOpenNote={onOpenNote}
@@ -258,6 +258,25 @@ afterEach(async () => {
 });
 
 describe("标签页 · 交互骨架（无「管理」模式）", () => {
+  it("长标签只挂载首批结果，加载更多可到末尾，其他分组仍可操作", async () => {
+    const notes = Array.from({ length: 126 }, (_, index) =>
+      doc("long-" + index, "长标签结果 " + index, new Date(Date.UTC(2026, 10, 6) - index * 1000).toISOString()));
+    mocks.listNoteTagLinks.mockResolvedValue(Object.fromEntries(notes.map(note => [note.id, ["t_a"]])));
+    await renderTab({ notes });
+    await click(rowMain("工作"));
+    expect(host.textContent).toContain("文档（126）");
+    expect(detailTitles()).toHaveLength(50);
+    expect(host.querySelector('[aria-label="打开小记 想法一"]')).toBeTruthy();
+    await click(byText("加载更多文档（50 / 126）"));
+    expect(detailTitles()).toHaveLength(100);
+    await click(byText("加载更多文档（100 / 126）"));
+    await click(detailRow("长标签结果 125").querySelector('[role="button"]'));
+    expect(onOpenNote).toHaveBeenCalledWith("long-125");
+    await click(byAria("返回标签列表"));
+    await click(rowMain("工作"));
+    expect(detailTitles()).toHaveLength(50);
+  });
+
   it("页头只有「＋新建」；没有「管理/完成」切换；列表行固定「⋯」", async () => {
     await renderTab();
     expect(byAria("管理标签")).toBeNull();

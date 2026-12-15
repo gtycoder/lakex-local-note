@@ -172,6 +172,9 @@
 
 .tags-aggregate__list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 
+.tags-aggregate__list.is-windowed { position: relative; display: block; }
+.tags-aggregate__list.is-windowed > li { position: absolute; inset-inline: 0; }
+
 /* 行 = 主区按钮 + 「移除该标签」（悬停/键盘聚焦出现；可逆动作） */
 .tags-aggregate__row {
   display: flex;

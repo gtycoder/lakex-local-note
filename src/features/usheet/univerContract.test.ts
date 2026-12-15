@@ -18,6 +18,7 @@ import {
   UNIVER_FEATURE_NAMES,
   UNIVER_MENU_ITEM_IDS,
   UNIVER_PATCH_HOOKS,
+  USHEET_READ_ONLY_BLOCKED_COMMANDS,
 } from "./usheetKernelContract";
 
 const ROOT = process.cwd();
@@ -131,6 +132,7 @@ describe("Univer 内核触点仍存在（升级护栏②）", () => {
     ...UNIVER_FEATURE_NAMES.map((k) => [k, k] as [string, string]),
     ...UNIVER_DOM_HOOKS.map((k) => [k, k] as [string, string]),
     ...UNIVER_CONTEXT_MENU_INSERT_PATH.map((k) => [k, k] as [string, string]),
+    ...USHEET_READ_ONLY_BLOCKED_COMMANDS.map((id) => [id, id] as [string, string]),
     // footer 的四个开关（只给 addSheetButtonConfig 会把它们顶掉 ⇒ 必须同时存在才安全）
     ...["sheetBar", "statisticBar", "zoomSlider"].map((k) => [k, k] as [string, string]),
     // 我们用的 facade API 与图标名

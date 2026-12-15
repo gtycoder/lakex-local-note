@@ -41,6 +41,8 @@ export interface MobileSyncStatus {
    */
   warnings?: SyncWarning[];
   warningSummary?: SyncWarningSummary;
+  /** 本轮被云端覆盖、已留档的文档（设置页「被云端版本覆盖」清单；跨重启保留）。 */
+  supersededNotes?: Array<{ id: string; title: string }>;
 }
 
 /** 落盘上限：设置页只做「看一眼 + 去恢复」，20 条足够定位；其余按总数展示。 */
@@ -83,6 +85,16 @@ function parseWarningSummary(raw: unknown): SyncWarningSummary | undefined {
 const KEY = "lakex-local-notes-mobile.lastSync";
 const listeners = new Set<() => void>();
 
+function parseSuperseded(raw: unknown): Array<{ id: string; title: string }> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const items = raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const value = item as { id?: unknown; title?: unknown };
+    return typeof value.id === "string" ? [{ id: value.id, title: typeof value.title === "string" ? value.title : value.id }] : [];
+  }).slice(0, 100);
+  return items.length > 0 ? items : undefined;
+}
+
 function parse(raw: string | null): MobileSyncStatus | null {
   if (!raw) return null;
   try {
@@ -90,6 +102,7 @@ function parse(raw: string | null): MobileSyncStatus | null {
     if (!value || typeof value.at !== "string" || typeof value.ok !== "boolean" || typeof value.message !== "string") return null;
     const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
     const warnings = trimWarnings(value.warnings);
+    const supersededNotes = parseSuperseded(value.supersededNotes);
     const warningSummary = parseWarningSummary(value.warningSummary)
       ?? (warnings && warnings.length > 0 ? syncWarningSummary(warnings) : undefined);
     return {
@@ -100,6 +113,7 @@ function parse(raw: string | null): MobileSyncStatus | null {
       uploadedFolders: num(value.uploadedFolders), downloadedFolders: num(value.downloadedFolders),
       uploadedBytes: num(value.uploadedBytes), downloadedBytes: num(value.downloadedBytes),
       ...(warnings ? { warnings } : {}),
+      ...(supersededNotes ? { supersededNotes } : {}),
       ...(warningSummary ? { warningSummary } : {}),
     };
   } catch {

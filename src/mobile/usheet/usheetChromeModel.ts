@@ -80,12 +80,11 @@ export interface SheetCellFormatLite {
 export const SHEET_FORMAT_TOGGLES: ReadonlyArray<{
   id: "bold" | "italic" | "strike" | "underline";
   label: string;
-  glyph: string;
 }> = [
-  { id: "bold", label: "加粗", glyph: "B" },
-  { id: "italic", label: "斜体", glyph: "I" },
-  { id: "underline", label: "下划线", glyph: "U" },
-  { id: "strike", label: "删除线", glyph: "S" },
+  { id: "bold", label: "加粗" },
+  { id: "italic", label: "斜体" },
+  { id: "underline", label: "下划线" },
+  { id: "strike", label: "删除线" },
 ];
 
 /** 水平对齐（一条白条）。 */
@@ -196,9 +195,8 @@ export const SHEET_ZOOM_LEVELS: ReadonlyArray<{ id: "zoom-default" | "zoom-fit" 
 ];
 
 /**
- * 面板下限高度（拿不到键盘高时）：必须放得下最高的**常驻**面板 ——
- * 「更多」6 行 = 6×40 + 14 内距 = 254；T 面板 = 300（T 仍是最高的常驻面板）。
- * 阅读态点「编辑」直接开面板（没弹过键盘）时用它，避免底行被切。
+ * 面板下限高度（拿不到键盘高时）：常驻菜单统一复用文档 med-f 卡片；最低保留 300，
+ * 给 T 色板与更多二级下钻列表留滚动余量，避免底行被切。阅读态点「编辑」直接开面板（没弹过键盘）时用它。
  */
 export const SHEET_PANEL_MIN_HEIGHT = 300;
 

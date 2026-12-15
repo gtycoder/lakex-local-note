@@ -57,11 +57,12 @@ const TOUCHPOINTS: Record<string, number> = {
   "src/core/tagAggregate.ts": 1,
   "src/features/editor/MultiTabEditor.tsx": 4,
   "src/features/editor/noteRef.ts": 1,
-  "src/features/tags/TagsWorkspace.tsx": 4,
+  "src/features/tags/TagsWorkspace.tsx": 6, // 标签详情分组和关闭预览后的焦点反馈
   "src/hooks/desktopDerivedState.ts": 1,
   "src/hooks/saveConflictCopy.ts": 4,
   "src/hooks/useTreeActions.ts": 4,
   "src/mobile/data/noteRepository.ts": 1,
+  "src/mobile/data/orphanAssetCleanup.ts": 1, // 多维表清理另核对本机表单草稿
   "src/mobile/notebook/NotebookWorkspace.tsx": 1,
   "src/mobile/notebook/NotePaneHost.tsx": 4,
   // 261119 F-E 同构加载骨架（NotePaneSkeleton）：kind 分支只选**骨架形态**（ink 满幅纸面 / bitable 头部两行 / usheet 顶条），不碰正文语义 ⇒ 语义分派安全，登记钉数。

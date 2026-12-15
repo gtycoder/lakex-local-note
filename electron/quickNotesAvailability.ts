@@ -57,12 +57,11 @@ export function getQuickNotesAvailability(): QuickNotesAvailability {
 
 /**
  * 同步前置断言（desktopSync 两个入口调用）：小记库降级时抛**可读错误**并整轮不跑。
- * 参数 quickNotesChannelEnabled 保留为兼容旧调用点；v4 起旧 quick-notes 通道与相关 env 开关均已删除，
- * 生产调用恒为 true（小记降级时仍必须拦截，避免把空的小记世界误判为云端删除）。
+ * 小记库故障时保持原数据，避免同步把不可读的小记误当成空集合。
  */
-export function assertQuickNotesSyncAvailable(quickNotesChannelEnabled: boolean): void {
+export function assertQuickNotesSyncAvailable(): void {
   const availability = current;
-  if (!quickNotesChannelEnabled || availability.mode !== "degraded") return;
+  if (availability.mode !== "degraded") return;
   throw new Error(
     "小记库不可用，已暂停同步（避免把空的小记世界误判为云端删除）：" + availability.reason
     + "（" + availability.detail + "）。请先在 设置→同步诊断 查看原因；备份数据目录后可走 设置→「从云端恢复（换机/坏库）」。",

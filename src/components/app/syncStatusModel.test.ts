@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSyncStatusModel } from "./syncStatusModel";
+import { buildSyncProgressView, buildSyncStatusModel } from "./syncStatusModel";
 
 const base = { phase: "idle" as const, message: "仅本地保存", lastSyncedAt: null, pendingChanges: 0 };
 
@@ -22,5 +22,38 @@ describe("buildSyncStatusModel", () => {
 
   it("shows combined cloud-check after sync completes (aligned with SiYuan)", () => {
     expect(buildSyncStatusModel({ sync: { ...base, phase: "success", lastSyncedAt: "2026-08-31T10:00:00Z", message: "同步完成" }, pendingDocuments: 0, cloudEnabled: true })).toMatchObject({ statusLabel: "已同步", statusClass: "synced" });
+  });
+});
+
+describe("buildSyncProgressView（桌面浮层本轮实时进度）", () => {
+  it("下载阶段保留阶段计数、去掉内部版本前缀并计算百分比", () => {
+    expect(buildSyncProgressView({ phase: "download", message: "v3：下载附件 89/400", current: 89, total: 400 })).toEqual({
+      label: "下载附件 89/400",
+      percent: 22,
+    });
+  });
+
+  it("主循环无总数时用资源子进度；连接阶段无总数为不确定进度条", () => {
+    expect(buildSyncProgressView({
+      phase: "download", message: "v4：应用远端变更 3/4", current: 3, total: 4, assetCurrent: 1, assetTotal: 2,
+    })?.percent).toBe(75);
+    expect(buildSyncProgressView({ phase: "connect", message: "v3：连接 S3..." })).toEqual({
+      label: "连接 S3...",
+      percent: null,
+    });
+    expect(buildSyncProgressView({ phase: "upload", message: "v3：上传变更 1/3", current: 1, total: 3 })).toEqual({
+      label: "上传变更 1/3",
+      percent: 33,
+    });
+  });
+
+  it("没有 message 时回落到阶段标签；完成/失败/无进度不显示", () => {
+    expect(buildSyncProgressView({ phase: "download", message: "", current: 1, total: 2 })).toEqual({
+      label: "下载远端变更",
+      percent: 50,
+    });
+    expect(buildSyncProgressView({ phase: "done", message: "同步完成" })).toBeNull();
+    expect(buildSyncProgressView({ phase: "download", message: "同步失败", error: "boom" })).toBeNull();
+    expect(buildSyncProgressView(null)).toBeNull();
   });
 });

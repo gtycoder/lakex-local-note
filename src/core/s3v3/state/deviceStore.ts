@@ -666,6 +666,19 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     const baselineTrashedIds = new Set(
       (deviceBaseline?.lake.notes ?? []).filter((entry) => !!entry.trashedAt).map((entry) => entry.id),
     );
+    // 只有正文、生命周期或元数据需要快照守卫时才构建索引。重复 id 保留旧查找的首条语义。
+    let previousById: Map<string, LakeNoteEntry> | undefined;
+    const previousNoteOf = (id: string): LakeNoteEntry | null => {
+      if (!previous) return null;
+      if (!previousById) {
+        previousById = new Map();
+        for (const entry of previous.lake.notes) {
+          const { id } = entry;
+          if (!previousById.has(id)) previousById.set(id, entry);
+        }
+      }
+      return previousById.get(id) ?? null;
+    };
     const stagedMoves: Array<{ id: string; kind: NoteKind }> = [];
     for (const n of wanted.values()) {
       const stagedBytes = deps.stagedBodies.get?.(n.id);
@@ -702,8 +715,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
           // 「行自快照未变」时覆盖；同步窗口内用户又编辑的行跳过本轮正文应用（元数据照常），留下一轮
           // 三方合并。旧实现的「未变才应用」判据是死代码（content!==null 蕴含 staged ⇒ 第二析取项恒
           // 不可达）⇒ 窗口内编辑被远端正文直接覆盖。判据与 P1-2 生命周期守卫同源（previous 快照）。
-          const prevForContent = previous?.lake.notes.find((entry) => entry.id === n.id);
-          const localEditedSinceSnapshot = !!prevForContent && !!cur.updatedAt && cur.updatedAt !== prevForContent.updatedAt;
+          const lifecycleMayRace = (!!n.trashedAt !== !!cur.trashedAt)
+            && !!cur.updatedAt && !!n.updatedAt && cur.updatedAt > n.updatedAt;
+          const prevNote = (contentChanged && cur.updatedAt) || lifecycleMayRace ? previousNoteOf(n.id) : undefined;
+          const localEditedSinceSnapshot = !!prevNote && !!cur.updatedAt && cur.updatedAt !== prevNote.updatedAt;
           const applyBody = contentChanged && !localEditedSinceSnapshot;
           if (applyBody && content === null) {
             // 移动端 staged（正文是 staging 文件，不读回 JS）：行只更新元数据/远端 hash，正文由钩子搬。
@@ -733,14 +748,9 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
           // 判据 = 本轮快照（previous）里该条的位置：本地当前生命周期与快照一致 ⇒ 本地没动生命周期 ⇒
           // 生命周期差异只可能来自远端（位置赢家=远端）⇒ 必须落地；只有「本地与快照不一致」才按 P1-2 保护。
           // previous 缺失（旧调用/单测直接调 saveState）⇒ 保守沿用旧守卫，行为不倒退。
-          const prevNote = previous?.lake.notes.find((entry) => entry.id === n.id);
-          const prevTrashedAt = prevNote?.trashedAt ?? null;
-          const localLifecycleChangedSinceSnapshot = !!prevNote
-            && ((cur.trashedAt ?? null) !== prevTrashedAt);
           let restoredDuringRound = false;
-          const lifecycleRace = (!!n.trashedAt !== !!cur.trashedAt)
-            && (!prevNote || localLifecycleChangedSinceSnapshot)
-            && !!cur.updatedAt && !!n.updatedAt && cur.updatedAt > n.updatedAt;
+          const lifecycleRace = lifecycleMayRace
+            && (!prevNote || (cur.trashedAt ?? null) !== (prevNote.trashedAt ?? null));
           if (lifecycleRace) {
             // 只跳过生命周期/元数据覆写；正文/图标/锁等独立字段仍按正常路径处理。
           } else if (n.trashedAt && !cur.trashedAt) {
@@ -782,10 +792,13 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
             || (effDeletedFrom ?? null) !== (cur.deletedFromParentId ?? null)
             || (n.icon !== undefined && (cur.icon ?? null) !== (n.icon ?? null));
           if (metaDiffers && !lifecycleRace) {
-            const localSnapshot = previous?.lake.notes.find((entry) => entry.id === n.id);
             // 引擎本轮自己写了正文（下载/恢复）时，DB 的 updated_at 是引擎写的、不是用户窗口内编辑 ⇒
             // 必须无条件应用远端元数据把 updatedAt 对齐，否则下一轮会误判本地更新再发布。
-            await p.applyRemoteNoteMeta(metaNote, (contentChanged || restoredDuringRound) ? undefined : localSnapshot?.updatedAt);
+            let expectedUpdatedAt: string | undefined;
+            if (!contentChanged && !restoredDuringRound) {
+              expectedUpdatedAt = (prevNote === undefined ? previousNoteOf(n.id) : prevNote)?.updatedAt;
+            }
+            await p.applyRemoteNoteMeta(metaNote, expectedUpdatedAt);
           }
           if (!!cur.isEditLocked !== !!n.isLocked || (cur.editLockedAt ?? null) !== (n.lockedAt ?? null)) {
             await p.applyRemoteEditLock(n.id, !!n.isLocked, n.lockedAt ?? null);

@@ -139,6 +139,7 @@ export function NotebookWorkspace(props: NotebookWorkspaceProps) {
     removeTabs,
     clearTabs,
     updateTab,
+    remountTabs,
   } = useNotebookTabs({
     notebookId,
     initialNoteId,
@@ -355,6 +356,7 @@ export function NotebookWorkspace(props: NotebookWorkspaceProps) {
     tabsRef: tabsStateRef,
     activeId,
     loadTabBody,
+    remountTabs,
     openTab,
     onActiveNoteChange,
   });

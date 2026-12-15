@@ -5,10 +5,14 @@ import { AppError } from "../src/core/storeErrors.js";
 import { extractAssetRefs, isSafePathSegment } from "../src/core/storeUtils.js";
 import { sqlParameterBatches } from "../src/core/sqlParameterBatch.js";
 import { mimeTypeForFilename } from "../src/core/assetNaming.js";
+import { readBoundedAsset } from "./readBoundedAsset.js";
 import { AssetRepository, type OrphanAsset, type OrphanAssetRow } from "./assetRepository.js";
 
-/** 资产域 dirty 的设备本地键（device_state）：清理孤儿后让同步重新发布该篇的声明。 */
-const ASSET_DIRTY_KEY = "assets_dirty";
+import { readDirtyAssets, recordOrphanRemoval, settleOrphanRemovals, recoverOrphanRemovals, confirmDirtyAssets } from "./assetDirtyStore.js";
+import type { AssetChange } from "../src/core/assetDirty.js";
+
+const IMAGE_PREVIEW_LIMIT = 32 * 1024 * 1024;
+const TEXT_PREVIEW_LENGTH = 65_536;
 
 /** 孤儿资产生命周期上下文：DB + 路径回调（由 Store 装配）。 */
 export interface OrphanLifecycleContext {
@@ -45,15 +49,13 @@ export class OrphanLifecycle {
     const full = path.join(this.ctx.noteAssetsDirFor(noteId), filename);
     if (!fs.existsSync(full)) return null;
     try {
-      const stat = fs.statSync(full);
       const mime = mimeTypeForFilename(filename);
-      if (mime.startsWith("image/")) {
-        const buf = fs.readFileSync(full);
-        return { kind: "image", data: `data:${mime};base64,${buf.toString("base64")}`, size: stat.size };
-      }
-      const buf = fs.readFileSync(full);
-      const text = buf.toString("utf8").slice(0, 65536);
-      return { kind: "text", data: text, size: stat.size };
+      const image = mime.startsWith("image/");
+      const file = readBoundedAsset(full, image ? IMAGE_PREVIEW_LIMIT : TEXT_PREVIEW_LENGTH * 4, !image);
+      if (!file) return null;
+      return image
+        ? { kind: "image", data: `data:${mime};base64,${file.bytes.toString("base64")}`, size: file.size }
+        : { kind: "text", data: file.bytes.toString("utf8").slice(0, TEXT_PREVIEW_LENGTH), size: file.size };
     } catch {
       return null;
     }
@@ -65,15 +67,7 @@ export class OrphanLifecycle {
   cleanupUnreferencedAssetsForNote(noteId: string): void {
     const dir = this.ctx.noteAssetsDirFor(noteId);
     if (!fs.existsSync(dir)) return;
-    const disk = fs.readdirSync(dir);
-    if (disk.length === 0) return;
-    const protectedRefs = this.ctx.assetRepository.getProtectedRefs(noteId);
-    const unregister = this.ctx.db.prepare("DELETE FROM orphan_assets WHERE note_id=? AND filename=?");
-    for (const filename of disk) {
-      if (protectedRefs.has(filename)) continue;
-      try { fs.rmSync(path.join(dir, filename), { force: true }); } catch { /* 文件删失败：仍撤登记，detectOrphans 下次会按磁盘重新登记 */ }
-      unregister.run(noteId, filename);
-    }
+    this.cleanOwnerFiles(noteId, fs.readdirSync(dir), true);
   }
 
   /** 文档级孤儿列表（实时）：磁盘文件 − (当前正文引用 ∪ 历史 refs) */
@@ -100,24 +94,12 @@ export class OrphanLifecycle {
    * 列表展示仍按「当前正文 ∪ 历史」判 protectedByHistory，展示与删除判定分离。
    * filenames 缺省清全部可清。 */
   cleanNoteOrphans(noteId: string, filenames?: string[]): { count: number; freedBytes: number } {
-    const protectedRefs = this.ctx.assetRepository.getProtectedRefs(noteId);
-    const orphans = this.listNoteOrphans(noteId);
-    const targets = orphans.filter((o) => !protectedRefs.has(o.filename) && (!filenames || filenames.includes(o.filename)));
-    // ⚠️ 删文件与撤登记必须成对：历史上这里只 unlink、不删 orphan_assets 行，导致设置页出现
-    // "文件缺失"的资源（2026-10-06 用户实测：5 条里有 2 条）。文件已不在也算成功（与全局清理同口径）。
-    const unorphan = this.ctx.db.prepare("DELETE FROM orphan_assets WHERE note_id=? AND filename=?");
-    let count = 0, freed = 0;
-    for (const o of targets) {
-      const full = path.join(this.ctx.noteAssetsDirFor(noteId), o.filename);
-      try {
-        if (fs.existsSync(full)) { freed += fs.statSync(full).size; fs.unlinkSync(full); }
-        unorphan.run(noteId, o.filename);
-        count++;
-      } catch { /* 保留登记待重试 */ }
-    }
-    // 261214：清理成功 ⇒ 标记该篇资产域变更，下一轮同步重新发布声明（云端声明里随之去掉这些文件）。
-    if (count > 0) this.markAssetDirty(noteId);
-    return { count, freedBytes: freed };
+    const dir = this.ctx.noteAssetsDirFor(noteId);
+    const disk = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    const registered = this.ctx.db.prepare("SELECT filename FROM orphan_assets WHERE note_id=?").all(noteId) as Array<{ filename: string }>;
+    const candidates = new Set([...disk, ...registered.map(row => row.filename)]);
+    const targets = filenames ? filenames.filter(name => candidates.has(name)) : [...candidates];
+    return this.cleanOwnerFiles(noteId, targets, true);
   }
 
   /** 写盘即登记孤儿（思源式"写时登记、保存时对账"）：
@@ -173,22 +155,8 @@ export class OrphanLifecycle {
   deleteOrphanAsset(id: number): { deleted: boolean; freedBytes: number } {
     const row = this.ctx.db.prepare("SELECT * FROM orphan_assets WHERE id=?").get(id) as OrphanAssetRow | undefined;
     if (!row) return { deleted: false, freedBytes: 0 };
-    const refs = this.ctx.assetRepository.getProtectedRefs(row.note_id);
-    if (refs.has(row.filename)) return { deleted: false, freedBytes: 0 };   // 此刻被引用 → 不删
-    const fullPath = path.join(this.ctx.root, row.file_path);
-    let freedBytes = 0;
-    try {
-      if (fs.existsSync(fullPath)) {
-        freedBytes = fs.statSync(fullPath).size;
-        fs.unlinkSync(fullPath);
-      }
-      this.ctx.db.prepare("DELETE FROM orphan_assets WHERE id=?").run(row.id);
-      this.markAssetDirty(row.note_id);
-      return { deleted: true, freedBytes };
-    } catch (error) {
-      console.warn("[store] 删除孤儿资源失败（保留记录待重试）:", fullPath, error);
-      return { deleted: false, freedBytes: 0 };
-    }
+    const result = this.cleanOwnerFiles(row.note_id, [row.filename]);
+    return { deleted: result.count === 1, freedBytes: result.freedBytes };
   }
 
   // ===== 261214「云端已删除·仅本地」（回收站语义，见 AGENTS §3#11 / SYNC-PROTOCOL 资产章节） =====
@@ -239,33 +207,12 @@ export class OrphanLifecycle {
   }
 
   /** 资产域 dirty：清理后让下一轮同步重新发布该篇声明（设备本地，不进 wire / 不上传）。 */
-  markAssetDirty(noteId: string): void {
-    try {
-      const ids = new Set(this.listAssetDirtyNoteIds());
-      if (ids.has(noteId)) return;
-      ids.add(noteId);
-      this.ctx.db.prepare("INSERT INTO device_state(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .run(ASSET_DIRTY_KEY, JSON.stringify([...ids]));
-    } catch { /* 标记失败不阻断清理（下轮保存对账会再次触发） */ }
+  listAssetChanges(): AssetChange[] {
+    recoverOrphanRemovals(this.ctx.db, "lake", (id, name) => path.join(this.ctx.noteAssetsDirFor(id), name));
+    return readDirtyAssets(this.ctx.db, "lake");
   }
 
-  listAssetDirtyNoteIds(): string[] {
-    try {
-      const row = this.ctx.db.prepare("SELECT value FROM device_state WHERE key=?").get(ASSET_DIRTY_KEY) as { value?: string } | undefined;
-      const parsed = row?.value ? JSON.parse(row.value) : [];
-      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-    } catch { return []; }
-  }
-
-  clearAssetDirtyNoteIds(ids: string[]): void {
-    if (ids.length === 0) return;
-    const drop = new Set(ids);
-    const next = this.listAssetDirtyNoteIds().filter((id) => !drop.has(id));
-    try {
-      if (next.length === 0) this.ctx.db.prepare("DELETE FROM device_state WHERE key=?").run(ASSET_DIRTY_KEY);
-      else this.ctx.db.prepare("UPDATE device_state SET value=? WHERE key=?").run(JSON.stringify(next), ASSET_DIRTY_KEY);
-    } catch { /* 清理标记失败不致命：dirty 保留，下一轮会再发布一次（幂等） */ }
-  }
+  confirmAssetChanges(entries: AssetChange[]): void { confirmDirtyAssets(this.ctx.db, "lake", entries); }
 
   /** 读取孤儿文件预览（仅图片返回 dataUrl；其它类型/过大返回 supported=false）。 */
   readOrphanPreview(id: number): { filename: string; mimeType: string; supported: boolean; dataUrl?: string } {
@@ -277,37 +224,37 @@ export class OrphanLifecycle {
     }
     const mimeType = row.mime_type || "application/octet-stream";
     const fullPath = path.join(this.ctx.root, row.file_path);
-    if (!fs.existsSync(fullPath)) throw new AppError("NotFound", "资源文件已不存在");
-    if (!mimeType.startsWith("image/")) return { filename: row.filename, mimeType, supported: false };
-    const bytes = fs.readFileSync(fullPath);
-    if (bytes.length > 32 * 1024 * 1024) return { filename: row.filename, mimeType, supported: false };  // 过大不进弹层
-    return { filename: row.filename, mimeType, supported: true, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` };
+    return this.previewImage(fullPath, row.filename, mimeType);
   }
 
-  /** 按 noteId+filename 直接读取 note-assets 下文件预览（未引用资源/历史保护文件共用；路径双段校验）。 */
+  /** 按 noteId+filename 直接读取图片预览（未引用资源/历史保护文件共用）。 */
   readAssetPreview(noteId: string, filename: string): { filename: string; mimeType: string; supported: boolean; dataUrl?: string } {
     if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) throw new AppError("InvalidInput", "非法资源路径");
-    const full = path.join(this.ctx.noteAssetsDirFor(noteId), filename);
-    if (!fs.existsSync(full)) throw new AppError("NotFound", "资源文件已不存在");
-    const mimeType = mimeTypeForFilename(filename);
-    if (!mimeType.startsWith("image/")) return { filename, mimeType, supported: false };
-    const bytes = fs.readFileSync(full);
-    if (bytes.length > 32 * 1024 * 1024) return { filename, mimeType, supported: false };
-    return { filename, mimeType, supported: true, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` };
+    return this.previewImage(path.join(this.ctx.noteAssetsDirFor(noteId), filename), filename, mimeTypeForFilename(filename));
   }
 
-  /** 读取 note-assets 下文件**原始字节**（多模态 AI：图片 → data URL / PDF → 抽文本；双段路径校验）。 */
-  readAssetBytes(noteId: string, filename: string): { bytes: Buffer; size: number; mimeType: string } | null {
+  private previewImage(file: string, filename: string, mimeType: string) {
+    if (!fs.existsSync(file)) throw new AppError("NotFound", "资源文件已不存在");
+    const preview = mimeType.startsWith("image/") ? readBoundedAsset(file, IMAGE_PREVIEW_LIMIT) : null;
+    if (!preview) return { filename, mimeType, supported: false };
+    return { filename, mimeType, supported: true, dataUrl: `data:${mimeType};base64,${preview.bytes.toString("base64")}` };
+  }
+
+  statAsset(noteId: string, filename: string): { size: number; mimeType: string } | null {
     if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) return null;
-    const full = path.join(this.ctx.noteAssetsDirFor(noteId), filename);
-    if (!fs.existsSync(full)) return null;
+    const file = path.join(this.ctx.noteAssetsDirFor(noteId), filename);
     try {
-      const stat = fs.statSync(full);
-      if (!stat.isFile()) return null;
-      return { bytes: fs.readFileSync(full), size: stat.size, mimeType: mimeTypeForFilename(filename) };
-    } catch {
-      return null;
-    }
+      const stat = fs.statSync(file);
+      return stat.isFile() ? { size: stat.size, mimeType: mimeTypeForFilename(filename) } : null;
+    } catch { return null; }
+  }
+
+  /** 按本轮剩余预算读取原件，文件在元数据检查后变化时返回失败。 */
+  readAssetBytes(noteId: string, filename: string, limit: number): Buffer | null {
+    if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) return null;
+    try {
+      return readBoundedAsset(path.join(this.ctx.noteAssetsDirFor(noteId), filename), limit)?.bytes ?? null;
+    } catch { return null; }
   }
 
   /** 全局“未引用/被移除资源”汇总：当前正文不再引用的本地资产文件，分两类——
@@ -447,27 +394,47 @@ export class OrphanLifecycle {
   }
 
   cleanOrphanAssets(): { count: number; freedBytes: number } {
-    // 审计 #12：仅当文件不存在或删除成功时才删除记录并计数；失败保留记录（UI 可重试）。
-    // 清理前再校验一次引用（当前正文/历史快照）——孤儿表是"保存时对账"的快照，
-    // 若在"刚插入未保存"的窗口里打开全局清理，避免误删刚写盘但正文尚未引用到的文件。
-    const rows = this.ctx.db.prepare("SELECT * FROM orphan_assets").all() as OrphanAssetRow[];
-    let count = 0;
-    let freedBytes = 0;
+    const rows = this.ctx.db.prepare("SELECT note_id,filename FROM orphan_assets ORDER BY note_id").all() as OrphanAssetRow[];
+    const owners = new Map<string, string[]>();
     for (const row of rows) {
-      const refs = this.ctx.assetRepository.getProtectedRefs(row.note_id);
-      if (refs.has(row.filename)) continue;   // 此刻已被当前正文/历史引用 → 撤销孤儿语义，保留文件
-      const fullPath = path.join(this.ctx.root, row.file_path);
-      try {
-        if (fs.existsSync(fullPath)) {
-          freedBytes += fs.statSync(fullPath).size;
-          fs.unlinkSync(fullPath);
-        }
-        this.ctx.db.prepare("DELETE FROM orphan_assets WHERE id=?").run(row.id);
-        count++;
-      } catch (error) {
-        console.warn("[store] 清理孤儿资源失败，保留记录待重试:", fullPath, error);
-      }
+      const group = owners.get(row.note_id);
+      if (group) group.push(row.filename);
+      else owners.set(row.note_id, [row.filename]);
+    }
+    let count = 0, freedBytes = 0;
+    for (const [owner, files] of owners) {
+      const result = this.cleanOwnerFiles(owner, files);
+      count += result.count;
+      freedBytes += result.freedBytes;
     }
     return { count, freedBytes };
+  }
+
+  /** 已删文件的登记保留到 dirty 与撤登记共同提交；重试可结算崩溃窗口。 */
+  private cleanOwnerFiles(noteId: string, filenames: string[], registerMissingRows = false): { count: number; freedBytes: number } {
+    if (!filenames.length || !isSafePathSegment(noteId)) return { count: 0, freedBytes: 0 };
+    const protectedRefs = this.ctx.assetRepository.getProtectedRefs(noteId, filenames);
+    const removed: string[] = [];
+    let freedBytes = 0;
+    const register = registerMissingRows ? this.ctx.db.prepare("INSERT OR IGNORE INTO orphan_assets(note_id,filename,file_path,size,mime_type) VALUES(?,?,?,?,?)") : null;
+    for (const filename of new Set(filenames)) {
+      if (!isSafePathSegment(filename) || protectedRefs.has(filename)) continue;
+      const file = path.join(this.ctx.noteAssetsDirFor(noteId), filename);
+      try {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (stat && !stat.isFile()) continue;
+        recordOrphanRemoval(this.ctx.db, "lake", noteId, filename);
+        if (stat) {
+          register?.run(noteId, filename, path.relative(this.ctx.root, file), stat.size, mimeTypeForFilename(filename));
+          fs.unlinkSync(file);
+          freedBytes += stat.size;
+        }
+        removed.push(filename);
+      } catch (error) {
+        console.warn("[store] 附件未清理，保留登记待重试", filename, error);
+      }
+    }
+    if (removed.length) settleOrphanRemovals(this.ctx.db, "lake", noteId, removed);
+    return { count: removed.length, freedBytes };
   }
 }

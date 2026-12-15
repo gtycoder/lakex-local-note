@@ -31,6 +31,16 @@ const PROPS = [
 export const snapExpr = (kernelIdMinLen = 6) => `(() => {
   const PROPS = ${JSON.stringify(PROPS)};
   const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  // 设置的统计值随合成库的清理时间与体积变化，指纹统一使用固定宽度的文本样本。
+  const historyStats = document.querySelector('[data-set-id="history-stats"] .config-stats');
+  if (historyStats) {
+    const count = historyStats.querySelector("strong");
+    if (count && /^[0-9]+$/.test(count.textContent)) count.textContent = "1";
+    const size = historyStats.children[1];
+    if (size && size.textContent !== "统计中…") size.textContent = "1 KiB";
+    const last = historyStats.children[2];
+    if (last?.textContent.startsWith("上次清理")) last.textContent = "上次清理 —";
+  }
   const els = [...document.querySelectorAll("body *")];
   const seen = new Map();
   const rows = [];
@@ -51,7 +61,10 @@ export const snapExpr = (kernelIdMinLen = 6) => `(() => {
     const cls = [...el.classList].sort().join(".");
     // 260923：内核给正文文本节点发的 id 形如 u<hex>，**跨 reload 不稳定** ⇒ 不入 key。
     // 不排除的话，同一份代码连拍两份快照会得到"每态恒定 2 条差异 + 2 个新增"，噪声淹没真信号。
-    const stableId = /^u[0-9a-f]{${kernelIdMinLen},}$/.test(el.id) ? "" : el.id;
+    // 小记新稿每次加载都有新的 owner id。仅去掉草稿正文根的临时 id，保留元素及其全部样式指纹。
+    const draftOwner = el.tagName === "NE-P" ? el.closest(".quick-note-editor[data-owner]")?.getAttribute("data-owner") : null;
+    const generatedDraftId = draftOwner && el.id === draftOwner + "-body";
+    const stableId = generatedDraftId || /^u[0-9a-f]{${kernelIdMinLen},}$/.test(el.id) ? "" : el.id;
     const isRawSvg = !stableId && !cls && RAW_SVG.has(el.tagName.toLowerCase());
     const key = el.tagName.toLowerCase() + (stableId ? "$" + stableId : "") + (cls ? "." + cls : "");
     const cs = getComputedStyle(el);
@@ -205,7 +218,7 @@ export const STATES = [
     { name: "hover-rail:760:light", w: 760, theme: "light", hover: ".outline-sidebar" },
     { name: "menus:1315:light", w: 1315, theme: "light", menus: true },
     { name: "note-info:1315:light", w: 1315, theme: "light", noteInfo: true },
-    { name: "search:1315:light", w: 1315, theme: "light", search: true },
+    { name: "search:1315:light", w: 1315, theme: "light", screen: "search-results" },
     { name: "settings:1315:light", w: 1315, theme: "light", settings: true },
     // 260916 扩矩阵：更多面板/交互态（历史·回收站面板靠设置页与右键进入；注入式态见 inject）
     { name: "settings-editor:1315:light", w: 1315, theme: "light", screen: "settings-editor" },
@@ -226,7 +239,7 @@ export const STATES = [
   { name: "plain:560:warm", w: 560, theme: "warm" },
   { name: "hover-row:1315:warm", w: 1315, theme: "warm", hover: ".tree-row" },
   { name: "menus:1315:warm", w: 1315, theme: "warm", menus: true },
-  { name: "search:1315:warm", w: 1315, theme: "warm", search: true },
+  { name: "search:1315:warm", w: 1315, theme: "warm", screen: "search-results" },
   { name: "settings:1315:warm", w: 1315, theme: "warm", screen: "settings-data" },
   { name: "quicknotes:1315:warm", w: 1315, theme: "warm", screen: "quicknotes" },
   { name: "outline-open:1315:warm", w: 1315, theme: "warm", screen: "outline" },
@@ -308,24 +321,9 @@ export const setupState = async (page, st) => {
         await page.sleep(900);
       }
     }
-    if (st.search) {
-      await page.evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((e) => /搜索/.test(e.title || e.getAttribute("aria-label") || "") && e.getBoundingClientRect().width > 0); if (b) b.click(); })()`);
-      await page.sleep(900);
-      await page.evaluate(`(() => { const i = document.querySelector(".search-command-panel input, .search-panel input"); if (!i) return; i.focus(); i.value = "记"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-      await page.sleep(1300);
-    }
     if (st.settings) { await nav.openSettings(page); await nav.settingsNav(page, "外观"); await page.sleep(600); }
     if (st.screen && SCREENS[st.screen]) { await SCREENS[st.screen](page); await page.sleep(500); }
     if (st.inject) await injectStates(page, st.inject);
-    // 墙钟文本归一化（2026-10-06）：设置·文档与历史页那行「上次清理 {时间}」的字符串宽度随
-    // **最后一次清理时间**变化 ⇒ settings-data / settings:dark / settings:warm 三个态会在不同
-    // 实例世代之间产生"元素数相同、只差一个裸 <span>"的假差异（实测连跑两次门禁一次绿一次红）。
-    // 这里只改文本、不改结构（span 仍在、样式照测），让指纹只跟 CSS 走。
-    await page.evaluate(`(() => {
-      for (const s of document.querySelectorAll(".config-stats span")) {
-        if ((s.textContent || "").startsWith("上次清理")) s.textContent = "上次清理 —";
-      }
-    })()`);
     // 归位鼠标并等"块拖动把手"收干净（2026-10-06 实测假差异源）：它带过渡，而 settle() 只等 DOM/几何稳定，
     // 不等过渡结束 ⇒ settings:1315:light 连拍两份会出现"元素数相同、指纹不同"（11 条：把手本体 + 6×circle
     // + tooltip 的透明度/位置）。hover 态故意把鼠标停在目标上，不能归位。

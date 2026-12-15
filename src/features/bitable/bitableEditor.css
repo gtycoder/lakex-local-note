@@ -329,8 +329,6 @@
   font-size: var(--lake-font-size-body);
   padding: 0 8px;
   box-sizing: border-box;
-  transition: border-color var(--lake-motion-fast) var(--lake-ease-standard),
-    box-shadow var(--lake-motion-fast) var(--lake-ease-standard);
 }
 .bt-input:hover { border-color: var(--lake-accent); }
 .bt-input:focus { border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); outline: 0; }

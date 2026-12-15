@@ -1,10 +1,12 @@
+import { DesktopRecoveryBoundary } from "../components/ui/DesktopRecoveryBoundary";
+import { retryableLazy as lazy } from "../lib/retryableLazy";
 /**
  * 桌面 Overlay 装配（§20 Phase B：从 src/App.tsx 尾部 JSX 拆出）。
  * 只负责渲染浮层：ConfirmDelete / 顶栏两个 portal 菜单 / 草稿恢复 / 搜索 / 回收站 / 历史 / 同步 toast / 设置。
  * 所有状态与回调由 App（或后续 useDesktopShell）注入，本组件不持有业务状态。
  */
 import { Menu } from "../components/ui/Overlay";
-import { lazy, Suspense, useMemo, type MutableRefObject, type RefObject } from "react";
+import { useMemo, type MutableRefObject, type RefObject } from "react";
 import { Focus, Lock, LockOpen, Sparkles } from "lucide-react";
 import { ConfirmDelete } from "../components/app/Sidebar";
 import { ExportSubmenuItem, type ExportFormat } from "../components/ui/ExportSubmenuItem";
@@ -16,7 +18,7 @@ const HistoryPanel = lazy(() => import("../components/app/HistoryPanel").then((m
 import { SyncToast, type SyncToastData } from "../components/app/SyncToast";
 import { SettingsPanel, type SettingsCategory } from "../components/app/SettingsPanel";
 import type { AppSettings } from "../lib/settings";
-import type { DraftJournalEntry, S3Settings, TreeNode } from "../lib/types";
+import type { DraftJournalEntry, S3Settings, SyncProgress, TreeNode } from "../lib/types";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { useHeldValue } from "../hooks/useHeldValue";
 import type { NoteKind } from "../core/noteKind";
@@ -84,6 +86,8 @@ export interface DesktopOverlaysProps {
 
   syncToast: SyncToastData | null;
   syncAnchorRect: DOMRect | null;
+  /** 本轮同步进度（busy toast 渲染时注入；唯一进度来源 = useSyncProgress）。 */
+  syncProgress?: SyncProgress | null;
   onCloseSyncToast: () => void;
 
   settingsOpen: boolean;
@@ -107,10 +111,13 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
     searchPanelOpen, searchPanelQuery, onOpenNoteFromSearch, onOpenQuickNoteFromSearch, onCloseSearch, searchScopeNoteIds,
     trashOpen, onCloseTrash, onTrashChanged, onTrashRestored, trashEmbed = false,
     historyOpen, historyNoteId, onCloseHistory, onHistoryRestored,
-    syncToast, syncAnchorRect, onCloseSyncToast,
+    syncToast, syncAnchorRect, syncProgress, onCloseSyncToast,
     settingsOpen, settingsCategory, settings, onCloseSettings, onSettingsChange,
     onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled,
   } = props;
+
+  // busy toast 的进度不单独存一份 state：直接注入唯一 owner（useSyncProgress）写入的 sync.progress。
+  const syncToastWithProgress = syncToast?.kind === "busy" && syncProgress ? { ...syncToast, progress: syncProgress } : syncToast;
 
   // 顶栏两个下拉改**测量式**定位（DT-03）：表面先挂到屏外量真实宽高，再按既有几何口径
   // （gap/margin 6、下方优先、放不下翻上、最后夹进视口）落位。旧实现喂 220x260 / 236x200
@@ -162,16 +169,16 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
       <SearchPanel open={searchPanelOpen} initialQuery={searchPanelQuery} onOpenNote={onOpenNoteFromSearch} onOpenQuickNote={onOpenQuickNoteFromSearch} onClose={onCloseSearch} scopeNoteIds={searchScopeNoteIds} />
       {/* 弹窗形态：仅当非 embed 空间仍需浮层时；空间成页在 App 工作区渲染 */}
       {!trashEmbed && trashOpen && (
-        <Suspense fallback={null}>
+        <DesktopRecoveryBoundary overlay scope="回收站" title="回收站加载失败" onClose={onCloseTrash}>
           <TrashPanel open onClose={onCloseTrash} onChanged={onTrashChanged} onRestored={onTrashRestored} />
-        </Suspense>
+        </DesktopRecoveryBoundary>
       )}
       {historyOpen && (
-        <Suspense fallback={null}>
+        <DesktopRecoveryBoundary overlay scope="历史记录" title="历史记录加载失败" onClose={onCloseHistory}>
           <HistoryPanel open noteId={historyNoteId} onClose={onCloseHistory} onRestored={onHistoryRestored} />
-        </Suspense>
+        </DesktopRecoveryBoundary>
       )}
-      {syncToast && <SyncToast data={syncToast} onClose={onCloseSyncToast} anchorRect={syncAnchorRect} />}
+      {syncToastWithProgress && <SyncToast data={syncToastWithProgress} onClose={onCloseSyncToast} anchorRect={syncAnchorRect} />}
       <SettingsPanel open={settingsOpen} openCategory={settingsCategory} settings={settings}
         onClose={onCloseSettings} onChange={onSettingsChange}
         onS3SettingsChanged={onS3SettingsChanged} onSyncSettingsChanged={onSyncSettingsChanged}

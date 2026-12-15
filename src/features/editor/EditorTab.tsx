@@ -173,6 +173,14 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
   visibleRef.current = visible;
   renderedNoteRef.current = noteId;
 
+  useLayoutEffect(() => {
+    const mount = editorMountRef.current;
+    if (!mount) return;
+    const cancelBlockDrag = () => { mount.dispatchEvent(new Event("lake:block-drag-cancel")); };
+    if (!visible || focused === false) cancelBlockDrag();
+    return cancelBlockDrag;
+  }, [focused, visible, locked, rebuildTick]);
+
   const { controller, refresh } = useOutline(editorState, hostRef.current, noteId, tocEnabled, visible);
 
   /** 大纲跳转的异步补偿（锁定态分帧渲染期间会逐帧等目标块）在卸载时统一取消。 */

@@ -1,3 +1,5 @@
+import { DesktopRecoveryBoundary } from "./components/ui/DesktopRecoveryBoundary";
+import { retryableLazy as lazy } from "./lib/retryableLazy";
 /**
  * App.tsx —— 桌面端**组合根**：壳层布局 + 空间分发 + 跨域协调（D-05/D-13 头注释，261125）。
  *
@@ -11,7 +13,7 @@
  * ⚠️ hooks 顺序红线：`if (!workspace) return` 之上的 hook/effect **不得后移**（首渲染提前 return、随后多跑一个
  * hook = hooks 顺序变化 ⇒ 白屏；本文件内已有两处同类教训的注释）。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isCloudActive } from "./core/cloudState";
 import { ChevronDown, X } from "lucide-react";
 import { Menu } from "./components/ui/Overlay";
@@ -51,7 +53,7 @@ import { useTabLifecycle } from "./hooks/useTabLifecycle";
 import { useNoteLifecycle } from "./hooks/useNoteLifecycle";
 import { useSavePipeline } from "./hooks/useSavePipeline";
 import { useTagSpaceData } from "./hooks/useTagSpaceData";
-import { EMPTY_TAG_SELECTION, computeTagVisibleIds, type TagAggregateItem, type TagSelection } from "./features/tags/tagsModel";
+import type { TagAggregateItem } from "./features/tags/tagsModel";
 import { createConflictCopy } from "./hooks/saveConflictCopy";
 import { useSyncShell } from "./hooks/useSyncShell";
 import { useSyncController } from "./hooks/useSyncController";
@@ -96,7 +98,7 @@ export function App() {
   // ===== 状态装配（workspace / 壳层 / 标签空间数据）=====
   const {
     workspace, setWorkspace, notes, setNotes, treeNodes, setTreeNodes, openTabs, setOpenTabs,
-    activeNoteId, setActiveNoteId, splitPair, setSplitPair, search, setSearch, conflictSnapshotNotice, setConflictSnapshotNotice,
+    activeNoteId, setActiveNoteId, splitPair, setSplitPair, conflictSnapshotNotice, setConflictSnapshotNotice,
     activeHistoryCount, setActiveHistoryCount,
     moreMenuRef, moreMenuWrapRef, syncBtnRef,
     sync, setSync, cloudEnabled, setCloudEnabled, cloudConfigured, setCloudConfigured,
@@ -120,13 +122,8 @@ export function App() {
   const { syncToast, setSyncToast, showSyncToast } = useSyncShell();
   const shell = useDesktopShell({ quickNotesRef });
   // ===== P1 标签空间（一级入口「标签」）=====
-  // 标签目录（quick-notes 库，已同步）+ 文档关系（主库）一份数据；侧栏「按标签筛选」与标签页共用。
+  // 标签目录与文档关系都在 quick-notes 库；标签页与搜索共用这一份数据。
   const tagSpace = useTagSpaceData();
-  const [tagSelection, setTagSelection] = useState<TagSelection>(EMPTY_TAG_SELECTION);
-  const tagVisibleIds = useMemo(
-    () => computeTagVisibleIds(treeNodes, tagSpace.links, tagSelection),
-    [treeNodes, tagSpace.links, tagSelection],
-  );
   /** 标签目录元数据管理：目录仍走既有 quick-notes 标签通道（主进程负责跨库协调文档关系）。 */
   const tagSpaceActions = useMemo(() => ({
     rename: async (id: string, name: string) => { await native.updateQuickNoteTag(id, { name }); },
@@ -437,7 +434,7 @@ export function App() {
     setConflictSnapshotNotice, setHistoryNoteId, setHistoryOpen, setNotice, setTrashOpen,
     showNoticeWithAction, showNotice, quickNotesRef, openTabsRef,
     // 261208：同步收到新标签后标签空间（目录/文档关系/小记分组）自动刷新。
-    // 侧栏「按标签筛选」共用同一份 tagSpace.tagOptions ⇒ 不在标签页时也要刷（hook 内因此不按可见性 gate）。
+    // 标签空间与标签目录共用同一份数据 ⇒ 不在标签页时也要刷（hook 内不按可见性 gate）。
     reloadTagSpace: () => { void tagSpace.reload(); },
     // 261028 P1：epoch 不一致时状态栏提示里的「打开同步设置」入口（最小新增 prop）。
     openSyncSettings: () => { setSettingsCategory("sync"); setSettingsOpen(true); },
@@ -892,7 +889,7 @@ export function App() {
   );
   /** 文档页顶栏最右侧：全文搜索（原在左侧工作空间下拉里；⇧⌘F 亦可）。 */
   const topBarSearch = (
-    <DesktopTopBarSearch onOpenSearch={() => sidebarOpenSearch(search)} />
+    <DesktopTopBarSearch onOpenSearch={() => sidebarOpenSearch()} />
   );
   /** 文档页顶栏最右侧：分屏入口 + 全文搜索。 */
   const topBarTrailing = (
@@ -933,8 +930,7 @@ export function App() {
       />
       {/* 一级空间入口 = 左侧常驻活动轨（见上方 DesktopActivityRail）；顶栏不再渲染空间菜单，⌘1–5 仍可用 */}
       {/* keep-alive：Sidebar 常驻，小记/回收站空间由 shell class 隐藏（避免切回时重建目录树） */}
-      <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} search={search} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onSearch={setSearch} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
-        tagFilter={{ tags: tagSpace.tagOptions, selection: tagSelection, visibleIds: tagVisibleIds, onChange: setTagSelection }}
+      <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
         onTagsChanged={() => { void tagSpace.reload(); }} />
       <main className="workspace" onPointerDownCapture={(event) => {
         const clickedDocument = (event.target as HTMLElement).closest(".document-pane, .empty-workspace");
@@ -1019,7 +1015,7 @@ export function App() {
         </div>
         <div className={"workspace-view" + (desktopWorkspace === "ai-writing" ? "" : " workspace-view--hidden")}>
           {/* 懒加载分包：首次切进空间时才拉（壳层几何在 shell.css 里，空态只是一屏空白）。 */}
-          <Suspense fallback={null}>
+          <DesktopRecoveryBoundary scope="AI 写作" title="AI 写作加载失败" onClose={() => void switchDesktopWorkspace("library")} hidden={desktopWorkspace !== "ai-writing"}>
           <AiWritingWorkspace
             active={desktopWorkspace === "ai-writing"}
             treeNodes={treeNodes}
@@ -1031,9 +1027,10 @@ export function App() {
               void refreshTree().then(() => { void switchDesktopWorkspace("library"); void openNote(noteId); }).catch(() => { void switchDesktopWorkspace("library"); void openNote(noteId); });
             }}
           />
-          </Suspense>
+          </DesktopRecoveryBoundary>
         </div>
         <div className={"workspace-view" + (desktopWorkspace === "quick-notes" ? "" : " workspace-view--hidden")}>
+          <DesktopRecoveryBoundary scope="小记" title="小记加载失败" hidden={desktopWorkspace !== "quick-notes"} onClose={() => void switchDesktopWorkspace("library")}>
           <DesktopQuickNotes
             notebooks={sidebarTreeNodes}
             visible={desktopWorkspace === "quick-notes"}
@@ -1044,6 +1041,7 @@ export function App() {
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
             />
+          </DesktopRecoveryBoundary>
         </div>
         {/* 回收站空间：与小记同构（顶栏 + 整页 pane），非弹窗 */}
         <div className={"workspace-view" + (desktopWorkspace === "trash" ? "" : " workspace-view--hidden")}>
@@ -1057,7 +1055,7 @@ export function App() {
           {/* P12：TrashPanel 挂内核（HistorySnapshotPreview / useHistorySnapshotViewer）⇒ 仅在回收站空间激活时懒挂载；
               离开发空间即卸载（原先常驻隐藏；回收站列表/选中态本来每次 open 都会重读）。 */}
           {desktopWorkspace === "trash" && (
-            <Suspense fallback={null}>
+            <DesktopRecoveryBoundary scope="回收站" title="回收站加载失败" onClose={() => void switchDesktopWorkspace("library")}>
               <TrashPanel
                 open
                 embed
@@ -1065,7 +1063,7 @@ export function App() {
                 onChanged={handleTrashChanged}
                 onRestored={handleTrashRestored}
               />
-            </Suspense>
+            </DesktopRecoveryBoundary>
           )}
         </div>
         {/* 资源空间：与回收站同构（顶栏 + 整页 pane）；左 2/3 列表、右 1/3 纯预览。261006 */}
@@ -1077,7 +1075,9 @@ export function App() {
             <div className="tab-items" />
             <div className="tabbar-trailing">{topBarSearch}</div>
           </header>
+          <DesktopRecoveryBoundary scope="资源" title="资源加载失败" hidden={desktopWorkspace !== "resources"} onClose={() => void switchDesktopWorkspace("library")}>
           <AssetsBrowser active={desktopWorkspace === "resources"} onDataChanged={() => { void refreshTree(); }} />
+          </DesktopRecoveryBoundary>
         </div>
         {/* P1 标签空间：只读聚合视图 + 就地标签元数据管理（不是第三个同步空间） */}
         <div className={"workspace-view" + (desktopWorkspace === "tags" ? "" : " workspace-view--hidden")}>
@@ -1089,7 +1089,7 @@ export function App() {
             <div className="tabbar-trailing">{topBarSearch}</div>
           </header>
           {desktopWorkspace === "tags" && (
-            <Suspense fallback={null}>
+            <DesktopRecoveryBoundary scope="标签" title="标签加载失败" onClose={() => void switchDesktopWorkspace("library")}>
               <TagsWorkspace
                 active
                 tags={tagSpace.tags}
@@ -1114,7 +1114,7 @@ export function App() {
                 onRemoveTagFromItem={removeTagFromItem}
                 onError={setError}
               />
-            </Suspense>
+            </DesktopRecoveryBoundary>
           )}
         </div>
         {/* 日记空间（261109）：独立空间页 —— 左 280 年月栏 + 主区复用 EditorTab；外置目录栏由 shell class 隐藏。 */}
@@ -1221,7 +1221,7 @@ export function App() {
             })()}
           </header>
           {desktopWorkspace === "diary" && (
-            <Suspense fallback={null}>
+            <DesktopRecoveryBoundary scope="日记" title="日记加载失败" onClose={() => void switchDesktopWorkspace("library")}>
               <DiaryWorkspace
                 active
                 treeNodes={treeNodes}
@@ -1244,7 +1244,7 @@ export function App() {
                 onEditorReady={handleEditorReady}
                 onReloadNote={reloadNoteTab}
               />
-            </Suspense>
+            </DesktopRecoveryBoundary>
           )}
         </div>
         <DesktopStatusBar
@@ -1271,7 +1271,7 @@ export function App() {
         />
       </main>
       {infoNote && (
-        <Suspense fallback={null}>
+        <DesktopRecoveryBoundary scope="文档信息" title="文档信息加载失败" onClose={() => setInfoNote(null)} overlay>
         <NoteInfoDialog
           note={{ noteFileId: infoNote.noteFileId, title: infoNote.title }}
           onClose={() => setInfoNote(null)}
@@ -1281,7 +1281,7 @@ export function App() {
           onJumpToNode={(id) => { setInfoNote(null); setRevealNodeId(id); }}
           onTagsChanged={() => { void tagSpace.reload(); }}
         />
-        </Suspense>
+        </DesktopRecoveryBoundary>
       )}
       <DesktopOverlays
         confirmDelete={confirmDelete}
@@ -1339,6 +1339,7 @@ export function App() {
         onCloseHistory={() => setHistoryOpen(false)}
         onHistoryRestored={handleHistoryRestored}
         syncToast={syncToast}
+        syncProgress={sync.phase === "syncing" ? sync.progress ?? null : null}
         syncAnchorRect={syncAnchorRect}
         onCloseSyncToast={() => setSyncToast(null)}
         settingsOpen={settingsOpen}
@@ -1376,7 +1377,7 @@ export function App() {
         onDiscardAndReload={() => void resolveSaveConflict("discard")}
       />
       {/* 「云端首次相遇」询问弹窗（SYNC-PROTOCOL §21）：仅手动同步路径触发；选定后注入决策并重跑。 */}
-      <FirstEncounterDialog onRetry={() => void runSync()} />
+      <FirstEncounterDialog onRetry={(choice) => void runSync(choice)} />
 
     </div>
   );

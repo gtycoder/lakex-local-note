@@ -72,7 +72,8 @@ node scripts/scale-acceptance/measure.mjs --seed /tmp/lake-scale-seed-<ts> --lab
 | --- | --- |
 | `firstScreenMs` | spawn → 外壳（`.tab-bar`）出现 |
 | `treeFirstRowMs` / `treeRowsMs` | spawn → 目录树第一行 / 全部预期节点（10k+）渲染完成 |
-| `tree.renderedRows` / `tree.domNodes` | 实际渲染行数（是否被虚拟化/截断）与整页 DOM 节点数 |
+| `tree.logicalRows` / `tree.lastRowReachable` | 完整的逻辑行数，以及键盘 End 是否抵达最后一行 |
+| `tree.renderedRows` / `tree.domNodes` | 实际挂载行与整页 DOM 元素数 |
 | `tree.listTreeNodesMs` | 产品 IPC `listTreeNodes` 往返（数据层是否跟得上 UI） |
 | `searchHitMs` | 触发 ⌘K → 输入关键词 → 结果行出现（真实面板 + input 事件） |
 | `openDocMs` | 点击目录行 → 目标 tab 的 `.ne-engine` 渲染完成（挑当前未打开的文档；首篇含内核 chunk 懒加载） |

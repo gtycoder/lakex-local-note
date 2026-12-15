@@ -70,6 +70,7 @@ export function createUnavailableQuickNotesStore(message: string): QuickNotesSto
   });
   safeReads.tags = deniedNamespace("tags");
   safeReads.links = deniedNamespace("links");
+  safeReads.documentTags = deniedNamespace("documentTags");
   const stub = new Proxy({} as QuickNotesStore, {
     get(_target, property) {
       // 避免被 await 当成 thenable（否则任何 await quickNotes 的地方会永久挂起）。

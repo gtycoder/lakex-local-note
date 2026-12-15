@@ -107,8 +107,6 @@ export interface MirrorRestoreResult {
   rolledBack?: boolean;
   /** 成功时原工作区的隔离目录（**不删除**，可手动找回；全新机器没有隔离时为 undefined）。 */
   quarantinePath?: string;
-  /** 备份是否包含小记库（false = 旧备份只有主库，恢复后标签/小记为空）。 */
-  quickNotesRestored?: boolean;
   message?: string;
 }
 
@@ -118,7 +116,6 @@ export interface WorkspaceReplaceOptions {
   workspaceRoot: string;
   /** 旧工作区隔离后，把新工作区内容落到 workspaceRoot（rename staging 或 copy 备份目录）；抛错即回滚。 */
   materialize: (workspaceRoot: string) => void;
-  quickNotesRestored: boolean;
   /** 成功文案的开头（例如「已从备份整库恢复」「便携包已导入」）。 */
   describe: string;
 }
@@ -227,7 +224,6 @@ export function replaceWorkspaceWith(options: WorkspaceReplaceOptions): MirrorRe
   return {
     ok: true,
     quarantinePath: quarantined ? quarantinePath : undefined,
-    quickNotesRestored: options.quickNotesRestored,
     message: options.describe + "。" + (quarantined ? "原工作区已隔离保留在 " + quarantinePath + "（未删除）；" : "") + "请重启应用后生效。",
   };
 }
@@ -258,20 +254,17 @@ export function restoreWorkspaceMirror(options: MirrorRestoreOptions): MirrorRes
   const mainInspection = inspectBackupDatabase(backupMainDb);
   if (!mainInspection.ok) return { ok: false, reason: "备份主库校验未通过：" + (mainInspection.reason ?? "未知原因") };
   const backupQuickDb = path.join(backupDir, "quick-notes", "metadata.sqlite3");
-  const hasQuick = ops.existsSync(backupQuickDb);
-  if (hasQuick) {
-    const quickInspection = inspectQuickNotesDatabase(backupQuickDb);
-    if (!quickInspection.ok) return { ok: false, reason: "备份小记库校验未通过：" + (quickInspection.reason ?? "未知原因") };
+  if (!ops.existsSync(backupQuickDb)) {
+    return { ok: false, reason: "备份不完整：缺少 quick-notes/metadata.sqlite3；旧版单库备份已停止支持" };
   }
+  const quickInspection = inspectQuickNotesDatabase(backupQuickDb);
+  if (!quickInspection.ok) return { ok: false, reason: "备份小记库校验未通过：" + (quickInspection.reason ?? "未知原因") };
 
   // 隔离 → 拷回 → 回滚统一走 replaceWorkspaceWith（materialize = 目录拷贝）。
   let baselineWarning = "";
   const swapped = replaceWorkspaceWith({
     workspaceRoot,
-    quickNotesRestored: hasQuick,
-    describe: hasQuick
-      ? "已从备份整库恢复（主库 + 小记库）"
-      : "已从备份整库恢复（备份中无小记库，恢复后标签/小记为空）",
+    describe: "已从备份整库恢复（主库 + 小记库）",
     materialize: (freshRoot) => {
       ops.mkdirSync(freshRoot, { recursive: true });
       for (const entry of ops.readdirSync(backupDir)) {

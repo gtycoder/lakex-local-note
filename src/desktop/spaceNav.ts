@@ -5,7 +5,7 @@
  * ⌘1–5 → 空间的映射也在这里（useDesktopLifecycle 只 import 它注册 keydown，轨只显示提示）。
  * 可关闭空间（AI 写作 / 日记）由 spaceVisibility 的判据过滤，不在这里另立名单。
  *
- * 轨**分上下两区**（261213 用户定稿）：上区默认五个一级空间、下区默认设置/回收站/资源；
+ * 轨**分上下两区**（261213 用户定稿；261215 调整默认顺序）：上区默认 小记/知识库/标签/AI 写作/日记，下区默认 资源/回收站/设置；
  * 两区都贴各自边（上区顶部、下区底部），元素顺序**设备本地自定义**，且**可跨区拖动交换**。
  * 判据/归一化 = 本文件的 DEFAULT_RAIL_ZONES / normalizeRailZones / moveRailItemInZones。
  */
@@ -27,19 +27,19 @@ export interface DesktopNavItem {
 /** 一级空间条目：id 收窄到 DesktopPrimarySpace，隐藏空间过滤时可直接喂 isVisible()。 */
 export type DesktopPrimaryNavItem = DesktopNavItem & { id: DesktopPrimarySpace };
 
-/** 一级空间（活动轨默认上区）：顺序 = ⌘1–5；可关闭的两项（AI 写作 / 日记）排最后。 */
+/** 一级空间（活动轨默认上区，261215 用户定稿：小记 / 知识库 / 标签 / AI 写作 / 日记）；可关闭的两项排最后。 */
 export const DESKTOP_PRIMARY_NAV: readonly DesktopPrimaryNavItem[] = [
-  { id: "library", label: "知识库", glyph: "library", hint: "⌘1" },
   { id: "quick-notes", label: "小记", glyph: "quick", hint: "⌘2" },
+  { id: "library", label: "知识库", glyph: "library", hint: "⌘1" },
   { id: "tags", label: "标签", glyph: "tags", hint: "⌘3" },
   { id: "ai-writing", label: "AI 写作", glyph: "ai", hint: "⌘4" },
   { id: "diary", label: "日记", glyph: "diary", hint: "⌘5" },
 ];
 
-/** 工作空间（活动轨默认下区）：回收站 / 资源；偏好设置默认贴最后。 */
+/** 工作空间（活动轨默认下区，261215 用户定稿）：资源 / 回收站；偏好设置默认贴最后。 */
 export const DESKTOP_TOOL_NAV: readonly DesktopNavItem[] = [
-  { id: "trash", label: "回收站", Icon: Trash },
   { id: "resources", label: "资源", Icon: Paperclip },
+  { id: "trash", label: "回收站", Icon: Trash },
 ];
 
 /** 活动轨上的伪空间项（不是 DesktopWorkspace，只用于排序/渲染）。 */
@@ -67,16 +67,16 @@ export interface DesktopRailZones {
   bottom: DesktopRailItemId[];
 }
 
-/** 默认：上区 = 五个一级空间；下区 = 设置 / 回收站 / 资源（用户 261213 定稿）。 */
+/** 默认：上区 = 小记/知识库/标签/AI 写作/日记；下区 = 资源/回收站/设置（261215 用户定稿）。 */
 export const DEFAULT_RAIL_ZONES: DesktopRailZones = {
   top: DESKTOP_PRIMARY_NAV.map((item) => item.id),
-  bottom: [DESKTOP_SETTINGS_NAV.id, ...DESKTOP_TOOL_NAV.map((item) => item.id)],
+  bottom: [...DESKTOP_TOOL_NAV.map((item) => item.id), DESKTOP_SETTINGS_NAV.id],
 };
 
 /** 默认平铺顺序（上区 → 下区；兼容/展示用）。 */
 export const DEFAULT_RAIL_ORDER: readonly DesktopRailItemId[] = [...DEFAULT_RAIL_ZONES.top, ...DEFAULT_RAIL_ZONES.bottom];
 
-/** ⌘1–5 → 一级空间（单一来源；用户 261114 定稿「可关闭的两项排最后，关掉后 1–3 连续」）。 */
+/** ⌘1–5 → 一级空间（单一来源；固定映射，不随轨道视觉顺序变化。用户 261114 定稿「可关闭的两项排最后，关掉后 1–3 连续」）。 */
 export const DESKTOP_SPACE_SHORTCUTS: Readonly<Record<string, DesktopPrimarySpace>> = {
   "1": "library",
   "2": "quick-notes",
@@ -99,19 +99,14 @@ function collectRailIds(raw: unknown, into: DesktopRailItemId[], seen: Set<Deskt
 /**
  * 规范化设备本地保存的两区顺序：
  *  · 未知 id 丢弃、重复去掉；缺的按**默认分区**补回（上区默认 5 个空间、下区默认工具+设置）；
- *  · 兼容旧值（单数组）：按默认上区长度切成两段 = 上区 / 下区；
- *  · 非对象/非数组/全非法 ⇒ 默认两区（fail-open：入口永远完整）。
+ *  · 旧单数组、非对象或无可用项时恢复默认两区。
  */
 export function normalizeRailZones(raw: unknown): DesktopRailZones {
   const known = new Set<DesktopRailItemId>(DEFAULT_RAIL_ORDER);
   const seen = new Set<DesktopRailItemId>();
   const top: DesktopRailItemId[] = [];
   const bottom: DesktopRailItemId[] = [];
-  if (Array.isArray(raw)) {
-    const split = DEFAULT_RAIL_ZONES.top.length;
-    collectRailIds(raw.slice(0, split), top, seen, known);
-    collectRailIds(raw.slice(split), bottom, seen, known);
-  } else if (raw && typeof raw === "object") {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const value = raw as { top?: unknown; bottom?: unknown };
     collectRailIds(value.top, top, seen, known);
     collectRailIds(value.bottom, bottom, seen, known);

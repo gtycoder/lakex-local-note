@@ -1,18 +1,20 @@
 import { call, classifyImportant, fingerprint, INHERITED_PROPS } from "./inpage.mjs";
 
 const nav = {
-  // 260916 修正：原先按写死坐标点击（x=19, y=54/86），但活动栏按钮实际在 y=2/34 —— 点击落空或点错按钮，
-  // 截图就会落到别的视图（表现为大面积假差异，曾误报 74%）。改为**按 DOM 取第 i 个按钮的中心**。
-  rail: async (page, i) => {
-    const p = await page.evaluate(`(() => {
-      // 261213：活动轨已恢复为一级空间入口（旧 .activity-button 是更早的活动栏，已随清死 CSS 删除）。
-      const els = [...document.querySelectorAll(".activity-rail button")];
-      const el = els[${i}]; if (!el) return null;
+  rail: async (page, label) => {
+    const button = await page.evaluate(`(() => {
+      const el = [...document.querySelectorAll(".activity-rail button")]
+        .find(button => button.getAttribute("aria-label") === ${JSON.stringify(label)});
+      if (!el || el.getBoundingClientRect().width === 0) return null;
       const r = el.getBoundingClientRect();
-      return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), active: el.classList.contains("is-selected") };
     })()`);
-    if (p) await page.click(p[0], p[1]);
+    if (!button) throw new Error("活动轨找不到 " + label);
+    if (!button.active) await page.click(button.x, button.y);
     await page.sleep(900);
+    const active = await page.evaluate(`[...document.querySelectorAll(".activity-rail button.is-selected")]
+      .some(button => button.getAttribute("aria-label") === ${JSON.stringify(label)})`);
+    if (!active) throw new Error("活动轨未打开 " + label);
   },
   /** 261213：设置入口 = 左侧活动轨的「偏好设置」项（顶栏空间菜单已删除）。 */
   openSettings: async (page) => {
@@ -53,10 +55,32 @@ const nav = {
       throw new Error("空间未生效: " + label);
     }
   },
-  settingsNav: async (page, label) => {
-    const p = await page.evaluate(`(() => { const el = [...document.querySelectorAll('.settings-nav-item, .settings-nav-hit, .settings-nav button')].find(e => (e.textContent||'').trim().replace(/\\s+/g,'') === ${JSON.stringify(label)} && e.getBoundingClientRect().width > 0); if(!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x+r.width/2), Math.round(r.y+r.height/2)]; })()`);
-    if (!p) return false;
-    await page.click(p[0], p[1]); await page.sleep(750); return true;
+  settingsNav: async (page, label, itemId) => {
+    const point = await page.evaluate(`(() => {
+      const el = [...document.querySelectorAll(".settings-panel .settings-nav-item")]
+        .find(node => node.textContent.trim() === ${JSON.stringify(label)});
+      if (!el) return null;
+      el.scrollIntoView({ block: "nearest" });
+      const rect = el.getBoundingClientRect();
+      return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)];
+    })()`);
+    if (!point) throw new Error("设置未找到分类 " + label);
+    await page.click(point[0], point[1]);
+    await page.sleep(500);
+    const displayed = await page.evaluate(`(() => {
+      const panel = document.querySelector(".settings-panel");
+      if (panel?.querySelector(".settings-nav-item.active")?.textContent.trim() !== ${JSON.stringify(label)}) return false;
+      const id = ${JSON.stringify(itemId ?? null)};
+      if (id) {
+        const control = [...panel.querySelectorAll(".settings-content [data-set-id]")]
+          .find(item => item.dataset.setId === id);
+        if (!control || !control.getClientRects().length) return false;
+        control.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+      return true;
+    })()`);
+    if (!displayed) throw new Error("设置未显示目标内容 " + (itemId ?? label));
+    await page.sleep(250);
   },
   closeAll: async (page) => {
     for (let i = 0; i < 5; i++) {
@@ -107,40 +131,58 @@ const rectOf = async (page, sel, nth = 0) => page.evaluate(`(() => {
   return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
 })()`);
 
+async function openSearchState(page, query, expectResults) {
+  await nav.closeAll(page);
+  await nav.rail(page, "知识库");
+  await nav.search(page);
+  const focused = await page.evaluate(`(() => {
+    const input = document.querySelector(".search-command-panel input");
+    if (!input) return false;
+    input.focus();
+    input.select();
+    return document.activeElement === input;
+  })()`);
+  if (!focused) throw new Error("未找到可输入的搜索框");
+  await page.send("Input.insertText", { text: query });
+  await page.sleep(700);
+  const expected = expectResults ? '[role="option"]' : ".search-panel-empty";
+  const selector = '.search-panel-results[aria-label="搜索结果"][aria-busy="false"] ' + expected;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (await page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+    await page.sleep(250);
+  }
+  throw new Error(expectResults ? "未采到搜索结果" : "未采到搜索无结果提示");
+}
+
 // 状态覆盖：hover / focus / 右键菜单 / 文档属性 / 搜索有结果 / 大纲 / 小记编辑态
 // 这些状态不是"多开几个页面"，而是让 `:hover`、`.context-menu`、`.note-info-*` 等选择器真的匹配上，
 // 否则审计器把它们全判成 dead，!important 也就永远压不掉。
 const STATES = {
   "hover-tree": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await rectOf(page, ".tree-row", 1);
     if (p) { await page.move(p[0], p[1]); await page.sleep(500); }
   },
   "hover-tab": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await rectOf(page, ".tab-item", 0);
     if (p) { await page.move(p[0], p[1]); await page.sleep(500); }
   },
   "hover-card": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 1);
+    await nav.closeAll(page); await nav.rail(page, "小记");
     const p = await rectOf(page, ".quick-note-entry", 0);
     if (p) { await page.move(p[0], p[1]); await page.sleep(600); }
   },
-  "search-empty": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
-    await nav.search(page);
-    await page.evaluate(`(() => { const i = document.querySelector('.search-command-panel input, .search-panel input'); if (!i) return; i.focus(); i.value = 'zzzqqq无此结果'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await page.sleep(1200);
-  },
+  "search-empty": (page) => openSearchState(page, "zzzqqq无此结果", false),
   "focus-create": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await rectOf(page, '[title="新建"],[aria-label="新建"]');
     if (p) { await page.click(p[0], p[1]); await page.sleep(400); }
     await page.evaluate(`(() => { const i = document.querySelector('.inline-create input, .sidebar input'); if (i) i.focus(); })()`);
     await page.sleep(400);
   },
   "ctx-menu": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await rectOf(page, ".tree-row", 1);
     if (!p) return;
     await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "right", clickCount: 1 });
@@ -148,7 +190,7 @@ const STATES = {
     await page.sleep(700);
   },
   "note-info": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await rectOf(page, ".tree-row", 1);
     if (!p) return;
     await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: p[0], y: p[1], button: "right", clickCount: 1 });
@@ -157,32 +199,27 @@ const STATES = {
     await page.evaluate(`(() => { const b = [...document.querySelectorAll('.context-menu button, [role=menuitem]')].find((e) => /属性|文档属性/.test(e.textContent || '')); if (b) b.click(); })()`);
     await page.sleep(900);
   },
-  "search-results": async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
-    await nav.search(page);
-    await page.evaluate(`(() => { const i = document.querySelector('.search-command-panel input, .search-panel input'); if (!i) return; i.focus(); i.value = '记'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await page.sleep(1200);
-  },
+  "search-results": (page) => openSearchState(page, "记", true),
   outline: async (page) => {
-    await nav.closeAll(page); await nav.rail(page, 0);
+    await nav.closeAll(page); await nav.rail(page, "知识库");
     const p = await page.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((e) => /大纲|目录/.test(e.title || e.getAttribute('aria-label') || '')); if (!b) return null; const r = b.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()`);
     if (p) { await page.click(p[0], p[1]); await page.sleep(900); }
   },
 };
 
 const SCREENS = {
-  library: async (page) => { await nav.closeAll(page); await nav.rail(page, 0); },
-  quicknotes: async (page) => { await nav.closeAll(page); await nav.rail(page, 1); },
+  library: async (page) => { await nav.closeAll(page); await nav.rail(page, "知识库"); },
+  quicknotes: async (page) => { await nav.closeAll(page); await nav.rail(page, "小记"); },
   "settings-appearance": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "外观"); },
-  "settings-editor": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "编辑器"); },
+  "settings-editor": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "常规", "editor-font-size"); },
   "settings-shortcuts": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "快捷键"); },
   "settings-sync": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "云端与同步"); },
-  "settings-logs": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "日志"); },
-  "settings-data": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "文档与历史"); },
-  "settings-trash": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "回收站"); },
+  "settings-logs": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "数据维护", "logs-main"); },
+  "settings-data": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "数据与历史", "history-retention-days"); },
+  "settings-trash": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "数据维护", "trash-auto-purge-days"); },
   "resources": async (page) => { await nav.closeAll(page); await nav.openSpace(page, "资源"); },
   "settings-about": async (page) => { await nav.closeAll(page); await nav.openSettings(page); await nav.settingsNav(page, "关于"); },
-  search: async (page) => { await nav.closeAll(page); await nav.rail(page, 0); await nav.search(page); },
+  search: async (page) => { await nav.closeAll(page); await nav.rail(page, "知识库"); await nav.search(page); },
 };
 
 for (const [k, v] of Object.entries(STATES)) SCREENS[k] = v;

@@ -1,8 +1,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { DesktopRecoveryBoundary } from "./components/ui/DesktopRecoveryBoundary";
 import { App } from "./App";
 import { installPasteInterceptor } from "./features/editor/clipboardHtml";
 import { installImageCopyBridge } from "./features/editor/imageCopyBridge";
+import { installAssetErrorTracker } from "./lib/assetErrorTracker";
 import { loadSettings } from "./lib/settings";
 import { applyTheme } from "./lib/theme";
 import { rlog } from "./lib/log";
@@ -45,8 +47,13 @@ installPasteInterceptor();
 // URL 粘到外部应用拿不到图片）。见 imageCopyBridge.ts。
 installImageCopyBridge();
 
+// 记录本地资产图片加载失败，供同步收尾精准重载这些文档（占位 → 真图）。
+installAssetErrorTracker();
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <DesktopRecoveryBoundary scope="应用" title="应用加载失败">
+      <App />
+    </DesktopRecoveryBoundary>
   </React.StrictMode>
 );

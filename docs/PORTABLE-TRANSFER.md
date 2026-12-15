@@ -162,7 +162,7 @@ mobile/files/{notes,usheets,bitables,boards,inks,note-assets,quick-notes,draft-j
 - **整库备份**（已有）= workspace **完整镜像目录**：两库 VACUUM 快照 + 正文/资产/历史/小记/草稿/素材 +
   settings.json + sync-v3 全部（含意图账本）—— **本机归档语义**，历史随目录保留，**无 4GiB 限制**。
 - **整库导入**（261122 新增）：选备份目录 → 校验两库（quick_check + 关键表 + 外键）→ 整个工作区改名隔离
-  → 备份目录拷回 → 重启生效；失败回滚。同机/同端大库迁移、含历史归档恢复走这条路。
+  → 备份目录拷回 → 重启生效；失败回滚。缺少小记库的旧版单库目录直接拒绝。同机/同端大库迁移、含历史归档恢复走这条路。
 - 分工：**同端/大库/含历史 → 目录；跨端/便携 → 包**。Batch4-A「从数据库快照恢复」保持轻量档（只换两份库，
   服务 userData/backups 的自动备份快照），不承担整库语义。
 
@@ -172,6 +172,7 @@ mobile/files/{notes,usheets,bitables,boards,inks,note-assets,quick-notes,draft-j
 | --- | --- |
 | 非 zip / 损坏 / 缺 portable.json | 失败「文件无效」；不改本机数据 |
 | formatVersion ≠ 2 / 布局与来源不匹配 | 失败「格式版本不支持（v1 请用新版重导或走整库目录）」 |
+| 包内缺少 `desktop/quick-notes/metadata.sqlite3` | 失败并提示旧版单库包已停止支持；不改本机数据 |
 | 解压超 4GiB 或条目 > 500,000 | 失败，防磁盘打满；不改本机数据 |
 | 磁盘可用空间不足（包 + staging + 回滚隔离） | 失败并给出需要的空间 |
 | 导入中崩溃/断电 | 下次启动按 pending 自动回滚 |

@@ -1,7 +1,9 @@
 # 标签子系统（现状契约，261025 起；261105 删除=缺席；261107 标签存储统一）
 
 > 本文记录**当前实现**（不是提案）。历史提案（独立 tags pointer、置顶）未落地或已撤销；待办见 HANDOFF §3。
-> **261107 标签存储统一**：标签域（目录 + 所有关系 + 版本）单一归属**小记库**（桌面 `quick-notes/metadata.sqlite3` / 移动主库），桌面文档标签关系也一并在内；主库旧 `tag_links/tag_link_versions` 仅作迁移失败回退保留一版，成功后不再读写。
+> **标签存储**：桌面标签目录、文档与小记关系、关系版本均由小记库 `quick-notes/metadata.sqlite3` 提供。移动端由应用主库提供。
+
+> 2026 年 12 月 15 日裁决退役旧主库标签恢复。启动只读写小记库，历史主库残留的 `tag_links` 和 `tag_link_versions` 已退出读写路径。现行整库备份与便携包 v2 均从小记库读取标签数据。小记库无法打开时，桌面仍可读写和复制文档，标签写操作会返回错误，云同步暂停。
 
 ## 1. 数据模型（两端共用 `src/core/quickNoteTags.ts`）
 
@@ -20,6 +22,7 @@ tag_link_versions(target_kind, target_id, links_updated_at)  PK(kind,target)
 - **正文不存标签名**；目录与关联是唯一事实，搜索索引里的标签名只是派生缓存（可重建）。
 - 标签 ID = `t_` + sha256(归一化名称) 前 16 hex；名称 NFC/trim/空白压缩，≤32 字符；每条 ≤20 个标签；同名 active 唯一（应用层校验）。
 - 小记用 `target_kind="quickNote"`，文档用 `target_kind="note"`；两者同库（261107 起桌面都在 `quick-notes/metadata.sqlite3`，移动端在主库）。**目录只有一份**（小记库），文档关系不再有第二份目录。
+- 桌面文档和小记共用关系替换及版本 SQL，调用方以固定目标种类持有事务。远端只接受更新版本，空集合照样提交，保留本机关系顺序，新增关系插最前。移动端保留自己的异步事务与批处理。
 - 同步：小记关系随 quick-notes 索引条目 `tagIds`（排序集合）+ `tagsUpdatedAt`（LWW）；文档关系随 lake 索引条目同名字段。**目录只随 quick-notes 索引的可选 `tags[]` 发布**。
 - **顺序字段只是本机视图**；桌面/移动都在本端持久化，不跨端传播。
 
@@ -46,12 +49,24 @@ tag_link_versions(target_kind, target_id, links_updated_at)  PK(kind,target)
 ## 5. 实现位置
 
 - 纯逻辑：`src/core/quickNoteTags.ts`（归一化/ID/LWW/确定性 tie-break/筛选/本机拖拽换算）、`src/core/tagAggregate.ts`（聚合行，两端共用；移动 `src/mobile/tags/tagAggregate.ts` 只是薄扩展）。
-- 桌面：`electron/quickNoteTagsStore.ts`、`quickNoteTagLinksStore.ts`、`quickNoteTagService.ts`、`electron/tagStorage.ts`（261107 一次性迁移）、`electron/documentTags.ts`（文档关系服务，迁移成功后挂小记库）；UI `src/features/quickNotes/QuickNoteTagManager.tsx`（拖拽排序）。
+- 桌面：`electron/quickNoteTagsStore.ts`、`quickNoteTagLinksStore.ts`、`quickNoteTagService.ts`、`electron/documentTags.ts`（小记库中的文档关系服务）；UI `src/features/quickNotes/QuickNoteTagManager.tsx`（拖拽排序）。
 - 移动：`src/mobile/data/quickNoteTagsRepository.ts`、`quickNoteTagLinksRepository.ts`、`quickNoteTagService.ts`；UI `src/mobile/tags/TagsHomeTab.tsx`（管理入口 + 长按拖拽）。
 - 同步端口：`electron/s3v3/desktopPlatformPort.ts`、`src/mobile/v3/mobilePlatformPort.ts`；计划/引擎 `src/core/s3v3/**`。
 
+### 桌面标签详情的结果窗口
+
+聚合结果继续按文档、小记分组，由更新时间决定组内顺序。每组超过 24 条时，`TagResultGroup` 只挂载可视区附近的行，并保留当前键盘焦点所在行。计数及筛选覆盖完整聚合结果，每个已显示的列表项标注组内序号与总数。关闭右侧预览会回到对应结果。
+
+隔离 Electron 使用 5,000 篇文档和 10,000 个附件。为同一批文档分别创建 50、500、5,000 条结果的标签，三组均只挂载 29 行及 444 个详情后代元素。点击后的帧间隔 p95 均为 18 ms，最大值为 19 / 18 / 18 ms。验证从键盘跳至第 5,000 行，再打开、关闭其预览时焦点回到该行。
+
+### Android 标签详情分批加载
+
+文档、小记各从 50 项开始显示，标题始终给出完整数量。滚动接近页面末组尾部时自动追加 50 项，也可用「加载更多」按钮。文档组后还有小记时，文档用按钮追加，方便直接滚到小记。切回标签目录保留目录位置，重新进入标签重新从首批显示。
+
+在独立 Android 16 模拟器中用产品桥生成 5,000 篇文档。50、500、5,000 项三个标签进入详情时都挂载 50 行，帧间隔 p95 均为 17 ms，最大为 17、33、17 ms。5,000 项标签在两次滚到末端后自动追加至 150 项。
+
 ## 6. 未做 / 待立项
 
-- **文档标签（261105 P1 实现；261107 关系迁入小记库）**：关系随 lake 索引 `tagIds`（排序集合）+ `tagsUpdatedAt`（版本 LWW）同步；目录只在小记标签库（唯一来源）；删除/改名跨库协调 + 启动清孤儿（目录 = 小记库 active 标签）；发布时**有版本必须显式写 `tagIds`**（空集合也写 `[]`）。UI = 桌面标签空间（只读聚合 + 就地元数据管理）+ 属性面板编辑 + 侧栏筛选；移动端只读展示 + 筛选。
+- **文档标签（261105 P1 实现；261107 关系迁入小记库）**：关系随 lake 索引 `tagIds`（排序集合）+ `tagsUpdatedAt`（版本 LWW）同步；目录只在小记标签库（唯一来源）；删除/改名跨库协调 + 启动清孤儿（目录 = 小记库 active 标签）；发布时**有版本必须显式写 `tagIds`**（空集合也写 `[]`）。UI = 桌面标签空间（只读聚合 + 就地元数据管理）+ 属性面板编辑；移动端只读展示 + 筛选。
 - 小记→文档转换**继承标签**（261105 P1 已实现）。
 - 不做：置顶、跨端顺序一致、标签颜色/层级（用户 261105 定稿）。

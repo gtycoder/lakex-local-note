@@ -27,12 +27,12 @@ function errorText(error: unknown): string {
 }
 
 const PHASE_TEXT: Record<PortableImportProgress["phase"], string> = {
-  "rollback-point": "准备回滚点",
+  "rollback-point": "准备恢复",
   "copy-files": "复制文件",
-  "read-rows": "读取桌面数据",
+  "read-rows": "读取数据",
   "write-rows": "写入本机",
-  baseline: "写入同步基线",
-  commit: "提交",
+  baseline: "准备同步",
+  commit: "保存结果",
   done: "收尾",
 };
 
@@ -124,9 +124,9 @@ export function PortableImportSection({ onImported }: { onImported?: () => void 
         </button>
       </div>
       <div className="mb-set-item__desc">
-        迁入：用任一端导出的 .zip.lln 包覆盖本机全部笔记、小记、标签、回收站、草稿与素材（跨端数据全覆盖，**不含历史快照与 AI 会话**；包内带同步基线，配好 S3 即增量）。不需要先配置云同步。包内是明文数据，请自行选择可信的传输方式。
+        用手机或电脑导出的便携包覆盖本机全部数据，包括笔记、小记、标签、回收站与附件；不含历史快照与 AI 会话。无需先配置云同步；包内笔记未加密，请仅使用可信来源。
       </div>
-      {!native && <div className="mb-set-item__desc">浏览器预览不支持（需要 Android 原生解压与只读 SQLite 读取）。</div>}
+      {!native && <div className="mb-set-item__desc">浏览器预览不支持导入，请在 App 中使用。</div>}
       {error && <div className="mb-set-item__desc" role="alert">{error}</div>}
       {result && !sheetOpen && (
         <div className="mb-set-item__desc" aria-live="polite">
@@ -155,15 +155,15 @@ export function PortableImportSection({ onImported }: { onImported?: () => void 
                 </div>
                 <div className="mb-set-item__desc" role="alert">
                   {snapshot
-                    ? "将覆盖本机全部数据（含回收站、历史快照、草稿与同步基线），不支持合并；恢复前的数据会保留一份回滚副本，恢复成功后才删除。"
-                    : "将覆盖本机全部数据（含回收站），不支持合并；导入前的数据会保留一份回滚副本，导入成功后才删除。"}
+                    ? "将覆盖本机全部数据（包括回收站、历史快照与草稿），不支持合并；原数据会保留一份备份，恢复成功后才删除。"
+                    : "将覆盖本机全部数据（包括回收站），不支持合并；原数据会保留一份备份，导入成功后才删除。"}
                 </div>
               </>
             )}
             {busy && (
               <div className="mb-set-item__desc" aria-live="polite">
                 {progress && importStep
-                  ? "第 " + importStep.step + "/" + importStep.total + " 步 · " + PHASE_TEXT[progress.phase] + "：" + progress.detail
+                  ? "第 " + importStep.step + "/" + importStep.total + " 步 · " + PHASE_TEXT[progress.phase]
                   : "导入中…"}
                 {importStep && (
                   <div className="mb-import-steps" aria-hidden="true">
@@ -182,17 +182,17 @@ export function PortableImportSection({ onImported }: { onImported?: () => void 
                   笔记 {result.counts.notes} / 目录 {result.counts.folders} / 小记 {result.counts.quickNotes}
                   / 标签 {result.counts.tags} / 文件 {result.counts.assets}（{formatBytes(result.counts.bytes)}）
                 </div>
-                {result.skippedRows > 0 && <div className="mb-set-item__desc">跳过无法识别的行 {result.skippedRows} 行</div>}
+                {result.skippedRows > 0 && <div className="mb-set-item__desc">跳过无法识别的数据 {result.skippedRows} 条</div>}
                 {result.warnings.length > 0 && (
                   <div className="mb-set-item__desc" role="alert">{result.warnings.join("；")}</div>
                 )}
                 {/* 261201（P2-C）：按**实际生效的基线来源**给文案（坏基线回退合成后不再误报「纯离线包/云端为准拉取」）。 */}
                 <div className="mb-set-item__desc">
                   {result.baselineSource === "cloud"
-                    ? "本机已接管云端同步身份（包内云端基线）。如需增量同步，请到「云端与同步」配置 S3（只需拉取后续变更）。"
+                    ? "本机已具备云端同步信息。请到「云端与同步」配置 S3，之后只需同步后续变更。"
                     : result.baselineSource === "bootstrap"
-                      ? "本机已按本地内容合成「合并底稿」：配好 S3 后按三方合并增量同步——云端改动下载、本机新增上传、删除按墓碑语义传播；不做云端优先收敛。"
-                      : "未写入同步基线：首同步将以云端为准收敛（本机新增小记存在被丢弃风险），建议配好 S3 后先「从云端恢复」或重新导入。"}
+                      ? "本机已准备好合并所需信息。配置 S3 后，同步会合并云端与本机改动。"
+                      : "未找到云端同步信息，首次同步将以云端为准，本机新增内容可能被覆盖。建议配置 S3 后先「从云端恢复」或重新导入。"}
                 </div>
               </>
             )}

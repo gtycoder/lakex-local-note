@@ -34,9 +34,8 @@ describe("设置页同步记录入口", () => {
     expect(HOOK).toContain("reloadConflicts");
     // 打开设置时刷一次
     expect(HOOK).toMatch(/if \(!open\) return;[\s\S]{0,200}reloadConflicts\(\)/);
-    // 同步结束后刷一次
-    expect(HOOK).toMatch(/await reloadSyncReports\(\);[\s\S]{0,120}await reloadConflicts\(\);/);
-    // 自动同步（状态写入）也刷新
+    // 261215：手动同步入口上收到 manualSync（此处不再有 runSync）；每轮同步结束由状态写入订阅统一刷新。
+    expect(HOOK).not.toContain("runSync");
     expect(HOOK).toMatch(/subscribeSyncStatus\(\(\) => \{[\s\S]{0,120}reloadConflicts\(\)/);
   });
 

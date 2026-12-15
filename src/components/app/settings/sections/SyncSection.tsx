@@ -53,7 +53,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
   /** 行内说明：已配置时显示当前 Endpoint · Bucket（这是用户最常确认的两项）；未配置时给指路文案。 */
   const s3Summary = cloudConfigured
     ? [s3.endpoint, s3.bucket].filter(Boolean).join(" · ") || "已保存 S3 配置"
-    : "未配置。点「设置」填写 Endpoint、密钥与 Bucket。";
+    : "未配置。点「设置」填写连接信息。";
   return (
     <>
               <>
@@ -74,15 +74,15 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                         <div className="s3-config-dialog__body">
                           <Field name="Endpoint" desc="七牛 Kodo 示例：https://s3.cn-north-1.qiniucs.com"><TextField label="Endpoint" value={s3.endpoint} placeholder="https://s3-cn-east-1.qiniucs.com" onSave={(v) => setS3Field("endpoint", v)} /></Field>
                           <Field name="Access Key"><TextField label="Access Key" value={s3.accessKeyId} onSave={(v) => setS3Field("accessKeyId", v)} /></Field>
-                          <Field name="Secret Key" desc="留空或保持 ******** = 沿用已保存密钥（本机加密存储）。"><TextField label="Secret Key" type="password" placeholder="留空或保持 ******** 表示沿用已保存密钥" value={s3.secretAccessKey} onSave={(v) => setS3Field("secretAccessKey", v)} /></Field>
+                          <Field name="Secret Key" desc="留空或保持 ******** 表示沿用已保存密钥；密钥仅保存在本机。"><TextField label="Secret Key" type="password" placeholder="留空或保持 ******** 表示沿用已保存密钥" value={s3.secretAccessKey} onSave={(v) => setS3Field("secretAccessKey", v)} /></Field>
                           <Field name="Bucket"><TextField label="Bucket" value={s3.bucket} onSave={(v) => setS3Field("bucket", v)} /></Field>
                           <Field name="Region"><TextField label="Region" value={s3.region} onSave={(v) => setS3Field("region", v)} /></Field>
                           <Field name="对象前缀"><TextField label="对象前缀" value={s3.prefix} onSave={(v) => setS3Field("prefix", v)} /></Field>
                           <Switch
                             name="使用 Path-style URL"
                             desc={isQiniuEndpoint(s3.endpoint)
-                              ? "七牛 Kodo 必须关闭（已自动处理）。"
-                              : "自建 MinIO 等开启；七牛 Kodo 关闭。"}
+                              ? "七牛 Kodo 已自动关闭。"
+                              : "自建 MinIO 等服务可开启。"}
                             checked={isQiniuEndpoint(s3.endpoint) ? false : s3.forcePathStyle}
                             disabled={isQiniuEndpoint(s3.endpoint)}
                             onChange={(checked) => setS3Field("forcePathStyle", checked)}
@@ -90,9 +90,8 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                           {/* 原分组里的第三方服务说明整体搬进弹窗（设置页只留一行；免责/计费/私有桶提醒仍可见）。 */}
                           <div className="s3-service-notice" role="note">
                             <div className="s3-service-notice__title">第三方 S3 服务说明</div>
-                            <p>通过 S3 兼容 API 使用第三方存储（七牛 Kodo、阿里云 OSS、Cloudflare R2 等）；存储、流量与请求由服务商单独计费，本应用不收费、不含套餐。技术限制、计费与数据安全责任以服务商条款为准。</p>
-                            <p className="s3-service-notice__warn"><TriangleAlert size={14} aria-hidden="true" /><span>笔记正文与附件按原样上传、云端不加密；桶必须为私有、未开放公开读。</span></p>
-                            <p className="s3-service-notice__disclaimer">本应用仅通过 S3 兼容 API 访问你配置的桶，不对第三方服务的可用性、计费与数据安全负责。</p>
+                            <p>云存储由所选服务商提供并单独计费，本应用不收费、不含套餐；服务可用性与数据安全以服务商条款为准。</p>
+                            <p className="s3-service-notice__warn"><TriangleAlert size={14} aria-hidden="true" /><span>笔记与附件上传后不加密；请使用私有存储桶。</span></p>
                           </div>
                           {syncMsg && <div className="s3-config-dialog__msg" role="status" aria-live="polite">{syncMsg}</div>}
                         </div>
@@ -113,7 +112,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                       <Switch
                         itemId="sync-enabled"
                         name="启用云同步"
-                        desc="关闭即纯本地（不连 S3、不自动同步）；开启后增量同步并自动补拉云端资源。配置仅存本机。"
+                        desc="关闭后只使用本地数据；开启后自动同步并补齐云端内容。配置仅保存在本机。"
                         note={<><span className="ln-tag ln-tag--pending">{CLOUD_PRIVACY_NOTICE.badge}</span>{" "}{CLOUD_PRIVACY_NOTICE.text}</>}
                         // 261114 用户点单：闸门提醒用**红字**（错误色单一来源 .config-item__error），且只出现一处（不再与 desc 重复）。
                         alert={syncGateAlert
@@ -138,7 +137,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                             <AdaptiveSelect label="自动同步模式" value={syncCfg.autoMode} onChange={(v) => void saveSyncCfg({ autoMode: v as SyncSettings["autoMode"] })} options={SYNC_AUTO_MODE_OPTIONS} />
                           </Field>
                           {syncCfg.autoMode === "interval" && (
-                            <Item itemId="sync-auto-interval" name="自动同步间隔（分钟）" desc="到点触发一次；退出后不后台续跑，下次启动自动对齐。"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
+                            <Item itemId="sync-auto-interval" name="自动同步间隔（分钟）" desc="按设定间隔自动同步；应用未运行时不会后台执行，下次启动时补一次。"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
                           )}
                         </>
                       )}
@@ -147,9 +146,9 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                 </Group>
                 <Group title="云端回收" icon={<Trash size={16} />}>
                   {cloudOffline && (
-                    <Block desc={cloudStateHint(cloudState) ?? "云同步未启用：按纯本地空间工作，云端相关操作一律不联网。"} />
+                    <Block desc={cloudStateHint(cloudState) ?? "云同步未启用，当前仅使用本地数据。"} />
                   )}
-                  <Block itemId="gc-status" name="回收状态" desc="清理云端已无引用的对象；数量偏少多为引用保护，不是漏删。">
+                  <Block itemId="gc-status" name="回收状态" desc="清理云端不再使用的文件；受保护的内容不会被删除。">
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void runGcAction(true)} disabled={gcRun.busy || cloudOffline}>深度清理预览</button>
                       <button className="ln-btn ln-btn--outlined ln-btn--danger-text" onClick={() => void runGcAction(false)} disabled={gcRun.busy || cloudOffline}>执行深度清理</button>
@@ -157,11 +156,11 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                   </Block>
                   {gcCfg && (
                     <>
-                      <Item itemId="gc-retention-days" name="回收窗口（天）" desc="对象被替换/移除后的保护期；0 = 立即到期。"><NumField label="回收窗口（天）" min={0} max={90} value={gcCfg.gcRetentionDays} onSave={(v) => saveGcCfg({ gcRetentionDays: v })}  floor={0} fallback={7} /></Item>
-                      <Item itemId="gc-interval-hours" name="自动对账周期（小时）" desc="自动清理频率；0 = 仅手动。"><NumField label="自动对账周期（小时）" min={0} max={720} value={gcCfg.gcIntervalHours} onSave={(v) => saveGcCfg({ gcIntervalHours: v })}  floor={0} fallback={24} /></Item>
+                      <Item itemId="gc-retention-days" name="回收窗口（天）" desc="文件被替换或移除后的保留天数；0 = 立即清理。"><NumField label="回收窗口（天）" min={0} max={90} value={gcCfg.gcRetentionDays} onSave={(v) => saveGcCfg({ gcRetentionDays: v })}  floor={0} fallback={7} /></Item>
+                      <Item itemId="gc-interval-hours" name="自动对账周期（小时）" desc="自动清理周期；0 = 仅手动。"><NumField label="自动对账周期（小时）" min={0} max={720} value={gcCfg.gcIntervalHours} onSave={(v) => saveGcCfg({ gcIntervalHours: v })}  floor={0} fallback={24} /></Item>
                     </>
                   )}
-                  <Block itemId="gc-mirror" name="云端只是镜像" desc="删除云端冗余不影响本地正文/回收站/历史快照（“彻底删除/清空回收站”除外）。" />
+                  <Block itemId="gc-mirror" name="云端只是镜像" desc="清理云端冗余不会影响本地数据；「彻底删除」和「清空回收站」除外。" />
                   <Block itemId="gc-log" name={`删除记录（最近 ${gcLog.length > 0 ? Math.min(gcLog.length, 30) : 0} 条，只读）`}>
                     {gcLog.length > 0 ? (
                       <div className="config-readonly">
@@ -173,7 +172,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                   </Block>
                 </Group>
                 <Group title="同步诊断" icon={<Terminal size={16} />}>
-                  <Block itemId="sync-diagnostics" name="最近 3 轮同步" desc="最近 3 轮同步的耗时、对象数与失败项，仅存本机；反馈问题时可复制。">
+                  <Block itemId="sync-diagnostics" name="最近 3 轮同步" desc="最近 3 次同步的结果与耗时，仅保存在本机；反馈问题时可复制。">
                     {syncDiagText ? (
                       <div className="config-readonly">
                         {syncDiagText.split("\n").map((line, i) => <div key={i}>{line.trim() ? line : "\u00a0"}</div>)}

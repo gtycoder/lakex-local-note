@@ -11,7 +11,7 @@ export function HistorySection({ c }: { c: SettingsPanelContext }) {
     <>
               <>
                 <Group title="文档历史" icon={<History size={16} />}>
-                  <Block itemId="history-stats" name="快照占用" desc="历史快照仅存本机、不参与同步；恢复前自动留存当前版本。">
+                  <Block itemId="history-stats" name="快照占用" desc="历史快照仅保存在本机，不参与同步；恢复前会自动保留当前版本。">
                     <div className="config-stats">
                       <span>快照 <strong>{stats ? stats.snapshotCount : "—"}</strong> 份</span>
                       <span>{stats ? formatBytes(stats.totalBytes) : "统计中…"}</span>
@@ -24,10 +24,10 @@ export function HistorySection({ c }: { c: SettingsPanelContext }) {
                   </Block>
                   {histCfg && (
                     <>
-                      <Item itemId="history-max-snapshots" name="每文档上限" desc="单篇文档最多保留的快照份数。"><NumField label="每文档上限" min={20} max={1000} value={histCfg.maxSnapshots} onSave={(v) => saveHistCfg({ maxSnapshots: v })}  floor={1} fallback={100} /></Item>
-                      <Item itemId="history-retention-days" name="保留天数" desc="超期自动快照定期清理；手动快照与冲突留档另计。"><NumField label="保留天数" min={1} max={365} value={histCfg.retentionDays} onSave={(v) => saveHistCfg({ retentionDays: v })}  floor={1} fallback={30} /></Item>
+                      <Item itemId="history-max-snapshots" name="每文档上限" desc="单篇文档最多保留的快照数量。"><NumField label="每文档上限" min={20} max={1000} value={histCfg.maxSnapshots} onSave={(v) => saveHistCfg({ maxSnapshots: v })}  floor={1} fallback={100} /></Item>
+                      <Item itemId="history-retention-days" name="保留天数" desc="超过天数的自动快照会定期清理；手动快照与冲突留档另计。"><NumField label="保留天数" min={1} max={365} value={histCfg.retentionDays} onSave={(v) => saveHistCfg({ retentionDays: v })}  floor={1} fallback={30} /></Item>
                       <Item itemId="history-cleanup-interval" name="定期清理（小时）" desc="0 = 不自动清理。"><NumField label="定期清理（小时）" min={0} max={720} value={histCfg.cleanupIntervalHours} onSave={(v) => saveHistCfg({ cleanupIntervalHours: v })}  floor={0} fallback={24} /></Item>
-                      <Item itemId="history-snapshot-interval" name="自动快照（分钟）" desc="每 N 分钟为有正文改动的文档留一份快照（同内容 24 小时一份）；间隔越短磁盘增长越快，0 = 关闭。"><NumField label="自动快照（分钟）" min={0} max={1440} value={histCfg.snapshotIntervalMinutes} onSave={(v) => saveHistCfg({ snapshotIntervalMinutes: v })}  floor={0} fallback={10} /></Item>
+                      <Item itemId="history-snapshot-interval" name="自动快照（分钟）" desc="为有正文修改的文档自动留存快照；间隔越短占用增长越快，0 = 关闭。"><NumField label="自动快照（分钟）" min={0} max={1440} value={histCfg.snapshotIntervalMinutes} onSave={(v) => saveHistCfg({ snapshotIntervalMinutes: v })}  floor={0} fallback={10} /></Item>
                     </>
                   )}
                 </Group>

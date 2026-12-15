@@ -2,7 +2,7 @@
 /** 桌面目录树多选纯逻辑（261106 task-81）：⌘ 切换 / Shift 区间跳笔记本 / 全选 / 上限 / 动作面。 */
 import { describe, expect, it } from "vitest";
 import type { TreeNode } from "../lib/types";
-import type { TreeIndex } from "../core/treeIndex";
+import { visibleTreeRows, type TreeIndex } from "./treeIndex";
 import {
   EMPTY_TREE_SELECTION,
   TREE_SELECTION_MAX,
@@ -45,16 +45,25 @@ const NODES = [
   node("n4", "note", "nb2"),
 ];
 
+function projectedOrder(tree: TreeIndex, expanded = ["nb", "g1", "nb2"]) {
+  return selectableVisibleOrder(visibleTreeRows(tree, tree.childrenByParent.get(null) ?? [], new Set(expanded)));
+}
+
 describe("可见顺序与可选性", () => {
   it("笔记本不可多选；可见顺序 = DFS，跳过笔记本但继续下钻", () => {
     expect(isSelectableTreeNode({ nodeType: "notebook" })).toBe(false);
     expect(isSelectableTreeNode({ nodeType: "group" })).toBe(true);
     expect(isSelectableTreeNode({ nodeType: "note" })).toBe(true);
-    expect(selectableVisibleOrder(index(NODES))).toEqual(["g1", "n1", "n2", "n3", "n4"]);
+    expect(projectedOrder(index(NODES))).toEqual(["g1", "n1", "n2", "n3", "n4"]);
+  });
+
+  it("文件夹、分组或分区收起时只遍历仍展开的分支", () => {
+    expect(projectedOrder(index(NODES), ["nb"])).toEqual(["g1", "n3"]);
+    expect(projectedOrder(index(NODES), ["nb2", "g1"])).toEqual(["n4"]);
   });
 
   it("筛选收窄（visibleIds 变小）后顺序也跟着变", () => {
-    expect(selectableVisibleOrder(index(NODES, ["nb", "g1", "n1", "n2"]))).toEqual(["g1", "n1", "n2"]);
+    expect(projectedOrder(index(NODES, ["nb", "g1", "n1", "n2"]))).toEqual(["g1", "n1", "n2"]);
   });
 });
 
@@ -74,7 +83,7 @@ describe("选择状态变换", () => {
   });
 
   it("Shift 区间：以锚点为界取可见顺序闭区间（自动跳过笔记本，区间内笔记本的子项照常包含）", () => {
-    const order = selectableVisibleOrder(index(NODES));
+    const order = projectedOrder(index(NODES));
     const state = rangeTreeSelection({ ids: [], anchorId: "n1" }, order, "n3");
     expect(state.ids).toEqual(["n1", "n2", "n3"]);
     // 反向（从下往上）也是同一区间
@@ -83,7 +92,7 @@ describe("选择状态变换", () => {
   });
 
   it("Shift 区间：没有锚点 ⇒ 只选这一行；锚点已不可见 ⇒ 同样退化", () => {
-    const order = selectableVisibleOrder(index(NODES, ["nb", "n3"]));
+    const order = projectedOrder(index(NODES, ["nb", "n3"]));
     expect(rangeTreeSelection(EMPTY_TREE_SELECTION, order, "n3").ids).toEqual(["n3"]);
     expect(rangeTreeSelection({ ids: [], anchorId: "n1" }, order, "n3").ids).toEqual(["n3"]);
   });
@@ -93,15 +102,15 @@ describe("选择状态变换", () => {
   });
 
   it("全选当前可见；列表变化后剔除不可选的行", () => {
-    const order = selectableVisibleOrder(index(NODES));
+    const order = projectedOrder(index(NODES));
     const all = selectAllVisible({ ids: [], anchorId: "n2" }, order);
     expect(all.ids).toEqual(order);
     expect(all.anchorId).toBe("n2");
-    const pruned = pruneTreeSelection(all, ["n2", "n3"]);
+    const pruned = pruneTreeSelection(all, new Set(["n2", "n3"]));
     expect(pruned.ids).toEqual(["n2", "n3"]);
     expect(pruned.anchorId).toBe("n2");
     // 锚点自己被剔除 ⇒ 锚点置空
-    expect(pruneTreeSelection(all, ["n3"]).anchorId).toBeNull();
+    expect(pruneTreeSelection(all, new Set(["n3"])).anchorId).toBeNull();
   });
 
   it("上限 500：满了不再加入（UI 据此提示分批）", () => {

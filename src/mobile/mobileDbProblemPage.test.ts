@@ -48,7 +48,7 @@ describe("崩溃隔离 + 全局异常（261105）", () => {
     // 261120 首屏瘦身：原生崩溃记录读取改成首屏后空闲时动态 import（不再静态在入口图里）
     expect(MAIN).toContain('import("./native/crashLog")');
     expect(MAIN).toContain("consumeNativeCrashLog()");
-    expect(MAIN).toContain('<MobileErrorBoundary scope="app">');
+    expect(MAIN).toContain('<MobileErrorBoundary scope="app"');
     expect(MAIN).toContain("MobileApp initialCapture");
   });
 

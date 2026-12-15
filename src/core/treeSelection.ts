@@ -9,7 +9,7 @@
  *
  * 这里只做纯状态变换，不碰 DOM / IPC；行渲染与批量执行在 Sidebar / 多选条。
  */
-import type { TreeIndex } from "./treeIndex";
+import type { VisibleTreeRow } from "./treeIndex";
 
 /** 只依赖渲染所需的最小结构（core 不得 import lib/平台类型）。 */
 export interface TreeNodeLike { id: string; nodeType: string; }
@@ -44,22 +44,9 @@ export function isSelectableTreeNode(node: Pick<TreeNodeLike, "nodeType">): bool
   return node.nodeType !== "notebook";
 }
 
-/**
- * 当前**可见**的可多选行，按显示顺序（深度优先，父在前；笔记本跳过、但其子项照常下钻）。
- * 直接用 Sidebar 的 `displayIndex`（已含搜索/标签筛选收窄）。
- */
-export function selectableVisibleOrder(index: TreeIndex): string[] {
-  const order: string[] = [];
-  const walk = (parentId: string | null) => {
-    const children = index.childrenByParent.get(parentId) ?? [];
-    for (const node of children) {
-      if (!index.visibleIds.has(node.id)) continue;
-      if (isSelectableTreeNode(node)) order.push(node.id);
-      walk(node.id);
-    }
-  };
-  walk(null);
-  return order;
+/** 目录顺序已包含展开和分区可见性，滚动不改变这个集合。 */
+export function selectableVisibleOrder(rows: readonly VisibleTreeRow[]): string[] {
+  return rows.filter(row => isSelectableTreeNode(row.node)).map(row => row.node.id);
 }
 
 /** 普通点击：退出多选（但记锚点，方便紧接着 Shift 区间）。 */
@@ -85,7 +72,7 @@ export function rangeTreeSelection(state: TreeSelectionState, order: readonly st
   if (endIndex < 0) return state;
   const anchorIndex = state.anchorId ? order.indexOf(state.anchorId) : -1;
   if (anchorIndex < 0) {
-    return { anchorId: state.anchorId ?? id, ids: [id] };
+    return { anchorId: id, ids: [id] };
   }
   const from = Math.min(anchorIndex, endIndex);
   const to = Math.max(anchorIndex, endIndex);
@@ -96,7 +83,7 @@ export function rangeTreeSelection(state: TreeSelectionState, order: readonly st
 /** 全选当前可见的可多选行（到上限即止）。 */
 export function selectAllVisible(state: TreeSelectionState, order: readonly string[]): TreeSelectionState {
   const ids = order.slice(0, TREE_SELECTION_MAX);
-  return { anchorId: state.anchorId ?? ids[0] ?? null, ids };
+  return { anchorId: state.anchorId && order.includes(state.anchorId) ? state.anchorId : ids[0] ?? null, ids };
 }
 
 /** 清空（Esc / 点空白 / 操作完成）。 */
@@ -105,11 +92,10 @@ export function clearTreeSelection(): TreeSelectionState {
 }
 
 /** 列表变化后剔除已不可选的行（切换笔记本/筛选/搜索/删除后都会用到）。 */
-export function pruneTreeSelection(state: TreeSelectionState, order: readonly string[]): TreeSelectionState {
-  const allowed = new Set(order);
+export function pruneTreeSelection(state: TreeSelectionState, allowed: ReadonlySet<string>): TreeSelectionState {
   const ids = state.ids.filter((id) => allowed.has(id));
-  if (ids.length === state.ids.length) return state;
-  return { ids, anchorId: state.anchorId && allowed.has(state.anchorId) ? state.anchorId : null };
+  const anchorId = state.anchorId && allowed.has(state.anchorId) ? state.anchorId : null;
+  return ids.length === state.ids.length && anchorId === state.anchorId ? state : { ids, anchorId };
 }
 
 /** 是否已到上限（UI 用来给「最多 500 项…」提示）。 */

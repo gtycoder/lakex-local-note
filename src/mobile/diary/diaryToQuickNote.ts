@@ -9,19 +9,21 @@
  *  · 非 doc 类型（表格/多维表/画板/手写板）整篇拒绝；
  *  · **失败回滚**：小记没建好/资源没搬完就不删日记；软删失败也把小记回滚干净（不留半成品）。
  *
- * 复用：作用域改写 = core `rewriteQuickNoteAssetScope`；内容校验 = core `normalizeQuickNoteContent`；
+ * 复用：日记资产转移计划和小记内容校验来自 core；
  * 写库 = 移动 `saveQuickNoteContent`（.qnote 正文 + quick_notes 行）；软删 = 移动 `trashTreeItem`。
  */
+import { planDiaryAssetTransfer } from "../../core/diaryAssetTransfer.js";
 import { mimeTypeForFilename } from "../../core/assetNaming.js";
 import { readImageDimensions } from "../../core/imageUtils.js";
 import { lakeBodyToPlainText } from "../../core/lakeDocForm.js";
 import {
   normalizeQuickNoteContent,
-  rewriteQuickNoteAssetScope,
   type StoredQuickNoteImage,
 } from "../../core/quickNoteModel.js";
 import { sha256Sync } from "../../core/sha256Sync.js";
 import type { MobileDb } from "../data/dbPortTypes.js";
+import { diaryNotebookOf } from "../data/treeRepository.js";
+import { rlog } from "../../lib/log";
 import { readNote } from "../data/noteRepository.js";
 import { removeUnsyncedQuickNote, saveQuickNoteContent } from "../data/quickNotesRepository.js";
 import * as trashRepository from "../data/trashRepository.js";
@@ -55,28 +57,6 @@ export interface ConvertDiaryToQuickNoteResult {
   trashedNoteIds: string[];
 }
 
-function bodyReferencesAsset(body: string, filename: string): boolean {
-  return body.includes(filename) || body.includes(encodeURIComponent(filename));
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** 正文里引用到本笔记作用域下的资产文件名（原样 + URL-encoded 两种写法）。 */
-function referencedAssetNames(body: string, noteId: string): string[] {
-  const names = new Set<string>();
-  const encodedScope = encodeURIComponent(`/${noteId}/`);
-  const patterns = [
-    new RegExp(`/${escapeRegExp(noteId)}/([A-Za-z0-9._-]+)`, "g"),
-    new RegExp(`${escapeRegExp(encodedScope)}([A-Za-z0-9._-]+)`, "g"),
-  ];
-  for (const pattern of patterns) {
-    for (const match of body.matchAll(pattern)) names.add(match[1]);
-  }
-  return [...names];
-}
-
 /**
  * 日记条目 → 小记。抛错即代表**没有产生半成品**（小记未建或已回滚，原文未被软删）。
  */
@@ -91,31 +71,29 @@ export async function convertDiaryToQuickNote(
   if (note.kind !== "doc") {
     throw new Error(`该日记是 ${note.kind} 文档（表格/多维表/画板/手写板），正文不是 Lake 文本，不能转为小记；请先转为文档`);
   }
+  if (!(await diaryNotebookOf(d, noteId))) {
+    throw new Error("只能把日记条目转为小记（该文档不在日记空间中）");
+  }
   const sourceBody = note.content;
   const title = note.title;
 
-  // 该文档作用域下的实际资产文件名（键 = `<noteId>/<filename>`）。
+  const keyPrefix = noteId + "/";
   const existingFilenames = new Set(
     (await deps.listNoteAssetKeys(noteId))
-      .map((key) => key.slice(noteId.length + 1))
+      .filter((key) => key.startsWith(keyPrefix))
+      .map((key) => key.slice(keyPrefix.length))
       .filter((name) => name.length > 0 && !name.includes("/")),
   );
-  // 正文引用了、但本地文件不在 ⇒ 明确失败（不产生「卡片指向不存在文件」的半成品）。
-  const missing = referencedAssetNames(sourceBody, noteId).filter((filename) => !existingFilenames.has(filename));
-  if (missing.length > 0) {
+  const quickNoteId = newId();
+  const transfer = planDiaryAssetTransfer(sourceBody, noteId, quickNoteId, existingFilenames);
+  if (transfer.missing.length > 0) {
+    const { missing } = transfer;
     throw new Error(`资源文件缺失，无法转换：${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " 等 " + missing.length + " 个" : ""}`);
   }
 
-  const quickNoteId = newId();
-  // 只搬运正文真正引用的资产（未被引用的留在原日记目录，回收站恢复时仍完整）。
-  const rewriteBody = rewriteQuickNoteAssetScope(sourceBody, `/${noteId}/`, `/quick-notes/${quickNoteId}/`);
-  // 261113：零剥离 —— 正文原样进小记（画板/自定义块/公式等一并保留）。
-  const carriedBody = rewriteBody;
-  const carriedFilenames = [...existingFilenames].filter((filename) => bodyReferencesAsset(carriedBody, filename));
-
   const images: StoredQuickNoteImage[] = [];
   try {
-    for (const filename of carriedFilenames) {
+    for (const filename of transfer.filenames) {
       const bytes = await deps.loadAssetBytes(`${noteId}/${filename}`);
       if (!bytes) throw new Error(`资产文件缺失，无法转换：${filename}`);
       const mimeType = mimeTypeForFilename(filename);
@@ -136,7 +114,7 @@ export async function convertDiaryToQuickNote(
     // 纯文本镜像（预览/搜索/降级显示）：标题 + 原正文纯文本。
     const plain = lakeBodyToPlainText(sourceBody);
     const text = [title.trim(), plain].map((part) => part.trim()).filter(Boolean).join("\n");
-    const content = normalizeQuickNoteContent(text, carriedBody.trim() ? carriedBody : "", images);
+    const content = normalizeQuickNoteContent(text, transfer.body.trim() ? transfer.body : "", images);
     await saveQuickNoteContent(d, quickNoteId, { text: content.text, body: content.body, images: content.images });
   } catch (error) {
     // 小记未建成 ⇒ 把已写文件/可能的行清掉；原文不动。
@@ -149,11 +127,13 @@ export async function convertDiaryToQuickNote(
     // 注入路径（测试）只返回 void ⇒ 至少把根条目报给 UI；生产默认路径拿得到整棵级联子树。
     if (deps.trashNote) await deps.trashNote(d, noteId);
     else trashedNoteIds = await trashRepository.trashTreeItem(d, noteId, "note");
-    if (deps.reconcileIndex) await deps.reconcileIndex(d);
   } catch (error) {
     // 软删失败 ⇒ 回滚刚建的小记（从未同步：硬删、不写墓碑），原文不动。
     await removeUnsyncedQuickNote(d, quickNoteId, deps.removeQuickNoteAssetsDir).catch(() => { /* best effort */ });
     throw error;
   }
+  // 正文与原稿状态已提交，派生索引失败由后续对账修复。
+  try { await deps.reconcileIndex?.(d); }
+  catch (error) { rlog.warn("diary", "转换后刷新搜索索引失败", { error: String(error) }); }
   return { quickNoteId, droppedKinds: [] as string[], trashedNoteIds };
 }

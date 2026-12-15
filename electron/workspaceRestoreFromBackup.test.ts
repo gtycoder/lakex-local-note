@@ -13,7 +13,7 @@ import {
   isAcceptableBackupPath,
   isRememberedRestoreCandidate,
   rememberRestoreCandidate,
-  restoreMainDatabaseFromBackup,
+  restoreDatabasesFromBackup,
 } from "./workspaceRestoreFromBackup.js";
 
 const tempDirs: string[] = [];
@@ -41,6 +41,21 @@ function createMainDb(dbPath: string, marker: string): void {
     db.exec("CREATE TABLE restore_test_marker(value TEXT)");
     db.prepare("INSERT INTO restore_test_marker(value) VALUES(?)").run(marker);
     db.prepare("INSERT INTO settings(key,value) VALUES('marker',?)").run(marker);
+  } finally {
+    db.close();
+  }
+}
+
+function createQuickDb(dbPath: string, marker: string): void {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new Database(dbPath);
+  try {
+    db.exec("CREATE TABLE quick_notes(id TEXT PRIMARY KEY)");
+    db.exec("CREATE TABLE tags(id TEXT PRIMARY KEY, name TEXT NOT NULL)");
+    db.exec("CREATE TABLE tag_links(target_kind TEXT NOT NULL, target_id TEXT NOT NULL, tag_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target_kind,target_id,tag_id))");
+    db.exec("CREATE TABLE tag_link_versions(target_kind TEXT NOT NULL, target_id TEXT NOT NULL, links_updated_at TEXT NOT NULL, PRIMARY KEY(target_kind,target_id))");
+    db.exec("CREATE TABLE restore_test_marker(value TEXT)");
+    db.prepare("INSERT INTO restore_test_marker(value) VALUES(?)").run(marker);
   } finally {
     db.close();
   }
@@ -115,18 +130,24 @@ describe("备份库校验（inspectBackupDatabase）", () => {
   });
 });
 
-describe("从备份恢复（restoreMainDatabaseFromBackup）", () => {
-  it("成功：校验通过 → 原库改名隔离（不删除）→ 备份复制到位 → 提示重启", () => {
+describe("从备份恢复（restoreDatabasesFromBackup）", () => {
+  it("自动备份配对成功：两库校验通过 → 原库改名隔离（不删除）→ 备份复制到位 → 提示重启", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const currentDb = path.join(workspace, "metadata.sqlite3");
-    const backupDb = path.join(tempDir(), "metadata-2026-11-05.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
+    const backupDir = tempDir();
+    const backupDb = path.join(backupDir, "metadata-2026-11-05T03-04-05.sqlite3");
+    const backupQuick = path.join(backupDir, "quicknotes-2026-11-05T03-04-05.sqlite3");
     createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
     createMainDb(backupDb, "backup");
+    createQuickDb(backupQuick, "backup-quick");
 
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupDb,
       currentDbPath: currentDb,
+      currentQuickNotesDbPath: currentQuick,
       userDataDir,
       now: () => new Date("2026-11-05T03:04:05.678Z"),
     });
@@ -134,20 +155,61 @@ describe("从备份恢复（restoreMainDatabaseFromBackup）", () => {
     expect(result.quarantinePath).toBe(path.join(userDataDir, "corrupt", "restore-2026-11-05T03-04-05"));
     // 新库 = 备份内容；原库完整保留在隔离目录（不删除，可手动找回）。
     expect(markerOf(currentDb)).toBe("backup");
+    expect(markerOf(currentQuick)).toBe("backup-quick");
     expect(markerOf(path.join(result.quarantinePath!, "metadata.sqlite3"))).toBe("current");
+    expect(markerOf(path.join(result.quarantinePath!, "quick-notes-metadata.sqlite3"))).toBe("current-quick");
     expect(result.message).toContain("隔离保留");
     expect(result.message).toContain("重启");
+  });
+
+  it("整库目录配对成功：metadata.sqlite3 与 quick-notes/metadata.sqlite3 一起恢复", () => {
+    const userDataDir = tempDir();
+    const workspace = tempDir();
+    const currentDb = path.join(workspace, "metadata.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
+    const backupDir = tempDir();
+    const backupDb = path.join(backupDir, "metadata.sqlite3");
+    const backupQuick = path.join(backupDir, "quick-notes", "metadata.sqlite3");
+    createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
+    createMainDb(backupDb, "backup");
+    createQuickDb(backupQuick, "backup-quick");
+
+    const result = restoreDatabasesFromBackup({ backupPath: backupDb, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir });
+    expect(result.ok).toBe(true);
+    expect(markerOf(currentDb)).toBe("backup");
+    expect(markerOf(currentQuick)).toBe("backup-quick");
+  });
+
+  it("旧版单库备份没有配套小记库 ⇒ 拒绝且一个文件都不动", () => {
+    const userDataDir = tempDir();
+    const workspace = tempDir();
+    const currentDb = path.join(workspace, "metadata.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
+    const backupDb = path.join(tempDir(), "metadata-2026-11-05.sqlite3");
+    createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
+    createMainDb(backupDb, "backup");
+
+    const result = restoreDatabasesFromBackup({ backupPath: backupDb, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("旧版单库备份已停止支持");
+    expect(markerOf(currentDb)).toBe("current");
+    expect(markerOf(currentQuick)).toBe("current-quick");
+    expect(fs.existsSync(path.join(userDataDir, "corrupt"))).toBe(false);
   });
 
   it("校验失败：一个文件都不动（原库内容不变、不产生隔离目录），明确报错", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const currentDb = path.join(workspace, "metadata.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
     createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
     const badBackup = path.join(tempDir(), "metadata-bad.sqlite3");
     fs.writeFileSync(badBackup, "not a database");
 
-    const result = restoreMainDatabaseFromBackup({ backupPath: badBackup, currentDbPath: currentDb, userDataDir });
+    const result = restoreDatabasesFromBackup({ backupPath: badBackup, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir });
     expect(result.ok).toBe(false);
     expect(result.reason).toBeTruthy();
     expect(markerOf(currentDb)).toBe("current");
@@ -158,13 +220,19 @@ describe("从备份恢复（restoreMainDatabaseFromBackup）", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const currentDb = path.join(workspace, "metadata.sqlite3");
-    const backupDb = path.join(tempDir(), "metadata-2026-11-05.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
+    const backupDir = tempDir();
+    const backupDb = path.join(backupDir, "metadata-2026-11-05.sqlite3");
+    const backupQuick = path.join(backupDir, "quicknotes-2026-11-05.sqlite3");
     createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
     createMainDb(backupDb, "backup");
+    createQuickDb(backupQuick, "backup-quick");
 
-    const result = restoreMainDatabaseFromBackup({
+    const result = restoreDatabasesFromBackup({
       backupPath: backupDb,
       currentDbPath: currentDb,
+      currentQuickNotesDbPath: currentQuick,
       userDataDir,
       // 模拟复制阶段磁盘写失败：隔离已发生，必须把原库移回。
       fsOps: { copyFileSync: () => { throw new Error("disk full"); } },
@@ -172,6 +240,7 @@ describe("从备份恢复（restoreMainDatabaseFromBackup）", () => {
     expect(result.ok).toBe(false);
     expect(result.rolledBack).toBe(true);
     expect(markerOf(currentDb)).toBe("current");
+    expect(markerOf(currentQuick)).toBe("current-quick");
     expect(result.message).toContain("已回滚");
   });
 
@@ -179,15 +248,17 @@ describe("从备份恢复（restoreMainDatabaseFromBackup）", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();
     const currentDb = path.join(workspace, "metadata.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
     createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
 
-    const same = restoreMainDatabaseFromBackup({ backupPath: currentDb, currentDbPath: currentDb, userDataDir });
+    const same = restoreDatabasesFromBackup({ backupPath: currentDb, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir });
     expect(same.ok).toBe(false);
     expect(same.reason).toContain("当前正在使用");
 
     const wrongName = path.join(tempDir(), "backup.sqlite3");
     fs.copyFileSync(currentDb, wrongName);
-    const bad = restoreMainDatabaseFromBackup({ backupPath: wrongName, currentDbPath: currentDb, userDataDir });
+    const bad = restoreDatabasesFromBackup({ backupPath: wrongName, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir });
     expect(bad.ok).toBe(false);
     expect(bad.reason).toContain("备份文件无效");
     expect(markerOf(currentDb)).toBe("current");

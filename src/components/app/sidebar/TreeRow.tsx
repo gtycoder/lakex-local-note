@@ -1,3 +1,4 @@
+import { visibleTreeChildren } from "../../../core/treeIndex";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { TreeRowFace } from "./TreeRowFace";
 import type { TreeRowProps } from "./treeRowProps";
@@ -44,6 +45,7 @@ const TreeChildren = memo(function TreeChildren({ open, children }: { open: bool
       if (open && !mounted) setMounted(true);
       return;
     }
+    el.inert = !open;
     const chevron = el.parentElement?.querySelector<HTMLElement>(".tree-chevron") ?? null;
     const prevHeightAnim = heightAnimRef.current;
     const prevChevronAnim = chevronAnimRef.current;
@@ -112,22 +114,19 @@ const TreeChildren = memo(function TreeChildren({ open, children }: { open: bool
     // 清理不 cancel：下一次 effect 需要读「当前高度」续播；组件卸载时动画随 DOM 丢弃。
   }, [open, mounted]);
 
-  return mounted ? <div ref={boxRef} className="tree-children">{children}</div> : null;
+  return mounted ? <div ref={boxRef} className="tree-children" aria-hidden={open ? undefined : true}>{children}</div> : null;
 });
 
-export const TreeRow = memo(function TreeRow(props: TreeRowProps) {
-  const children = (props.treeIndex.childrenByParent.get(props.node.id) ?? []).filter((node) => props.treeIndex.visibleIds.has(node.id));
-  const expandable = children.length > 0 || props.node.nodeType !== "note";
-  const open = props.expanded.has(props.node.id) || Boolean(props.query);
-
+export const TreeRowContent = memo(function TreeRowContent(props: TreeRowProps) {
+  const expandable = props.node.nodeType !== "note" || visibleTreeChildren(props.treeIndex, props.node.id).length > 0;
+  const open = props.expanded.has(props.node.id);
   const dropPosition = props.dropTarget?.id === props.node.id ? props.dropTarget.position : null;
   const isDragging = props.dragMoved === true && props.draggingId === props.node.id;
   const isDropParent = dropPosition === "inside" && props.dropParentId === props.node.id;
   const sameLevelLine = Boolean(dropPosition && dropPosition !== "inside");
 
-  return <div className="tree-item">
-    <TreeRowFace
-      node={props.node} open={open} expandable={expandable}
+  return <TreeRowFace
+      node={props.node} depth={props.depth} siblingPosition={props.siblingPosition} siblingCount={props.siblingCount} open={open} expandable={expandable}
       active={props.node.id === props.activeId}
       selected={props.selectedIds.has(props.node.id)}
       context={props.node.id === props.contextId && props.editingId !== props.node.id}
@@ -139,7 +138,14 @@ export const TreeRow = memo(function TreeRow(props: TreeRowProps) {
       onRowClick={props.onRowClick}
       onIconClick={props.onIconClick} onContext={props.onContext}
       consumeSuppressedClick={props.consumeSuppressedClick}
-    />
+    />;
+});
+
+export const TreeRow = memo(function TreeRow(props: TreeRowProps) {
+  const children = visibleTreeChildren(props.treeIndex, props.node.id);
+  const open = props.expanded.has(props.node.id);
+  return <div className="tree-item">
+    <TreeRowContent {...props} />
     <TreeChildren open={open}>
       {children.map((child) => <TreeRow key={child.id} {...props} node={child} depth={props.depth + 1} />)}
     </TreeChildren>

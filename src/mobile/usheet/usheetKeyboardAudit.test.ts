@@ -43,7 +43,7 @@ describe("usheet 键盘几何口径（261117 排查修复）", () => {
   });
 
   it("预留还要把 dock 高算上（spacer = kb-offset + 公式栏 + dock）", () => {
-    expect(CHROME).toMatch(/\.mb-usheet-chrome-spacer[^}]*height: calc\(var\(--mb-usheet-kb-offset, 0px\) \+ var\(--mb-usheet-formula-h, \d+px\) \+ var\(--mb-usheet-dock-h, \d+px\)\)/);
+    expect(CHROME).toMatch(/\.mb-usheet-chrome-spacer[^}]*height: calc\(var\(--mb-usheet-kb-offset, 0px\) \+ var\(--mb-usheet-formula-h, \d+px\) \+ var\(--mobile-bottom-bar-height, 56px\)\)/);
   });
 });
 
@@ -57,7 +57,7 @@ describe("键盘避让接线（261013 机制不许散架）", () => {
       const block = new RegExp(selector + "\\s*\\{[^}]*bottom:").exec(CHROME);
       expect(block, selector + " 底边锚定丢了").toBeTruthy();
     }
-    expect(CHROME).toMatch(/bottom: calc\(var\(--mb-usheet-kb-offset, 0px\) \+ var\(--mb-usheet-dock-h, 52px\)\)/);
+    expect(CHROME).toMatch(/bottom: calc\(var\(--mb-usheet-kb-offset, 0px\) \+ var\(--mobile-bottom-bar-height, 56px\)\)/);
   });
 
   it("MobileUsheetViewer 每帧用实时 innerHeight 写 --mb-usheet-kb-offset（面板⇄键盘过渡不闪）", () => {

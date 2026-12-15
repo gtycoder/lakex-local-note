@@ -1,7 +1,7 @@
 /**
  * 「云端与同步」设置分节（M-05 从 SettingsDrawer.tsx 拆出，纯搬移/零行为变化；与既有分节同形）：
- * 第三方说明 → S3 连接表单（含保存/测试/立即同步 + 云端首次相遇）→ 配置迁移 → 同步策略（启用闸门）→
- * 同步诊断（上次同步 / 诊断 / 被覆盖清单 / 警告清单）→ 导出迁移码。
+ * 第三方说明 → S3 连接表单（保存/测试；手动同步入口统一在页面右上角云图标，此处不再放「立即同步」）→
+ * 配置迁移 → 同步策略（启用闸门）→ 同步诊断（上次同步 / 诊断 / 被覆盖清单 / 警告清单）→ 导出迁移码。
  * 契约：`data-set-id`（Field/Item/Block 的 itemId）逐个不变 —— settingsSearch.ts SETTING_ITEMS / MOBILE_ONLY_SETTING_IDS
  * 注册表与 settingsInputRows.render.test 的锚点断言都认这些 id，新增/改名必须先改注册表。
  * 状态面：表单 = useS3SettingsForm（水合在抽屉层，open && view === "s3" 页面级一次，261123 E2E）；
@@ -14,7 +14,6 @@ import { PickerSheet } from "../ui/PickerSheet";
 import { CLOUD_PRIVACY_NOTICE } from "../../core/cloudState";
 import { cloudSyncEnableGate } from "../../core/cloudSyncGate";
 import { SYNC_AUTO_MODE_OPTIONS, SYNC_OPEN_CLOSE_NOTE, syncIntervalOptions } from "../../core/syncModes";
-import { ENCOUNTER_OPTIONS } from "../../core/firstEncounter.js";
 import { syncWarningCopy, syncWarningRows, syncWarningSummary, syncWarningSummaryText, syncWarningTitle } from "../../core/syncWarningText";
 import { formatS3v3Diagnostics } from "../../core/s3v3Report";
 import { SyncConflictsEntry } from "./SyncConflictsSheet";
@@ -31,8 +30,6 @@ export interface S3SettingsSectionProps {
   /** 同步策略状态面（useSyncSettingsForm）：enabled 的唯一写入口 = updateSyncSettings。 */
   syncCfg: SyncFormState["syncSettings"];
   updateSyncSettings: SyncFormState["updateSyncSettings"];
-  runSync: SyncFormState["runSync"];
-  syncMsg: SyncFormState["syncMsg"];
   syncProgressText: SyncFormState["syncProgressText"];
   lastSyncText: SyncFormState["lastSyncText"];
   lastSyncBreakdown: SyncFormState["lastSyncBreakdown"];
@@ -41,10 +38,6 @@ export interface S3SettingsSectionProps {
   syncWarnings: SyncFormState["warnings"];
   syncWarningDigest: SyncFormState["warningSummary"];
   syncReports: SyncFormState["syncReports"];
-  /** 「云端首次相遇」（SYNC-PROTOCOL §21）：事实 + 五选项 + 取消。 */
-  encounterFacts: SyncFormState["encounterFacts"];
-  chooseEncounter: SyncFormState["chooseEncounter"];
-  cancelEncounter: SyncFormState["cancelEncounter"];
   /** 云同步开启闸门（261114 用户裁决；判据单一来源 core/cloudSyncGate，抽屉层计算后传入）。 */
   syncEnableGate: ReturnType<typeof cloudSyncEnableGate>;
   syncEnableGateMessage: string | null;
@@ -60,10 +53,9 @@ export interface S3SettingsSectionProps {
 
 export function S3SettingsSection({
   form,
-  syncCfg, updateSyncSettings, runSync, syncMsg, syncProgressText,
+  syncCfg, updateSyncSettings, syncProgressText,
   lastSyncText, lastSyncBreakdown,
   conflictUnacked, syncSuperseded, syncWarnings, syncWarningDigest, syncReports,
-  encounterFacts, chooseEncounter, cancelEncounter,
   syncEnableGate, syncEnableGateMessage, syncEnableHint, setSyncEnableHint,
   onOpenConflicts, onOpenNote, onOpenResourcesRestore,
 }: S3SettingsSectionProps) {
@@ -94,14 +86,8 @@ export function S3SettingsSection({
               <Group title="服务说明" icon={<TriangleAlert size={16} />}>
                   <div className="mb-s3-notice" role="note">
                     <div className="mb-s3-notice__title">第三方 S3 服务说明</div>
-                    <p>通过 S3 兼容 API 使用第三方存储（七牛 Kodo、阿里云 OSS、Cloudflare R2 等）；存储、流量与请求由服务商单独计费，本应用不收费、不含套餐。技术限制、计费与数据安全责任以服务商条款为准。</p>
-                    <ul>
-                      <li>接口调用频率、带宽等技术限制；</li>
-                      <li>存储空间、流量、请求次数等计费项目；</li>
-                      <li>服务条款、可用性保障与数据安全责任。</li>
-                    </ul>
-                    <p className="mb-s3-notice__warn"><TriangleAlert size={14} aria-hidden="true" /><span>笔记正文与附件按原样上传、云端不加密；桶必须为私有、未开放公开读。</span></p>
-                    <p className="mb-s3-notice__disclaimer">本应用仅通过 S3 兼容 API 访问你配置的桶，不对第三方服务的可用性、计费与数据安全负责。</p>
+                    <p>云存储由所选服务商提供并单独计费，本应用不收费、不含套餐；服务可用性与数据安全以服务商条款为准。</p>
+                    <p className="mb-s3-notice__warn"><TriangleAlert size={14} aria-hidden="true" /><span>笔记与附件上传后不加密；请使用私有存储桶。</span></p>
                   </div>
               </Group>
 
@@ -119,7 +105,7 @@ export function S3SettingsSection({
                   <Field itemId="s3-access-key" name="Access Key">
                     <TextField label="Access Key" value={s3Form.accessKeyId} onSave={(v) => updateS3Form({ accessKeyId: v })} />
                   </Field>
-                  <Field itemId="s3-secret-key" name="Secret Key" desc="只保存在本机；已保存时显示 ********，不改即沿用原密钥。">
+                  <Field itemId="s3-secret-key" name="Secret Key" desc="仅保存在本机；不改动即可沿用已保存密钥。">
                     <TextField label="Secret Key" type="password" value={s3Form.secretAccessKey} onSave={(v) => updateS3Form({ secretAccessKey: v })} />
                   </Field>
                   <Field itemId="s3-bucket" name="Bucket">
@@ -131,34 +117,20 @@ export function S3SettingsSection({
                   <Field itemId="s3-prefix" name="Object prefix">
                     <TextField label="Object prefix" value={s3Form.prefix} onSave={(v) => updateS3Form({ prefix: v })} />
                   </Field>
-                  {/* 桌面「连接」块在 S3 对象存储分组内（保存 / 测试连接）；移动端另挂「立即同步」。 */}
-                  <Block itemId="s3-connection" name="连接" desc="配置保存在本机；S3 只用于同步。">
+                  {/* 桌面「连接」块在 S3 对象存储分组内（保存 / 测试连接）；同步入口统一在右上角云图标。 */}
+                  <Block itemId="s3-connection" name="连接" desc="配置仅保存在本机，S3 仅用于云端同步。">
                     <div className="mb-set-block__actions">
                       <button className="mb-btn mb-btn--outlined" onClick={() => { void saveS3().then((ok) => { if (ok) setSyncEnableHint(""); }); }}>保存</button>
                       <button className="mb-btn mb-btn--outlined" onClick={() => void testS3()}>测试连接</button>
-                      <button className="mb-btn mb-btn--outlined" disabled={syncCfg?.enabled === false} title={syncCfg?.enabled === false ? "云同步已关闭：不会联网" : undefined} onClick={() => void runSync()}><RefreshCw size={14} />立即同步</button>
                     </div>
                     {s3Test && <div className="mb-set-item__desc">{s3Test}</div>}
                     {s3ProbeHint && <div className="mb-set-item__desc" data-testid="s3-probe-hint">{s3ProbeHint}</div>}
-                    {syncMsg && <div className="mb-set-item__desc">{syncMsg}</div>}
-                    {/* 「云端首次相遇」（SYNC-PROTOCOL §21）：手动同步命中询问 ⇒ 亮事实 + 五选项 + 取消。 */}
-                    {encounterFacts && (
-                      <div className="mb-set-item__desc" data-testid="first-encounter-ask">
-                        本机 {encounterFacts.localNotes} 篇 / 云端 {encounterFacts.cloudNotes} 篇 / 重合 {encounterFacts.overlapNotes} 篇。请选择这次怎么合并（选定后不再询问）：
-                        <div className="mb-set-block__actions">
-                          {ENCOUNTER_OPTIONS.map((o) => (
-                            <button key={o.mode} className="mb-btn mb-btn--outlined" title={o.hint} onClick={() => void chooseEncounter(o.mode)}>{o.label}</button>
-                          ))}
-                          <button className="mb-btn mb-btn--ghost" onClick={cancelEncounter}>取消</button>
-                        </div>
-                      </div>
-                    )}
                     {syncProgressText && <div className="mb-set-item__desc" aria-live="polite">{syncProgressText}</div>}
                   </Block>
               </Group>
 
               <Group title="配置迁移" icon={<Download size={16} />}>
-                  <Block itemId="s3-transfer" name="导入 / 导出迁移码" desc="桌面端「设置 → 云端与同步 → 配置迁移」导出 .json 后在手机导入，或粘贴迁移码（LLN1. 开头）。迁移码含 S3 密钥（已加密封装），只在自己的设备间传递。">
+                  <Block itemId="s3-transfer" name="导入 / 导出迁移码" desc="在桌面端导出配置后，可在手机导入文件或粘贴迁移码。迁移码包含 S3 密钥，请仅在本人设备间使用。">
                     <div className="mb-set-block__actions">
                       <button className="mb-btn mb-btn--outlined" onClick={() => void importS3ConfigFromFile()}>从文件导入</button>
                       <button className="mb-btn mb-btn--outlined" onClick={() => setS3ImportOpen(true)}>粘贴迁移码</button>
@@ -172,7 +144,7 @@ export function S3SettingsSection({
               <Group title="同步策略" icon={<RefreshCw size={16} />}>
                   <Switch
                     name="启用云同步"
-                    desc="关闭即纯本地（不连 S3、不同步、不补拉云端资源）；重新开启后下次同步自动补拉。"
+                    desc="关闭后只使用本地数据；开启后会在下次同步时补齐云端内容。"
                     note={<><span className="mb-tag mb-tag--pending">{CLOUD_PRIVACY_NOTICE.badge}</span>{" "}{CLOUD_PRIVACY_NOTICE.text}</>}
                     checked={syncCfg?.enabled === true}
                     onChange={(next) => {
@@ -196,7 +168,7 @@ export function S3SettingsSection({
                   {syncCfg?.enabled !== false && (
                     <>
                       {/* 261113 用户点单：说明长 + 选项值长（「仅在开启/关闭时同步」）⇒ 上下两段，不挤一行。 */}
-                      <Item itemId="sync-auto-mode" name="自动同步模式" stacked desc={`${SYNC_OPEN_CLOSE_NOTE}移动端以「回到前台」代替关闭时同步。`}>
+                      <Item itemId="sync-auto-mode" name="自动同步模式" stacked desc={`${SYNC_OPEN_CLOSE_NOTE}移动端以回到前台代替关闭时同步。`}>
                         <PickerSheet
                           label="自动同步模式"
                           value={syncCfg?.autoMode ?? "manual"}
@@ -207,7 +179,7 @@ export function S3SettingsSection({
                         />
                       </Item>
                       {syncCfg?.autoMode === "interval" && (
-                        <Item itemId="sync-auto-interval" name="自动同步间隔" stacked desc="到点触发一次；App 未运行时不触发，下次打开或回到前台补一次。">
+                        <Item itemId="sync-auto-interval" name="自动同步间隔" stacked desc="按设定间隔自动同步；App 未运行时不会后台执行，下次打开或回到前台时补一次。">
                           <PickerSheet
                             label="自动同步间隔"
                             value={syncCfg?.autoIntervalMinutes ?? 15}
@@ -238,7 +210,7 @@ export function S3SettingsSection({
                   {/* SD-13：同步诊断（最近 3 轮；阶段耗时/对象数/字节/失败对象），可一键复制 */}
                   <div className="mb-set-block">
                     <div className="mb-set-block__name">最近 3 轮同步</div>
-                    <div className="mb-set-item__desc">最近 3 轮同步的耗时、文件数量与失败项（只存本机，不上传）。同步变慢或失败时复制给维护者。</div>
+                    <div className="mb-set-item__desc">最近 3 次同步的结果与耗时，仅保存在本机；反馈问题时可复制。</div>
                     {syncDiagText ? (
                       <div className="mb-input mb-input--multiline">
                         <textarea rows={5} readOnly spellCheck={false} value={syncDiagText} aria-label="最近 3 轮同步诊断" />
@@ -254,7 +226,7 @@ export function S3SettingsSection({
                   {syncSuperseded.length > 0 && (
                     <div className="mb-set-block">
                       <div className="mb-set-block__name">同步有 {syncSuperseded.length} 篇被云端版本覆盖</div>
-                      <div className="mb-set-item__desc">本地版本已自动留历史（可在此条目历史里找回），云端版本为准。</div>
+                      <div className="mb-set-item__desc">本地版本已自动保留历史，可在此条目的历史记录中找回。</div>
                       <div className="mb-list" role="list">
                         {syncSuperseded.map((n) => (
                           <button key={n.id} type="button" className="mb-list-item" disabled={!onOpenNote} onClick={() => onOpenNote?.(n.id)}>
@@ -314,7 +286,7 @@ export function S3SettingsSection({
                         <div className="mb-input mb-input--multiline">
                           <textarea ref={transferRef} rows={6} readOnly spellCheck={false} value={s3Export.code} />
                         </div>
-                        <div className="mb-set-item__desc">迁移码含 S3 密钥（已加密封装），用于在桌面端导入。请只在自己的设备间传递。</div>
+                        <div className="mb-set-item__desc">迁移码包含 S3 密钥，可用于在桌面端导入；请仅在本人设备间使用。</div>
                         {s3Export.msg && <div className="mb-set-item__desc">{s3Export.msg}</div>}
                       </div>
                     </div>

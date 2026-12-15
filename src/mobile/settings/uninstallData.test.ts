@@ -23,15 +23,15 @@ describe("Android 卸载保留数据（261117）", () => {
     expect(manifest).not.toContain("android:dataExtractionRules");
   });
 
-  it("设置「关于」页保留「卸载与换机」备份引导（便携包 / 保留数据选项 / 签名约束）", () => {
+  it("设置「关于」页保留「卸载与换机」备份引导（便携包 / 保留数据选项 / 来源约束）", () => {
     const about = read("./BasicSettingsSections.tsx");
     expect(about).toContain("卸载与换机");
     expect(about).toContain("保留应用数据");
     expect(about).toContain("便携包");
-    // 261117 调研复核：启动器卸载通常也走系统确认框（未证实「一定不弹」）⇒ 文案不能写死；重装需同签名。
+    // 261117 调研复核：启动器卸载通常也走系统确认框（未证实「一定不弹」）⇒ 文案不能写死；重装需同一来源。
     expect(about).toContain("系统卸载确认框");
     expect(about).not.toContain("从桌面图标直接卸载");
-    expect(about).toContain("同一签名");
+    expect(about).toContain("同一应用来源");
   });
 
   it("文档写明能力与 Android 10+ 限制", () => {

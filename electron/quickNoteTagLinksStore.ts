@@ -4,6 +4,7 @@
  * 本 store 只写关联与关系版本，不碰正文/文件/标签目录。
  */
 import type { DbLike } from "./dbLike.js";
+import { replaceTagLinks, writeTagLinkVersion } from "./tagLinkWrites.js";
 import { AppError } from "../src/core/storeErrors.js";
 import { normalizeQuickNoteTagIds, QuickNoteTagError } from "../src/core/quickNoteTags.js";
 
@@ -66,7 +67,7 @@ export class QuickNoteTagLinksStore {
   }
 
   /** 恢复/复制后把关系版本推进到指定时间（无行时也保留版本）。 */
-  setVersion(noteId: string, at: string): void { this.upsertVersion(noteId, at); }
+  setVersion(noteId: string, at: string): void { writeTagLinkVersion(this.db, KIND, noteId, at); }
 
   tagsUpdatedAt(noteId: string): string {
     const row = this.db.prepare("SELECT links_updated_at FROM tag_link_versions WHERE target_kind=? AND target_id=?").get(KIND, noteId) as { links_updated_at?: string } | undefined;
@@ -85,8 +86,8 @@ export class QuickNoteTagLinksStore {
     const exists = this.db.prepare("SELECT 1 FROM quick_notes WHERE id=?").get(noteId);
     if (!exists) throw new AppError("NotFound", "小记不存在");
     this.db.transaction(() => {
-      this.writeLinks(noteId, tagIds);
-      this.upsertVersion(noteId, at);
+      replaceTagLinks(this.db, KIND, noteId, tagIds);
+      writeTagLinkVersion(this.db, KIND, noteId, at);
     })();
     return tagIds;
   }
@@ -110,9 +111,9 @@ export class QuickNoteTagLinksStore {
 
   /** 合并：把源标签的关联替换为目标标签（保留位置、去重），返回受影响小记 id（用于刷新搜索索引）。 */
   replaceTag(sourceId: string, targetId: string, at = new Date().toISOString()): string[] {
-    const rows = this.db.prepare("SELECT target_kind, target_id FROM tag_links WHERE tag_id=?").all(sourceId) as Array<{ target_kind: string; target_id: string }>;
+    const rows = this.db.prepare("SELECT target_id FROM tag_links WHERE target_kind=? AND tag_id=?").all(KIND, sourceId) as Array<{ target_id: string }>;
     if (rows.length === 0) return [];
-    const noteIds = rows.filter((row) => row.target_kind === KIND).map((row) => row.target_id);
+    const noteIds = rows.map((row) => row.target_id);
     this.db.transaction(() => {
       for (const noteId of noteIds) {
         const current = this.listFor(noteId);
@@ -121,10 +122,9 @@ export class QuickNoteTagLinksStore {
           const value = tagId === sourceId ? targetId : tagId;
           if (!next.includes(value)) next.push(value);
         }
-        this.writeLinks(noteId, next);
-        this.upsertVersion(noteId, at);
+        replaceTagLinks(this.db, KIND, noteId, next);
+        writeTagLinkVersion(this.db, KIND, noteId, at);
       }
-      this.db.prepare("DELETE FROM tag_links WHERE tag_id=? AND target_kind<>?").run(sourceId, KIND);
     })();
     return noteIds;
   }
@@ -141,9 +141,9 @@ export class QuickNoteTagLinksStore {
     const added = tagIds.filter((tagId) => !local.includes(tagId));
     const next = [...added, ...local.filter((tagId) => remoteSet.has(tagId))];
     this.db.transaction(() => {
-      this.writeLinks(noteId, next);
+      replaceTagLinks(this.db, KIND, noteId, next);
       // 允许远端引用尚未到达的标签 ID：目录随同一份清单同步，下一轮即可解析名称。
-      this.upsertVersion(noteId, remoteUpdatedAt);
+      writeTagLinkVersion(this.db, KIND, noteId, remoteUpdatedAt);
     })();
     return true;
   }
@@ -153,18 +153,6 @@ export class QuickNoteTagLinksStore {
       this.db.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=?").run(KIND, noteId);
       this.db.prepare("DELETE FROM tag_link_versions WHERE target_kind=? AND target_id=?").run(KIND, noteId);
     })();
-  }
-
-  private writeLinks(noteId: string, tagIds: readonly string[]): void {
-    this.db.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=?").run(KIND, noteId);
-    const insert = this.db.prepare("INSERT OR IGNORE INTO tag_links(target_kind, target_id, tag_id, position) VALUES(?,?,?,?)");
-    tagIds.forEach((tagId, index) => insert.run(KIND, noteId, tagId, index));
-  }
-
-  private upsertVersion(noteId: string, at: string): void {
-    this.db.prepare(
-      "INSERT INTO tag_link_versions(target_kind,target_id,links_updated_at) VALUES(?,?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at",
-    ).run(KIND, noteId, at);
   }
 
   private normalize(rawTagIds: readonly string[]): string[] {
