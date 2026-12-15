@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261215 · v2.0.0 已发布。** 发布提交 `58f0a1bc1f87da702847e52ae3ab897fa1a03365`、注解标签 `v2.0.0`，`master` 与标签均已推至 Gitee 和 GitHub。GitHub Actions Release run `49552682163` 的 macOS、Android、Windows 与 Publish Release 四个 job 全部成功，发布页 <https://github.com/gtycoder/lakex-local-note/releases/tag/v2.0.0>。Release 共 8 个资产，更新清单 `latest.json` 为 `version=2.0.0`、`versionCode=21000`，四端校验和：macOS arm64 dmg `7d9046c7a710c9058ce9a98b796446026b24becfc3d8bdd16014a47fca5d228d`、macOS x64 dmg `7eff26d0a36a3969a95d55efe6a670a8fd448757ab8373097ef073e219d4461e`、Windows x64 exe `0afec06bae6f997c63991b4d172c685d62397e2d8c28fe585c5d5d0b80c06b54`、Android release APK `e430c650cea29eea04aae8f211e3798c03547bd77189cfac7916eed66c911dbc`。CI 的 Android 发布签名与非 debuggable 断言通过，macOS 发布包冒烟通过。GitHub secret 未配置可选的 `GITEE_TOKEN`，所以 Gitee 只同步了代码与标签，未镜像 Release 附件。
 - **261215 · Windows x64 安装候选。** 从已验证的当前桌面构建产物生成未签名 NSIS 安装包 `release/audit-2026-12-15/LakexLocalNote.Setup.1.8.15.exe`，SHA-256 为 `13a96447da70bad27b2d77f7c8446bfa140cfca5cd93d37f79e9f9c917270557`。从安装器提取的 x64 载荷通过 7-Zip 完整性检查，应用入口、主进程和 preload 与本地构建逐字节相同，已核对 SQLite、Sharp 和两份 libvips DLL 的 PE 架构与实际打包路径。交叉构建使用项目锁定的 Electron 与 Sharp 版本及安装包内的 x64 预构建模块。Windows 上实际安装、首次启动与功能交互仍待验。
 - **261215 · Android 真机验收用候选 APK。** `release/audit-2026-12-15/LakexLocalNote-1.8.15-android-audit.apk` 是不可调试的 release 变体，按本地构建配置用 debug 证书签名。APK 结构、签名、原生 ABI 及包内网页入口已验，`check-android-release-config.mjs --apk` 的 13 项通过。Android 16 临时 AVD 清空合成数据后冷启动，首屏在 19 秒内被观测到，随后触摸可切入知识库，截图及 UI 层级存于 `/tmp/lake-audit-android-rc.wsHSCC`。产物校验见 `release/audit-2026-12-15/SHA256SUMS`（SHA-256 `33a2ed3782191e3f88b1d95ed8d81fe09ffaf8ef7136b5f34fd184998d1d8fac`）。可在独立测试设备全新安装。正式签名的覆盖升级及实体设备内存场景待验。
 - **261215 · Android 大库离线验收夹具。** `release/audit-2026-12-15/Scale-5000-Audit.zip.lln` 经桌面产品路径打标并走现行便携包 v2 导出。含 5,000 篇带「规模验收 5000」标签的合成文档、1 篇欢迎文档和 10,000 个小型附件。检查了 ZIP CRC、小记库完整性与 5,000 条文档标签关联。Android release APK 在独立 AVD 从系统文件选择器完成离线导入，界面回执为笔记 5,001、文件 15,001（正文与附件合计）。标签详情显示 5,000 篇文档，触摸滚动后出现首批 50 项之后的文档。证据为上述目录中的 `import-complete.xml`、`tap-detail.xml` 和 `import-tag-scrolled.xml`。该包用于目录数量和标签分页验收，图片解码峰值和后台传输仍需按真机步骤另验。
@@ -51,7 +52,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
-- 2026-12-15 上海时间。本地仓库 `lakex-local-note` 的 `master` 基于 `b9fa7311`，审计实施在现有工作树，含任务开始前的未提交改动。根 `package.json` 与锁文件已升为 `2.0.0`，Android `versionCode` 按公式为 `21000`。发布状态以远端 tag 和 GitHub Actions 为准。
+- 2026-12-15 上海时间。`v2.0.0` 已发布（提交 `58f0a1bc1`，GitHub Actions run `49552682163`）；根 `package.json`、锁文件与更新清单均为 `2.0.0`，Android `versionCode=21000`。Gitee 与 GitHub 的 `master` 和 `v2.0.0` 标签已同步；发布资产生效于 GitHub Release。
 - 只读查询确认 GitHub 与 Gitee 的默认分支均为 `master`，HEAD 同为 `b2771abd41bf96cc16838e9e3d7385acdd351011`，该提交内有用户手册。同步与清理验收使用合成库。
 - 工具链为 Node v24.18.0、JDK 21 与 Android SDK。具体路径、远程调试和设备门禁见 [Android 运维](MOBILE-OPS.md)。Android 模拟器只用于本地复核，Windows 安装版、低内存实体 Android 和真实联网服务仍列入 §3。
 - 5,000 篇文档和 10,000 个附件是性能复核夹具。目录、标签、附件、同步及转换实测结果见 §0。移动首屏 preload 上限 12，配置来源是 `scripts/check-bundle-budget.mjs`。最终本地全量 Vitest 1,194 个文件 / 7,816 项通过，35 项跳过；浏览器端同步 IPC 相关 57 项回归通过。Android 原生单测 53 项、模拟器 Activity 生命周期 instrumentation 2 项通过。两端类型检查与构建、bundle、架构、核心边界、移动 UI、Android 发布配置和样式门禁均通过。
@@ -101,7 +102,7 @@
 
 ## 3. 待办（唯一待办清单）
 
-- **261215 收尾审计**　A1–A4、B1–B5、C1–C4、样式、D1–D3 的本地实现、自动回归与文档交接均已完成。真实 S3 三实例 108/108 与真实小米 MiMo 的图片/PDF/流式取消已在 `2.0.0` 候选包验收通过，证据见 §0。D1 已按用户裁决移除旧主库标签迁移及旧单库备份/便携包的恢复兼容；现行备份改为成对生成和配对恢复。每项完成即更新功能文档、受影响手册及此交接。
+- **261215 收尾审计**　A1–A4、B1–B5、C1–C4、样式、D1–D3 的本地实现、自动回归、文档交接与 `v2.0.0` 发布均已完成。真实 S3 三实例 108/108 与真实小米 MiMo 的图片/PDF/流式取消已在 `2.0.0` 候选包验收通过，证据见 §0。D1 已按用户裁决移除旧主库标签迁移及旧单库备份/便携包的恢复兼容；现行备份改为成对生成和配对恢复。
   - 仍待候选版外部环境验收：Windows 实机安装、首次启动、窄窗及多选；低内存 Android 实体设备上的大标签、图片预览、内存占用及后台传输恢复。当前本机为 macOS ARM64，未连接实体 Android 设备，也没有 Windows 运行环境；独立 Android 16 模拟器的冷启动、5,001 篇离线导入、5,000 项标签分页/追加和视觉基线已通过。
 
 > 规则：只有「真问题 / 不做有代价 / 收益大于复杂度」才进本节（AGENTS §3#17）；完成后**直接删行**，历史留 git。
