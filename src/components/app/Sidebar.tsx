@@ -122,7 +122,9 @@ interface SidebarProps {
   onResizeActiveChange: (active: boolean) => void;
   onWidthChange: (width: number) => void;
   onWidthCommit: (width: number) => void;
-  /** 重命名弹窗打开期间临时钉住目录栏展开（用户 261006：悬浮态下也不能收起） */
+  /** 目录打开的外层对话框（包括删除确认和文档属性）。 */
+  holdForDialog?: boolean;
+  /** 有目录操作浮层时临时保持目录栏展开。 */
   onSidebarHold?: (active: boolean) => void;
   /** 右键「打标签…」保存后通知宿主（刷新标签空间/筛选数据；与属性面板同一条通路）。 */
   onTagsChanged?: () => void;
@@ -408,13 +410,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     props.onPendingRenameConsumed();
   }, [props.pendingRenameId, props.nodes, props.onPendingRenameConsumed]);
 
-  // 重命名弹窗打开期间钉住目录栏展开（用户 261006）：悬浮态下指针移到弹窗上也不收起。
-  useEffect(() => {
-    props.onSidebarHold?.(editingId != null);
-    return () => { props.onSidebarHold?.(false); };
-  }, [editingId, props.onSidebarHold]);
-
-
   // 创建/上下文定位：直接用当前选中/右键的节点作为父节点（支持多层嵌套，
   // 文档也可作为父节点）；无选中时回退到第一个笔记本。
   const context = props.nodes.find((node) => node.id === contextId)
@@ -669,6 +664,15 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     revealNodeRef,
     closeImportOverlays,
   });
+
+  // 菜单切到确认框或重命名时，继续使用同一个保持条件。
+  const holdSidebar = Boolean(props.holdForDialog || contextMenu || batchMenu || menuOpen ||
+    createMenuOpen || iconPicker || editingId || createDialog || moveDialog || tagEditor ||
+    tagDialog || confirmElement || importProgress || importResult);
+  useLayoutEffect(() => {
+    props.onSidebarHold?.(holdSidebar);
+    return () => { props.onSidebarHold?.(false); };
+  }, [holdSidebar, props.onSidebarHold]);
 
   const menuRename = () => {
     if (!contextNode) return;

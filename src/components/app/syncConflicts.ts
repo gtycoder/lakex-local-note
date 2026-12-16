@@ -35,10 +35,10 @@ export function syncConflictKindHint(kind: SyncConflictKind): string {
  * - 小记没有历史快照 ⇒ 只有 remote_purged 能走「回收站恢复」；
  * - Lake 文档 remote_wins（历史快照）/ remote_purged（回收站）都支持。
  */
-export function canRestoreSyncConflict(row: Pick<SyncConflictRow, "kind" | "space" | "resolvedAt">): boolean {
+export function canRestoreSyncConflict(row: Pick<SyncConflictRow, "kind" | "space" | "resolvedAt"> & { historyRef?: string | null }): boolean {
   if (row.resolvedAt) return false;
   if (row.kind === "save_external_changed") return false;
-  if (row.space === "quickNotes") return row.kind === "remote_purged";
+  if (row.space === "quickNotes") return row.kind === "remote_purged" || Boolean(row.historyRef);
   return true;
 }
 

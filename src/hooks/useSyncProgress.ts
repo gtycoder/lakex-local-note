@@ -89,7 +89,7 @@ export function useSyncProgress({
       if (progress.phase !== "done" && !progress.error) refreshListsProgressively();
       if (progress.phase === "done" && !progress.error) {
         void native.getSyncStatus().then((status) => {
-          setSync((current) => ({ ...current, phase: "success", message: "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0, progress: null }));
+          setSync((current) => ({ ...current, phase: "success", message: progress.autoMerged ? message : "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0, progress: null }));
         }).catch((error) => reportNativeActionError("同步后刷新", error));
         void native.getSyncSettings().then((cfg) => setCloudEnabled(cfg.enabled)).catch((error) => reportNativeActionError("同步后刷新", error));
         // 锁状态等元数据可能随同步变化，刷新摘要与树
@@ -112,6 +112,7 @@ export function useSyncProgress({
         // 优化：先做轻量 digest 比对（只读 DB 行、不读正文文件），未变化的 tab 跳过全量
         // readNote，避免每次同步都把所有打开文档重新读盘（历史快照恢复后上传卡顿的诱因之一）。
         const supersededList = progress.supersededNotes ?? [];
+        if (progress.autoMerged && supersededList.length === 0) showNotice(`同步已自动合并 ${progress.autoMerged} 条`);
         if (supersededList.length > 0) {
           // 留档提示不自动消失（原 12s 定时器已删）：用户想回看时随时悬停云按钮可见。
           // 合并去重（本会话累计，上限 10 条），重启后从 lastResult 恢复（见 bootstrap）。

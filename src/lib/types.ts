@@ -249,6 +249,7 @@ export interface SyncResult {
   quickNotes?: QuickNotesSyncStatus;
   /** 本地修改被远端覆盖、已存入历史的文档（用于 UI 提醒） */
   supersededNotes: Array<{ id: string; title: string }>;
+  autoMerged?: number;
   /** V5 §5.5：远端对象/资源缺失（B 方案——跳过受影响条目、不覆盖本地、其余继续；manifest 损坏仍中止）。 */
   warnings?: SyncWarning[];
 }
@@ -577,6 +578,7 @@ export interface SyncProgress {
   assetCurrent?: number;
   assetTotal?: number;
   message: string;
+  autoMerged?: number;
   /** done 阶段附带：本地改动被远端覆盖、已存入历史的文档。 */
   supersededNotes?: Array<{ id: string; title: string }>;
   /** 同步失败时附带错误信息（自动同步失败也能让状态栏变为“同步失败”）。 */

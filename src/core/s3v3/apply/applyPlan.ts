@@ -25,7 +25,7 @@ export interface ApplyPorts {
   deleteRemotePrefix(prefix: string): Promise<number>;
   readLocalBody(space: Space, id: string): Promise<Uint8Array | null>;
   writeLocalBody(space: Space, id: string, bytes: Uint8Array): Promise<void>;
-  archiveLocal(space: Space, id: string, reason: "remote-wins" | "cloud-absent" | "suspicious"): Promise<void>;
+  archiveLocal(space: Space, id: string, reason: "remote-wins" | "cloud-absent" | "suspicious"): Promise<string | void>;
   deleteLocalBody(space: Space, id: string): Promise<void>;
 }
 
@@ -49,6 +49,7 @@ export interface AppliedEntry { space: Space; id: string; bodyHash: string | nul
 
 export interface ApplyResult {
   entries: AppliedEntry[];
+  quickArchives?: Map<string, string>;
   /** 已取回并校验过的资产声明（供 applyAssets 做差集；含 size/hash 才能跳过已落地资产）。 */
   declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[] }>;
   uploaded: { documents: number; quickNotes: number; bytes: number };
@@ -79,8 +80,13 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
   const archives = plan.writes.filter((w): w is Extract<WriteOp, { kind: "archive-local" }> => w.kind === "archive-local");
   for (let i = 0; i < archives.length; i++) {
     const op = archives[i];
-    try { await ports.archiveLocal(op.space, op.id, op.reason); }
-    catch (error) { result.errors.push({ op: "archive", detail: op.space + ":" + op.id, error }); }
+    try {
+      const ref = await ports.archiveLocal(op.space, op.id, op.reason);
+      if (ref && op.space === "quickNotes") (result.quickArchives ??= new Map()).set(op.id, ref);
+    }
+    catch (error) {
+      throw new Error("同步暂停，本地版本归档失败: " + op.space + ":" + op.id, { cause: error });
+    }
     opts.onProgress?.({ phase: "archives", done: i + 1, total: archives.length, bytes: 0 });
   }
 

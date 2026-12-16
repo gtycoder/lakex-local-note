@@ -77,6 +77,7 @@ export interface MobileTrashTreeItem {
   title: string;
   kind: "folder" | "note";
   parentId: string | null;
+  nodeType?: "notebook" | "group";
   deletedAt: string | null;
   cloudDeleted: boolean;
   /** 261110：来源是日记本（回收站行打「日记」徽标；判据 = 原始父链，不看标题）。 */
@@ -84,35 +85,35 @@ export interface MobileTrashTreeItem {
 }
 
 export async function listTrashTree(d: MobileDb): Promise<MobileTrashTreeItem[]> {
-  const folders = await d.prepare("SELECT id, title, parent_id, trashed_at, cloud_deleted FROM folders WHERE trashed_at IS NOT NULL").all() as Array<{ id: string; title: string; parent_id: string | null; trashed_at: string | null; cloud_deleted: number }>;
-  const notes = await d.prepare("SELECT id, title, parent_id, trashed_at, cloud_deleted, deleted_from_parent_id FROM notes WHERE trashed_at IS NOT NULL").all() as Array<{ id: string; title: string; parent_id: string | null; trashed_at: string | null; cloud_deleted: number; deleted_from_parent_id: string | null }>;
-  // 261110 性能：一次读全量 folders，在内存里回溯（此前每行一次桥查询 = N+1）。
-  const allFolders = await d.prepare("SELECT id, parent_id, node_type, space FROM folders").all() as Array<{ id: string; parent_id: string | null; node_type: string; space: string | null }>;
-  const folderById = new Map(allFolders.map((f) => [f.id, f]));
-  const isDiaryOrigin = (start: string | null): boolean => {
-    let current = start;
-    const seen = new Set<string>();
-    while (current && !seen.has(current)) {
-      seen.add(current);
-      const row = folderById.get(current);
-      if (!row) return false;
-      if (row.node_type === "notebook" && row.space === "diary") return true;
-      current = row.parent_id ?? null;
+  type TreeRow = { id: string; title: string; parent_id: string | null; deleted_from_parent_id: string | null; trashed_at: string | null; cloud_deleted: number };
+  type FolderRow = TreeRow & { node_type: string; space: string | null };
+  const folders = await d.prepare("SELECT id,title,parent_id,deleted_from_parent_id,trashed_at,cloud_deleted,node_type,space FROM folders WHERE id!=?").all(TRASH_NOTEBOOK_ID) as FolderRow[];
+  const notes = await d.prepare("SELECT id,title,parent_id,deleted_from_parent_id,trashed_at,cloud_deleted FROM notes").all() as TreeRow[];
+  const byId = new Map([...folders, ...notes].map((row) => [row.id, row]));
+  const diary = new Set(folders.filter((row) => row.node_type === "notebook" && row.space === DIARY_FOLDER_SPACE).map((row) => row.id));
+  const parentOf = (row: TreeRow) => row.deleted_from_parent_id ?? row.parent_id;
+  const diaryOrigins = new Map<string, boolean>();
+  const isDiaryOrigin = (id: string): boolean => {
+    let current: string | null = id;
+    const path = new Set<string>();
+    while (current && !path.has(current) && !diary.has(current) && !diaryOrigins.has(current)) {
+      path.add(current);
+      const parent = byId.get(current);
+      current = parent ? parentOf(parent) : null;
     }
-    return false;
+    const fromDiary = !!current && (diary.has(current) || diaryOrigins.get(current) === true);
+    for (const ancestor of path) diaryOrigins.set(ancestor, fromDiary);
+    return fromDiary;
   };
-  const noteRows = notes.map((n) => ({
-    id: n.id,
-    title: n.title,
-    kind: "note" as const,
-    parentId: n.parent_id,
-    deletedAt: n.trashed_at,
-    cloudDeleted: n.cloud_deleted === 1,
-    fromDiary: isDiaryOrigin(n.deleted_from_parent_id ?? n.parent_id),
-  }));
+  const toItem = (row: TreeRow, kind: MobileTrashTreeItem["kind"]): MobileTrashTreeItem => ({
+    id: row.id, title: row.title, kind, parentId: parentOf(row), deletedAt: row.trashed_at,
+    cloudDeleted: row.cloud_deleted === 1, fromDiary: isDiaryOrigin(row.id),
+  });
   return [
-    ...folders.map((f) => ({ id: f.id, title: f.title, kind: "folder" as const, parentId: f.parent_id, deletedAt: f.trashed_at, cloudDeleted: f.cloud_deleted === 1 })),
-    ...noteRows,
+    ...folders.filter((row) => row.trashed_at && !diary.has(row.id)).map((row) => ({
+      ...toItem(row, "folder"), nodeType: row.node_type === "notebook" ? "notebook" as const : "group" as const,
+    })),
+    ...notes.filter((row) => row.trashed_at).map((row) => toItem(row, "note")),
   ].sort((a, b) => (b.deletedAt ?? "").localeCompare(a.deletedAt ?? ""));
 }
 
@@ -303,6 +304,7 @@ export interface PurgeTreeItemOptions {
    * 就能保证「用户恢复赢、绝不删刚恢复的条目」（后台动作不得越过用户的显式撤销）。
    */
   expiredBefore?: string;
+  requireTrashSubtree?: boolean;
 }
 
 /** 行的回收站删除时刻（folders 优先、notes 次之；行不存在 = null）。 */
@@ -366,18 +368,19 @@ export async function purgeTreeItem(
         values: [id, title, parentId, sortOrder, updatedAt, now, nodeType, now],
       });
     };
+    const { folders, notes } = await loadParentedNodes(d);
+    const subtree = collectSubtree(folders, notes, id);
+    if (!subtree.allIds.size) return false;
+    if (options.requireTrashSubtree && [...folders, ...notes].some((row) => subtree.allIds.has(row.id) && !row.trashed_at)) return false;
     if (kind === "note") {
       // 261114：回收站里彻底删除一篇「有子文档」的文档时，必须整棵子树一起物理删除
       // （与删除/恢复同口径；旧实现只删根 ⇒ 子文档以悬空/墓碑不一致状态残留）。
-      const { folders: noteFolders, notes: noteNodes } = await loadParentedNodes(d);
-      const noteSubtree = collectSubtree(noteFolders, noteNodes, id);
-      if (noteSubtree.allIds.size === 0) return false;
-      for (const fid of noteSubtree.folderIds) {
+      for (const fid of subtree.folderIds) {
         const folderRow = await d.prepare("SELECT title, parent_id, sort_order, updated_at FROM folders WHERE id=?").get(fid) as { title: string; parent_id: string | null; sort_order: number; updated_at: string } | undefined;
         if (folderRow) tombstone(fid, folderRow.title, folderRow.parent_id, folderRow.sort_order, folderRow.updated_at, "folder");
         statements.push({ statement: "DELETE FROM folders WHERE id=?", values: [fid] });
       }
-      for (const batch of sqlParameterBatches(Array.from(noteSubtree.noteIds))) {
+      for (const batch of sqlParameterBatches(Array.from(subtree.noteIds))) {
         const rows = await d.prepare("SELECT id, title, parent_id, sort_order, updated_at FROM notes WHERE id IN (" + batch.map(() => "?").join(",") + ")").all(...batch) as Array<{ id: string; title: string; parent_id: string | null; sort_order: number; updated_at: string }>;
         for (const n of rows) {
           tombstone(n.id, n.title, n.parent_id, n.sort_order, n.updated_at, "note");
@@ -396,11 +399,6 @@ export async function purgeTreeItem(
     // 日记本不可彻底删除（261113；同桌面 purge 守卫）：**返回 false 而不是抛错** ——
     // 自动过期候选是事务外读的，后台任务不得因脏数据整轮抛错（桌面按 skipped 计数跳过）。
     if (kind === "folder" && await isDiaryNotebookRow(d, id)) return false;
-    const allFolders = await d.prepare("SELECT id, parent_id, deleted_from_parent_id, trashed_at FROM folders").all() as Array<{ id: string; parent_id: string | null }>;
-    const allNotes = await d.prepare("SELECT id, parent_id, deleted_from_parent_id, trashed_at FROM notes").all() as Array<{ id: string; parent_id: string | null }>;
-    const subtree = collectSubtree(allFolders, allNotes, id);
-    // 根已不存在 ⇒ 什么都没删（返回 false，供自动过期计数；手动删除不关心返回值）。
-    if (subtree.allIds.size === 0) return false;
     for (const fid of subtree.folderIds) {
       const f = await d.prepare("SELECT title, parent_id, sort_order, updated_at FROM folders WHERE id=?").get(fid) as { title: string; parent_id: string | null; sort_order: number; updated_at: string } | undefined;
       if (f) tombstone(fid, f.title, f.parent_id, f.sort_order, f.updated_at, "folder");

@@ -48,9 +48,10 @@ export async function readRemoteIndexes(pointer: S3v3Pointer, ports: Pick<RoundP
     ports.getRemote(indexKey("quickNotes", pointer.quickNotes.commit)),
   ]);
   if (!lakeBytes || !quickBytes) throw new Error("远端索引缺失");
-  const lake = parseLakeIndexBytes(lakeBytes).index;
-  const quick = parseQuickNotesIndexBytes(quickBytes).index;
-  return { lake, quickNotes: quick };
+  const lake = parseLakeIndexBytes(lakeBytes);
+  const quick = parseQuickNotesIndexBytes(quickBytes);
+  if (lake.commit !== pointer.lake.commit || quick.commit !== pointer.quickNotes.commit) throw new Error("远端索引 hash 与 pointer 不符");
+  return { lake: lake.index, quickNotes: quick.index };
 }
 
 /** 全量重拉：把本地状态收敛到远端索引（不发布）。 */
@@ -68,6 +69,8 @@ export async function pullRound(
   // 1) 本地独有 ⇒ 回收站 + 「云端已删除·仅本地」标记（绝不物删）。
   const remoteLakeIds = new Set(remote.lake.notes.map((n) => n.id));
   const remoteQuickIds = new Set(remote.quickNotes.items.map((q) => q.id));
+  const remoteFolders = new Set(remote.lake.folders.map((folder) => folder.id));
+  for (const folder of input.state.folders) if (!remoteFolders.has(folder.id)) purged.add(folder.id);
   const trashedLocal: LakeIndex["notes"] = [];
   let trashed = 0;
   for (const n of input.state.lake.notes) {
@@ -118,7 +121,8 @@ export async function pullRound(
     intentChanges: [], warnings: [], total: { ops: reads.length + writes.length, bytes: 0 },
   };
   for (const t of archiveTasks) {
-    try { await ports.archiveLocal(t.space, t.id, t.reason); archived += 1; } catch { /* 归档失败不阻断收敛 */ }
+    await ports.archiveLocal(t.space, t.id, t.reason);
+    archived += 1;
   }
   const apply = await applyPlan(plan, ports, {
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),

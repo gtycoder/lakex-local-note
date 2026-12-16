@@ -53,7 +53,7 @@
 
 1. 单用户个人同步：S3 是本地镜像，本地是真相；镜像侧短暂不一致由下一轮自愈。
 2. 发布**没有 If-Match/CAS**：用「发布锁 + 写后静置读回 + pointer 读回校验 + generation 单调」收敛（§12）。
-3. 两个设备同时改同一篇：**云端已发布的那个版本胜出**（远端胜），本地被覆盖版本强制写历史快照（文档）或归档进小记回收站（小记，若设备支持），不静默丢。
+3. 两个设备同时改同一篇：先用共同基线判断正文能否三方合并。当前合并范围是无附件、位置可对应的纯文本段落，且不同端的修改不重叠。合并发表后显示条数。缺少基线、段落重叠或有复杂结构时，先成功保存本机版本（文档历史或小记回收站副本），当前正文显示已发布版本，并打开同步记录供用户处理。归档失败时停止覆盖。
 4. 不支持多人协作/同一文档并发编辑；真要并发编辑必须重新评估 CAS 前提。
 5. 「打开文档」不因同步/序列化差异写盘或标脏（见 AGENTS §4 编辑器只读契约）。
 
@@ -95,7 +95,7 @@ v3 **不读、不迁移、不删除**。深度清理会把它们当普通不可�
 
 ```ts
 interface S3v3Pointer {
-  v: 3;                                   // S3V3_POINTER_VERSION
+  v: 3 | 4;                               // 4 对应可恢复的小记回收站
   epoch: string;                          // UUID（换桶/重置时重开纪元）
   generation: number;                     // 单调递增发布流水号；每次发布 +1
   lake: { commit: string };               // sha256 hex（64）
@@ -105,6 +105,7 @@ interface S3v3Pointer {
 }
 ```
 
+- 云端出现首条可恢复的小记后发布 `v: 4` 并保持该版本，索引格式仍为 `v: 3`。旧客户端会在读指针时停止同步，避免把回收站记录当活动小记应用。共同使用同一 S3 目标的设备须更新客户端。
 - 校验：`validatePointer(raw)` 检查 v/epoch(UUID)/generation(安全非负整数)/两个 commit(sha256 hex)/createdAt；不合法 → `pointer-corrupt`。
 - 读：`readPointer`（JSON 解析失败也归 `pointer-corrupt`）；**每轮同步第一件事**。
 - 云端分类（`classifyCloudState`，判定顺序固定）：
@@ -134,15 +135,17 @@ LakeFolderEntry: { id, title, parentId, sortOrder, nodeType: "notebook"|"group",
 
 ```ts
 { v: 3, space: "quickNotes",
-  items: QuickNoteEntry[],            // id/createdAt/updatedAt/contentHash/assetsHash?/tagIds?/tagsUpdatedAt?
+  items: QuickNoteEntry[],            // id/createdAt/updatedAt/contentHash/trashedAt?/assetsHash?/tagIds?/tagsUpdatedAt?
   tags?: QuickNoteTagEntry[],         // 只含 active 标签（id/name/createdAt/updatedAt）：删除 = 缺席，索引不带墓碑
                                       // 硬上限 S3V3_MAX_TAGS=5000；旧索引残留的 deletedAt 读取时按白名单丢弃
   purged?: string[] }                 // 已彻底删除的小记 id（跨端传播「不可恢复删除」）
 ```
 
+小记软删除保留原 ID、`trashedAt`、正文和资产声明。另一端可以直接把从未持有的小记下载到回收站。依照旧协议留在本机、具备可恢复正文且可同步的普通软删除，升级后发布为该形态。冲突归档、转换记录、已彻底删除及标记为仅本机的副本不作为迁移来源。
+
 **`purged` 是唯一类墓碑结构，且有保留窗口（SD-09）**：
 
-- 语义：只存 id、不携带正文/图片；表示「不可恢复删除」，与普通缺席（回收站软删）区分。
+- 语义：只存 id、不携带正文/图片；表示云端已彻底删除，与带 `trashedAt` 的可恢复删除区分。已持有副本的设备将其保留在本机回收站。
 - 保留窗口 = `S3V3_QUICK_PURGE_RETENTION_DAYS = 90`（与回收站自动过期同口径），由 `pruneQuickPurgedIds(ids, quickPurgeTimes, now)` 裁剪：
   - 有 `purgedAt`（`state.quickPurgeTimes[id]`）且早于窗口 ⇒ 从发布索引与本地账本一起移除；
   - **缺失/非法时间 ⇒ 保守保留**（判不出年龄就不删）；
@@ -463,6 +466,7 @@ retryPendingAssets（上轮失败附件先补）
 - 保留窗口 90 天（§5.2）：超窗从云端索引与 `state.quickPurges/quickPurgeTimes` 一起移除，**这是有意的有界化**；
   接收端首次见到墓碑时补记时间（否则会被没有时间的端无限重新发布，窗口在集群里永远不生效）；
   删除=缺席不变——新设备从未持有过内容，迟到设备拿着很旧的基线也不会「复活」（内容本来就不在索引里）。
+- 小记可恢复删除由 `items[].trashedAt` 传播。旧索引中的缺席仍按原有基线与本地删除记录判断。
 - 小记没有历史快照；冲突副本靠 `archiveQuickNote`（归档为一条新小记，纯本地、恢复后是新小记）。
 
 ## 11. 恢复 = 唯一显式例外
@@ -733,7 +737,7 @@ state sidecar：桌面 `<storeRoot>/sync-v3/state.json`；移动同表 `sync_v3_
 | 取消 | 本次不同步 | —（不落基线，下轮再问） |
 
 - 小记同口径（`applyQuickEncounterAction`）：所有删除路径都落到**小记回收站或推迟**，`discardQuickNote` 在本机制任何路径不可达。
-- 「以本地为准」的回收站落法：文档 = 远端条目本地化为 trashed（`trashedAt` + 原父入 `deletedFromParentId`）并发布为 trashed 条目；小记 = 下载内容 + `quick-soft-delete` + 发布缺席。**原父取值顺序 = wire 已带 `deletedFromParentId` → `parentId`**（261124：位置合并可能已把 parent 改写成 null（远端 trash 形态 wire parent=null），再拿它当原父会把真原父覆盖成 null ⇒ 回收站恢复永远回不了原位）。
+- 「以本地为准」的回收站落法：文档 = 远端条目本地化为 trashed（`trashedAt` + 原父入 `deletedFromParentId`）并发布为 trashed 条目；小记 = 下载内容并带 `trashedAt` 发布为可恢复条目。**原父取值顺序 = wire 已带 `deletedFromParentId` → `parentId`**（261124：位置合并可能已把 parent 改写成 null（远端 trash 形态 wire parent=null），再拿它当原父会把真原父覆盖成 null ⇒ 回收站恢复永远回不了原位）。
 - **目标身份比较忽略 region**（`core/firstEncounter.sameSyncTargetKey`，261124）：region 只是 S3 签名作用域（七牛等兼容层不严格校验），不改变 endpoint+bucket+prefix 指向的同一份数据；两端 region 填得不一致不得再误触发首次相遇。比较按字段（端点小写、前缀去首尾 /）；盖章格式不变（四段式），旧三段式键形不再互认（26125 迁移清理批删兼容）。
 
 ### 21.3 配置探测（功能一）

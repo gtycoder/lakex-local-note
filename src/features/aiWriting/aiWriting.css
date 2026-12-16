@@ -37,10 +37,8 @@
 .aiw-hist__label { margin: var(--lake-space-xs) 0 var(--lake-space-xxs); padding: 0 var(--lake-space-sm); color: var(--lake-text-4); font-size: var(--lake-font-size-body); }
 /* 历史行 = .ln-row（选中/悬停/行尾动作 = 原语给，行尾「…」= .ln-iconbtn--compact + .ln-row__actions 的悬停显形）。
    这里只剩「编辑态内距」与「标题按钮复位 + 吃掉剩余宽度」。 */
-.aiw-hist__item--editing { padding: 0 var(--lake-space-xxs); }
 /* 行主区 = kit 的 .ln-row__main（261110）：这里只保留行内图标间距与 14px 字号。 */
 .aiw-hist__title { flex-direction: row; align-items: center; gap: var(--lake-space-xxs); font-size: var(--lake-font-size-body); }
-.aiw-hist__input { width: 100%; }
 
 /* 行内确认气泡（删除） */
 .aiw-confirm { display: flex; flex-direction: column; gap: var(--lake-space-sm); padding: var(--lake-space-sm) var(--lake-space-md); }

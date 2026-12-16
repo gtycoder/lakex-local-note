@@ -24,10 +24,11 @@ export function planWorldOf(state: DeviceState): PlanWorld {
   const restore = new Set(state.restorePending ?? []);
   const purged = new Set((state.remotePurged ?? []).filter((id) => !restore.has(id)));
   if (purged.size === 0) return { lake: state.lake, quickNotes: state.quickNotes, folders: state.folders };
+  const folders = state.folders.filter((f) => !purged.has(f.id));
   return {
-    lake: { ...state.lake, notes: state.lake.notes.filter((n) => !purged.has(n.id)) },
+    lake: { ...state.lake, folders, notes: state.lake.notes.filter((n) => !purged.has(n.id)) },
     quickNotes: { ...state.quickNotes, items: state.quickNotes.items.filter((q) => !purged.has(q.id)) },
-    folders: state.folders,
+    folders,
   };
 }
 
@@ -180,6 +181,7 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
   // 绝不发布（发布 = 复活）。这条与是否发布无关，先行结算。
   const lifecycle = round.plan.writes.filter((w): w is Extract<typeof w, { kind: "set-lifecycle" }> => w.kind === "set-lifecycle");
   const cloudDeleted = new Set(lifecycle.filter((w) => w.lifecycle === "cloud-deleted").map((w) => w.id));
+  for (const write of round.plan.writes) if (write.kind === "remove-folder") cloudDeleted.add(write.id);
   const quickPurged = new Set(round.plan.writes.filter((w) => w.kind === "quick-purge").map((w) => w.id));
   const quickDeleted = new Set(round.plan.writes.filter((w) => w.kind === "quick-soft-delete").map((w) => w.id));
   const sd0 = mergeQuickTagsIntoState(
@@ -190,9 +192,7 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
   );
   let sd = sd0;
   if (quickDeleted.size > 0) {
-    // 「远端独有 → 本轮落小记回收站」（首次相遇 local-wins 的 download-to-trash）：条目**保留**在 wanted
-    // 里让 saveQuickNotes 先物化行（内容随 apply-remote 已下载），再由清扫的 quickDeletes 分支软删进回收站；
-    // 其余（本地已有行的软删/他端删除跟随）照旧移出 wanted。判据 = 本轮有 apply-remote 的 quick 写。
+    // 旧索引只用缺席传播软删。若本轮仍需下载正文，先保留条目供落库和回收站清扫。
     const quickTrashDownloads = new Set(round.plan.writes.filter((w) => w.kind === "apply-remote" && w.space === "quickNotes").map((w) => w.id));
     sd = {
       ...sd,
@@ -206,7 +206,7 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
       quickNotes: { ...sd.quickNotes, items: sd.quickNotes.items.filter((q) => !quickPurged.has(q.id)) },
       quickDeletes: (sd.quickDeletes ?? []).filter((id) => !quickPurged.has(id)),
       quickPurges: [...new Set([...(sd.quickPurges ?? []), ...quickPurged])],
-      quickPurgeTimes: { ...(sd.quickPurgeTimes ?? {}), ...Object.fromEntries([...quickPurged].map((id) => [id, new Date().toISOString()])) },
+      quickPurgeTimes: { ...(sd.quickPurgeTimes ?? {}), ...Object.fromEntries([...quickPurged].map((id) => [id, sd.quickPurgeTimes?.[id] ?? new Date().toISOString()])) },
     };
   }
   // 目录写：远端元数据/回收站状态要落到本地（目录没有正文，只有行）。
@@ -335,6 +335,7 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
       const meta = w.meta;
       quickById.set(w.id, {
         ...prev,
+        trashedAt: meta.trashedAt ?? undefined,
         id: w.id,
         // 261113（C2 真实桶实测）：远端条目带 createdAt/updatedAt，必须用它们——旧实现只取 prev、
         // 回落 new Date(0) ⇒ 纯拉取轮拉下来的小记时间戳变 1970，列表按时间倒序错乱。

@@ -51,6 +51,7 @@ describe("目录恢复传播（D4，桌面双端）", () => {
     // B 跟随删除：目录进回收站（不再出现在活跃列表）
     await engine(remote, b.device, "B").sync({ firstEncounter: { mode: "smart" } });
     expect(b.store.listFoldersForSync().find((f) => f.id === nb.id)?.trashedAt).toBeTruthy();
+    expect(b.store.trashRepository.list().find((node) => node.id === nb.id)?.cloudDeleted).toBe(true);
     // B 显式恢复目录
     b.store.trashLifecycle.restoreTrashItem(nb.id);
     const restore = await engine(remote, b.device, "B").sync({ firstEncounter: { mode: "smart" } });

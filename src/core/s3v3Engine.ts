@@ -124,6 +124,7 @@ export interface S3v3SyncReport {
   warningDetails: SyncWarning[];
   /** 本轮被远端覆盖、已强制写本地历史的文档（UI 冲突清单/角标；对齐旧协议 supersededNotes）。 */
   supersededNotes: Array<{ id: string; title: string }>;
+  autoMerged?: number;
 }
 /** 引擎级进度（P0-6）：阶段 + 已下/总数 + 字节；UI 据此显示进度条与预计剩余。 */
 export interface S3v3Progress {
@@ -502,7 +503,7 @@ export class S3v3SyncEngine {
         const cloudActive = remoteLake.notes.filter((n) => !n.trashedAt && n.id !== WELCOME_NOTE_ID);
         const localDeletedQuick = new Set([...(state.quickDeletes ?? []), ...(state.quickPurges ?? [])]);
         const localQuickNotes = state.quickNotes.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID && !localDeletedQuick.has(q.id)).length;
-        const cloudQuickNotes = remoteQuick.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID).length;
+        const cloudQuickNotes = remoteQuick.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID && !q.trashedAt).length;
         const facts = {
           localNotes: localActive.size,
           cloudNotes: cloudActive.length,
@@ -681,8 +682,8 @@ export class S3v3SyncEngine {
       // 他端显式恢复小记（远端重新出现该 id）⇒ 本地 purged 墓碑/软删标记让位，跟随远端拉回。
       // 只有「远端条目比墓碑更新」才算他端显式恢复（条目早于 purge 时间出现 ⇒ 是旧副本，不是恢复）。
       const purgeTimes = state.quickPurgeTimes ?? {};
-      if ((state.quickPurges ?? []).some((id) => remoteQuick.items.some((q) => q.id === id && q.updatedAt > (purgeTimes[id] ?? "9999-12-31")))) {
-        const revived = new Set(remoteQuick.items.map((q) => q.id));
+      if ((state.quickPurges ?? []).some((id) => remoteQuick.items.some((q) => q.id === id && !q.trashedAt && q.updatedAt > (purgeTimes[id] ?? "9999-12-31")))) {
+        const revived = new Set(remoteQuick.items.filter((q) => !q.trashedAt && q.updatedAt > (purgeTimes[q.id] ?? "9999-12-31")).map((q) => q.id));
         state.quickPurges = (state.quickPurges ?? []).filter((id) => !revived.has(id));
         if (state.quickPurgeTimes) for (const id of [...Object.keys(state.quickPurgeTimes)]) if (revived.has(id)) delete state.quickPurgeTimes[id];
         state.quickDeletes = (state.quickDeletes ?? []).filter((id) => !revived.has(id));
@@ -740,7 +741,7 @@ export class S3v3SyncEngine {
     const effectiveLake = round.publish?.lake ?? lastRemoteLake;
     const effectiveQuick = round.publish?.quickNotes ?? lastRemoteQuick;
     let nextState = effectiveLake && effectiveQuick
-      ? finalizeRemotePurged(merged, { remoteIds: [...effectiveLake.notes.map((n) => n.id), ...effectiveQuick.items.map((q) => q.id)], restorePending: state.restorePending ?? [] })
+      ? finalizeRemotePurged(merged, { remoteIds: [...effectiveLake.notes.map((n) => n.id), ...effectiveQuick.items.map((q) => q.id), ...effectiveLake.folders.map((f) => f.id)], restorePending: state.restorePending ?? [] })
       : merged;
     // 本地把「仅本地」副本也彻底删掉（有删除意图、副本已不在索引里）⇒ 标记没有对象可指，一并作废。
     const intentIds = new Set(state.intents.map((i) => i.noteId));
@@ -771,14 +772,17 @@ export class S3v3SyncEngine {
           const stale: string[] = [];
           for (const n of lastRemoteLake.notes) {
             const nx = nextLakeById.get(n.id);
-            if (!nx || nx.contentHash !== n.contentHash) stale.push(lakeBodyKey(n.id, n.contentHash));
+            // Keep common ancestors for text merges. Explicit purge still clears the note prefix.
+            if (!nx || (nx.contentHash !== n.contentHash && (n.assetsHash || n.trashedAt || (n.kind && n.kind !== "doc")))) {
+              stale.push(lakeBodyKey(n.id, n.contentHash));
+            }
           }
           // 261113（P1）：小记正文对象按 contentHash 寻址、可被多条共用 ⇒ 只能删「已发布索引里
           // 无人引用」的 hash（旧实现按「这条没了/变了」就删对象 ⇒ 删一条毁另一条云端正文）。
           const liveQuickHashes = new Set(round.publish.quickNotes.items.map((q) => q.contentHash));
           for (const q of lastRemoteQuick.items) {
             const nx = nextQuickById.get(q.id);
-            if ((!nx || nx.contentHash !== q.contentHash) && !liveQuickHashes.has(q.contentHash)) {
+            if ((!nx || (nx.contentHash !== q.contentHash && (q.assetsHash || q.trashedAt))) && !liveQuickHashes.has(q.contentHash)) {
               stale.push(quickNoteBodyKey(q.contentHash));
             }
           }
@@ -822,6 +826,7 @@ export class S3v3SyncEngine {
     report.downloadedNotes = round.apply.downloaded.documents + round.apply.downloaded.quickNotes;
     report.uploadedNotes = round.apply.uploaded.documents + round.apply.uploaded.quickNotes;
     report.deletedObjects = round.deleted;
+    if (round.autoMerged) report.autoMerged = round.autoMerged;
     report.warnings = this.warnings;
     for (const w of round.warnings) {
       const assetKept = w.code === "asset_missing" && (w.detail ?? "").includes("保留云端声明");
@@ -887,7 +892,7 @@ export class S3v3SyncEngine {
     }
     // 全量重拉的「仅本地」标记结算：远端仍有该 id ⇒ 副本跟随（标记失效）；显式恢复 ⇒ 标记失效。
     nextState.remotePurged = finalizeRemotePurged(nextState, {
-      remoteIds: [...remote.lake.notes.map((n) => n.id), ...remote.quickNotes.items.map((q) => q.id)],
+      remoteIds: [...remote.lake.notes.map((n) => n.id), ...remote.quickNotes.items.map((q) => q.id), ...remote.lake.folders.map((f) => f.id)],
       restorePending: state.restorePending ?? [] }).remotePurged ?? [];
     await this.device.saveState(nextState, state);
     await this.device.saveBaseline({
@@ -1045,18 +1050,26 @@ export class S3v3SyncEngine {
    * 261105 P1 第 4 项：把本轮 plan 里的「远端覆盖 / 他端删除」事件落进设备本地账本。
    * 判据全部来自 core `selectConflictEvents`（这里只提供标题快照；historyRef 由平台在落库时补全）。
    */
-  private async recordSyncConflicts(round: { plan: { writes: Parameters<typeof selectConflictEvents>[0]["writes"] } }, state: DeviceState): Promise<void> {
+  private async recordSyncConflicts(round: { plan: { writes: Parameters<typeof selectConflictEvents>[0]["writes"] }; apply: ApplyResult }, state: DeviceState): Promise<void> {
     if (!this.device.recordSyncConflicts) return;
     try {
       // 先选事件；零事件（绝大多数轮次）不建全库标题表。
-      const events: SyncConflictEvent[] = selectConflictEvents(round.plan, { at: this.iso() });
+      const events: SyncConflictEvent[] = selectConflictEvents(round.plan, {
+        at: this.iso(),
+        historyRefOf: (space, id) => space === "quickNotes" ? round.apply.quickArchives?.get(id) : undefined,
+      });
       if (events.length === 0) return;
-      const titles = new Map<string, string>();
-      for (const note of state.lake.notes) titles.set(note.id, note.title);
+      const lake = new Map(state.lake.notes.map((n) => [n.id, n]));
+      const quick = new Map(state.quickNotes.items.map((n) => [n.id, n]));
+      const remoteHashes = new Map(round.plan.writes.flatMap((write) =>
+        write.kind === "apply-remote" && write.bodyHash ? [[write.space + ":" + write.id, write.bodyHash] as const] : []));
       for (const event of events) {
-        if (event.space !== "lake") continue;
-        const title = titles.get(event.noteId);
-        if (title) event.title = title;
+        const local = event.space === "lake" ? lake.get(event.noteId) : quick.get(event.noteId);
+        if (local && "title" in local) event.title = local.title;
+        if (event.kind === "remote_wins") {
+          event.localHash = local?.contentHash;
+          event.remoteHash = remoteHashes.get(event.space + ":" + event.noteId);
+        }
       }
       await this.device.recordSyncConflicts(events);
     } catch (error) {

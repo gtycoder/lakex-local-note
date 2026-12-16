@@ -237,6 +237,7 @@ async function flushUploads(deps: QuickPushDeps, ops: UploadOp[]): Promise<void>
 function sameEntryMeta(a: QuickNoteEntry | null | undefined, b: QuickNoteEntry): boolean {
   if (!a) return false;
   return (a.updatedAt ?? "") === (b.updatedAt ?? "")
+    && a.trashedAt === b.trashedAt
     && !!a.isConflict === !!b.isConflict
     && JSON.stringify(a.tagIds ?? []) === JSON.stringify(b.tagIds ?? [])
     && (a.tagsUpdatedAt ?? "") === (b.tagsUpdatedAt ?? "");
@@ -366,13 +367,15 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     const indexBytes = await deps.remote.get(indexKey("quickNotes", pointer.quickNotes.commit));
     await bodyPut;
     if (!indexBytes) throw new S3v3SyncError("index-missing", "小记索引缺失: " + pointer.quickNotes.commit);
-    const remoteIndex = parseQuickNotesIndexBytes(indexBytes).index;
+    const parsedIndex = parseQuickNotesIndexBytes(indexBytes);
+    if (parsedIndex.commit !== pointer.quickNotes.commit) throw new S3v3SyncError("index-hash-mismatch", "小记索引 hash 与 pointer 不符");
+    const remoteIndex = parsedIndex.index;
     const remoteEntry = remoteIndex.items.find((q) => q.id === id) ?? null;
     phase("push-index");
 
     const remoteTombs = remoteIndex.purged ?? [];
     // 墓碑权威：远端已彻底删除且本机无显式恢复标记 → 交给整轮语义处理（不静默复活）。
-    if (remoteTombs.includes(id) && !restore.has(id)) return { status: "full-sync", reason: "remote-deleted" };
+    if ((remoteTombs.includes(id) || remoteEntry?.trashedAt) && !restore.has(id)) return { status: "full-sync", reason: "remote-deleted" };
     // 保守兜底：baseline 认为内容没变但远端实际不是这个 hash（别端在本地变更后抢先发布过）⇒ 补一次 PUT。
     if (remoteEntry?.contentHash !== contentHash && !likelyBodyUpload) {
       await deps.remote.put(quickNoteBodyKey(contentHash), body);
@@ -424,7 +427,7 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
       await deps.remote.put(indexKey("quickNotes", commit), new TextEncoder().encode(serialized), { gzip: true });
       generation = pointer.generation + 1;
       const nextPointer: S3v3Pointer = {
-        v: 3, epoch: pointer.epoch, generation,
+        v: pointer.v, epoch: pointer.epoch, generation,
         lake: { commit: pointer.lake.commit }, quickNotes: { commit },
         createdAt: iso(), deviceId: deps.deviceId,
       };

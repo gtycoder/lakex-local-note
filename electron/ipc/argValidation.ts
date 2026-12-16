@@ -98,6 +98,9 @@ const RULES: Record<string, Validator> = {
   get_note_paths: idOnly(),
   get_note_info: idOnly(),
   delete_note: idOnly(),
+  empty_trash: (args) => {
+    if (args[0] !== "docs" && args[0] !== "quick") fail("无效的回收站分区");
+  },
   list_note_history: idOnly(),
   read_quick_note: idOnly("小记 id"),
   delete_quick_note: idOnly("小记 id"),

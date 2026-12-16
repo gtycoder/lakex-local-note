@@ -24,9 +24,14 @@ vi.mock("../../src/mobile/native/assetFs", () => ({
 import { describe, expect, it } from "vitest";
 import { MemoryRemote } from "./deviceConformance.js";
 import { Store } from "../store.js";
+import { QuickNotesStore } from "../quickNotes.js";
+import { lakeTextParagraph } from "../../src/core/lakeDocForm.js";
+import { S3V3_POINTER_KEY } from "../../src/core/s3v3/protocol/index.js";
+import { deleteQuickNote, listQuickNoteTrash, purgeQuickNote, restoreQuickNote, saveQuickNote } from "../../src/mobile/data/quickNotesRepository.js";
 import { DesktopStoreDevice } from "./desktopStoreAdapter.js";
 import { S3v3SyncEngine } from "../../src/core/s3v3Engine.js";
 import { SqlJsAsyncDb, SqlJsDb } from "../../src/mobile/data/sqliteDbWeb.js";
+import { listTrashTree } from "../../src/mobile/data/trashRepository.js";
 import { applyMobileSchema } from "../../src/mobile/data/schema.js";
 import { createNote, readNote, saveNote } from "../../src/mobile/data/noteRepository.js";
 import { setBodyStoreBackendForTest, type BodyStoreBackend } from "../../src/mobile/native/bodyStore.js";
@@ -38,6 +43,15 @@ interface MixedDevice {
   editNote(id: string, title: string, body: string): Promise<void>;
   readBody(id: string): Promise<string | null>;
   activeIds(): Promise<string[]>;
+  createQuick(text: string): Promise<string>;
+  editQuick(id: string, text: string): Promise<void>;
+  getConflict(id: string): Promise<{ historyRef: string | null } | undefined>;
+  quickTrash(): Promise<Array<{ id: string; deletedAt: string; cloudDeleted?: boolean }>>;
+  readQuickText(id: string): Promise<string>;
+  deleteQuick(id: string): Promise<void>;
+  purgeQuick(id: string): Promise<void>;
+  restoreQuick(id: string): Promise<void>;
+  pushQuick(id: string): Promise<Awaited<ReturnType<S3v3SyncEngine["pushQuickNote"]>>>;
   close(): Promise<void>;
 }
 
@@ -57,15 +71,17 @@ function fsBackend(dir: string): BodyStoreBackend {
   return backend;
 }
 
-async function desktopDevice(remote: MemoryRemote): Promise<MixedDevice> {
+async function desktopDevice(remote: MemoryRemote): Promise<MixedDevice & { store: Store }> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "s3v3-mixed-desktop-"));
   const store = new Store(root); store.bootstrap();
-  const adapter = new DesktopStoreDevice(store, root, { skipQuickNotesGuard: true });
+  const quick = new QuickNotesStore(root);
+  const adapter = new DesktopStoreDevice(store, root, { quickNotes: quick });
   await adapter.init();
   const engine = new S3v3SyncEngine({ remote, device: adapter, deviceId: "mixed-desktop-" + Math.random().toString(36).slice(2, 8) });
   let nbId: string | null = null;
   const ensureNotebook = (): string => { if (!nbId) nbId = store.createNotebook("NB").id; return nbId; };
   return {
+    store,
     sync: (opts) => engine.sync(opts ?? {}),
     seedNote: async (id, title, body) => { store.createNoteInAtTopWithContent(ensureNotebook(), title, body, [], id); },
     editNote: async (id, title, body) => { store.saveNote(id, title, body); },
@@ -74,11 +90,20 @@ async function desktopDevice(remote: MemoryRemote): Promise<MixedDevice> {
       const trash = new Set(store.trashRepository.list().map((t) => t.id));
       return store.listNoteSummaries().map((s) => s.id).filter((id) => !trash.has(id)).sort();
     },
+    createQuick: async (text) => quick.createQuickNote({ text, draftId: crypto.randomUUID(), stagedImageIds: [] }).id,
+    editQuick: async (id, text) => { quick.updateQuickNote(id, { text, draftId: crypto.randomUUID(), stagedImageIds: [] }); },
+    getConflict: async (id) => store.listSyncConflicts().items.find((item) => item.noteId === id),
+    quickTrash: async () => quick.listQuickNoteTrash(),
+    readQuickText: async (id) => JSON.parse(new TextDecoder().decode((await adapter.readQuickBody(id))!)).text,
+    deleteQuick: async (id) => quick.deleteQuickNote(id),
+    purgeQuick: async (id) => quick.purgeQuickNote(id),
+    restoreQuick: async (id) => { quick.restoreQuickNote(id); },
+    pushQuick: (id) => engine.pushQuickNote(id),
     close: async () => { await fs.rm(root, { recursive: true, force: true }); },
   };
 }
 
-async function mobileDevice(remote: MemoryRemote): Promise<MixedDevice> {
+async function mobileDevice(remote: MemoryRemote): Promise<MixedDevice & { db: SqlJsAsyncDb; resetFromCloud: () => ReturnType<S3v3SyncEngine["resetFromCloud"]>; folderTrash: () => ReturnType<typeof listTrashTree> }> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "s3v3-mixed-mobile-"));
   const backend = fsBackend(root);
   const assetStore = new Map<string, Uint8Array>();
@@ -95,6 +120,9 @@ async function mobileDevice(remote: MemoryRemote): Promise<MixedDevice> {
     return await fn();
   };
   return {
+    db,
+    resetFromCloud: () => use(() => engine.resetFromCloud()),
+    folderTrash: () => use(() => listTrashTree(db)),
     sync: (opts) => use(() => engine.sync(opts ?? {})),
     seedNote: (id, title, body) => use(() => createNote(db, id, title, body, null, new Map())),
     editNote: (id, title, body) => use(async () => {
@@ -103,6 +131,18 @@ async function mobileDevice(remote: MemoryRemote): Promise<MixedDevice> {
     }),
     readBody: (id) => use(async () => { const bytes = await device.readBody(id); return bytes ? new TextDecoder().decode(bytes) : null; }),
     activeIds: () => use(async () => { const rows = await db.prepare("SELECT id FROM notes WHERE trashed_at IS NULL ORDER BY id").all() as Array<{ id: string }>; return rows.map((r) => r.id); }),
+    createQuick: (text) => use(() => saveQuickNote(db, crypto.randomUUID(), text)),
+    editQuick: (id, text) => use(async () => { await saveQuickNote(db, id, text); }),
+    getConflict: (id) => use(async () => {
+      const row = await db.prepare("SELECT history_ref FROM sync_conflicts WHERE note_id=?").get(id);
+      return row ? { historyRef: row.history_ref as string | null } : undefined;
+    }),
+    quickTrash: () => use(() => listQuickNoteTrash(db)),
+    readQuickText: (id) => use(async () => JSON.parse(new TextDecoder().decode((await device.readQuickBody(id))!)).text),
+    deleteQuick: (id) => use(() => deleteQuickNote(db, id)),
+    purgeQuick: (id) => use(() => purgeQuickNote(db, id, async () => {})),
+    restoreQuick: (id) => use(() => restoreQuickNote(db, id)),
+    pushQuick: (id) => use(() => engine.pushQuickNote(id)),
     close: async () => { await db.close(); setBodyStoreBackendForTest(null); await fs.rm(root, { recursive: true, force: true }); },
   };
 }
@@ -113,6 +153,142 @@ async function converge(a: MixedDevice, b: MixedDevice): Promise<void> {
 }
 
 describe("桌面 × 移动混合端 conformance（同一 MemoryRemote）", () => {
+  it("双向传输首次同步前删除的小记，保留原删除时间，恢复同 ID，彻底删除保留他端副本", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      const d = await desktop.createQuick("桌面先删");
+      await desktop.deleteQuick(d);
+      const desktopTomb = (await desktop.quickTrash()).find((row) => row.id === d);
+      await desktop.sync();
+      await mobile.sync();
+      expect((await mobile.quickTrash()).find((row) => row.id === d)).toMatchObject({ deletedAt: desktopTomb!.deletedAt, cloudDeleted: false });
+      expect(await mobile.readQuickText(d)).toBe("桌面先删");
+
+      const m = await mobile.createQuick("手机先删");
+      await mobile.deleteQuick(m);
+      await mobile.sync();
+      await desktop.sync();
+      expect((await desktop.quickTrash()).find((row) => row.id === m)).toMatchObject({ cloudDeleted: false });
+      expect(await desktop.readQuickText(m)).toBe("手机先删");
+
+      await mobile.restoreQuick(d);
+      expect((await mobile.pushQuick(d)).status).toBe("pushed");
+      const pointer = JSON.parse(new TextDecoder().decode((await remote.get(S3V3_POINTER_KEY))!));
+      expect(pointer.v).toBe(4);
+      await desktop.sync();
+      expect((await desktop.quickTrash()).some((row) => row.id === d)).toBe(false);
+      expect(await desktop.readQuickText(d)).toBe("桌面先删");
+
+      await mobile.purgeQuick(m);
+      await mobile.sync();
+      await desktop.sync();
+      expect((await desktop.quickTrash()).find((row) => row.id === m)).toMatchObject({ cloudDeleted: true });
+      expect(await desktop.readQuickText(m)).toBe("手机先删");
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("不同段落自动合并并发布；同段冲突保留历史且等待用户处理", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    const body = (a: string, b: string) => lakeTextParagraph("p1", "t1", a) + lakeTextParagraph("p2", "t2", b);
+    try {
+      await desktop.seedNote("merge-note", "合并测试", body("A", "B"));
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      await desktop.editNote("merge-note", "合并测试", body("桌面 A", "B"));
+      await mobile.editNote("merge-note", "合并测试", body("A", "移动 B"));
+      await desktop.sync();
+      const merged = await mobile.sync();
+      expect(merged.autoMerged).toBe(1);
+      expect(merged.supersededNotes).toEqual([]);
+      expect(await mobile.readBody("merge-note")).toBe(body("桌面 A", "移动 B"));
+      await desktop.sync();
+      expect(await desktop.readBody("merge-note")).toBe(body("桌面 A", "移动 B"));
+
+      await desktop.editNote("merge-note", "合并测试", body("桌面冲突", "移动 B"));
+      await mobile.editNote("merge-note", "合并测试", body("移动冲突", "移动 B"));
+      await desktop.sync();
+      const overlap = await mobile.sync();
+      expect(overlap.autoMerged).toBeUndefined();
+      expect(overlap.supersededNotes.map((note) => note.id)).toContain("merge-note");
+      expect(await mobile.readBody("merge-note")).toBe(body("桌面冲突", "移动 B"));
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("桌面已清掉预置笔记本，新移动端保留的预置副本只在本机回收站", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      desktop.store.deleteTreeNode("notebook-personal");
+      desktop.store.trashLifecycle.purgeTrashItem("notebook-personal");
+      await desktop.seedNote("remain", "同步保留", "<p>保留正文</p>");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.db.prepare("INSERT OR IGNORE INTO folders (id,title,node_type,parent_id,sort_order,updated_at) VALUES (?,?,'notebook',NULL,0,?)")
+        .run("notebook-personal", "个人笔记", new Date().toISOString());
+      await mobile.resetFromCloud();
+      expect((await mobile.folderTrash()).find((folder) => folder.id === "notebook-personal")).toMatchObject({ cloudDeleted: true });
+      expect((await mobile.sync()).published).toBe(false);
+      await desktop.sync();
+      expect(desktop.store.listFoldersForSync().map((folder) => folder.id)).not.toContain("notebook-personal");
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("桌面软删知识库，移动同步保留知识库、组、文档和原父链", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("待删知识库");
+      const folder = desktop.store.createGroup(notebook.id, "待删目录");
+      desktop.store.createNoteInAtTopWithContent(folder.id, "待删文档", "<p>正文</p>", [], "trash-child");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      desktop.store.deleteTreeNode(notebook.id);
+      await desktop.sync();
+      await mobile.sync();
+      expect(await mobile.folderTrash()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: notebook.id, nodeType: "notebook", kind: "folder" }),
+        expect.objectContaining({ id: folder.id, parentId: notebook.id, nodeType: "group" }),
+        expect.objectContaining({ id: "trash-child", parentId: folder.id, kind: "note" }),
+      ]));
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("小记不同文本行自动合并，重叠行的本地版本可从冲突记录定位", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const id = await desktop.createQuick("A\nB");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      await mobile.editQuick(id, "A\n手机 B");
+      await desktop.editQuick(id, "桌面 A\nB");
+      await desktop.sync();
+      expect((await mobile.sync()).autoMerged).toBe(1);
+      expect(await mobile.readQuickText(id)).toBe("桌面 A\n手机 B");
+      await desktop.sync();
+      expect(await desktop.readQuickText(id)).toBe("桌面 A\n手机 B");
+
+      await mobile.editQuick(id, "手机 冲突\n手机 B");
+      await desktop.editQuick(id, "桌面 冲突\n手机 B");
+      await desktop.sync();
+      const result = await mobile.sync();
+      expect(result.autoMerged).toBeUndefined();
+      expect(result.supersededNotes.map((entry) => entry.id)).toContain(id);
+      expect(await mobile.readQuickText(id)).toBe("桌面 冲突\n手机 B");
+      const conflict = await mobile.getConflict(id);
+      expect(conflict?.historyRef).toBeTruthy();
+      expect(await mobile.readQuickText(conflict!.historyRef!)).toBe("手机 冲突\n手机 B");
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
   it("首次并发 sync：互不破坏，两台收敛同 id/同正文", async () => {
     const remote = new MemoryRemote();
     const desktop = await desktopDevice(remote);

@@ -81,7 +81,7 @@ describe("桌面小记 v3 适配器（文本）", () => {
     expect(await fs.stat(path.join(b.quick.quickNoteAssetsPathFor(q.id), filename)).then(() => true).catch(() => false)).toBe(true);
   }, 120_000);
 
-  it("彻底删除跨端：purged 墓碑传播，另一端不留回收站副本", async () => {
+  it("彻底删除跨端：purged 墓碑传播，另一端保留仅本机副本", async () => {
     const remote = new MemoryRemote();
     const a = await device("purge-a");
     const b = await device("purge-b");
@@ -101,8 +101,8 @@ describe("桌面小记 v3 适配器（文本）", () => {
     expect(a.quick.listQuickNotes().some((n) => n.id === q.id)).toBe(false);
     expect(a.quick.listQuickNoteTrash().some((n) => n.id === q.id)).toBe(false);
     expect(b.quick.listQuickNotes().some((n) => n.id === q.id)).toBe(false);
-    expect(b.quick.listQuickNoteTrash().some((n) => n.id === q.id)).toBe(false);
-    expect(await fs.stat(b.quick.quickNotePathFor(q.id)).then(() => true).catch(() => false)).toBe(false);
+    expect(b.quick.listQuickNoteTrash().find((n) => n.id === q.id)?.cloudDeleted).toBe(true);
+    expect(b.quick.readTrashQuickNote(q.id).content.text).toBe("to-purge");
     const ptr = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!)) as { quickNotes: { commit: string } };
     const idx = JSON.parse(new TextDecoder().decode((await remote.get("quick-notes/meta/index/" + ptr.quickNotes.commit + ".json"))!)) as { purged?: string[] };
     expect(idx.purged).toContain(q.id);

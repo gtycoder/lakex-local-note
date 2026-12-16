@@ -114,10 +114,12 @@ export async function replaceQuickNoteTagLinksInTransaction(d: MobileDb, sourceI
 }
 
 export async function removeQuickNoteLinks(d: MobileDb, noteId: string): Promise<void> {
-  await d.transaction(async () => {
-    await d.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=?").run(KIND, noteId);
-    await d.prepare("DELETE FROM tag_link_versions WHERE target_kind=? AND target_id=?").run(KIND, noteId);
-  });
+  await d.transaction(() => removeQuickNoteLinksInTransaction(d, noteId));
+}
+
+export async function removeQuickNoteLinksInTransaction(d: MobileDb, noteId: string): Promise<void> {
+  await d.prepare("DELETE FROM tag_links WHERE target_kind=? AND target_id=?").run(KIND, noteId);
+  await d.prepare("DELETE FROM tag_link_versions WHERE target_kind=? AND target_id=?").run(KIND, noteId);
 }
 
 /** 恢复/复制后把关系版本推进到指定时间。 */

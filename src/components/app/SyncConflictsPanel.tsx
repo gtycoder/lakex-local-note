@@ -55,11 +55,13 @@ export function SyncConflictsPanel({
   const unacked = rows.filter((row) => !row.ackedAt).length;
 
   const requestRestore = async (row: SyncConflictRow) => {
+    const quick = row.space === "quickNotes";
     const ok = await confirm({
-      title: "恢复本地被覆盖版？",
-      body: "会用历史版本覆盖当前文档，并按本机版本重新上传（云端远端版本将被覆盖）。恢复后这条记录标记为已处理；历史快照缺失/过期时会明确报错。",
+      title: quick ? "取回本地小记副本？" : "恢复本地被覆盖版？",
+      body: quick ? "会将回收站里的本地副本恢复为一条小记。"
+        : "会先保留当前文档的历史快照，再将所选本地版本恢复为正文，按本机版本重新上传。",
       confirmText: "恢复本地版",
-      danger: true,
+      danger: !quick,
     });
     if (!ok) return;
     await onRestore(row);

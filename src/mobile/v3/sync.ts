@@ -10,6 +10,7 @@ import { countRemoteOps, remoteOpSummary } from "../../core/s3v3/remoteStats.js"
 import { runQuickPush } from "../../core/s3v3/quickPush/pipeline.js";
 import { rlog } from "../../lib/log";
 import { mergeSyncWarnings } from "../../core/syncWarningMerge.js";
+import { settlePendingDownloads } from "../sync/pendingDownloadStore";
 import { MOBILE_GC_RETENTION_DAYS } from "../sync/gcPolicy";
 import { clearPendingEncounter, readPendingEncounter, writePendingEncounter } from "../sync/pendingEncounter";
 
@@ -137,6 +138,7 @@ export async function runMobileV3PushQuickNote(
       ? { uploaded: result.uploadedContent ? 1 : 0, assets: result.uploadedAssets, unchanged: result.unchanged ? 1 : 0 }
       : result.status === "full-sync" ? { reason: result.reason } : {};
     log(result.status, extra);
+    if (!opts.remote && result.status === "pushed") settlePendingDownloads();
     return result;
   } catch (error) {
     log("failed", { error: error instanceof Error ? error.message : String(error) });

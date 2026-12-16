@@ -98,6 +98,8 @@ export interface QuickNoteEntry {
   updatedAt: string;
   contentHash: string;
   isConflict?: boolean;
+  /** Recoverable deletion. The body and asset declaration stay reachable. */
+  trashedAt?: string;
   assetsHash?: string;
   tagIds?: string[];
   tagsUpdatedAt?: string;
@@ -339,6 +341,7 @@ export function validateQuickNotesIndex(raw: unknown): QuickNotesIndex {
     ids.add(it.id);
     if (!isHash(it.contentHash) || typeof it.createdAt !== "string" || typeof it.updatedAt !== "string") throw new Error("小记条目字段非法: " + it.id);
     if (it.assetsHash !== undefined && !isHash(it.assetsHash)) throw new Error("小记 assetsHash 非法: " + it.id);
+    if (it.trashedAt !== undefined && (typeof it.trashedAt !== "string" || !Number.isFinite(Date.parse(it.trashedAt)))) throw new Error("小记 trashedAt 非法: " + it.id);
     if (it.tagIds !== undefined && (!Array.isArray(it.tagIds) || it.tagIds.some((t) => typeof t !== "string"))) throw new Error("小记 tagIds 非法");
     // 261124 P3-5（审计③发现 5）：quick 硬化对齐 lake —— 去重 + 每篇上限 + tagsUpdatedAt 必须可解析
     //（坏时间串会按字典序永久压制该条的小记标签 LWW；重复/超限 tagIds 撑大索引、破坏集合比较）。

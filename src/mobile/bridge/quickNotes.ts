@@ -198,7 +198,7 @@ export const quickNotesDomain = {
     return runWrite("purgeQuickNote", async () => {
       const d = await ensureDb();
       // MOB-06：彻底删除连图片目录一起清（quick-notes/assets/{id}/）；失败由仓储告警、不阻断墓碑。
-      await quickNotesRepository.purgeQuickNote(d, id, removeQuickNoteAssetsDirFs);
+      await quickNotesRepository.purgeQuickNote(d, id, removeQuickNoteAssetsDirFs, true);
     });
   },
 

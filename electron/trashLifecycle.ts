@@ -22,6 +22,7 @@ import { DIARY_FOLDER_SPACE, normalizeFolderSpace } from "../src/core/diary.js";
 import { isSafePathSegment } from "../src/core/storeUtils.js";
 import { sqlParameterBatches } from "../src/core/sqlParameterBatch.js";
 import type { LoggerScopes } from "../src/core/logger.js";
+import { TrashRepository } from "./trashRepository.js";
 import type { TreeNode } from "./noteQueries.js";
 
 function nowIso(): string {
@@ -416,12 +417,21 @@ export class TrashLifecycle {
     this.ctx.logScopes.store.info(`[perf] purge ${id} ${Date.now() - t0}ms (files=${filesToRemove.length})`);
   }
 
-  /** 清空回收站：彻底删除 trash 笔记本的全部根节点（各 purge 连带子树，写 purge 墓碑）。
-   * 只遍历根（parent_id=trash），避免整棵子树重复 purge。 */
-  emptyTrash(): { purged: number; skipped: number } {
-    const items = this.ctx.db.prepare(
-      "SELECT id FROM tree_nodes WHERE parent_id=? AND deleted_at IS NULL"
-    ).all(this.ctx.trashNotebookId) as Array<{ id: string }>;
+  /** 清空指定分区。无分区参数的内部调用仍清理文档树的全部根节点。 */
+  emptyTrash(scope?: "docs"): { purged: number; skipped: number } {
+    let allowed: Set<string> | undefined;
+    let items: { id: string }[];
+    if (scope) {
+      const rows = new TrashRepository(this.ctx.db, this.ctx.trashNotebookId).list()
+        .filter((row) => !row.fromDiary);
+      allowed = new Set(rows.map((row) => row.id));
+      const allowedIds = allowed;
+      items = rows.filter((row) => !row.parentId || !allowedIds.has(row.parentId));
+    } else {
+      items = this.ctx.db.prepare(
+        "SELECT id FROM tree_nodes WHERE parent_id=? AND deleted_at IS NULL"
+      ).all(this.ctx.trashNotebookId) as Array<{ id: string }>;
+    }
     let purged = 0;
     let skipped = 0;
     for (const item of items) {
@@ -431,6 +441,12 @@ export class TrashLifecycle {
         { node_type: string; space: string | null } | undefined;
       if (row && row.node_type === "notebook" && normalizeFolderSpace(row.space) === DIARY_FOLDER_SPACE) {
         this.ctx.logScopes.store.warn("[trash] 跳过日记本（不可删除）:", item.id);
+        skipped += 1;
+        continue;
+      }
+      // 旧数据若混入另一分区，逐棵确认两路子树都在本页签内再执行彻底删除。
+      const scopeIds = allowed;
+      if (scopeIds && this.flattenedSubtreeIds(item.id).some((id) => !scopeIds.has(id))) {
         skipped += 1;
         continue;
       }

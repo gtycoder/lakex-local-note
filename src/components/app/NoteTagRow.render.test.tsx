@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   createQuickNoteTag: vi.fn(),
   listNoteTagLinks: vi.fn(),
   setNoteTags: vi.fn(),
+  onLibraryChanged: vi.fn((_handler: (detail: { channel: string }) => void) => () => undefined),
 }));
 vi.mock("../../lib/native", () => ({ native: h }));
 
@@ -54,6 +55,19 @@ describe("NoteTagRow（属性面板标签行）", () => {
     await flush();
     expect(chipNames()).toEqual(["项目", "灵感"]);
     expect(document.body.textContent).not.toContain("读取标签");
+  });
+
+  it("全局删除标签后刷新已经打开的属性面板", async () => {
+    h.listNoteTagLinks.mockResolvedValue({ n1: [TAG_PROJECT, TAG_INSPIRATION] });
+    act(() => root.render(createElement(NoteTagRow, { noteId: "n1" })));
+    await flush();
+    expect(chipNames()).toEqual(["项目", "灵感"]);
+    const changed = h.onLibraryChanged.mock.lastCall?.[0] as unknown as (detail: { channel: string }) => void;
+    h.listQuickNoteTags.mockResolvedValue([tag(TAG_PROJECT, "项目")]);
+    h.listNoteTagLinks.mockResolvedValue({ n1: [TAG_PROJECT] });
+    act(() => changed({ channel: "delete_quick_note_tag" }));
+    await flush();
+    expect(chipNames()).toEqual(["项目"]);
   });
 
   it("移除：整组重写并采用主进程回传的新顺序", async () => {

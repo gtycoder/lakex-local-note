@@ -194,7 +194,7 @@ async function runFullSync(onProgress?: (p: SyncProgress) => void, choice?: Firs
       try { store.syncState.clearSyncInterrupted(); } catch { /* 同上 */ }
       // Batch4-B：同步成功 = 对账的触发点（不立即跑；等进程空闲 + 冷却，只报告不写入）。
       try { fileReconciler?.onSyncComplete(); } catch { /* 对账打点失败不阻断同步 */ }
-      report({ phase: "done", message: "同步完成", supersededNotes: result.supersededNotes });
+      report({ phase: "done", message: result.autoMerged ? `同步完成，已自动合并 ${result.autoMerged} 条` : "同步完成", autoMerged: result.autoMerged, supersededNotes: result.supersededNotes });
       log.sync.info(`[perf] runFullSync done ${Date.now() - fullSyncStart}ms (uploaded=${result.uploaded}, downloaded=${result.downloaded}, conflicts=${result.conflicts}, superseded=${result.supersededNotes.length}, quickNotes=${result.quickNotes?.error ? "error" : "ok"})`);
       logHeapPeak("sync");
       return result;

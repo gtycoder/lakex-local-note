@@ -43,15 +43,18 @@ export interface QuickNoteTrashDeps {
  * UI「乐观删除 + 5 秒撤销窗口」内，若同步先应用了远端删除（或本端已被其它路径删除），
  * 窗口到期提交时不应误报"删除失败"并把卡片塞回列表。
  */
-export function deleteQuickNote(deps: QuickNoteTrashDeps, id: string): void {
+export function deleteQuickNote(deps: QuickNoteTrashDeps, id: string, trashedAt?: string): void {
   let row: QuickNoteRow;
   try {
     row = deps.queries.readRow(id);
   } catch (reason) {
-    if (reason instanceof AppError && reason.kind === "NotFound") return;
+    if (reason instanceof AppError && reason.kind === "NotFound") {
+      if (trashedAt) deps.db.prepare("UPDATE quick_note_deleted SET deleted_at=?, cloud_deleted=0 WHERE id=? AND purged_at IS NULL AND ready_to_sync=1 AND conversion_target_note_id IS NULL").run(trashedAt, id);
+      return;
+    }
     throw reason;
   }
-  deleteSourceAndRemember(deps, row, null, true, true);
+  deleteSourceAndRemember(deps, row, null, true, true, trashedAt);
 }
 
 /** 小记回收站只读查询（含「云端已删除 · 仅本地」标记）。 */
@@ -166,9 +169,8 @@ export function purgeQuickNote(deps: QuickNoteTrashDeps, id: string): void {
 }
 
 /** 软删共用：写墓碑 + 清资源行/活动行（单事务），事务后清搜索索引；keepFiles 控制内容文件。 */
-function deleteSourceAndRemember(deps: QuickNoteTrashDeps, row: QuickNoteRow, conversionTargetNoteId: string | null, readyToSync: boolean, keepFiles: boolean): void {
+function deleteSourceAndRemember(deps: QuickNoteTrashDeps, row: QuickNoteRow, conversionTargetNoteId: string | null, readyToSync: boolean, keepFiles: boolean, deletedAt = nowIso()): void {
   const content = deps.queries.readStoredContent(row.id);
-  const deletedAt = nowIso();
   const tx = deps.db.transaction(() => {
     deps.db.prepare("INSERT OR REPLACE INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync) VALUES(?,?,?,?,?,?)")
       .run(row.id, row.created_at, row.updated_at, deletedAt, conversionTargetNoteId, readyToSync ? 1 : 0);
@@ -218,7 +220,10 @@ export function rememberDeleted(deps: QuickNoteTrashDeps, item: { id: string; cr
  */
 export function archiveLocalToTrash(deps: QuickNoteTrashDeps, id: string): string {
   if (!isSafeSegment(id)) throw new AppError("InvalidInput", "无效的小记 ID");
-  const row = deps.queries.readRow(id);
+  const row = deps.db.prepare(
+    "SELECT created_at,updated_at FROM quick_notes WHERE id=? UNION ALL SELECT created_at,updated_at FROM quick_note_deleted WHERE id=? AND purged_at IS NULL LIMIT 1",
+  ).get(id, id) as Pick<QuickNoteRow, "created_at" | "updated_at"> | undefined;
+  if (!row) throw new AppError("NotFound", "无法归档小记，本地记录已不存在");
   const newId = uuid();
   const now = nowIso();
   // 内容复制到新 id：图片 id 重映射为新 uuid（原条目在冲突覆盖后仍持有相同 image id，

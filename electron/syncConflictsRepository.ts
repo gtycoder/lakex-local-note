@@ -62,8 +62,9 @@ export class SyncConflictsRepository {
     const tx = this.db.transaction(() => {
       for (const event of events) {
         const exists = this.db.prepare(
-          "SELECT 1 FROM sync_conflicts WHERE note_id=? AND space=? AND kind=? AND resolved_at IS NULL LIMIT 1",
-        ).get(event.noteId, event.space, event.kind);
+          "SELECT 1 FROM sync_conflicts WHERE note_id=? AND space=? AND kind=? AND resolved_at IS NULL AND (? IS NULL OR (local_hash IS ? AND remote_hash IS ?)) LIMIT 1",
+        ).get(event.noteId, event.space, event.kind, event.kind === "remote_wins" ? event.localHash ?? null : null,
+          event.localHash ?? null, event.remoteHash ?? null);
         if (exists) continue;
         const id = event.space + ":" + event.noteId + ":" + event.kind + ":" + event.at;
         this.db.prepare(

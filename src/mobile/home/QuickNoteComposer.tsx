@@ -421,7 +421,7 @@ export function QuickNoteComposer({ editNote, tagOptions, onCreateTag, onSaved, 
       {error && <div className="mobile-qn-error">{error}</div>}
       {/* 置灰必须给理由（移动端没有 hover 提示）：只在这一行说明，不新增样式 */}
       {!cloudReady && <div className="mobile-qn-hint">云同步已关闭：不会联网。「保存」只存到本机，开启云同步后可再同步。</div>}
-      <div className="qn-tag-row">
+      <div className="qn-tag-row" data-prevent-swipe>
         <button type="button" className="qn-tag-add" onClick={() => setTagSheetOpen(true)} disabled={saving || syncing}>
           <Plus size={13} /><span>添加标签</span>
         </button>

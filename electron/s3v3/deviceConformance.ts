@@ -486,7 +486,7 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
       } finally { await a.close(); await b.close(); }
     }, 240_000);
 
-    it("弱网：发布中断 1 次 PUT → 本轮不崩溃留待重试，下轮补传且云端正文唯一", async () => {
+    it("弱网：发布中断 1 次 PUT → 留待重试，下轮发布新正文并保留合并基线", async () => {
       const remote = new MemoryRemote();
       const a = await newDevice(make, remote);
       try {
@@ -503,8 +503,9 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
         const r2 = await a.sync(); // 自动恢复：计划已消耗
         expect(r2.published).toBe(true);
         const bodyKeys = [...remote.objects.keys()].filter((k) => k.startsWith("objects/n1-"));
-        expect(bodyKeys).toHaveLength(1); // 无重复 body 键（内容寻址）
-        expect(new TextDecoder().decode((await remote.get(bodyKeys[0]))!)).toBe("<p>正文一改</p>");
+        const versions = await Promise.all(bodyKeys.map(async (key) => new TextDecoder().decode((await remote.get(key))!)));
+        expect(versions.sort()).toEqual(["<p>正文一</p>", "<p>正文一改</p>"]);
+        expect(await a.readBody("n1")).toBe("<p>正文一改</p>");
       } finally { await a.close(); }
     }, 180_000);
 

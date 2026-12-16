@@ -77,7 +77,8 @@ export function useSyncConflicts(options: { enabled: boolean; syncToken?: string
     try {
       const result = await restoreSyncConflictRow(row.id);
       if (result.ok) {
-        setStatusText("已恢复本地版本（" + (result.restoredFromHistory ? "历史快照" : "回收站副本") + "），下次同步会按本机版本上传。");
+        setStatusText(row.space === "quickNotes" ? "已取回本地小记副本。"
+          : "已恢复本地版本（" + (result.restoredFromHistory ? "历史快照" : "回收站副本") + "），下次同步会按本机版本上传。");
         await reload();
       } else {
         // 失败必须明说（历史缺失/过期等），不静默。

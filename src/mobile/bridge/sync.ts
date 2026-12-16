@@ -28,6 +28,8 @@ import { backfillTextCache } from "../data/textCacheBackfill.js";
 import { clearV3State, loadV3State } from "../data/v3StateRepository.js";
 import { isPortableImportInProgress } from "../portable/importFlag";
 import type { AssetDeclaration } from "../../core/s3v3/protocol/s3v3Index.js";
+import { refreshPendingDownloadConfiguration, settlePendingDownloads } from "../sync/pendingDownloadStore";
+import { invalidatePendingUploads, refreshPendingUploadConfiguration } from "../sync/pendingUploadStore";
 import { beginSyncProgress, endSyncProgress, pushSyncProgress } from "../sync/syncProgressStore";
 import { clearSyncInterrupted, markSyncInterrupted } from "../sync/syncResumeMarker";
 import { appendSyncDiagnostic, readSyncDiagnostics } from "../sync/syncDiagnosticsStore";
@@ -317,7 +319,10 @@ export const syncDomain = {
   },
 
   saveSyncSettings(next: SyncSettings): void {
-    writeLocalStorage(SYNC_STORAGE_KEY, JSON.stringify(next));
+    if (writeLocalStorage(SYNC_STORAGE_KEY, JSON.stringify(next))) {
+      refreshPendingUploadConfiguration();
+      refreshPendingDownloadConfiguration();
+    }
   },
 
   async getS3Settings(): Promise<S3Settings | null> {
@@ -370,8 +375,11 @@ export const syncDomain = {
       if (previous) previousTarget = targetKeyOf(JSON.parse(previous) as S3Settings);
     } catch { /* 配置不可读，视为目标已变 */ }
     const { secretAccessKey: _s, ...rest } = next;
-    if (writeLocalStorage(S3_STORAGE_KEY, JSON.stringify(rest))
-      && !sameSyncTargetKey(previousTarget, targetKeyOf(next))) clearPendingEncounter();
+    if (writeLocalStorage(S3_STORAGE_KEY, JSON.stringify(rest))) {
+      if (!sameSyncTargetKey(previousTarget, targetKeyOf(next))) clearPendingEncounter();
+      refreshPendingUploadConfiguration();
+      refreshPendingDownloadConfiguration();
+    }
   },
 
   async testS3Connection(): Promise<string> {
@@ -459,7 +467,7 @@ export const syncDomain = {
     const diag = createS3v3PhaseCollector();
     const progress: Array<{ phase: string; ms: number }> = [];
     // 用引用包一层：赋值发生在 runMaintenance 回调里，TS 控制流看不到 ⇒ 直接 let 会被收窄成 null。
-    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number; supersededNotes: NonNullable<MobileSyncResult["supersededNotes"]> } | null } = { current: null };
+    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; autoMerged?: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number; supersededNotes: NonNullable<MobileSyncResult["supersededNotes"]> } | null } = { current: null };
     try {
       beginSyncProgress();
       // 断点续传：成功才清标记；失败/被杀保留 ⇒ 下次进入自动续上（261026）。
@@ -485,7 +493,7 @@ export const syncDomain = {
         scheduleSearchReconcile(resumeDb);
         summaryRef.current = {
           uploaded: v3.uploadedNotes, downloaded: v3.downloadedNotes, deleted: v3.deletedObjects,
-          warnings: v3.warningDetails, conflicts: v3.supersededNotes.length,
+          warnings: v3.warningDetails, conflicts: v3.supersededNotes.length, autoMerged: v3.autoMerged,
           generation: v3.generation, published: v3.published,
           uploadedDocuments: v3.uploadedDocuments ?? v3.uploadedNotes,
           downloadedDocuments: v3.downloadedDocuments ?? v3.downloadedNotes,
@@ -502,7 +510,8 @@ export const syncDomain = {
         };
         // task-67：跳过项的「N 项被跳过（需处理/可重试）」统一由调用方用 core/syncWarningText 摘要，
         // 状态行只留计数（避免同一句话在 toast 里出现两遍）。
-        const message = `v3 同步完成：↑${v3.uploadedNotes} ↓${v3.downloadedNotes}`;
+        const message = `同步完成：↑${v3.uploadedNotes} ↓${v3.downloadedNotes}`
+          + (v3.autoMerged ? `，已自动合并 ${v3.autoMerged} 条` : "");
         return {
           message, quickNotes: null,
           ...(v3.warningDetails.length > 0 ? { warnings: v3.warningDetails } : {}),
@@ -515,9 +524,10 @@ export const syncDomain = {
       // **不写「上次同步：同步成功」**（regression 261029 P1：未配置时点「立即同步」被记成成功）。
       // 与下方诊断同一口径："没尝试不写"。
       if (summary) {
+        settlePendingDownloads();
         writeSyncStatus({
           at: new Date().toISOString(), ok: true, message: result.message,
-          durationMs: Date.now() - startedAt,
+          durationMs: Date.now() - startedAt, autoMerged: summary.autoMerged,
           uploadedDocuments: summary.uploadedDocuments, downloadedDocuments: summary.downloadedDocuments,
           uploadedQuickNotes: summary.uploadedQuickNotes, downloadedQuickNotes: summary.downloadedQuickNotes,
           uploadedFolders: summary.uploadedFolders, downloadedFolders: summary.downloadedFolders,
@@ -572,6 +582,7 @@ export const syncDomain = {
       throw withSyncFailureHint(error, message);
     } finally {
       syncRoundsInFlight -= 1;
+      invalidatePendingUploads();
       endSyncProgress();
     }
   },

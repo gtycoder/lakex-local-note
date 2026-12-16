@@ -1092,7 +1092,7 @@ export class Store {
   recordSyncConflictEvents(events: readonly SyncConflictEvent[]): void {
     if (events.length === 0) return;
     const enriched = events.map((event) => {
-      if (event.kind !== "remote_wins" || event.historyRef) return event;
+      if (event.kind !== "remote_wins" || event.space !== "lake" || event.historyRef) return event;
       const newest = this.historyRepository.listForNote(event.noteId)[0];
       return newest ? { ...event, historyRef: String(newest.id) } : event;
     });

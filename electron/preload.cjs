@@ -139,7 +139,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   restoreTrash: (id) => invoke("restore_trash", id),
   ensureTrashNoteAssets: (id) => invoke("ensure_trash_note_assets", id),
   purgeTrash: (id) => invoke("purge_trash", id),
-  emptyTrash: () => invoke("empty_trash"),
+  emptyTrash: (scope) => invoke("empty_trash", scope),
   createHistorySnapshot: (noteId, content, force) => invoke("create_history_snapshot", noteId, content, force),
   listNoteHistory: (noteId) => invoke("list_note_history", noteId),
   restoreHistory: (historyId) => invoke("restore_history", historyId),

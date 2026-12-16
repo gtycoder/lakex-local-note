@@ -231,10 +231,6 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, onOpe
         key={item.id}
         label={item.label}
         hint={item.hint}
-        details={[
-          item.id === "settings" ? "单击 打开偏好设置" : "单击 切换空间",
-          "拖动或 ⌥↑⌥↓ 调整位置与分区",
-        ]}
       >
         <button
           type="button"

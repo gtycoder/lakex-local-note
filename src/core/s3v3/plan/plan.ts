@@ -340,13 +340,39 @@ export function planSync(input: PlanInput): SyncPlan {
     if (f.applyRemote && f.remote) {
       const meta = folderPosLocalWins && fPos.position ? withPosition({ ...f.remote }, positionFields(fPos.position)) : { ...f.remote };
       writes.push({ kind: "apply-remote-folder", space: "lake", id: f.id, meta });
-    } else if (f.kind === "remote-purged-trash") writes.push({ kind: "remove-folder", id: f.id });
+    } else if (f.kind === "remote-purged-trash") {
+      writes.push({ kind: "remove-folder", id: f.id });
+    } else if (f.local && fPos.winner === "remote" && fPos.position) {
+      writes.push({ kind: "apply-remote-folder", space: "lake", id: f.id,
+        meta: withPosition({ ...f.local }, positionFields(fPos.position)) });
+    }
   }
 
+  const baseQuick = new Map((base?.quickNotes.items ?? []).map((q) => [q.id, q]));
+  const quickTrash = new Map<string, string | undefined>();
+  const remoteQuickPurges = new Set(remote.quickNotes.purged ?? []);
   for (const p of quickPlan.items) {
     const l = p.local;
     const r = p.remote;
-    const needBody = p.applyRemote && !!r && (!l || l.contentHash !== r.contentHash || p.kind === "download" || p.kind === "remote-wins-history");
+    let trashedAt = l?.trashedAt ?? r?.trashedAt;
+    if (l && r && l.trashedAt !== r.trashedAt) {
+      const before = baseQuick.get(p.id);
+      if (restore.has(p.id)) trashedAt = undefined;
+      else if (input.encounter === "cloud-wins" || (before && l.trashedAt === before.trashedAt)) trashedAt = r.trashedAt;
+      else if (before && r.trashedAt === before.trashedAt) trashedAt = l.trashedAt;
+      else trashedAt = [l.trashedAt ?? "", r.trashedAt ?? ""].sort()[1] || undefined;
+      if (p.kind !== "local-purge" && p.kind !== "local-delete") {
+        if (trashedAt !== r.trashedAt) { indexChanged = true; publishes.quickNotes.push(p.id); }
+        if (trashedAt !== l.trashedAt && l.contentHash === r.contentHash) p.applyRemote = true;
+      }
+    }
+    if (p.trashOverride) {
+      trashedAt = r?.trashedAt ?? p.trashOverride.trashedAt;
+      indexChanged = true;
+    }
+    quickTrash.set(p.id, trashedAt);
+    const remoteMeta = r ? { ...r, trashedAt: trashedAt ?? null } : undefined;
+    const needBody = p.applyRemote && !!r && (!l || l.contentHash !== r.contentHash);
     const willApply = !!(p.applyRemote && r);
     const willUpload = !!(l && (p.uploadLocal || fieldChanged.has(p.id)));
     const quickDecl = r?.assetsHash && (willApply || willUpload) ? r.assetsHash : undefined;
@@ -373,18 +399,13 @@ export function planSync(input: PlanInput): SyncPlan {
       const ltags = [...(l.tagIds ?? [])].sort().join("\u0000");
       const rtags = [...(r.tagIds ?? [])].sort().join("\u0000");
       if (ltags !== rtags || lt !== rt) {
-        if (rt > lt) writes.push({ kind: "apply-remote", space: "quickNotes", id: p.id, meta: { ...r }, bodyHash: r.contentHash });
+        if (rt > lt && (p.applyRemote || l.contentHash === r.contentHash)) writes.push({ kind: "apply-remote", space: "quickNotes", id: p.id, meta: remoteMeta!, bodyHash: r.contentHash });
         else if (lt > rt || (lt === rt && ltags !== rtags)) { indexChanged = true; publishes.quickNotes.push(p.id); }
       }
     }
     if (p.applyRemote && r) {
-      writes.push({ kind: "apply-remote", space: "quickNotes", id: p.id, meta: { ...r }, bodyHash: r.contentHash });
+      writes.push({ kind: "apply-remote", space: "quickNotes", id: p.id, meta: remoteMeta!, bodyHash: r.contentHash });
       if (p.kind === "remote-wins-history") warnings.push({ code: "conflict_kept_history", space: "quickNotes", id: p.id });
-    }
-    if (p.trashOverride && r) {
-      // 首次相遇「以本地为准」：远端独有小记 → 下载内容 + 落小记回收站 + 发布缺席（绝不物删）。
-      writes.push({ kind: "quick-soft-delete", space: "quickNotes", id: p.id });
-      indexChanged = true;
     }
     if (p.kind === "local-delete" && r && !l) {
       // 本地软删（缺席 = 删除语义）：发布不含该条目的新索引，对端跟随进回收站。
@@ -399,14 +420,17 @@ export function planSync(input: PlanInput): SyncPlan {
         writes.push({ kind: "quick-soft-delete", space: "quickNotes", id: p.id });
       }
     }
-    if (p.kind === "local-purge") {
+    if (p.kind === "local-purge" && remoteQuickPurges.has(p.id) && l) {
+      writes.push({ kind: "quick-purge", space: "quickNotes", id: p.id });
+    } else if (p.kind === "local-purge" && !remoteQuickPurges.has(p.id)) {
       // 261113（P1）：小记正文对象按 **contentHash 内容寻址**，多条小记可能共用同一个对象
       // （同文本/冲突留档复制必然同 hash，协议 §3 的「跨小记去重」是特性）⇒ 删除前必须查引用：
       // 还有别的条目引用同一 hash 时**不删对象**（云端正文字节仍被需要），交给 deepCleanup 在
       // 真正无人引用后再回收。旧实现无条件按 hash 删 ⇒ 删一条毁另一条的云端正文（小记无历史快照）。
+      const hash = r?.contentHash ?? l?.contentHash;
       const stillReferenced = [...local.quickNotes.items, ...remote.quickNotes.items]
-        .some((q) => q.id !== p.id && q.contentHash === l?.contentHash);
-      const bodyKeys = l && !stillReferenced ? [quickNoteBodyKey(l.contentHash)] : [];
+        .some((q) => q.id !== p.id && q.contentHash === hash);
+      const bodyKeys = hash && !stillReferenced ? [quickNoteBodyKey(hash)] : [];
       // 261113（P2）：前缀用 s3v3Keys.quickNotePurgePrefixes 单一来源（旧实现手写只剩 assets/，
       // 漏了 meta/assets/{id}/ ⇒ 云端孤儿声明堆到 GC；两边口径曾经分叉）。
       deletes.push({ space: "quickNotes", id: p.id, reason: "user-purge", prefixes: quickNotePurgePrefixes(p.id), ...(bodyKeys.length > 0 ? { keys: bodyKeys } : {}) });
@@ -529,7 +553,7 @@ export function planSync(input: PlanInput): SyncPlan {
       })
       .filter((n): n is NonNullable<typeof n> => !!n);
     const quickItems = quickPlan.items
-      .filter((p) => p.kind !== "local-purge" && p.kind !== "local-delete" && !p.trashOverride)
+      .filter((p) => p.kind !== "local-purge" && p.kind !== "local-delete")
       .map((p) => {
         const baseItem = p.applyRemote && p.remote ? p.remote : p.local ?? p.remote;
         if (!baseItem) return null;
@@ -557,6 +581,7 @@ export function planSync(input: PlanInput): SyncPlan {
         if (tagIds !== undefined && publishedTagIds.size > 0) tagIds = tagIds.filter((id) => publishedTagIds.has(id));
         return {
           ...baseItem,
+          trashedAt: quickTrash.get(p.id),
           // 发布时标签关系一律排序成集合（顺序不跨端传播）。
           // 261124 B2（审计①P1-3）：**空集合也显式写 []**（对齐文档侧 261105 P0 修复「空集合也写 []」）——
           // 旧实现省略字段 ⇒ 接收侧 COALESCE 保留旧集合，「删光标签」不传播且 tie-break 两轮后复活回两端。

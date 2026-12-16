@@ -72,6 +72,21 @@ describe("回收站恢复：日记条目回日记空间（261110）", () => {
     expect(parentNode?.id).not.toBe(notebook.id);
   });
 
+  it("清空文档保留已删除的日记，同时清理普通日期标题文档的子树", () => {
+    const { noteId } = store.openDiaryDate("2026-12-16");
+    const work = store.createNotebook("工作");
+    const folder = store.createGroup(work.id, "项目");
+    const note = store.createNoteIn(folder.id, "2026-12-16");
+    store.deleteTreeNode(noteId);
+    store.deleteTreeNode(folder.id);
+
+    expect(store.trashLifecycle.emptyTrash("docs")).toEqual({ purged: 1, skipped: 0 });
+    expect(store.trashRepository.list().map((item) => item.id)).toEqual([noteId]);
+    expect(store.trashRepository.list()[0]?.fromDiary).toBe(true);
+    expect(store.trashRepository.list().some((item) => item.id === note.id)).toBe(false);
+    expect(store.trashLifecycle.emptyTrash("docs")).toEqual({ purged: 0, skipped: 0 });
+  });
+
   it("回收站列表给日记条目打 fromDiary，普通日期标题文档不打（不看标题）", () => {
     const opened = store.openDiaryDate("2026-11-09");
     const diaryNote = { id: opened.noteId };

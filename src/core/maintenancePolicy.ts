@@ -66,9 +66,9 @@ export const WRITE_OPS = [
   // S3 GC 账本（本地表）
   "addS3GcPending", "removeS3GcPending", "recordS3GcLog",
   // 回收站（软删 / 恢复 / 彻底删除）
-  "trashNote", "trashTreeItem", "restoreTreeItem", "purgeTreeItem",
-  // 261105 P1 第 4 项：同步记录账本的标已读（纯本地小写；恢复动作内部走 saveNote 的写域，不在此列）
-  "ackSyncConflicts",
+  "trashNote", "trashTreeItem", "restoreTreeItem", "purgeTreeItem", "emptyTrash",
+  // 同步记录及小记冲突副本的恢复均为本地写入。
+  "ackSyncConflicts", "restoreSyncConflict",
   // 261106 批量操作（A 方案）：一份 IPC 里改多条本地行（move/trash/tag-*），纯本地写、不出网。
   // 删除语义 = 移入回收站（软删），**不含 purge**；因此归写域而不是维护域。
   "batchNotes",
@@ -147,7 +147,7 @@ export const NONE_OPS = [
   // 委托型写（内部调用已入队的写方法，由被委托方取锁）
   "createNote", "createUsheet", "createBoard", "createBitable", "restoreNote", "restoreHistory",
   // 261105 P1 第 4 项：同步记录账本（只读列表 + 恢复动作内部委托 notesDomain.saveNote 的写域，不重复取锁）
-  "listSyncConflicts", "restoreSyncConflict",
+  "listSyncConflicts",
   // 设置写入（device_state / 密钥，同步不触碰同表）
   "saveSyncSettings", "saveS3Settings",
   // 单发网络（见 MAINTENANCE_OPS 注释）

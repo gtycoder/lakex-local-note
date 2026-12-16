@@ -59,7 +59,9 @@ describe("目录栏右键菜单", () => {
     expect(SRC).not.toContain("tree-rename-input");
     expect(SRC).toContain("function TreeRenameDialog");
     expect(SRC).toContain("<TreeRenameDialog key={editingId}");
-    expect(SRC).toContain("props.onSidebarHold?.(editingId != null)");
+    expect(SRC).toMatch(/const holdSidebar = Boolean\(props.holdForDialog \|\| contextMenu[^;]+editingId[^;]+confirmElement/);
+    expect(SRC).toContain("props.onSidebarHold?.(holdSidebar)");
+    expect(APP).toContain("!!(confirmDelete || infoNote || historyOpen)");
     // 悬浮态下钉住：hideSidebarPreview 先看 hold
     expect(SHELL).toContain("sidebarHoldRef");
     expect(SHELL).toMatch(/if \(sidebarHoldRef\.current\) return;/);

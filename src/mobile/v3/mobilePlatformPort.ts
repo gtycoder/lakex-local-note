@@ -213,7 +213,7 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
     async listQuickNotesForSync(): Promise<QuickNoteSyncRow[]> {
       const assets = await assetsHashOf();
       const rows = await db.prepare(
-        "SELECT q.id,q.created_at,q.updated_at,q.content_hash,q.is_conflict,q.restore_pending_at,q.cloud_deleted,q.deleted_at,COALESCE(v.links_updated_at,'') AS tags_updated_at FROM quick_notes q LEFT JOIN tag_link_versions v ON v.target_kind='quickNote' AND v.target_id=q.id WHERE q.deleted_at IS NULL OR q.cloud_deleted=1 ORDER BY q.id"
+        "SELECT q.id,q.created_at,q.updated_at,q.content_hash,q.is_conflict,q.restore_pending_at,q.cloud_deleted,q.deleted_at,COALESCE(v.links_updated_at,'') AS tags_updated_at FROM quick_notes q LEFT JOIN tag_link_versions v ON v.target_kind='quickNote' AND v.target_id=q.id WHERE q.deleted_at IS NULL OR q.cloud_deleted=1 OR q.ready_to_sync=1 ORDER BY q.id"
       ).all() as Array<Record<string, unknown>>;
       const linkRows = await db.prepare("SELECT target_id,tag_id,position FROM tag_links WHERE target_kind='quickNote' ORDER BY target_id,position").all() as Array<{ target_id: string; tag_id: string }>;
       const links = new Map<string, string[]>();
@@ -621,6 +621,7 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
           "UPDATE quick_notes SET updated_at=?, content_hash=?, is_dirty=1, preview_text=?, image_count=?, first_image=?, list_metadata_version=1 WHERE id=?"
         ).run(item.updatedAt, item.contentHash, preview, imageCount, firstImage, item.id);
       }
+      if (item.trashedAt) await db.prepare("UPDATE quick_notes SET deleted_at=?, ready_to_sync=1 WHERE id=?").run(item.trashedAt, item.id);
     },
     async markQuickNoteSyncedIfUnchanged(quickNoteId: string, expectedContentHash: string): Promise<void> {
       await db.prepare("UPDATE quick_notes SET is_dirty=0, restore_pending_at=NULL WHERE id=? AND content_hash=?").run(quickNoteId, expectedContentHash);
@@ -711,9 +712,9 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
       await db.prepare("UPDATE quick_notes SET deleted_at=?, is_dirty=0, ready_to_sync=0, restore_pending_at=NULL WHERE id=?").run(row.deleted_at ?? nowIso(), quickNoteId);
       ctx.newlyCloudDeletedQuick.add(quickNoteId);
     },
-    async deleteQuickNote(quickNoteId: string): Promise<void> {
-      // 软删进小记回收站（cloud_deleted 由随后的 markQuickNotesCloudDeleted 置位）。
-      await db.prepare("UPDATE quick_notes SET deleted_at=?, is_dirty=0, ready_to_sync=0, restore_pending_at=NULL WHERE id=?").run(nowIso(), quickNoteId);
+    async deleteQuickNote(quickNoteId: string, trashedAt?: string): Promise<void> {
+      await db.prepare("UPDATE quick_notes SET deleted_at=?, is_dirty=0, ready_to_sync=?, restore_pending_at=NULL, cloud_deleted=CASE WHEN ?=1 THEN 0 ELSE cloud_deleted END WHERE id=?")
+        .run(trashedAt ?? nowIso(), trashedAt ? 1 : 0, trashedAt ? 1 : 0, quickNoteId);
     },
     async markQuickNotesCloudDeleted(quickNoteIds: string[]): Promise<void> {
       for (const part of chunk(quickNoteIds, 400)) {

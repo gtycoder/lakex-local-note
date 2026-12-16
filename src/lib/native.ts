@@ -11,6 +11,7 @@
  * AI 默认关 fail-closed、关闭任何路径不出网（AGENTS §4）。
  */
 
+import type { TrashClearScope } from "../core/trashPolicy";
 import type { CleanOrphanResult, DataHealthReport, DeepCleanupResult, DocumentTagLinks, DraftJournalEntry, LastHistoryCleanup, NoteDigest, NoteDocument, NoteInfo, OrphanAsset, QuickNoteDocument, QuickNoteImage, QuickNoteListSummary, QuickNoteTag, QuickNoteTrashItem, ResourceUploadInput, ResourceUploadOutput, S3GcLogItem, S3GcSettings, S3Settings, RestoreSyncConflictResult, SaveNoteResult, SaveQuickNoteInput, SyncConflictsSnapshot, SyncProgress, SyncResult, SyncSettings, SyncStatusInfo, TreeNode, WorkspaceSnapshot } from "./types";
 import type { FirstEncounterChoice } from "../core/firstEncounter";
 import type { TrashItem } from "../core/trashPolicy";
@@ -325,8 +326,8 @@ export interface LakeNative {
   /** 回收站预览：按需补拉该笔记本地缺失的资源（不恢复）。返回 warnings（best-effort）。 */
   ensureTrashNoteAssets(id: string): Promise<{ warnings: string[]; skipped: "unconfigured" | "offline" | null }>;
   purgeTrash(id: string): Promise<void>;
-  /** 清空回收站；返回值区分「实际删除 / 跳过」（日记本不可删除，跳过项不并入 purged）。 */
-  emptyTrash(): Promise<{ purged: number; skipped: number }>;
+  /** 只清空指定页签，返回实际删除和跳过的条目数。 */
+  emptyTrash(scope: TrashClearScope): Promise<{ purged: number; skipped: number }>;
   createHistorySnapshot(noteId: string, content?: string, force?: boolean): Promise<number | null>;
   listNoteHistory(noteId: string): Promise<NoteHistoryEntry[]>;
   restoreHistory(historyId: number): Promise<void>;
@@ -634,7 +635,7 @@ export const native = {
   restoreTrash: (id: string) => api().restoreTrash(id),
   ensureTrashNoteAssets: (id: string) => api().ensureTrashNoteAssets(id),
   purgeTrash: (id: string) => api().purgeTrash(id),
-  emptyTrash: () => api().emptyTrash(),
+  emptyTrash: (scope: TrashClearScope) => api().emptyTrash(scope),
   createHistorySnapshot: (noteId: string, content?: string, force?: boolean) => api().createHistorySnapshot(noteId, content, force),
   listNoteHistory: (noteId: string) => api().listNoteHistory(noteId),
   restoreHistory: (historyId: number) => api().restoreHistory(historyId),

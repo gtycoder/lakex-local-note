@@ -42,11 +42,12 @@ export function registerSyncConflictIpc(ipc: IpcRegistrar, deps: SyncConflictIpc
     if (row.resolvedAt) return { ok: true as const, noteId: row.noteId, restoredFromHistory: row.resolution === "restored" && row.kind === "remote_wins" };
     if (row.kind === "save_external_changed") return fail("unsupported", "外部改动是审计记录，没有可恢复的目标版本（可打开文档或查看历史）");
     if (row.space === "quickNotes") {
-      if (row.kind !== "remote_purged") return fail("unsupported", "小记没有历史快照，暂不支持恢复");
-      try { deps.quickNotes.restoreQuickNote(row.noteId); }
+      const target = row.kind === "remote_wins" ? row.historyRef : row.noteId;
+      if (!target) return fail("history-missing", "该记录没有可用的小记副本，请在回收站查看");
+      try { deps.quickNotes.restoreQuickNote(target); }
       catch (error) { return fail("not-in-trash", "小记副本已不在回收站，无法恢复：" + (error instanceof Error ? error.message : String(error))); }
       deps.store.syncConflicts.markResolved(id, "restored");
-      return { ok: true as const, noteId: row.noteId, restoredFromHistory: false };
+      return { ok: true as const, noteId: target, restoredFromHistory: false };
     }
     if (row.space !== "lake") return fail("unsupported", "未知空间，无法恢复");
     if (row.kind === "remote_wins" && !row.historyRef) return fail("history-missing", "该记录没有可用的历史快照，无法恢复本地版本");

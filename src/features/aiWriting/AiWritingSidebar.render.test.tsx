@@ -112,6 +112,32 @@ describe("AiWritingSidebar（搜索 + 置顶）", () => {
     expect(handlers.onTogglePin).toHaveBeenCalledWith("a");
   });
 
+  it("重命名弹窗预填旧标题，取消保留原名，确定提交新名称", () => {
+    const { onRename } = render();
+    const launch = () => {
+      act(() => document.querySelector<HTMLButtonElement>('button[aria-label="对话操作"]')!.click());
+      const item = [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')]
+        .find((button) => button.textContent?.trim() === "重命名")!;
+      act(() => item.click());
+      return document.querySelector<HTMLElement>('dialog[aria-label="重命名对话"]')!;
+    };
+    let dialog = launch();
+    expect(dialog.querySelector<HTMLInputElement>('input[aria-label="对话名称"]')?.value).toBe("周报整理");
+    expect(rowTitles()[0]).toBe("周报整理");
+    act(() => ([...dialog.querySelectorAll("button")].find((button) => button.textContent === "取消"))!.click());
+    expect(onRename).not.toHaveBeenCalled();
+
+    dialog = launch();
+    const input = dialog.querySelector<HTMLInputElement>('input[aria-label="对话名称"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "  新标题  ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => ([...dialog.querySelectorAll("button")].find((button) => button.textContent === "确定"))!.click());
+    expect(onRename).toHaveBeenCalledOnce();
+    expect(onRename).toHaveBeenCalledWith("a", "新标题");
+  });
+
   it("右键行 = 打开同一个菜单（与知识库目录右键同一入口/同一形式，用户 261111）", () => {
     render();
     const row = document.querySelector<HTMLElement>(".aiw-hist .ln-row[role=listitem]")!;

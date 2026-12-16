@@ -603,7 +603,7 @@ describe("createDeviceStoreMeta.saveState（只经端口落库）", () => {
     });
     const state: DeviceState = {
       lake: { v: 3, space: "lake", notes: [], folders: [] },
-      quickNotes: { v: 3, space: "quickNotes", items: [{ id: "q1", createdAt: "T0", updatedAt: "T0", contentHash: "0000000000000000000000000000000000000000000000000000000000000000", isConflict: false }], tags: [] },
+      quickNotes: { v: 3, space: "quickNotes", items: [{ id: "q1", createdAt: "T0", updatedAt: "T0", contentHash: sha256Hex(new TextEncoder().encode("qb")), isConflict: false }], tags: [] },
       folders: [], intents: [], pending: [], remotePurged: [], restorePending: [], quickDeletes: ["q1"], quickPurges: [], quickPurgeTimes: {},
     };
     await meta.saveState(state);
@@ -847,7 +847,7 @@ describe("createDeviceStoreMeta.saveState：同步窗口守卫", () => {
 describe("createDeviceStoreMeta.saveState 小记墓碑 LWW（261113 C1）", () => {
   const quickState = (updatedAt: string): DeviceState => ({
     lake: { v: 3, space: "lake", notes: [], folders: [] },
-    quickNotes: { v: 3, space: "quickNotes", items: [{ id: "q1", createdAt: "T0", updatedAt, contentHash: H("q"), isConflict: false } as never], tags: [] },
+    quickNotes: { v: 3, space: "quickNotes", items: [{ id: "q1", createdAt: "T0", updatedAt, contentHash: sha256Hex(new TextEncoder().encode("body-q1")), isConflict: false } as never], tags: [] },
     folders: [], intents: [], pending: [], remotePurged: [], restorePending: [],
   });
   const storeOf2 = (platform: ReturnType<typeof memoryPlatform>, files = memoryFiles({ "quick/q1.qnote": new TextEncoder().encode("body-q1") })) =>

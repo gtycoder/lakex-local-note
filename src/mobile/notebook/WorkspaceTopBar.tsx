@@ -1,5 +1,6 @@
-import { ArrowLeft, Check, CloudUpload, Pencil, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Check, Pencil, Plus, Search, X } from "lucide-react";
 import type { NotebookTab } from "./useNotebookTabs";
+import { MobileCloudSyncButton } from "../sync/MobileCloudSyncButton";
 
 /**
  * 工作区顶栏（261103 P4/P9 拆件）：平板 = 返回 + 文档页签条 + 查找/编辑/同步；
@@ -72,7 +73,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
               aria-label={active?.editing ? "完成" : "编辑"}
               title={!canEdit ? "该文档类型在移动端只读" : active?.editing ? "完成" : "编辑"}
             >{active?.editing ? <Check /> : <Pencil />}</button>
-            <button className="toolbar__button" onClick={props.onSync} aria-label="立即同步" title="立即同步"><CloudUpload /></button>
+            <MobileCloudSyncButton onClick={props.onSync} />
             {/* 261103 六批 A4：关闭当前页签 —— toolbar__button 天生 44×44，满足 44 Rule；没有活动页签时禁用。 */}
             <button
               className="toolbar__button"
@@ -112,7 +113,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
             aria-label="在文档中查找"
             title={kind !== "doc" ? "该文档类型不支持查找" : "在文档中查找"}
           ><Search /></button>
-          <button className="toolbar__button" onClick={props.onSync} aria-label="立即同步" title="立即同步"><CloudUpload /></button>
+          <MobileCloudSyncButton onClick={props.onSync} />
         </>
       )}
     </header>

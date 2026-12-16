@@ -71,16 +71,16 @@ describe("首页新建流（261014）", () => {
     expect(header).toContain("mobile-topbar-group--center");
     expect(header).toContain("mobile-topbar-group--end");
     // 顺序：设置 → 空间标题 → 排序/视图 → 搜索 → 云同步（云同步恒最后）
-    const order = ['aria-label="设置"', "mobile-home-space-title", 'aria-label="排序"', 'aria-label="搜索"', "aria-label={syncProgress"];
+    const order = ['aria-label="设置"', "mobile-home-space-title", 'aria-label="排序"', 'aria-label="搜索"', "<MobileCloudSyncButton"];
     let last = -1;
     for (const label of order) {
       const at = header.indexOf(label);
       expect(at, label + " 应出现在顶栏且顺序正确").toBeGreaterThan(last);
       last = at;
     }
-    expect(header).toContain('"立即同步"');
+    expect(header).toContain("MobileCloudSyncButton");
     // 云同步是顶栏最后一个按钮（用户 261110：必须始终可见，不收起）
-    const cloud = header.indexOf("aria-label={syncProgress");
+    const cloud = header.indexOf("<MobileCloudSyncButton");
     expect(header.slice(cloud, header.indexOf("</header>"))).not.toContain("toolbar__button");
     expect(header).toContain("setFilterOpen");
     expect(header).toContain("toggleView");
@@ -111,7 +111,7 @@ describe("首页新建流（261014）", () => {
     expect(HOME).not.toContain('showToast("正在同步');
     expect(HOME).not.toContain("hideToast(SYNC_BUBBLE_ID)");
     expect(HOME).not.toContain("mobile-sync-strip"); // 顶栏进度条已拆
-    expect(HOME).toContain("describeSyncProgress(syncProgress)"); // 云按钮 aria/tooltip 仍报进度
+    expect(HOME).toContain("<MobileCloudSyncButton"); // 云按钮 aria/tooltip 仍报进度
     expect(HOME).not.toContain("alert(");
   });
 

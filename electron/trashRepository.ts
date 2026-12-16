@@ -60,10 +60,7 @@ export class TrashRepository {
       hasFile: !!row.note_file_id,
       purged: row.is_purged === 1,
       cloudDeleted: row.cloud_deleted === 1,
-      // 261110：只为「文档」行算来源（分组/笔记本没有日记语义）；判据 = 原始父链命中日记本，不看标题。
-      ...(row.node_type === "note"
-        ? { fromDiary: resolveDiaryOriginNotebookId(this.db, row.deleted_from_parent_id ?? row.parent_id) !== null }
-        : {}),
+      fromDiary: resolveDiaryOriginNotebookId(this.db, row.deleted_from_parent_id ?? row.parent_id) !== null,
     }));
   }
 

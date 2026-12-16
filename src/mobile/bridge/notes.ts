@@ -15,6 +15,9 @@ import { emptyInkBody } from "../../core/inkDoc.js";
 import { normalizeNoteKind, type NoteKind } from "../../core/noteKind.js";
 import { canTouchNetwork } from "../../core/cloudState.js";
 import { sha256Hex } from "../../core/syncUtils.js";
+import { listQuickNoteTrash, purgeQuickNote, restoreQuickNote } from "../data/quickNotesRepository";
+import { removeQuickNoteAssetsDirFs } from "../native/assetFs";
+import type { TrashScope } from "../../core/trashPolicy";
 import type { MobileSearchResult } from "../search/searchTypes.js";
 import { normalizeSearchScope, type SearchScope } from "../search/searchScope.js";
 
@@ -290,6 +293,18 @@ export const notesDomain = {
       return { ok: false, reason: "already-resolved", message: "这条同步记录已经处理过（无需重复恢复）" };
     }
     if (row.kind === "save_external_changed") return { ok: false, reason: "unsupported", message: "外部改动是审计记录，没有可恢复的目标版本" };
+    if (row.kind === "remote_wins" && row.space === "quickNotes" && row.historyRef) {
+      const target = row.historyRef;
+      try {
+        await runWrite("restoreSyncConflict", async () => {
+          await restoreQuickNote(d, target);
+          await syncConflictRepository.markSyncConflictResolved(d, id, "restored");
+        });
+        return { ok: true, noteId: target, restoredFromHistory: false };
+      } catch (error) {
+        return { ok: false, reason: "not-in-trash", message: "小记副本无法恢复：" + (error instanceof Error ? error.message : String(error)) };
+      }
+    }
     if (row.kind !== "remote_wins" || row.space !== "lake") {
       return { ok: false, reason: "unsupported", message: "该记录不支持在移动端恢复（请在对应回收站/历史入口处理）" };
     }
@@ -434,6 +449,36 @@ export const notesDomain = {
       // 守卫跳过时没有行变化，不必重算派生索引（省一次全库 diff）。
       if (result.purged) await reconcileIndex(d);
       return result;
+    });
+  },
+
+  async emptyTrash(scope: TrashScope, ids: string[]): Promise<{ purged: number; skipped: number; failed: number; noteIds: string[] }> {
+    if (scope !== "docs" && scope !== "quick" && scope !== "diary") throw new Error("无效的回收站分区");
+    return runWrite("emptyTrash", async () => {
+      const d = await ensureDb();
+      const requested = new Set(ids);
+      const noteIds: string[] = [];
+      let purged = 0;
+      let failed = 0;
+      if (scope === "quick") {
+        for (const row of await listQuickNoteTrash(d)) {
+          if (!requested.has(row.id)) continue;
+          try { await purgeQuickNote(d, row.id, removeQuickNoteAssetsDirFs, true); purged += 1; }
+          catch (error) { failed += 1; console.warn("[trash] 清空小记回收站失败", error); }
+        }
+      } else {
+        for (const row of await trashRepository.listTrashTree(d)) {
+          if (!requested.has(row.id) || Boolean(row.fromDiary) !== (scope === "diary")) continue;
+          try {
+            const result = await trashRepository.purgeTreeItem(d, row.id, row.kind, { requireTrashSubtree: true });
+            if (!result.purged) continue;
+            purged += 1;
+            noteIds.push(...result.noteIds);
+          } catch (error) { failed += 1; console.warn("[trash] 清空回收站失败", error); }
+        }
+        if (purged) await reconcileIndex(d);
+      }
+      return { purged, failed, skipped: requested.size - purged - failed, noteIds };
     });
   },
 

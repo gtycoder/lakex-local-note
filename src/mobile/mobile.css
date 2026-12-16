@@ -617,7 +617,11 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-settings-preview { position: fixed; inset: 0; z-index: var(--mobile-z-settings-preview); background: var(--lake-bg-window, var(--lake-bg-window)); display: flex; animation: mobile-preview-in var(--mobile-duration-panel) var(--mobile-ease-out); }
 /* min-width:0（261124 实测）：flex 子项默认 min-width:auto ⇒ 顶栏长标题（回收站小记预览用 previewText 当标题）把整页撑到 1883px，右侧「恢复」被推出屏外（视口 562）。 */
 .mobile-settings-preview .mobile-document { flex: 1 1 auto; min-width: 0; }
-.mobile-trash-list { padding-top: 4px; }
+.mobile-trash-list { padding-top: var(--lake-space-xxs); }
+.mobile-trash-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lake-space-sm); margin-block-end: var(--lake-space-sm); align-items: center; }
+.mobile-trash-tree { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.mobile-trash-children { margin-inline-start: var(--lake-space-sm); padding-inline-start: var(--lake-space-sm); border-inline-start: 1px solid var(--lake-border-1); }
+.mobile-trash-preview { border: 0; background: transparent; padding: 0; text-align: start; color: inherit; font: inherit; cursor: pointer; }
 .mobile-trash-empty { padding: 40px 24px; text-align: center; color: var(--lake-text-2, var(--lake-text-3)); font-size: var(--lake-font-size-tiny); }
 
 /* ===== 第二层工作区（精仿思源移动端：胶囊栏 + 左/右抽屉 + 全屏tab列表） ===== */
@@ -794,6 +798,13 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   color: var(--lake-text-2); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .toolbar__button > svg { width: 20px; height: 20px; }
+.mb-cloud-sync--pending { color: var(--lake-status-pending); }
+.mb-cloud-sync--download { color: var(--lake-status-sync); }
+.mb-cloud-sync-directions { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; line-height: 1; }
+.mb-cloud-sync-directions .mb-cloud-sync-outline { grid-column: span 2; height: 14px; color: var(--lake-text-2); }
+.mb-cloud-sync-directions .mb-cloud-sync-up, .mb-cloud-sync-directions .mb-cloud-sync-down { width: 12px; height: 12px; }
+.mb-cloud-sync-up { color: var(--lake-status-pending); }
+.mb-cloud-sync-down { color: var(--lake-status-sync); }
 .toolbar__button:active, .toolbar__button:focus-visible { background-color: var(--lake-bg-hover); }
 .toolbar__title {
   /* 261013：命中区补到 44（原 30 高，走查 smallTap 实测 254×30）。顶栏 48 高，44 装得下。 */

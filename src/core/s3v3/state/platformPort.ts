@@ -117,6 +117,7 @@ export interface QuickNoteWrite {
   updatedAt: string;
   contentHash: string;
   isConflict: boolean;
+  trashedAt?: string;
 }
 
 export interface QuickAssetWrite { filename: string; bytes: Uint8Array }
@@ -252,7 +253,7 @@ export interface PlatformDataPort {
   /** **结算**：远端已确认缺席的 id 可以从待删集合移除（其余保留）。缺省 = 不结算（只影响体积，不影响正确性）。 */
   settlePendingTagDeletes?(ids: readonly string[]): Promise<void>;
   purgeQuickNote(quickNoteId: string): Promise<void>;
-  deleteQuickNote(quickNoteId: string): Promise<void>;
+  deleteQuickNote(quickNoteId: string, trashedAt?: string): Promise<void>;
   markQuickNotesCloudDeleted(quickNoteIds: string[]): Promise<void>;
   /** 从未同步过的小记从 state 消失 ⇒ 物理删除（行+正文+图片，不留墓碑/不传删除）。
    *  移动实现；桌面不实现 ⇒ core 回落「软删+打标」（= 迁移前桌面行为，语义不变）。 */

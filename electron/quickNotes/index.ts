@@ -343,7 +343,7 @@ export class QuickNotesStore {
 
   // ===== 删除/回收站/转换（委托 trashLifecycle） =====
 
-  deleteQuickNote(id: string): void { deleteQuickNote(this.trashDeps, id); }
+  deleteQuickNote(id: string, trashedAt?: string): void { deleteQuickNote(this.trashDeps, id, trashedAt); }
   listQuickNoteTrash(): Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean }> {
     return listQuickNoteTrash(this.trashDeps);
   }
@@ -355,6 +355,17 @@ export class QuickNotesStore {
   restoreQuickNote(id: string): QuickNoteDocument { return restoreQuickNote(this.trashDeps, id); }
   revokeLocalDeletion(id: string): void { revokeLocalDeletion(this.trashDeps, id); }
   purgeQuickNote(id: string): void { purgeQuickNote(this.trashDeps, id); }
+
+  emptyTrash(): { purged: number; skipped: number } {
+    // 只清理可恢复的回收站条目，转换记录与已发布墓碑仍给同步引擎使用。
+    const items = this.listQuickNoteTrash();
+    let purged = 0;
+    for (const item of items) {
+      this.purgeQuickNote(item.id);
+      purged += 1;
+    }
+    return { purged, skipped: 0 };
+  }
   archiveLocalToTrash(id: string): string { return archiveLocalToTrash(this.trashDeps, id); }
   purgeOrphanQuickNote(id: string): void { purgeOrphanQuickNote(this.trashDeps, id); }
   rememberDeleted(item: { id: string; createdAt: string; updatedAt: string; deletedAt: string }): void {

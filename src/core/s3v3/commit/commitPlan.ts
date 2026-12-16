@@ -12,7 +12,7 @@
  *
  * 本函数**不重试**：返回 retry 结果，由编排层（引擎/E3）做退避重试，避免两层各退一次。
  */
-import { S3V3_POINTER_KEY, S3V3_POINTER_VERSION, indexHashOf, indexKey, serializeLakeIndex, serializeQuickNotesIndex, validatePointer, type LakeIndex, type QuickNotesIndex, type S3v3Pointer } from "../protocol/index.js";
+import { S3V3_POINTER_KEY, S3V3_POINTER_VERSION, QUICK_TRASH_POINTER_VERSION, indexHashOf, indexKey, serializeLakeIndex, serializeQuickNotesIndex, validatePointer, type LakeIndex, type QuickNotesIndex, type S3v3Pointer } from "../protocol/index.js";
 import type { SyncPlan } from "../plan/types.js";
 
 export const COMMIT_LOCK_KEY = "meta/lock.json";
@@ -138,7 +138,9 @@ export async function commitPlan(input: CommitInput, ports: CommitPorts, opts: C
     if (await owner() !== deviceId) return { status: "retry", reason: "lock-lost" };
     const generation = base === null ? 1 : base.generation + 1;
     const pointer: S3v3Pointer = {
-      v: S3V3_POINTER_VERSION, epoch: base?.epoch ?? (globalThis.crypto.randomUUID()), generation,
+      v: base?.v === QUICK_TRASH_POINTER_VERSION || next.quickNotes.items.some((q) => q.trashedAt)
+        ? QUICK_TRASH_POINTER_VERSION : S3V3_POINTER_VERSION,
+      epoch: base?.epoch ?? (globalThis.crypto.randomUUID()), generation,
       lake: { commit: lakeCommit }, quickNotes: { commit: quickCommit },
       createdAt: opts.createdAt ?? new Date(now()).toISOString(), deviceId,
     };
@@ -151,7 +153,7 @@ export async function commitPlan(input: CommitInput, ports: CommitPorts, opts: C
     // generation+双 commit 时，首传并发（索引逐字节相同 ⇒ 同 commit、各写各的 epoch）会双双
     // 「published」并分叉 epoch，先写端下轮 epoch-mismatch 卡 action-required。
     if (!check || check.generation !== generation || check.lake.commit !== lakeCommit || check.quickNotes.commit !== quickCommit
-      || check.epoch !== pointer.epoch || check.createdAt !== pointer.createdAt || check.deviceId !== pointer.deviceId) {
+      || check.v !== pointer.v || check.epoch !== pointer.epoch || check.createdAt !== pointer.createdAt || check.deviceId !== pointer.deviceId) {
       return { status: "retry", reason: "readback-mismatch" };
     }
     return { status: "published", pointer: check, generation, lakeCommit, quickNotesCommit: quickCommit, wroteLake, wroteQuick };

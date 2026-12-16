@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { native } from "../../lib/native";
+import { isTagDirectoryWrite } from "../../core/quickNoteTags";
 import { createRequestVersion } from "../../core/requestVersion";
 import { quickNotePrewarmIds } from "../../core/quickNoteDetailPrewarm";
 import { getNativeErrorMessage, reportNativeActionError } from "../../lib/nativeErrors";
@@ -25,6 +26,16 @@ export const listSummaryOf = (doc: QuickNoteDocument): QuickNoteListSummary => (
   tags: doc.content.tags,
   assetMimeTypes: [...new Set(doc.content.images.map((image) => image.mimeType))],
 });
+
+/** 标签变更独立于正文 hash，详情保留正文和资源，标签采用新列表投影。 */
+function withCurrentTags(doc: QuickNoteDocument, summary: QuickNoteListSummary): QuickNoteDocument {
+  const { tagIds, tags } = summary;
+  const current = doc.content;
+  if (current.tagIds.length === tagIds.length && current.tags.length === tags.length &&
+      current.tagIds.every((id, index) => id === tagIds[index]) &&
+      current.tags.every((name, index) => name === tags[index])) return doc;
+  return { ...doc, content: { ...current, tagIds, tags } };
+}
 
 export interface QuickNoteListApi {
   items: QuickNoteListSummary[];
@@ -53,6 +64,7 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
   const [items, setItems] = useState<QuickNoteListSummary[]>([]);
   /** 单条完整文档缓存（卡片进视口 / 打开编辑 / 复制 / 勾待办时按需 read_quick_note）。 */
   const detailCacheRef = useRef<Map<string, QuickNoteDocument>>(new Map());
+  const listTagsRef = useRef<ReadonlyMap<string, QuickNoteListSummary>>(new Map());
   /** 在途读取去重（同一 id 只飞一次 IPC）。 */
   const detailRequestsRef = useRef<Map<string, Promise<QuickNoteDocument | null>>>(new Map());
   /** 详情缓存不是 state；读回后用这个计数触发重渲染。 */
@@ -60,6 +72,7 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
   const [loading, setLoading] = useState(true);
   const [tagDirectory, setTagDirectory] = useState<QuickNoteTag[]>([]);
   const listVersionRef = useRef(createRequestVersion());
+  const tagVersionRef = useRef(createRequestVersion());
 
   /** 把完整文档放进缓存（同一 id 覆盖）并触发重渲染。 */
   function cacheDetail(doc: QuickNoteDocument): void {
@@ -69,12 +82,19 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
 
   /** 按 id 取单条完整文档（缓存命中直接回；并发同一 id 复用同一个 Promise）。 */
   function ensureDetail(id: string): Promise<QuickNoteDocument | null> {
+    const sampledList = listTagsRef.current;
     const cached = detailCacheRef.current.get(id);
     if (cached) return Promise.resolve(cached);
     const pending = detailRequestsRef.current.get(id);
     if (pending) return pending;
     const request = native.readQuickNote(id)
-      .then((doc) => { cacheDetail(doc); return doc; })
+      .then((doc) => {
+        // IPC 在途时若刷新了列表，晚回的详情不能盖回已删除的标签。
+        const latest = listTagsRef.current === sampledList ? undefined : listTagsRef.current.get(id);
+        const current = latest ? withCurrentTags(doc, latest) : doc;
+        cacheDetail(current);
+        return current;
+      })
       .catch((reason) => { reportNativeActionError("读取小记", reason); return null; })
       .finally(() => { detailRequestsRef.current.delete(id); });
     detailRequestsRef.current.set(id, request);
@@ -94,9 +114,11 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
         result = pendingId ? nextItems.filter((item) => item.id !== pendingId) : nextItems;
         // 详情缓存按 contentHash 失效：同步/他端改动后列表 hash 会变，不失效会一直显示旧正文。
         const fresh = new Map(result.map((item) => [item.id, item] as const));
+        listTagsRef.current = fresh;
         for (const [id, document] of detailCacheRef.current) {
           const summary = fresh.get(id);
           if (!summary || summary.contentHash !== document.contentHash) detailCacheRef.current.delete(id);
+          else detailCacheRef.current.set(id, withCurrentTags(document, summary));
         }
         // 首屏正文预热（261112 用户报「小记第一打开闪屏」）：判据与条数上限见 core/quickNoteDetailPrewarm。
         // 列表投影不带正文（DT-05）⇒ 卡片首帧只能画 previewText 纯文本（无标题/加粗），而正文靠
@@ -110,23 +132,31 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
         if (prewarmIds.length > 0) {
           const warmed = await Promise.all(prewarmIds.map((id) => native.readQuickNote(id).catch(() => null)));
           if (listVersionRef.current.isCurrent(version)) {
-            for (const document of warmed) if (document) detailCacheRef.current.set(document.id, document);
+            for (const document of warmed) {
+              const summary = document && fresh.get(document.id);
+              if (document && summary) detailCacheRef.current.set(document.id, withCurrentTags(document, summary));
+            }
           }
         }
-        setItems(result);
+        if (listVersionRef.current.isCurrent(version)) setItems(result);
       }
     } catch (reason) {
       if (listVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(reason));
     } finally {
-      if (listVersionRef.current.isCurrent(version) && showLoading) setLoading(false);
+      if (listVersionRef.current.isCurrent(version)) setLoading(false);
     }
     return result;
   }
 
   /** 标签目录刷新（标签表是唯一来源；与列表一起在挂载/同步完成/标签操作后刷新）。 */
   async function refreshTags(): Promise<void> {
-    try { setTagDirectory(await native.listQuickNoteTags()); }
-    catch (reason) { setError(getNativeErrorMessage(reason)); }
+    const version = tagVersionRef.current.next();
+    try {
+      const tags = await native.listQuickNoteTags();
+      if (tagVersionRef.current.isCurrent(version)) setTagDirectory(tags);
+    } catch (reason) {
+      if (tagVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(reason));
+    }
   }
 
   /** 新建标签（写作卡/选择器共用）：先写标签表，再返回 ID 给草稿。 */
@@ -141,6 +171,7 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
     void refreshTags();
     return () => {
       listVersionRef.current.invalidate();
+      tagVersionRef.current.invalidate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -152,6 +183,11 @@ export function useQuickNoteList({ visible = true, setError, pendingDeleteIdRef 
     if (!visible) return;
     void refreshItems(false);
     void refreshTags();
+    return native.onLibraryChanged?.((detail) => {
+      if (!isTagDirectoryWrite(detail?.channel)) return;
+      void refreshItems();
+      void refreshTags();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
   return {

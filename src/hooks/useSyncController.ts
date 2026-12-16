@@ -86,7 +86,7 @@ export function useSyncController({
           const resultMessage = quickFailed
             ? "同步完成：Lake 已完成；小记同步失败"
             : `同步完成：Lake 上传 ${result.uploaded}，下载 ${result.downloaded}${result.quickNotes ? `；小记 上传 ${result.quickNotes.uploaded}，下载 ${result.quickNotes.downloaded}` : ""}`;
-          setSync((current) => ({ ...current, phase: quickFailed ? "error" : "success", message: resultMessage, lastSyncedAt: result.completedAt, pendingChanges: 0, progress: null }));
+          setSync((current) => ({ ...current, phase: quickFailed ? "error" : "success", message: result.autoMerged ? resultMessage + `，已自动合并 ${result.autoMerged} 条` : resultMessage, lastSyncedAt: result.completedAt, pendingChanges: 0, progress: null }));
           // 手动同步先收掉本轮 busy 进度窗；重试成功由下方短结果 toast 替换（普通成功不额外弹结果）。
           setSyncToast((current) => (current?.kind === "busy" ? null : current));
           // 重试成功：把「正在重试」的常驻 busy toast 换成短提示（普通成功仍不打扰）。

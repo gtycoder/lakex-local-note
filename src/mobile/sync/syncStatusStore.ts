@@ -35,6 +35,7 @@ export interface MobileSyncStatus {
   /** 261205 对齐桌面：标签变更（随 quick 索引同步，无正文段）——设置页/气泡都要看得见。 */
   uploadedTags?: number;
   downloadedTags?: number;
+  autoMerged?: number;
   /**
    * task-67：最近一轮的「跳过项」摘要（重启不丢）。**只留前 20 条**（防止 localStorage 膨胀）；
    * 总数/分组计数另存 `warningSummary`（按完整列表算），保证摘要行不因截断而撒谎。
@@ -107,7 +108,7 @@ function parse(raw: string | null): MobileSyncStatus | null {
       ?? (warnings && warnings.length > 0 ? syncWarningSummary(warnings) : undefined);
     return {
       at: value.at, ok: value.ok, message: value.message,
-      durationMs: num(value.durationMs),
+      durationMs: num(value.durationMs), autoMerged: num(value.autoMerged),
       uploadedDocuments: num(value.uploadedDocuments), downloadedDocuments: num(value.downloadedDocuments),
       uploadedQuickNotes: num(value.uploadedQuickNotes), downloadedQuickNotes: num(value.downloadedQuickNotes),
       uploadedFolders: num(value.uploadedFolders), downloadedFolders: num(value.downloadedFolders),
@@ -192,5 +193,6 @@ export function describeSyncResultSummary(status: MobileSyncStatus): string {
   const up = segs("上传", status.uploadedDocuments ?? 0, status.uploadedFolders ?? 0, status.uploadedQuickNotes ?? 0, status.uploadedTags ?? 0, status.uploadedBytes ?? 0);
   const down = segs("下载", status.downloadedDocuments ?? 0, status.downloadedFolders ?? 0, status.downloadedQuickNotes ?? 0, status.downloadedTags ?? 0, status.downloadedBytes ?? 0);
   const body = [up, down].filter(Boolean).join("；") || "无变更";
-  return status.ok ? "同步成功：" + body : "同步失败：" + (status.message || "未知原因");
+  const merged = status.autoMerged ? `，已自动合并 ${status.autoMerged} 条` : "";
+  return status.ok ? "同步成功：" + body + merged : "同步失败：" + (status.message || "未知原因");
 }

@@ -196,7 +196,7 @@ export function QuickNoteCard({ note, revealed, dateValue, onEdit, onMore, onFil
           )}
         </div>
         {note.tagIds.length > 0 && (
-          <div className="qn-card__tags">
+          <div className="qn-card__tags" data-prevent-swipe>
             {note.tagIds.map((tagId, index) => {
               const name = note.tags[index];
               if (!name) return null;

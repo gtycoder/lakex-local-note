@@ -36,6 +36,18 @@ export function baselineFileForDb(db: object): string | undefined {
   return testBaselineFiles.get(db);
 }
 
+// 待上传图标复用最近的基线文件读写，常规同步仍按原路径核对持久文件。
+const pendingBaselines = new Map<string, Promise<MobileV3Baseline | null>>();
+
+export function readBaselineForPendingUploads(db: object): Promise<MobileV3Baseline | null> {
+  const path = baselineFileForDb(db) ?? MOBILE_BASELINE_FILE_PATH;
+  const known = pendingBaselines.get(path);
+  if (known) return known;
+  const load = readBaselineFile(path).then((file) => file.status === "ok" ? file.baseline : null);
+  pendingBaselines.set(path, load);
+  return load;
+}
+
 /** gzip 魔数：读侧据此区分「压缩字节」与「明文 JSON 兜底」。 */
 const GZIP_MAGIC_0 = 0x1f;
 const GZIP_MAGIC_1 = 0x8b;
@@ -127,6 +139,7 @@ export async function readBaselineFile(filePath: string = MOBILE_BASELINE_FILE_P
     }
     const parsed: unknown = JSON.parse(new TextDecoder().decode(json));
     if (!isPlausibleBaseline(parsed)) return { status: "corrupt", reason: "基线结构不合法" };
+    if (!pendingBaselines.has(filePath)) pendingBaselines.set(filePath, Promise.resolve(parsed));
     return { status: "ok", baseline: parsed, fileBytes: text.length, gzipped };
   } catch (error) {
     return { status: "corrupt", reason: "解码失败: " + errorText(error) };
@@ -148,6 +161,7 @@ export async function writeBaselineFile(baseline: MobileV3Baseline, filePath: st
   const packed = codec ? await codec.gzip(jsonBytes) : jsonBytes;
   const encoded = bytesToBase64(packed);
   await getBodyStore().writeText(filePath, encoded);
+  pendingBaselines.set(filePath, Promise.resolve(baseline));
   return { jsonBytes: jsonBytes.length, fileBytes: encoded.length, gzipped: !!codec };
 }
 
@@ -155,7 +169,8 @@ export async function writeBaselineFile(baseline: MobileV3Baseline, filePath: st
 export async function deleteBaselineFile(filePath: string = MOBILE_BASELINE_FILE_PATH): Promise<void> {
   try {
     await getBodyStore().remove(filePath);
-  } catch { /* 文件不存在/删除失败都不影响调用方语义（下次读为 missing） */ }
+  } catch { /* 文件不存在/删除失败都不影响调用方语义（下次重新读） */ }
+  pendingBaselines.delete(filePath);
 }
 
 /** 文件是否存在（迁移/诊断用；不读内容）。 */

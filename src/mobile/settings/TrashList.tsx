@@ -1,124 +1,185 @@
-/** 移动端「总回收站」列表（设置→回收站）。
- * 小记回收站并入总回收站：合并展示笔记/文件夹回收站（listTrashTree）与小记回收站（listQuickNoteTrash），
- * 按 deletedAt 倒序；支持恢复（同步后传播）/彻底删除；**笔记行与小记行都可点击预览**（261124 用户点单：
- * 小记与文档走同一个只读预览页 TrashPreviewPage；文件夹仍不可预览）。
- * 261026：「云端已删除（仅本地）」= 远端 v3 已彻底删除、本机仅保留这份回收站副本（不参与上传）；
- * 恢复并重新上传成功后标记消失。 */
-import { useCallback, useEffect, useState } from "react";
-import { Feather, FolderOpen, File, RotateCcw, Trash } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BookOpen, ChevronDown, ChevronRight, Feather, Folder, File, RotateCcw, Trash } from "lucide-react";
+import type { TrashScope } from "../../core/trashPolicy";
 import { bridge } from "../bridge";
+import type { MobileTrashTreeItem } from "../data/trashRepository";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { showToast } from "../ui/toastBus";
 import { toastActionError } from "../lib/actionError";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
+import { subscribeSyncStatus } from "../sync/syncStatusStore";
 
-export interface TrashRow {
-  key: string;
-  id: string;
-  title: string;
+type TrashRow = Pick<MobileTrashTreeItem, "id" | "title" | "parentId" | "deletedAt" | "cloudDeleted" | "fromDiary" | "nodeType"> & {
   kind: "note" | "folder" | "quick";
-  deletedAt: string;
-  /** 远端已彻底删除、本机仅保留副本：显示「云端已删除 · 仅本地」，仍可恢复。 */
-  cloudDeleted: boolean;
-  /** 来源是日记本（261110）：行内打「日记」徽标。 */
-  fromDiary?: boolean;
-}
+};
+interface TrashBranch { row: TrashRow; children: TrashBranch[] }
+
+const tabs: ReadonlyArray<{ id: TrashScope; label: string }> = [
+  { id: "docs", label: "文档" },
+  { id: "quick", label: "小记" },
+  { id: "diary", label: "日记" },
+];
 
 export interface TrashListProps {
   title?: string;
-  /** 数据发生变化（恢复/删除）后刷新外部（如首页/工作区列表）。 */
   onChanged: () => Promise<void>;
-  /** 点击行 → 只读预览（文档先做回收站资源惰性下载补偿；小记读本机保留的正文）。
-   *  kind 只区分 note / quick（文件夹不可预览，不会调到这里）。 */
   onPreview: (id: string, kind: "note" | "quick") => void;
 }
 
-const IconFor = (k: TrashRow["kind"]) => (k === "folder" ? FolderOpen : k === "quick" ? Feather : File);
+function makeTree(rows: TrashRow[]): TrashBranch[] {
+  const branches = new Map(rows.map((row) => [row.id, { row, children: [] } as TrashBranch]));
+  const roots = [];
+  for (const branch of branches.values()) {
+    const parent = branch.row.parentId ? branches.get(branch.row.parentId) : undefined;
+    const seen = new Set([branch.row.id]);
+    let candidate = parent;
+    while (candidate && !seen.has(candidate.row.id)) {
+      seen.add(candidate.row.id);
+      candidate = candidate.row.parentId ? branches.get(candidate.row.parentId) : undefined;
+    }
+    if (parent && !candidate) parent.children.push(branch);
+    else roots.push(branch);
+  }
+  return roots;
+}
 
-export function TrashList({ title, onChanged, onPreview }: TrashListProps) {
+type RowActions = { busy: boolean; onPreview: TrashListProps["onPreview"]; onRestore(row: TrashRow): void; onPurge(row: TrashRow): void };
+
+function TrashTreeRow({ branch, root, actions }: { branch: TrashBranch; root: boolean; actions: RowActions }) {
+  const [expanded, setExpanded] = useState(true);
+  const { row, children } = branch;
+  const Icon = row.nodeType === "notebook" ? BookOpen : row.kind === "folder" ? Folder : row.kind === "quick" ? Feather : File;
+  const preview = row.kind !== "folder" ? row.kind : null;
+  return (
+    <li className="mobile-trash-node">
+      <div className="mobile-doc-row">
+        {children.length > 0 && (
+          <button type="button" className="mobile-trash-action" aria-expanded={expanded}
+            aria-label={expanded ? "折叠" : "展开"} onClick={() => setExpanded(!expanded)}>
+            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </button>
+        )}
+        <Icon size={18} aria-hidden="true" />
+        <span className="mobile-trash-text">
+          {preview ? <button type="button" className="mobile-trash-title mobile-trash-preview mb-ellipsis"
+            onClick={() => actions.onPreview(row.id, preview)}>{row.title}</button>
+            : <span className="mobile-trash-title mb-ellipsis">{row.title}</span>}
+          {row.cloudDeleted && <span className="mb-tag mobile-trash-cloud">云端已删除（仅本地）</span>}
+        </span>
+        {row.deletedAt && <time dateTime={row.deletedAt} className="mobile-trash-date">{row.deletedAt.slice(0, 10)}</time>}
+        {root && <button type="button" className="mobile-trash-action" aria-label="恢复" title="恢复"
+          disabled={actions.busy} onClick={() => actions.onRestore(row)}><RotateCcw size={16} /></button>}
+        <button type="button" className="mobile-trash-action mobile-trash-danger" aria-label="彻底删除" title="彻底删除"
+          disabled={actions.busy} onClick={() => actions.onPurge(row)}><Trash size={15} /></button>
+      </div>
+      {expanded && children.length > 0 && (
+        <ul className="mobile-trash-tree mobile-trash-children">
+          {children.map((child) => <TrashTreeRow key={child.row.id} branch={child} root={false} actions={actions} />)}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+export function TrashList({ title = "回收站", onChanged, onPreview }: TrashListProps) {
+  const [tab, setTab] = useState<TrashScope>("docs");
   const [rows, setRows] = useState<TrashRow[]>([]);
-
+  const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const [tree, quick] = await Promise.all([bridge.listTrashTree(), bridge.listQuickNoteTrash()]);
-    // 仅根级（子级随根恢复/删除，对齐桌面 TrashPanel「仅根节点可恢复」语义）
-    const trashIds = new Set(tree.map((it) => it.id));
-    const noteRows: TrashRow[] = tree
-      .filter((it) => !(it.parentId && trashIds.has(it.parentId)))
-      .map((it) => ({ key: "t-" + it.id, id: it.id, title: it.title, kind: it.kind === "folder" ? "folder" : "note", deletedAt: it.deletedAt ?? "", cloudDeleted: it.cloudDeleted, fromDiary: it.fromDiary }));
-    const quickRows: TrashRow[] = quick.map((r) => ({ key: "q-" + r.id, id: r.id, title: r.previewText || "（空白小记）", kind: "quick", deletedAt: r.deletedAt, cloudDeleted: r.cloudDeleted }));
-    setRows([...noteRows, ...quickRows].toSorted((a, b) => (b.deletedAt || "").localeCompare(a.deletedAt || "")));
+    setRows([
+      ...tree,
+      ...quick.map((row) => ({ id: row.id, kind: "quick" as const, title: row.previewText || "（空白小记）",
+        parentId: null, deletedAt: row.deletedAt, cloudDeleted: row.cloudDeleted })),
+    ]);
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const refresh = () => { void load().catch((error) => toastActionError("读取回收站", error)); };
+    refresh();
+    return subscribeSyncStatus(refresh);
+  }, [load]);
+
+  const label = tabs.find((entry) => entry.id === tab)!.label;
+  const tree = useMemo(() => makeTree(rows.filter((row) => tab === "quick" ? row.kind === "quick"
+    : row.kind !== "quick" && Boolean(row.fromDiary) === (tab === "diary"))), [rows, tab]);
 
   const restore = async (row: TrashRow) => {
+    setBusy(true);
     try {
       if (row.kind === "quick") {
         await bridge.restoreQuickNote(row.id);
-        showToast("已恢复（同步后传播到其他设备）");
+        showToast("已恢复");
       } else {
-        // 261124 同口径：如实报落点——原位置不可用回落默认笔记本时明示，不许静默换家。
-        const landing = await bridge.restoreTreeItem(row.id, row.kind === "folder" ? "folder" : "note");
+        const landing = await bridge.restoreTreeItem(row.id, row.kind);
         showToast(landing.fellBack
-          ? `已恢复到「${landing.parentTitle || "默认笔记本"}」：原位置不可用，可手动移回。`
-          : `已恢复${landing.parentTitle ? `到「${landing.parentTitle}」` : ""}（同步后传播到其他设备）`);
+          ? `已恢复到「${landing.parentTitle || "默认笔记本"}」，原位置不可用。`
+          : `已恢复${landing.parentTitle ? `到「${landing.parentTitle}」` : ""}`);
       }
       await load();
       await onChanged();
-    } catch (e) {
-      toastActionError("恢复", e);
-    }
+    } catch (error) {
+      toastActionError("恢复", error);
+    } finally { setBusy(false); }
   };
 
-  const purge = async (row: TrashRow) => {
-    const ok = await confirmMobile({ title: "彻底删除？", body: "「" + row.title + "」不可撤销（其他设备同步后也会删除）。", confirmText: "彻底删除", danger: true });
+  const remove = async (targets: TrashRow[], clear: boolean) => {
+    const ok = await confirmMobile({
+      title: clear ? `清空「${label}」回收站？` : "彻底删除？",
+      body: clear ? `将彻底删除「${label}」回收站里的条目及其子项。操作不可撤销。`
+        : `将彻底删除「${targets[0].title}」及其子项。操作不可撤销。`,
+      confirmText: clear ? "清空" : "彻底删除",
+      danger: true,
+    });
     if (!ok) return;
+    setBusy(true);
     try {
-      if (row.kind === "quick") await bridge.purgeQuickNote(row.id);
-      else {
-        // 彻底删除回收站树项：返回被物理删除的 note ids ⇒ 若对应标签还开着（他端删除传播/keep-alive），
-        // 这里一并收掉（G3；正常删除入口已在软删时关闭标签，这是防御）。
-        const result = await bridge.purgeTreeItem(row.id, row.kind === "folder" ? "folder" : "note");
+      if (clear) {
+        const result = await bridge.emptyTrash(tab, targets.map((row) => row.id));
         dismissNoteTabs(result.noteIds);
+        showToast(result.failed || result.skipped
+          ? `已删除 ${result.purged} 项，跳过 ${result.skipped} 项，失败 ${result.failed} 项`
+          : `已清空「${label}」`);
+      } else {
+        const row = targets[0];
+        if (row.kind === "quick") {
+          await bridge.purgeQuickNote(row.id);
+          showToast("已彻底删除");
+        } else {
+          const result = await bridge.purgeTreeItem(row.id, row.kind);
+          dismissNoteTabs(result.noteIds);
+          showToast(result.purged ? "已彻底删除" : "条目已变更，请刷新后重试");
+        }
       }
-      showToast("已彻底删除");
-      await load();
-      await onChanged();
-    } catch (e) {
-      toastActionError("删除", e);
+    } catch (error) {
+      toastActionError(clear ? `清空「${label}」` : "删除", error);
+    } finally {
+      try { await Promise.all([load(), onChanged()]); }
+      catch (error) { toastActionError("刷新回收站", error); }
+      setBusy(false);
     }
   };
 
+  const actions: RowActions = { busy, onPreview, onRestore: (row) => void restore(row), onPurge: (row) => void remove([row], false) };
   return (
     <div className="mobile-trash-list">
-      {rows.length === 0 && <div className="mobile-trash-empty">{title ? title : "回收站"}为空</div>}
-      {rows.map((row) => {
-        const Icon = IconFor(row.kind);
-        const clickable = row.kind !== "folder";
-        return (
-          <div
-            key={row.key}
-            className="mobile-doc-row"
-            onClick={() => { if (clickable) onPreview(row.id, row.kind === "quick" ? "quick" : "note"); }}
-            style={clickable ? { cursor: "pointer" } : undefined}
-            title={clickable ? "点击预览内容" : undefined}
-          >
-            <Icon size={18} />
-            <span className="mobile-trash-text">
-              <span className="mobile-trash-title mb-ellipsis">{row.title}</span>
-              {row.fromDiary && (
-                <span className="mb-tag" title="来源是日记本；恢复后回到日记空间">日记</span>
-              )}
-              {row.cloudDeleted && (
-                <span className="mb-tag mobile-trash-cloud" title="云端已彻底删除，本机仅保留这份回收站副本；恢复并同步成功后重新上传">云端已删除（仅本地）</span>
-              )}
-            </span>
-            <span className="mobile-trash-date">{row.deletedAt ? row.deletedAt.slice(0, 10) : ""}</span>
-            <button className="mobile-trash-action" onClick={(e) => { e.stopPropagation(); void restore(row); }} title="恢复"><RotateCcw size={16} /></button>
-            <button className="mobile-trash-action mobile-trash-danger" onClick={(e) => { e.stopPropagation(); void purge(row); }} title="彻底删除"><Trash size={15} /></button>
-          </div>
-        );
-      })}
+      <div className="mobile-trash-controls">
+        <div className="mb-segment" role="tablist" aria-label={title}>
+          {tabs.map((entry) => (
+            <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id}
+              className={"mb-segment__item" + (tab === entry.id ? " is-active" : "")}
+              onClick={() => setTab(entry.id)}>{entry.label}</button>
+          ))}
+        </div>
+        <button type="button" className="mb-btn mb-btn--danger" disabled={busy || !tree.length}
+          onClick={() => void remove(tree.map((branch) => branch.row), true)}>清空</button>
+      </div>
+      <div role="tabpanel" aria-label={label}>
+        {tree.length === 0 ? <div className="mobile-trash-empty">{label}回收站为空</div>
+          : <ul className="mobile-trash-tree">
+            {tree.map((branch) => <TrashTreeRow key={branch.row.id} branch={branch} root actions={actions} />)}
+          </ul>}
+      </div>
     </div>
   );
 }

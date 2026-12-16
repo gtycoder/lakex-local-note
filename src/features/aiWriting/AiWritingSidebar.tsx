@@ -3,12 +3,12 @@
  *
  * 261110 用户定稿：左侧字号 14px；**做对话搜索和置顶，不做对话分组**。
  * 交互仍收敛在既有原语上：搜索 = ln-input--search；行 = ln-row；行尾 ⋯ = ln-iconbtn--compact；
- * 重命名 = InlineRenameInput；菜单/确认 = Overlay 的 Menu/Popover + usePopoverPosition。
+ * 重命名 = NamePromptDialog；菜单/确认 = Overlay 的 Menu/Popover + usePopoverPosition。
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash } from "lucide-react";
 import { Menu, Popover } from "../../components/ui/Overlay";
-import { InlineRenameInput } from "../../components/ui/InlineRenameInput";
+import { NamePromptDialog } from "../../components/app/NamePromptDialog";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { groupAiWritingHistory, splitPinnedConversations, type AiWritingConversation } from "../../core/aiWriting";
 
@@ -42,6 +42,7 @@ export function AiWritingSidebar({ id, hidden, headerAction, conversations, acti
     if (!hidden) return;
     setMenu(null);
     setConfirm(null);
+    setEditing(null);
   }, [hidden]);
   const menuPos = usePopoverPosition({ open: Boolean(menu), at: menu?.at ?? null, gap: 4, margin: 6 });
   const confirmPos = usePopoverPosition({ open: Boolean(confirm), at: confirm?.at ?? null, gap: 4, margin: 6 });
@@ -56,31 +57,8 @@ export function AiWritingSidebar({ id, hidden, headerAction, conversations, acti
   const groups = useMemo(() => groupAiWritingHistory(rest, new Date()), [rest]);
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 
-  const commitRename = () => {
-    if (!editing) return;
-    const title = editing.title.trim();
-    if (title) onRename(editing.id, title);
-    setEditing(null);
-  };
-
   /** 一行 = ln-row（选中 is-selected）；置顶行在标题前加一枚图钉。 */
   const renderRow = (conversation: AiWritingConversation, isPinned: boolean) => {
-    if (editing?.id === conversation.id) {
-      return (
-        <div key={conversation.id} className="ln-row aiw-hist__item--editing">
-          <InlineRenameInput
-            className="ln-input__field aiw-hist__input"
-            value={editing.title}
-            autoFocus
-            emptyPolicy="reject"
-            ariaLabel="重命名对话"
-            onChange={(value) => setEditing({ id: conversation.id, title: value })}
-            onCommit={() => commitRename()}
-            onCancel={() => setEditing(null)}
-          />
-        </div>
-      );
-    }
     return (
       <div
         key={conversation.id}
@@ -171,6 +149,19 @@ export function AiWritingSidebar({ id, hidden, headerAction, conversations, acti
           <span>删除</span>
         </button>
       </Menu>
+
+      {!hidden && editing && (
+        <NamePromptDialog
+          key={editing.id}
+          open
+          title="重命名对话"
+          inputLabel="对话名称"
+          initialValue={editing.title}
+          submitText="确定"
+          onSubmit={(title) => { onRename(editing.id, title); setEditing(null); }}
+          onClose={() => setEditing(null)}
+        />
+      )}
 
       <Popover open={!hidden && Boolean(confirm)} onDismiss={() => setConfirm(null)} style={confirmPos.style ?? undefined} surfaceRef={confirmPos.surfaceRef} label="删除对话">
         <div className="aiw-confirm">

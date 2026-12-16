@@ -11,6 +11,7 @@
  *  - 维护域（串行队列，实现归 main.ts）只注入「轮次级」操作：整轮同步 / 备份快照 / 缺正文补拉。
  *    **本文件不得定义第二条队列**（单飞判据在 main.ts；F16 反向护栏见 maintenanceQueueScope.test.ts）。
  */
+import { isTagDirectoryWrite } from "../../src/core/quickNoteTags.js";
 import { app, BrowserWindow, type WebFrameMain } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -131,7 +132,7 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   ]);
   const afterInvoke = (channel: string): void => {
     // 目录树变更：无条件广播（不能被下面 pending 摘要的早退吞掉）。
-    if (TREE_CHANGING_CHANNELS.has(channel)) {
+    if (TREE_CHANGING_CHANNELS.has(channel) || isTagDirectoryWrite(channel)) {
       try {
         for (const win of BrowserWindow.getAllWindows()) {
           if (!deps.isTrustedWebContents(win.webContents.id)) continue;

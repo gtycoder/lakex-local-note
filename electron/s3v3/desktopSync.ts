@@ -212,6 +212,7 @@ export async function syncWithV3(
       uploaded: r.uploadedNotes, downloaded: r.downloadedNotes, conflicts: r.supersededNotes.length,
       manifestId: "v3-g" + r.generation, completedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt, supersededNotes: r.supersededNotes,
+      ...(r.autoMerged ? { autoMerged: r.autoMerged } : {}),
       // 261028：浮窗「上传/下载细分」数据（引擎 report 直接给出；缺省回退到总数）。
       uploadedDocuments: r.uploadedDocuments ?? r.uploadedNotes,
       downloadedDocuments: r.downloadedDocuments ?? r.downloadedNotes,

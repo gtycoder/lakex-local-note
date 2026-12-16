@@ -126,7 +126,8 @@ export function useDesktopShell(options: UseDesktopShellOptions) {
     if (!shouldCollapseSidebarOnHoverLeave(sidebarModeRef.current)) return;
     if (sidebarPreviewTimer.current !== null) return;
     sidebarPreviewTimer.current = window.setTimeout(() => {
-      if (shouldCollapseSidebarOnHoverLeave(sidebarModeRef.current)) setSidebarMode("collapsed");
+      if (!sidebarHoldRef.current && !sidebarResizingRef.current &&
+          shouldCollapseSidebarOnHoverLeave(sidebarModeRef.current)) setSidebarMode("collapsed");
       sidebarPreviewTimer.current = null;
     }, SIDEBAR_HOVER_HIDE_DELAY_MS);
   }, []);

@@ -26,6 +26,7 @@ const nativeMock = vi.hoisted(() => ({
   readNote: vi.fn(),
   readTrashQuickNote: vi.fn(),
   restoreQuickNote: vi.fn(),
+  emptyTrash: vi.fn(),
 }));
 const previewCalls = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 
@@ -71,6 +72,7 @@ beforeEach(() => {
     content: { version: 3, text: "小记正文", body: "<p>小记正文</p>", images: [], tagIds: [], tags: [] },
   });
   nativeMock.restoreQuickNote.mockReset().mockResolvedValue({});
+  nativeMock.emptyTrash.mockReset().mockResolvedValue({ purged: 1, skipped: 0 });
   previewCalls.length = 0;
   container = document.createElement("div");
   document.body.append(container);
@@ -100,6 +102,39 @@ async function activate(el: Element | null) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
+
+it("日记分区独立，清空文档和小记分别传各自页签", async () => {
+  const diary = trashItem({ id: "diary", noteFileId: "diary", title: "2026-12-16", fromDiary: true });
+  const doc = trashItem({ title: "2026-12-15" });
+  const quick = { id: "q1", deletedAt: "2026-12-16T10:00:00Z" };
+  nativeMock.listQuickNoteTrash.mockResolvedValue([quick]);
+  await renderPanel([doc, diary]);
+
+  const tab = (label: string) => [...container.querySelectorAll('[role="tab"]')]
+    .find((button) => button.textContent?.trim().startsWith(label)) ?? null;
+  const confirmClear = () => [...document.querySelectorAll("dialog button")]
+    .find((button) => button.textContent?.trim() === "清空") ?? null;
+  expect(container.querySelector(".history-list")?.textContent).toContain(doc.title);
+  expect(container.querySelector(".history-list")?.textContent).not.toContain(diary.title);
+  await activate(tab("日记"));
+  expect(container.querySelector(".history-list")?.textContent).toContain(diary.title);
+  expect(container.querySelector(".history-list")?.textContent).not.toContain(doc.title);
+
+  await activate(tab("文档"));
+  await activate(container.querySelector('button[aria-label="清空文档回收站"]'));
+  expect(nativeMock.emptyTrash).not.toHaveBeenCalled();
+  nativeMock.listTrash.mockResolvedValue([diary]);
+  await activate(confirmClear());
+  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("docs");
+  expect(tab("日记")?.querySelector(".ln-tabs__count")?.textContent).toBe("1");
+
+  await activate(tab("小记"));
+  await activate(container.querySelector('button[aria-label="清空小记回收站"]'));
+  nativeMock.listQuickNoteTrash.mockResolvedValue([]);
+  await activate(confirmClear());
+  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("quick");
+  expect(tab("日记")?.querySelector(".ln-tabs__count")?.textContent).toBe("1");
+});
 
 describe("回收站预览（task-89）：整行可点 + 缺正文提示 + 标题兜底", () => {
   it("cloudDeleted 副本：点行内徽标（不是标题文字）也触发 readNote，正文交给 NoteDocPreview(policyKey=trash)", async () => {

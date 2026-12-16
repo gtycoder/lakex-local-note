@@ -20,7 +20,7 @@ import { createCapacitorAssetFileDriver } from "./capacitorAssetFileDriver.js";
 import { createMobilePlatformPort, type MobilePlatformPortContext } from "./mobilePlatformPort.js";
 // 正文 FileDriver（M-06③ 拆出）：只依赖 noteBodies/DB kind 现查。
 import { createMobileBodyFileDriver } from "./mobileBodyFileDriver.js";
-import { listQuickNoteAssetKeysFs, loadAssetBytesFs, removeAssetBytesFs, saveAssetBytesFs } from "../native/assetFs.js";
+import { listQuickNoteAssetKeysFs, loadAssetBytesFs, saveAssetBytesFs } from "../native/assetFs.js";
 import { NativeAssetSync, nativeAssetSyncSupported } from "../native/nativeAssetSync.js";
 import * as historyRepository from "../data/historyRepository.js";
 import { insertSyncConflicts } from "../data/syncConflictRepository.js";
@@ -527,19 +527,19 @@ export class MobileDeviceStore implements S3v3DeviceStore {
    * 小记冲突副本（C8，移动端）：双端同改、远端胜出时把本地版本归档进小记回收站。
    * 语义对齐桌面 quickNotes.archiveLocalToTrash：新 id、纯本地（ready_to_sync=0，不向云端发布删除）、
    * 正文与图片按新 id 复制、标签关系一并复制（恢复后是一条带标签的新小记）。
-   * 归档后删除旧 id 的图片目录：随后引擎会用远端正文/资源覆盖原条目，留着旧图会被下一轮误声明上传。
+   * 归档期间保留原条目的图片，后续同步失败时正文和附件仍能一起打开。
    */
   /** 261105 P1 第 4 项：同步记录账本落库（设备本地；判据由 core selectConflictEvents 给出）。 */
   async recordSyncConflicts(events: readonly SyncConflictEvent[]): Promise<void> {
     await insertSyncConflicts(this.db, events);
   }
 
-  async archiveQuickNote(id: string): Promise<void> {
+  async archiveQuickNote(id: string): Promise<string> {
     const row = await this.db.prepare("SELECT created_at,updated_at,preview_text,image_count,content_hash FROM quick_notes WHERE id=?").get(id) as
       { created_at: string; updated_at: string; preview_text: string; image_count: number; content_hash: string } | undefined;
-    if (!row) return;
+    if (!row) throw new Error("无法归档小记，本地记录已不存在");
     const body = await readQuickNoteBody(id);
-    if (body == null) return;
+    if (body == null) throw new Error("无法归档小记，本地正文已不存在");
     const newId = globalThis.crypto.randomUUID();
     await writeQuickNoteBody(newId, body);
     const oldPrefix = "quick-notes/" + id + "/";
@@ -547,6 +547,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     for (const key of oldKeys) {
       const bytes = await loadAssetBytesFs(key);
       if (bytes) await saveAssetBytesFs("quick-notes/" + newId + "/" + key.slice(oldPrefix.length), bytes);
+      else throw new Error("无法归档小记，本地附件读取失败");
     }
     const now = new Date().toISOString();
     const tagRows = await this.db.prepare("SELECT tag_id FROM tag_links WHERE target_kind='quickNote' AND target_id=? ORDER BY position").all(id) as Array<{ tag_id: string }>;
@@ -561,7 +562,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
         await this.db.prepare("INSERT INTO tag_link_versions (target_kind,target_id,links_updated_at) VALUES ('quickNote',?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at").run(newId, now);
       }
     });
-    for (const key of oldKeys) await removeAssetBytesFs(key);
+    return newId;
   }
 
 }

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { sha256Hex } from "../../src/core/syncUtils.js";
 import type { Store } from "../store.js";
 import type { QuickNotesStore } from "../quickNotes.js";
 import type {
@@ -37,13 +39,31 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     },
     async listQuickNotesForSync(): Promise<QuickNoteSyncRow[]> {
       if (!qn) return [];
-      return qn.listQuickNotesForSync().map((q) => ({
+      const active = qn.listQuickNotesForSync().map((q) => ({
         id: q.id, createdAt: q.createdAt, updatedAt: q.updatedAt, contentHash: q.contentHash,
         isConflict: !!q.isConflict,
         // 关系按集合同步：排序后的 ID 列表（顺序是设备本地视图，不传播）。
         tagIds: [...qn.listQuickNoteTagIds(q.id)].toSorted(),
         tagsUpdatedAt: qn.links.tagsUpdatedAt(q.id),
       }));
+      const trashed: QuickNoteSyncRow[] = [];
+      const cloudDeleted = new Set(qn.listCloudDeletedQuickNoteIds());
+      for (const q of qn.listAllDeleted()) {
+        if (q.purgedAt || !q.readyToSync || q.conversionTargetNoteId) continue;
+        let bytes: Buffer;
+        try { bytes = fs.readFileSync(qn.quickNotePathFor(q.id)); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+          throw error;
+        }
+        trashed.push({
+          id: q.id, createdAt: q.createdAt, updatedAt: q.updatedAt, deletedAt: q.deletedAt,
+          ...(cloudDeleted.has(q.id) ? { cloudDeleted: true } : {}),
+          contentHash: sha256Hex(bytes), tagIds: [...qn.listQuickNoteTagIds(q.id)].toSorted(),
+          tagsUpdatedAt: qn.links.tagsUpdatedAt(q.id),
+        });
+      }
+      return [...active, ...trashed];
     },
     /** 单条推送提速（261110）：只读这一条小记行 + 标签关系。 */
     async getQuickNoteSyncRow(id: string): Promise<QuickNoteSyncRow | null> {
@@ -162,6 +182,7 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
         Buffer.from(body),
         assets.map((a) => ({ filename: a.filename, bytes: Buffer.from(a.bytes) })),
       );
+      if (item.trashedAt) requireQuick().deleteQuickNote(item.id, item.trashedAt);
     },
     async markQuickNoteSyncedIfUnchanged(quickNoteId: string, expectedContentHash: string): Promise<void> {
       if (!qn) return;
@@ -206,10 +227,13 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
       qn.tags.settlePendingDeletes(ids);
     },
     async purgeQuickNote(quickNoteId: string): Promise<void> {
-      requireQuick().purgeQuickNote(quickNoteId);
+      // Sync only reaches this port for a remote purge. Preserve the local replica.
+      const quick = requireQuick();
+      quick.deleteQuickNote(quickNoteId);
+      quick.markQuickNoteTrashCloudDeleted([quickNoteId]);
     },
-    async deleteQuickNote(quickNoteId: string): Promise<void> {
-      requireQuick().deleteQuickNote(quickNoteId);
+    async deleteQuickNote(quickNoteId: string, trashedAt?: string): Promise<void> {
+      requireQuick().deleteQuickNote(quickNoteId, trashedAt);
     },
     async markQuickNotesCloudDeleted(quickNoteIds: string[]): Promise<void> {
       if (!qn) return;

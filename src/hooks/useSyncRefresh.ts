@@ -6,6 +6,7 @@ import { rlog } from "../lib/log";
 import type { DraftJournalEntry, NoteSummary, SyncPendingSummary, TreeNode } from "../lib/types";
 import type { OpenTab } from "../desktop/desktopTypes";
 import type { NoteReloadGuard } from "../core/requestVersion";
+import { isTagDirectoryWrite } from "../core/quickNoteTags";
 import { isGoneNote } from "../core/syncDecisions";
 import { shouldReloadOnNoteBodyChanged } from "../core/noteBodyBroadcast";
 
@@ -35,7 +36,8 @@ export function useSyncRefresh({
 
   // 其它窗口 / 浏览器端写入后：重读目录树 + 摘要（此前没有 library-changed，目录不刷新，用户 260924 报）。
   useEffect(() => {
-    return native.onLibraryChanged(() => {
+    return native.onLibraryChanged((detail) => {
+      if (isTagDirectoryWrite(detail?.channel)) return;
       void native.listTreeNodes().then(setTreeNodes).catch((error) => reportNativeActionError("刷新同步摘要", error));
       void native.listNoteSummaries().then(setNotes).catch((error) => reportNativeActionError("刷新同步摘要", error));
     });

@@ -20,7 +20,7 @@ import {
   writeQuickNoteBody,
 } from "./noteBodies.js";
 import { quickNoteTagNames } from "./quickNoteTagsRepository.js";
-import { listAllQuickNoteTagIds, listQuickNoteTagIds, removeQuickNoteLinks, setQuickNoteTagVersion } from "./quickNoteTagLinksRepository.js";
+import { listAllQuickNoteTagIds, listQuickNoteTagIds, removeQuickNoteLinks, removeQuickNoteLinksInTransaction, setQuickNoteTagVersion } from "./quickNoteTagLinksRepository.js";
 import { indexQuickNote } from "./quickNotesSearch.js";
 
 /**
@@ -256,7 +256,9 @@ async function persistQuickNoteContent(
       await d.prepare(
         `INSERT INTO quick_notes (id, created_at, updated_at, preview_text, image_count, content_hash, is_dirty, is_conflict, restore_pending_at, ready_to_sync, first_image, list_metadata_version)
          VALUES (?,?,?,?,?,?,1,0,NULL,1,?,1)
-         ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, preview_text=excluded.preview_text, image_count=excluded.image_count, content_hash=excluded.content_hash, is_dirty=1, deleted_at=NULL, ready_to_sync=1, first_image=excluded.first_image, list_metadata_version=1`
+         ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, preview_text=excluded.preview_text, image_count=excluded.image_count, content_hash=excluded.content_hash,
+           is_dirty=CASE WHEN quick_notes.content_hash=excluded.content_hash THEN quick_notes.is_dirty ELSE 1 END,
+           deleted_at=NULL, ready_to_sync=1, first_image=excluded.first_image, list_metadata_version=1`
       ).run(id, now, effectiveUpdatedAt, preview, content.images.length, contentHash, content.images[0]?.filename ?? null);
       // 261124 A5（审计④F2）：**保存不清 restore_pending_at** —— 它是恢复的 local-wins 唯一盾
       //（AGENTS §3#4：标记在 markSynced 清除）。旧 ON CONFLICT 写 restore_pending_at=NULL ⇒
@@ -387,15 +389,19 @@ export async function purgeQuickNote(
   d: MobileDb,
   id: string,
   removeAssetsDir: (quickNoteId: string) => Promise<void>,
+  onlyTrashed = false,
 ): Promise<void> {
   await d.transaction(async () => {
+    if (onlyTrashed && !await d.prepare("SELECT 1 FROM quick_notes WHERE id=? AND deleted_at IS NOT NULL").get(id)) {
+      throw new Error("小记已不在回收站");
+    }
     // 兼容"直接彻底删除未进回收站的小记"的调用：deleted_at 为空时用当前时间补墓碑时间（原 SQL 会撞 NOT NULL）。
     // purged_at 非空 = 本地彻底删除墓碑（v3 quickPurges）；只有软删语义的墓碑 purged_at 保持 NULL。
     const now = new Date().toISOString();
     await d.prepare("INSERT OR REPLACE INTO quick_note_deleted (id, created_at, updated_at, deleted_at, purged_at) SELECT id, created_at, updated_at, COALESCE(deleted_at, ?), ? FROM quick_notes WHERE id=?").run(now, now, id);
     await d.prepare("DELETE FROM orphan_assets WHERE space='quickNotes' AND note_id=?").run(id);
     await d.prepare("DELETE FROM quick_notes WHERE id=?").run(id);
-    await removeQuickNoteLinks(d, id);
+    await removeQuickNoteLinksInTransaction(d, id);
   });
   await deleteQuickNoteBody(id).catch(() => undefined);
   // 彻底删除 = 零痕迹：图片目录整份清掉。旧实现按正文里引用到的文件名逐个删 ——

@@ -62,6 +62,8 @@ function formatDuration(ms: number | undefined): string {
 
 
 
+let presentedConflictSync: string | null = null;
+
 export function SyncStatusPopover({
   buttonRef,
   visible = true,
@@ -123,11 +125,22 @@ export function SyncStatusPopover({
     if (!visible) setOpen(false);
   }, [visible]);
 
-  // 面板打开时（以及每次同步完成 lastSyncedAt 变化时）拉取上次同步结果统计
+  // A newly recorded unresolved conflict opens the existing resolution dialog.
+  const openConflictPanel = conflicts.openPanel;
   useEffect(() => {
-    if (!open) return;
+    const completed = lastResult?.completedAt;
+    if (!visible || !completed || completed === presentedConflictSync || !lastResult?.supersededNotes.length) return;
+    const ids = new Set(lastResult.supersededNotes.map((row) => row.id));
+    if (!conflicts.items.some((row) => row.kind === "remote_wins" && !row.ackedAt && !row.resolvedAt && ids.has(row.noteId))) return;
+    presentedConflictSync = completed;
+    setOpen(false);
+    openConflictPanel();
+  }, [visible, lastResult, conflicts.items, openConflictPanel]);
+
+  useEffect(() => {
+    if (!visible || (!open && !sync.lastSyncedAt)) return;
     void native.getSyncStatus().then((info) => setLastResult(info.lastResult)).catch((error) => reportNativeActionError("读取同步结果", error));
-  }, [open, sync.lastSyncedAt]);
+  }, [visible, open, sync.lastSyncedAt]);
 
   /** 顶栏在 keep-alive 下可能同时存在多份按钮：按可见性挑真正的那一个（与旧定位同口径）。 */
   const resolveAnchor = useCallback((): HTMLButtonElement | null => {

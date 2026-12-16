@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
-import { addQuickNoteTagId, removeQuickNoteTagId, type QuickNoteTagSummary } from "../../core/quickNoteTags";
+import { addQuickNoteTagId, isTagDirectoryWrite, removeQuickNoteTagId, type QuickNoteTagSummary } from "../../core/quickNoteTags";
 import { QuickNoteTagPicker } from "../../features/quickNotes/QuickNoteTagPicker";
 import { documentTagBridgeAvailable, loadDocumentTagLinks, saveDocumentTags } from "../../features/tags/documentTags";
 import "./noteTagRow.css";
@@ -49,22 +49,33 @@ export function NoteTagRow({ noteId, onError, onChanged, emptyHint = "还没有�
   }, [report]);
 
   useEffect(() => {
-    let alive = true;
-    void (async () => {
+    let revision = 0;
+    const reload = async () => {
+      const request = ++revision;
       setLoading(true);
       try {
-        await loadCatalog();
-        if (!available) return;
-        const { links } = await loadDocumentTagLinks();
-        if (alive) setTagIds(links[noteId] ?? []);
+        const [tags, links] = await Promise.all([
+          native.listQuickNoteTags(),
+          available ? loadDocumentTagLinks().then((result) => result.links) : null,
+        ]);
+        if (request !== revision) return;
+        setCatalog(tags.map((tag) => ({ ...tag, count: 0 })));
+        setTagIds(links?.[noteId] ?? []);
       } catch (error) {
-        if (alive) report(error);
+        if (request === revision) report(error);
       } finally {
-        if (alive) setLoading(false);
+        if (request === revision) setLoading(false);
       }
-    })();
-    return () => { alive = false; };
-  }, [noteId, available, loadCatalog, report]);
+    };
+    void reload();
+    const stopTags = native.onLibraryChanged?.((detail) => {
+      if (isTagDirectoryWrite(detail?.channel)) void reload();
+    });
+    const stopSync = native.onSyncProgress?.(({ phase }) => {
+      if (phase === "done") void reload();
+    });
+    return () => { revision += 1; stopTags?.(); stopSync?.(); };
+  }, [noteId, available, report]);
 
   const commit = useCallback(async (next: string[]) => {
     setBusy(true);

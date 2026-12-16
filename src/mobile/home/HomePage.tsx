@@ -11,7 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, CloudUpload, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
 import { SpaceIcon } from "./SpaceIcon";
 import type { TreeNode } from "../../lib/types";
 import type { LocalNoteSummary } from "../data/noteRepository";
@@ -47,10 +47,11 @@ import { toggleTaskInBody } from "../../features/quickNotes/quickNotePreviewPars
 import { bridge } from "../bridge";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
 import { clearPersistedNotebookTabsFor } from "../notebook/tabSessionCleanup";
-import { describeSyncProgress, readSyncProgress, subscribeSyncProgress, type SyncProgressSnapshot } from "../sync/syncProgressStore";
+import { readSyncProgress, subscribeSyncProgress, type SyncProgressSnapshot } from "../sync/syncProgressStore";
 import { requestManualSync } from "../sync/requestManualSync";
 import { settleSyncBubble, updateSyncBubbleProgress } from "../sync/syncBubble";
 import { escapeId } from "../../lib/cssEscape";
+import { MobileCloudSyncButton } from "../sync/MobileCloudSyncButton";
 import { useTabPager } from "./useTabPager";
 // 小记排序：**两端共用的单一来源**（档位/文案/比较器/本机持久化都在这里；261015 用户要求桌面与移动统一）
 import { quickNoteSortTime, type QuickNoteSort } from "../../core/quickNoteSort";
@@ -806,12 +807,7 @@ export function HomePage(props: HomePageProps) {
             aria-label="新对话" title="新对话"><Plus /></button>}
           <button className="toolbar__button" onClick={onOpenSearch} aria-label="搜索" title="搜索"><Search /></button>
           {/* 261110 用户要求：云同步入口**始终可见**（不收起、不藏进菜单），恒在最右。 */}
-          <button
-            className="toolbar__button"
-            onClick={() => void requestManualSync()}
-            aria-label={syncProgress ? "同步中：" + describeSyncProgress(syncProgress) : "立即同步"}
-            title={syncProgress ? "同步中：" + describeSyncProgress(syncProgress) : "立即同步"}
-          ><CloudUpload /></button>
+          <MobileCloudSyncButton onClick={() => void requestManualSync()} />
         </div>
       </header>
       ))}

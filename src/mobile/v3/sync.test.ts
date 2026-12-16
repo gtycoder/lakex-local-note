@@ -7,9 +7,14 @@ import { SqlJsAsyncDb, SqlJsDb } from "../data/sqliteDbWeb.js";
 import { applyMobileSchema } from "../data/schema.js";
 import { setBaselineFileForDbForTest } from "../data/v3BaselineFile.js";
 import { createNote, readNote } from "../data/noteRepository.js";
-import { runMobileV3Sync } from "./sync.js";
+import { runMobileV3PushQuickNote, runMobileV3Sync } from "./sync.js";
 import { parseEncounterFacts, targetKeyOf } from "../../core/firstEncounter.js";
 import { readPendingEncounter } from "../sync/pendingEncounter";
+import { hasPendingUploads } from "../data/pendingUploadRepository";
+import { deleteQuickNote, purgeQuickNote, saveQuickNote } from "../data/quickNotesRepository";
+import { createQuickNoteTag } from "../data/quickNoteTagsRepository";
+import { setNoteTags } from "../data/noteTagLinksRepository";
+import { setQuickNoteTags } from "../data/quickNoteTagLinksRepository";
 import type { RemoteObjectInfo, S3v3Remote } from "../../core/s3v3Ports.js";
 
 class MemoryRemote implements S3v3Remote {
@@ -34,6 +39,61 @@ describe("移动端 v3 同步编排", () => {
     expect(report.uploadedNotes).toBeGreaterThanOrEqual(1);
     expect(await remote.get("meta/pointer.json")).not.toBeNull();
     await db.close();
+  }, 30_000);
+
+  it("待上传随整轮和单条小记的落库结果更新，保留其它未上传项", async () => {
+    const db = new SqlJsAsyncDb(await SqlJsDb.open());
+    setBaselineFileForDbForTest(db, "sync-v3/pending-" + randomUUID());
+    const remote = new MemoryRemote();
+    const opts = { remote, deviceId: "M" };
+    const key = targetKeyOf(settings)!;
+    const sync = () => runMobileV3Sync(db, settings, opts);
+    const pending = () => hasPendingUploads(db, key);
+    try {
+      await applyMobileSchema(db);
+      await saveQuickNote(db, "q1", "First", []);
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+
+      await saveQuickNote(db, "q1", "First", []);
+      expect(await pending()).toBe(false);
+
+      const tag = await createQuickNoteTag(db, "Tag");
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+
+      await setQuickNoteTags(db, "q1", [tag.id], new Date(Date.now() + 10).toISOString());
+      expect(await pending()).toBe(true);
+      expect((await runMobileV3PushQuickNote(db, settings, "q1", opts)).status).toBe("pushed");
+      expect(await pending()).toBe(false);
+
+      await saveQuickNote(db, "q1", "Direct", []);
+      await saveQuickNote(db, "q2", "Still waiting", []);
+      expect((await runMobileV3PushQuickNote(db, settings, "q1", opts)).status).toBe("pushed");
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+
+      await createNote(db, "pending-tag-doc", "Doc", "body", null, new Map());
+      await sync();
+      await setNoteTags(db, "pending-tag-doc", [tag.id]);
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+
+      await deleteQuickNote(db, "q1");
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+      await purgeQuickNote(db, "q1", async () => {});
+      expect(await pending()).toBe(true);
+      await sync();
+      expect(await pending()).toBe(false);
+    } finally {
+      await db.close();
+    }
   }, 30_000);
 
   it("progressive 首拉：正文分块渐进落库后仍得到完整可读文档（真实 MobileDeviceStore）", async () => {

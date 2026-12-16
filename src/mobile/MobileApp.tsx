@@ -58,6 +58,7 @@ const ImageLightbox = lazy(() => import("../features/editor/ImageLightbox").then
 import { MobileBootErrorPage, MobileDatabaseProblemPage, MobileHomeSkeleton } from "./MobileBootPages";
 import { subscribeQuickNoteShortcut, type QuickNoteCaptureMode } from "./native/quickNoteShortcut";
 import { ConfirmHost, confirmMobile } from "./ui/ConfirmDialog";
+import { readSyncStatus, subscribeSyncStatus } from "./sync/syncStatusStore";
 import { MobileErrorBoundary } from "./ui/MobileErrorBoundary";
 // 261120 首屏瘦身：崩溃记录只在「出错页 / 复制诊断」用 ⇒ 用时动态 import（不占入口 chunk）。
 import { ensureDb } from "./bridge/context";
@@ -116,6 +117,8 @@ function exitApp(): void {
 export type Route =
   | { kind: "home"; tab: HomeTab; backTo?: HomeTab }
   | { kind: "notebook"; notebookId: string; initialNoteId?: string | null; initialMode?: "viewer" | "editor" };
+
+const SyncConflictsSheet = lazy(() => import("./settings/SyncConflictsSheet").then((module) => ({ default: module.SyncConflictsSheet })));
 
 export function MobileApp({ initialCapture = false, initialCaptureMode = null }: { initialCapture?: boolean; initialCaptureMode?: QuickNoteCaptureMode | null } = {}) {
   /** 上传超限提示由共享错误总线发出；动态加载避免把设置/体积文案模块塞进移动入口首屏。 */
@@ -778,6 +781,17 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
 
   /** 打开文档：一律进第二层工作区（此前"首页/搜索→DocumentPage、笔记本→NotebookWorkspace"两套壳，形态不一致）。
    *  ① 先按 AGENTS §3 #16 判定"已进回收站/被他端 purge"；② 再向上解析归属笔记本（note 的父可以是 note/group）。 */
+  const [syncConflictsOpen, setSyncConflictsOpen] = useState(false);
+  useEffect(() => {
+    let seen = readSyncStatus()?.at;
+    return subscribeSyncStatus(() => {
+      const status = readSyncStatus();
+      if (!status || status.at === seen) return;
+      seen = status.at;
+      if (status.ok && status.supersededNotes?.length) setSyncConflictsOpen(true);
+    });
+  }, []);
+
   const openNote = useCallback(async (id: string, mode: "viewer" | "editor" = "viewer") => {
     const st = await bridge.noteGoneState(id);
     if (!st) { showToast("文档不存在", { type: "error" }); return; }
@@ -1064,6 +1078,16 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
         }}
       /></Suspense>
 
+      {syncConflictsOpen && (
+        <Suspense fallback={null}>
+          <SyncConflictsSheet
+            open
+            onClose={() => setSyncConflictsOpen(false)}
+            onOpenNote={(id) => { setSyncConflictsOpen(false); void openNote(id, "viewer"); }}
+            onChanged={() => { void refreshAll().catch(() => undefined); }}
+          />
+        </Suspense>
+      )}
       <Toasts />
       <ConfirmHost />
       {/* 共享图片预览浮层（桌面/移动同一套控制器）：小记卡片、文档内图片点开都是它。 */}

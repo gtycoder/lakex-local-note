@@ -7,6 +7,7 @@ export type { QuickNotesSyncStatus, SyncResult, SyncWarning } from "../src/lib/t
 
 /** 同步进度事件（主进程 → 渲染进程） */
 export interface SyncProgress {
+  autoMerged?: number;
   phase: "connect" | "download" | "upload" | "manifest" | "quick-notes" | "done";
   /** 主循环进度：笔记条目 */
   current?: number;

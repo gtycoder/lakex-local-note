@@ -351,7 +351,7 @@ export interface QuickNotePlan {
   applyRemote: boolean;
   uploadLocal: boolean;
   archiveLocal: boolean;
-  /** 首次相遇「以本地为准」：远端独有小记落小记回收站（下载内容 + 发布缺席，不物删）。 */
+  /** 首次相遇「以本地为准」：远端独有小记直接落回收站。 */
   trashOverride?: { trashedAt: string };
   local?: QuickNoteEntry;
   remote?: QuickNoteEntry;
@@ -380,10 +380,10 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
       continue;
     }
     if (purgedIds.has(id)) {
-      if (ll) items.push({ id, kind: "local-purge", applyRemote: false, uploadLocal: false, archiveLocal: false, local: ll, remote: rr ?? undefined });
+      if (ll || rr) items.push({ id, kind: "local-purge", applyRemote: false, uploadLocal: false, archiveLocal: false, local: ll ?? undefined, remote: rr ?? undefined });
       continue;
     }
-    if (ll && !rr && !bb) {
+    if (ll && !rr && (!bb || (ll.trashedAt && !bb.trashedAt))) {
       items.push({ id, kind: "upload", applyRemote: false, uploadLocal: true, archiveLocal: false, local: ll, remote: undefined });
       continue;
     }
@@ -420,14 +420,16 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
       }
       continue;
     }
-    const lChanged = ll.contentHash !== (bb?.contentHash ?? null);
-    const rChanged = rr.contentHash !== (bb?.contentHash ?? null);
-    if (!lChanged && !rChanged) {
-      const remoteMetaNewer = rr.updatedAt > ll.updatedAt;
-      const assetsNeedRestore = !!rr.assetsHash && !ll.assetsHash;
-      items.push({ id, kind: "none", applyRemote: remoteMetaNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || assetsNeedRestore, uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
+    // Identical edits have already converged, regardless of their common base.
+    if (ll.contentHash === rr.contentHash) {
+      const remoteNewer = rr.updatedAt > ll.updatedAt;
+      items.push({ id, kind: "none", applyRemote: remoteNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || (!!rr.assetsHash && !ll.assetsHash),
+        uploadLocal: encounter !== "cloud-wins" && !remoteNewer && ll.updatedAt > rr.updatedAt,
+        archiveLocal: false, local: ll, remote: rr });
       continue;
     }
+    const lChanged = ll.contentHash !== (bb?.contentHash ?? null);
+    const rChanged = rr.contentHash !== (bb?.contentHash ?? null);
     if (lChanged && !rChanged) {
       items.push({ id, kind: "upload", applyRemote: false, uploadLocal: true, archiveLocal: false, local: ll, remote: rr });
       continue;
@@ -438,7 +440,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     }
     items.push({ id, kind: "remote-wins-history", applyRemote: true, uploadLocal: false, archiveLocal: true, local: ll, remote: rr });
   }
-  // 首次相遇改写层（SYNC-PROTOCOL §21）：小记版映射（download-to-trash = 下载内容 + 落小记回收站 + 发布缺席）。
+  // 首次相遇改写层（SYNC-PROTOCOL §21）：远端独有条目可以直接下载到小记回收站。
   if (encounter) {
     for (const it of items) {
       const mapped = applyQuickEncounterAction(encounter, it.kind as EncounterQuickAction, { localPresent: !!it.local, remotePresent: !!it.remote, basePresent: b.has(it.id) });

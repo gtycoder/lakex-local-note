@@ -362,7 +362,11 @@ export function registerNotesIpc(
     return { warnings, skipped: skipped ?? null };
   });
   ipc.handle("purge_trash", (id: string) => store.trashLifecycle.purgeTrashItem(id));
-  ipc.handle("empty_trash", () => store.trashLifecycle.emptyTrash());
+  ipc.handle("empty_trash", (scope: unknown) => {
+    if (scope === "quick") return quickNotes.emptyTrash();
+    if (scope === "docs") return store.trashLifecycle.emptyTrash(scope);
+    throw new Error("无效的回收站分区");
+  });
   ipc.handle("upload_resource", (input: ResourceUploadInput, noteId: string) => {
     // 桌面 IPC 传 Uint8Array；Web 客户端经 HTTP JSON 传 number[]（浏览器端插图/附件）。
     const bytes = toUint8Array(input?.bytes);

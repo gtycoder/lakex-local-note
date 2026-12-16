@@ -182,6 +182,7 @@ function quickEntryOf(q: QuickNoteSyncRow, assetsQuick: Record<string, string>):
   return {
     id: q.id, createdAt: q.createdAt, updatedAt: q.updatedAt, contentHash: q.contentHash,
     ...(q.isConflict ? { isConflict: true } : {}),
+    ...(q.deletedAt ? { trashedAt: q.deletedAt } : {}),
     ...(assetsQuick[q.id] ?? q.assetsHash ? { assetsHash: assetsQuick[q.id] ?? q.assetsHash } : {}),
     // 标签关系按集合同步：**排序后的 ID 列表**（顺序是设备本地视图，不能传播）。
     ...(q.tagIds.length ? { tagIds: [...q.tagIds].toSorted() } : {}),
@@ -273,7 +274,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     let hasDbProjection = false;
 
     const folderRows = await p.listFoldersForSync();
-    for (const f of folderRows) if (f.cloudDeleted) { hasDbProjection = true; purged.add(f.id); }
+    for (const f of folderRows) {
+      if (f.trashedAt && f.cloudDeleted) { hasDbProjection = true; purged.add(f.id); }
+      else if (!f.trashedAt) purged.delete(f.id);
+    }
     const folders: LakeFolderEntry[] = folderRows.map(toFolderEntry);
 
     const notes: LakeNoteEntry[] = [];
@@ -466,6 +470,8 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
             || c.sortOrder !== f.sortOrder
             || (c.icon ?? null) !== (f.icon ?? null)
             || normalizeFolderSpace(c.space) !== normalizeFolderSpace(f.space)
+            || (c.trashedAt ?? null) !== (f.trashedAt ?? null)
+            || (c.deletedFromParentId ?? null) !== (f.deletedFromParentId ?? null)
             || c.updatedAt !== f.updatedAt;
           // 261124 ②P3-15（审计②P3-15）：目录 keepLocalTrash（对齐文档侧 261112 裁决「绝不因远端
           // active 隐式恢复」）——本地回收站目录不因远端 active 复活（恢复是唯一显式例外）：生命周期
@@ -497,7 +503,8 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     };
   }
 
-  async function saveQuickNotes(state: DeviceState): Promise<void> {
+  async function saveQuickNotes(state: DeviceState, previous?: DeviceState): Promise<void> {
+    const snapshot = new Map((previous?.quickNotes.items ?? []).map((q) => [q.id, q]));
     const current = new Map((await p.listQuickNotesForSync()).map((q: QuickNoteSyncRow) => [q.id, q] as const));
     // 同步窗口守卫（261105 容错批，P1-1）：本轮 plan 快照之后用户又删掉/彻底删掉的小记，
     // 不能因为 state 里还留着就被重新导入——`importRemoteQuickNote` 会清墓碑，等于把删除永久丢掉。
@@ -532,12 +539,16 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
       const deletedAtQuick = quickDeletedNow.get(item.id);
       const tombstoneWinsOverRemote = deletedAtQuick === undefined ? false : (deletedAtQuick === "" || deletedAtQuick >= (item.updatedAt ?? ""));
       const softDeletedDuringRound = deletedAtQuick !== undefined && purgedAtQuick === undefined && !restoring.has(item.id) && tombstoneWinsOverRemote;
-      if (!cur && (purgedDuringRound || softDeletedDuringRound)) continue;
+      if (!cur && (purgedDuringRound || (softDeletedDuringRound && (!item.trashedAt || deletedAtQuick! > item.trashedAt)))) continue;
+      const before = snapshot.get(item.id);
+      if (cur && before && cur.contentHash !== before.contentHash && cur.contentHash !== item.contentHash) continue;
+      if (cur && before && (cur.deletedAt ?? undefined) !== before.trashedAt
+        && (cur.deletedAt ?? undefined) !== item.trashedAt) continue;
       try {
-        if (!cur || cur.contentHash !== item.contentHash) {
+        if (!cur || cur.contentHash !== item.contentHash || (cur.deletedAt && !item.trashedAt)) {
           const body = await files.read(p.quickNoteBodyPath(item.id));
           // P0-2 分块应用：正文尚未下到的条目先跳过（行保持旧态/不新建），等正文流水线完成后再落。
-          if (!body) continue;
+          if (!body || sha256Hex(body) !== item.contentHash) continue;
           const assetRows = await assets.listQuickAssets(item.id);
           const assetWrites: Array<{ filename: string; bytes: Uint8Array }> = [];
           for (const filename of assetRows) {
@@ -546,8 +557,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
           }
           await p.importRemoteQuickNote({
             id: item.id, createdAt: item.createdAt, updatedAt: item.updatedAt,
-            contentHash: item.contentHash, isConflict: !!item.isConflict,
+            contentHash: item.contentHash, isConflict: !!item.isConflict, trashedAt: item.trashedAt,
           }, body, assetWrites);
+        } else if (item.trashedAt && (item.trashedAt !== cur.deletedAt || cur.cloudDeleted)) {
+          await p.deleteQuickNote(item.id, item.trashedAt);
         } else {
           // 本地上传成功：仅当同步期间未被编辑才标 synced（I2 守卫）。
           await p.markQuickNoteSyncedIfUnchanged(item.id, item.contentHash);
@@ -582,8 +595,17 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     // 命中 ⇒ 物化即软删失效、远端小记永久留在活跃列表（engineBridge「先物化再清扫」预期落空）。
     const sweepRows = await p.listQuickNotesForSync();
     const remoteDeletedQuickIds: string[] = [];
+    const plannedDeletes = new Set(state.quickDeletes ?? []);
+    const localPurges = new Set(state.quickPurges ?? []);
+    const remotePurged = new Set(state.remotePurged ?? []);
     for (const cur of sweepRows) {
-      if (cur.deletedAt) continue; // 已在 quick 回收站（移动 cloudDeleted 副本）：保持原状
+      if (wanted.get(cur.id)?.trashedAt || (snapshot.get(cur.id)?.trashedAt && wanted.has(cur.id))) continue;
+      if (cur.deletedAt) {
+        if (!wanted.has(cur.id) && (plannedDeletes.has(cur.id) || localPurges.has(cur.id) || remotePurged.has(cur.id))) {
+          remoteDeletedQuickIds.push(cur.id);
+        }
+        continue;
+      }
       // 本轮计划显式软删（quick-soft-delete / 首次相遇「下载落回收站」，经 quickDeletes 账本到此）：
       // 一律进小记回收站（可恢复），**绝不走 discardQuickNote 物理删**（SYNC-PROTOCOL §21「绝不物删」红线）。
       // 曾同步过（baseline 有 / cloudDeleted）的补「云端已删除·仅本地」标。deleted_at 已置的行在上一行跳过 ⇒
@@ -870,7 +892,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
       }
     }
 
-    await saveQuickNotes(state);
+    await saveQuickNotes(state, previous);
     // 261105 P1：目录合并之后收敛文档关系（清掉指向不存在标签的孤儿；同轮新到的目录已可用）。
     if (p.pruneNoteTagLinks) {
       await p.pruneNoteTagLinks((state.quickNotes.tags ?? []).map((tag) => tag.id));
@@ -930,10 +952,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     let quickNote: QuickNoteEntry | null = null;
     if (p.getQuickNoteSyncRow) {
       const row = await p.getQuickNoteSyncRow(id);
-      if (row) quickNote = quickEntryOf(row, assetsQuick);
+      if (row && !row.deletedAt) quickNote = quickEntryOf(row, assetsQuick);
     } else {
       const rows = await p.listQuickNotesForSync();
-      for (const q of rows) if (q.id === id) quickNote = quickEntryOf(q, assetsQuick);
+      for (const q of rows) if (q.id === id && !q.deletedAt) quickNote = quickEntryOf(q, assetsQuick);
     }
     const quickPurgeRows = await p.listQuickPurges();
     const quickPurgeTimes: Record<string, string> = { ...(ledger?.quickPurgeTimes ?? {}) };

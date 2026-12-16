@@ -35,6 +35,7 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   /** 261215：渐进首拉进度标记；中断续拉时与首遇闸门区分（同目标才有效）。 */
   private readonly partialPullFile: string;
   private readonly stagedBodies = new Map<string, Uint8Array>();
+  private readonly stagedQuickBodies = new Map<string, Uint8Array>();
   /** 已登记删除的资产目录：延迟到该篇正文/行落库之后再真删（P0-3 顺序要求）。 */
   private readonly clearedAssets = new Set<string>();
   private readonly skipQuickNotesGuard: boolean;
@@ -67,7 +68,7 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
     });
     this.meta = createDeviceStoreMeta({
       platform: createDesktopPlatformPort(store, quick),
-      files,
+      files: { ...files, read: async (file) => this.stagedQuickBodies.get(file) ?? files.read(file) },
       assets: this.assetIo,
       state: {
         read: () => this.readJson<unknown>(this.stateFile),
@@ -148,7 +149,10 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   async loadState(): Promise<DeviceState | null> { return this.meta.loadState(); }
   /** 单条推送轻量状态（261110）：不扫全库文档/不重算 hash。 */
   async loadQuickPushState(id: string) { return this.meta.loadQuickPushState(id); }
-  async saveState(state: DeviceState, previous?: DeviceState): Promise<void> { return this.meta.saveState(state, previous); }
+  async saveState(state: DeviceState, previous?: DeviceState): Promise<void> {
+    try { await this.meta.saveState(state, previous); }
+    finally { this.stagedQuickBodies.clear(); }
+  }
 
   async loadBaseline(): Promise<DeviceBaseline | null> {
     try { return JSON.parse(gunzipSync(await fs.readFile(this.baselineFile)).toString("utf8")) as DeviceBaseline; } catch { return null; }
@@ -228,17 +232,20 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
 
   async readQuickBody(id: string): Promise<Uint8Array | null> {
     if (!this.quickNotes) return null;
-    try { return new Uint8Array(await fs.readFile(this.quickNotes.quickNotePathFor(id))); } catch { return null; }
+    const file = this.quickNotes.quickNotePathFor(id);
+    const staged = this.stagedQuickBodies.get(file);
+    if (staged) return staged;
+    try { return new Uint8Array(await fs.readFile(file)); } catch { return null; }
   }
   async writeQuickBody(id: string, bytes: Uint8Array): Promise<void> {
     if (!this.quickNotes) throw new Error("quickNotes 未注入");
-    const file = this.quickNotes.quickNotePathFor(id);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await this.writeAtomic(file, bytes);
+    this.stagedQuickBodies.set(this.quickNotes.quickNotePathFor(id), bytes);
   }
   async deleteQuickBody(id: string): Promise<void> {
     if (!this.quickNotes) return;
-    try { await fs.unlink(this.quickNotes.quickNotePathFor(id)); } catch { /* 已不存在 */ }
+    const file = this.quickNotes.quickNotePathFor(id);
+    this.stagedQuickBodies.delete(file);
+    try { await fs.unlink(file); } catch { /* 已不存在 */ }
   }
 
   /** 轻量落盘同步标记：不跑整轮 saveState（不碰正文/脏标记），只清信封标记 + DB cloud_deleted 投影。 */
@@ -257,9 +264,9 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   }
 
   /** 小记冲突副本：本地版本归档为小记回收站里的**新 id**（纯本地，不向云端发布删除/新增）。 */
-  async archiveQuickNote(id: string): Promise<void> {
+  async archiveQuickNote(id: string): Promise<string | void> {
     if (!this.quickNotes) return;
-    this.quickNotes.archiveLocalToTrash(id);
+    return this.quickNotes.archiveLocalToTrash(id);
   }
 
   /** 261105 P1 第 4 项：同步记录账本落库（标题快照已由引擎给；historyRef 由 Store 按最新历史快照补全）。 */

@@ -369,6 +369,10 @@ export async function collectSchemaStatements(db: MobileDb): Promise<SchemaState
   push("CREATE INDEX IF NOT EXISTS idx_notes_active_updated ON notes(updated_at DESC) WHERE trashed_at IS NULL");
   push("CREATE INDEX IF NOT EXISTS idx_folders_active_parent_sort ON folders(parent_id, sort_order) WHERE trashed_at IS NULL");
   push("CREATE INDEX IF NOT EXISTS idx_quick_notes_active_updated ON quick_notes(updated_at DESC, id DESC) WHERE deleted_at IS NULL");
+  // 云按钮只查是否有待发布项，干净的大库不走全表扫描。
+  push("CREATE INDEX IF NOT EXISTS idx_notes_dirty ON notes(id) WHERE is_dirty=1");
+  push("CREATE INDEX IF NOT EXISTS idx_folders_dirty ON folders(id) WHERE is_dirty=1");
+  push("CREATE INDEX IF NOT EXISTS idx_quick_notes_dirty ON quick_notes(id) WHERE is_dirty=1 AND deleted_at IS NULL");
   // 小记独立 FTS（与文档 notes_fts 分开；quick_notes 不在 notes 表，不能共用 join）。
   // CORE-13：同上，全部走 core/search/schema 的单一来源。
   push(quickNotesFtsDDL(), { optional: true });

@@ -23,7 +23,7 @@ import { DialogResizeHandles } from "../ui/DialogResizeHandles";
 import { SplitPane } from "../ui/SplitPane";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { reportNativeActionError } from "../../lib/nativeErrors";
-import { trashDaysUntilPurge, type TrashItem } from "../../core/trashPolicy";
+import { trashDaysUntilPurge, type TrashItem, type TrashScope } from "../../core/trashPolicy";
 import { formatDateTime } from "../../core/dateFormat";
 import { cloudStateHint } from "../../core/cloudState";
 import { HistorySnapshotPreview } from "./HistorySnapshotPreview";
@@ -39,7 +39,7 @@ function buildTrashTree(items: TrashItem[]): TrashItem[] {
 
 /** 行的类型名（标题/时间兜底共用，单一来源）。 */
 function trashItemKindLabel(item: TrashItem): string {
-  return item.nodeType === "note" ? "文档" : "目录";
+  return item.nodeType === "note" ? item.fromDiary ? "日记" : "文档" : "目录";
 }
 
 /** 时间显示直连 core/dateFormat（D-12 删 lib/formatTime 转发壳）：不可解析时间回空串（见 trashItemMeta）。 */
@@ -102,7 +102,7 @@ function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, t
       <div
         className={`ln-list-item ln-row2 trash-row${selectedId === item.id ? " ln-list-item--focus is-selected" : ""}`}
         role="group"
-        aria-label={item.nodeType === "note" ? `${title}，文档` : `${title}，目录`}
+        aria-label={`${title}，${trashItemKindLabel(item)}`}
         onClick={() => onSelect(item)}
       >
         <span
@@ -130,7 +130,6 @@ function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, t
             {meta ? <span className="ln-row2__meta">{meta}</span> : null}
           </button>
         </Tooltip>
-        {item.fromDiary && <span className="badge badge--muted" title="来源是日记本；原位置若已不在，恢复后回到日记空间">日记</span>}
         {item.purged && <span className="badge badge--warn" title="其他设备已彻底删除；本机仍保留可恢复副本，恢复后会重新上传">已被他端删除</span>}
         {item.cloudDeleted && <span className="badge badge--warn" title="云端已彻底删除，本机仅保留这份可恢复副本；恢复后会重新上传">云端已删除（仅本地）</span>}
         {fileMissing && <span className="badge badge--muted" title="正文文件已不在本机">正文已删</span>}
@@ -178,7 +177,8 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   /** 只读原因（本次恢复的条目 id）；清空回收站时可不传（表示批量恢复）。 */
   onRestored: (restoredId?: string, warnings?: string[]) => void;
 }) {
-  const [tab, setTab] = useState<"docs" | "quick">("docs");
+  const [tab, setTab] = useState<TrashScope>("docs");
+  const [clearing, setClearing] = useState(false);
   const [items, setItems] = useState<TrashItem[]>([]);
   const [quickItems, setQuickItems] = useState<QuickNoteTrashItem[]>([]);
   /** hint = 不可预览时的可操作说明（task-89：目录 / 缺正文引用 / 正文文件不在本机，绝不留空白占位）。 */
@@ -241,11 +241,11 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !floating.interactionRef.current) onClose();
+      if (event.key === "Escape" && !confirmElement && !floating.interactionRef.current) onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, floating.interactionRef]);
+  }, [open, onClose, floating.interactionRef, confirmElement]);
 
   const preview = async (item: TrashItem) => {
     const title = trashItemTitle(item);
@@ -381,34 +381,49 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     }
   };
 
+  const treeItems = useMemo(() => items.filter((item) => Boolean(item.fromDiary) === (tab === "diary")), [items, tab]);
+  const diaryCount = useMemo(() => items.filter((item) => item.fromDiary).length, [items]);
+  const roots = useMemo(() => buildTrashTree(treeItems), [treeItems]);
+  const emptyLabels = { docs: "文档", quick: "小记", diary: "日记" };
+  const tabLabel = emptyLabels[tab];
+  const itemCount = tab === "quick" ? quickItems.length : treeItems.length;
   const empty = async () => {
-    if (items.length === 0) return;
+    if (tab === "diary" || !itemCount || clearing) return;
+    const label = "清空" + tabLabel + "回收站";
     if (!(await confirm({
-      title: "清空回收站？",
-      body: `将彻底删除 ${buildTrashTree(items).length} 项：本机与云端的正文、资源会立即删除，文档历史快照也会一并清除，且无法恢复。其他设备保留的可恢复副本会在它们下次处理时清除。此操作不可撤销。`,
-      confirmText: "清空回收站",
+      title: label + "？",
+      body: `将彻底删除此页签的 ${itemCount} 项。本机正文和附件会立即清除${tab === "quick" ? "" : "，包括历史版本"}。云端数据将在同步时清理。此操作无法撤销。`,
+      confirmText: "清空",
       danger: true,
     }))) return;
+
+    setClearing(true);
+    let failure: string | null = null;
     try {
-      await native.emptyTrash();
+      const result = await native.emptyTrash(tab);
+      if (result.skipped) failure = `已删除 ${result.purged} 项，跳过 ${result.skipped} 项。`;
+    } catch (error) {
+      failure = getNativeErrorMessage(error);
+    } finally {
+      previewVersionRef.current.invalidate();
+      setPreviewing(false);
       setSelected(null);
-      await refresh();
+      if (tab === "quick") await refreshQuick();
+      else await refresh();
+      if (failure) setError(failure);
       onChanged?.();
-      onRestored();
-    } catch (e) {
-      setError(getNativeErrorMessage(e));
+      setClearing(false);
     }
   };
 
-  const roots = useMemo(() => buildTrashTree(items), [items]);
   const canPreview = !!selected?.noteId;
 
   /**
    * 切页签 = 换一列数据（文档 / 小记共用右侧预览区）：必须撤销在途预览并清空选中，
    * 否则文档的预览会留在小记页签里（或反过来），选中态也跨页签错位。
    */
-  const switchTab = (next: "docs" | "quick") => {
-    if (next === tab) return;
+  const switchTab = (next: TrashScope) => {
+    if (next === tab || clearing) return;
     previewVersionRef.current.invalidate();
     setPreviewing(false);
     setSelected(null);
@@ -426,9 +441,10 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
           <h2>回收站</h2>
         </div>
         <div className="panel-actions">
-          {items.length > 0 && (
-            <button className="ln-btn ln-btn--secondary ln-btn--danger-text" onClick={() => void empty()}>
-              <Trash size={14} /> 清空
+          {tab !== "diary" && (
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--danger-text"
+              disabled={!itemCount || clearing} aria-label={"清空" + tabLabel + "回收站"} onClick={() => void empty()}>
+              <Trash size={14} /> {clearing ? "清空中…" : "清空"}
             </button>
           )}
           {!embed && (
@@ -440,15 +456,20 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
       <div className="ln-tabs trash-panel-tabs">
         <div className="ln-tabs__track" role="tablist" aria-label="回收站">
           <button type="button" role="tab" aria-selected={tab === "docs"} className={`ln-tabs__item${tab === "docs" ? " is-active" : ""}`} onClick={() => switchTab("docs")}>
-            文档<span className="ln-tabs__count">{items.length}</span>
+            文档<span className="ln-tabs__count">{items.length - diaryCount}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === "quick"} className={`ln-tabs__item${tab === "quick" ? " is-active" : ""}`} onClick={() => switchTab("quick")}>
             小记<span className="ln-tabs__count">{quickItems.length}</span>
           </button>
+          <button type="button" role="tab" aria-selected={tab === "diary"} className={`ln-tabs__item${tab === "diary" ? " is-active" : ""}`} onClick={() => switchTab("diary")}>
+            日记<span className="ln-tabs__count">{diaryCount}</span>
+          </button>
         </div>
       </div>
-      <p className="trash-panel-hint">回收站会随云同步到所有设备。被删文档下的分组和文档会一起显示（可展开），恢复时整棵恢复，子项也可单独彻底删除。</p>
-      {trashAutoPurgeDays != null && trashAutoPurgeDays > 0 && tab === "docs" && items.some((it) => {
+      <p className="trash-panel-hint">{tab === "quick"
+        ? "可预览、恢复或彻底删除小记。回收站变更会随云同步到其他设备。"
+        : "回收站会随云同步到其他设备。子项可展开查看或单独彻底删除，恢复包含其全部子项。"}</p>
+      {trashAutoPurgeDays != null && trashAutoPurgeDays > 0 && tab !== "quick" && treeItems.some((it) => {
         const d = it.deletedAt ? trashDaysUntilPurge(it.deletedAt, trashAutoPurgeDays) : null;
         return d != null && d <= 7;
       }) && (
@@ -463,12 +484,12 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
       {/* 左列 = 当前页签的数据（文档树 / 小记行），右列 = 共用预览区：小记与文档走**同一条**预览链（261124 用户点单）。 */}
       <SplitPane ariaLabel="调整回收站列表宽度" storageKey="trash" minRight={280}>
         <div className="history-list ln-list-panel ln-list-panel--background history-list-left">
-          {tab === "docs" ? (
+          {tab !== "quick" ? (
             <>
               {loading && <div className="ln-empty">加载中…</div>}
-              {!loading && items.length === 0 && <div className="ln-empty">回收站是空的</div>}
+              {!loading && treeItems.length === 0 && <div className="ln-empty">回收站是空的</div>}
               {!loading && roots.map((item) => (
-                <TrashTreeRow key={item.id} item={item} items={items} selectedId={selected?.id ?? null}
+                <TrashTreeRow key={item.id} item={item} items={treeItems} selectedId={selected?.id ?? null}
                   trashAutoPurgeDays={trashAutoPurgeDays}
                   onSelect={(it) => void preview(it)} onRestore={(id) => void restore(id)} onPurge={(id) => void purge(id)} />
               ))}
@@ -531,7 +552,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
               )}
             </>
           ) : (
-            <div className="ln-empty">{tab === "docs" ? "选择左侧文档查看内容" : "选择左侧小记查看内容"}</div>
+            <div className="ln-empty">{"选择左侧" + tabLabel + "查看内容"}</div>
           )}
         </div>
       </SplitPane>

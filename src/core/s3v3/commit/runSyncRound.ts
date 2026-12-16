@@ -14,6 +14,8 @@ import { planSync, type PlanState, type PlanWorld } from "../plan/plan.js";
 import type { PlanWarning, SyncPlan } from "../plan/types.js";
 import { applyPlan, type ApplyPorts, type ApplyResult } from "../apply/applyPlan.js";
 import { applyAssets, type ApplyAssetsResult, type AssetContext, type AssetPorts } from "../apply/applyAssets.js";
+import { sha256Hex } from "../../syncUtils.js";
+import { prepareTextBodyMerges, syncEntryKey, useMergedTextBodies } from "./mergeTextBodies.js";
 import { buildPublishIndex, type PublishWorld } from "./buildPublishIndex.js";
 import { commitPlan, type CommitOptions, type CommitOutcome, type CommitPorts } from "./commitPlan.js";
 import { executePendingDeletes, type PendingDeletePorts } from "./executePending.js";
@@ -59,15 +61,34 @@ export interface RoundResult {
   /** 本轮结束后的 pointer（commit 发布/不变；retry 时仍是 base）。 */
   nextPointer: S3v3Pointer;
   warnings: PlanWarning[];
+  autoMerged?: number;
 }
 
 /** 跑一轮。commit 为 retry 时不做清理/意图结算（等价于引擎的 PublishRetry：整轮重来）。 */
 export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promise<RoundResult> {
   if (!input.basePointer) throw new Error("runSyncRound 需要 basePointer（无基线请先走首拉路径）");
   const basePointer = input.basePointer;
-  const plan = planSync({ local: input.local, base: input.base, remote: input.remote, state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now });
+  const planInput = { local: input.local, base: input.base, remote: input.remote,
+    state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now };
+  let plan = planSync(planInput);
+  const mergedBodies = await prepareTextBodyMerges(plan, input.encounter ? null : input.base, input.local, input.remote, ports);
+  let applyPorts = ports;
+  if (mergedBodies.size) {
+    plan = planSync({ ...planInput, state: { ...planInput.state, forcePublish: true } });
+    useMergedTextBodies(plan, mergedBodies);
+    applyPorts = {
+      ...ports,
+      async readLocalBody(space, id) {
+        const current = await ports.readLocalBody(space, id);
+        const merged = mergedBodies.get(syncEntryKey(space, id));
+        if (!merged) return current;
+        if (!current || sha256Hex(current) !== merged.expectedLocalHash) throw new Error("自动合并期间本地正文已修改，请重试同步");
+        return merged.bytes;
+      },
+    };
+  }
 
-  const apply = await applyPlan(plan, ports, {
+  const apply = await applyPlan(plan, applyPorts, {
     // 261113（P2 #10）：user-purge 的对象删除推迟到发布成功之后（先发布后清理）。
     deferUserPurgeDeletes: true,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
@@ -83,6 +104,9 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
 
+  if ([...apply.failedUploads, ...assets.failedUploads].some((entry) => mergedBodies.has(syncEntryKey(entry.space, entry.id)))) {
+    throw new Error("自动合并结果未上传，本地版本仍保留，可重新同步");
+  }
   const publish = buildPublishIndex(
     plan,
     // 失败回退的「旧版本」必须取**远端**世界（取本地 = 自己回退到自己，索引必然变化 ⇒ 引用未落盘正文）。
@@ -96,6 +120,10 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
   // retry：本轮决定作废（索引已写也只是孤儿对象，由 deepCleanup 兜底），不碰清理与意图。
   if (commit.status === "retry") {
     return { plan, apply, assets, publish, commit, deleted: 0, remainingPending: [], intents: input.state ? { intents: input.state.purgeIntents.map((id) => ({ noteId: id, targetEpoch: basePointer.epoch, targetGeneration: basePointer.generation })), restorePending: input.state.restorePending } : { intents: [], restorePending: [] }, nextPointer: basePointer, warnings };
+  }
+
+  for (const merged of mergedBodies.values()) {
+    await ports.writeLocalBody(merged.space, merged.id, merged.bytes);
   }
 
   // 清理：只有本轮真的发布了新 pointer 才清（unchanged/skipped 不产生新的孤儿）。
@@ -133,6 +161,9 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
       warnings.push({ code: "remote_incomplete", space: "lake", detail: "删除云端对象失败（下轮按删除意图重试）: " + (error instanceof Error ? error.message : String(error)) });
     }
     for (const d of plan.deletes) {
+      // The quick note repository carries out the explicit local purge. A later restore must
+      // never have its new file removed by an older sync plan.
+      if (d.space === "quickNotes") continue;
       try { await ports.deleteLocalBody(d.space, d.id); } catch { /* 本地正文删除失败不影响发布会话；资源页可再清 */ }
     }
   }
@@ -153,5 +184,5 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
     : settleUnpublished(log, { epoch: nextPointer.epoch, generation: nextPointer.generation, indexIds: [...nextLake.notes.map((n) => n.id), ...nextQuick.items.map((q) => q.id)], restoredIds });
   await ports.saveIntentLog(intents);
 
-  return { plan, apply, assets, publish, commit, deleted: cleanup.deletedObjects + purgeDeleted, remainingPending: cleanup.remaining, intents, nextPointer, warnings };
+  return { plan, apply, assets, publish, commit, deleted: cleanup.deletedObjects + purgeDeleted, remainingPending: cleanup.remaining, intents, nextPointer, warnings, autoMerged: mergedBodies.size };
 }

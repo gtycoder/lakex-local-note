@@ -11,7 +11,7 @@ it("embedded AI routes history and new chat through the existing home top bar", 
   expect(header).toContain("aiActions.current?.openHistory()");
   expect(header).toContain("aiActions.current?.newChat()");
   expect(header).toContain('aria-label="搜索"');
-  expect(header).toContain('"立即同步"');
+  expect(header).toContain("MobileCloudSyncButton");
   expect(HOME).toContain("<MobileAiPage open embedded ref={aiActions}");
 });
 

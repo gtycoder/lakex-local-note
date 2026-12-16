@@ -19,6 +19,7 @@ import { MAX_IMAGE_PIXELS } from "../../core/storeLimits.js";
 import { assertAttachmentWithinLimit, effectiveAttachmentLimitBytes } from "../../lib/attachmentLimit";
 import { classifyOp, type MaintenanceOp, type PriorityOp, type WriteOp } from "../../core/maintenancePolicy.js";
 import { normalizeSyncSettings } from "../../core/syncSettings.js";
+import { invalidatePendingUploads } from "../sync/pendingUploadStore";
 import { maintenanceQueue, priorityQueue, writeLock } from "../sync/maintenanceLocks";
 import { createMobileS3Client } from "../native/s3Store";
 import type { S3Settings, SyncSettings } from "../../lib/types";
@@ -177,9 +178,17 @@ export function assertOpClass(op: string, expected: "write" | "maintenance" | "p
   const actual = classifyOp(op);
   if (actual !== expected) throw new Error("桥操作 " + op + " 被判据登记为 " + actual + "，但这里按 " + expected + " 入队（改其一必须同时改另一处）");
 }
+// 草稿、派生配置及诊断写入不影响 S3 的发布内容。
+const LOCAL_ONLY_WRITES = new Set<WriteOp>([
+  "saveQuickNoteDraft", "clearQuickNoteDraft", "reorderQuickNoteTags",
+  "deleteHistory", "saveHistorySettings", "snapshotNote", "cleanupHistory",
+  "addS3GcPending", "removeS3GcPending", "recordS3GcLog", "ackSyncConflicts",
+]);
+
 export function runWrite<T>(op: WriteOp, operation: () => T | Promise<T>): Promise<T> {
   assertOpClass(op, "write");
-  return writeLock.run("write", async () => await operation());
+  const result = writeLock.run("write", async () => await operation());
+  return LOCAL_ONLY_WRITES.has(op) ? result : result.finally(invalidatePendingUploads);
 }
 export function runMaintenance<T>(op: MaintenanceOp, operation: () => T | Promise<T>): Promise<T> {
   assertOpClass(op, "maintenance");
@@ -187,5 +196,5 @@ export function runMaintenance<T>(op: MaintenanceOp, operation: () => T | Promis
 }
 export function runPriority<T>(op: PriorityOp, operation: () => T | Promise<T>): Promise<T> {
   assertOpClass(op, "priority");
-  return priorityQueue.run("priority", async () => await operation());
+  return priorityQueue.run("priority", async () => await operation()).finally(invalidatePendingUploads);
 }

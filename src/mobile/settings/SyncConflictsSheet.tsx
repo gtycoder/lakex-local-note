@@ -6,7 +6,7 @@
  *  - remote_wins：他端发布覆盖了本机版本（本机版本已留档历史）⇒ 可在移动端「恢复本地被覆盖版」；
  *  - remote_purged：他端删除了这篇（本机副本进回收站）⇒ 只读记录（恢复去回收站/桌面）；
  *  - save_external_changed：保存被磁盘改动拦下（审计记录，没有可恢复目标）。
- *  - 小记空间的记录仅可查看（移动端没有按 id 打开小记的入口；恢复请在桌面处理）。
+ *  - 小记冲突可以从记录取回本地副本。
  * 版式复用设置页既有骨架类（mb-set-* / mb-btn / mb-empty），**不新增 CSS**。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ export function formatConflictAt(at: string): string {
 
 /** 可恢复 = 他端覆盖了本地（本机版本有历史留档）且尚未处理；其余类型没有可恢复目标。 */
 export function canRestoreConflict(row: MobileSyncConflictRow): boolean {
-  return row.kind === "remote_wins" && row.space === "lake" && !row.resolvedAt;
+  return row.kind === "remote_wins" && !row.resolvedAt && (row.space === "lake" || Boolean(row.historyRef));
 }
 
 /** 打开笔记只对文档空间有意义（移动端没有按 id 直达小记的入口）。 */
@@ -139,9 +139,11 @@ export function SyncConflictsSheet({ open, onClose, onOpenNote, onChanged }: Syn
   }, [afterChange]);
 
   const restore = useCallback(async (row: MobileSyncConflictRow): Promise<void> => {
+    const quick = row.space === "quickNotes";
     const ok = await confirmMobile({
-      title: "恢复本地被覆盖版？",
-      body: "会用本机历史快照写回这篇正文。恢复后本机版本会覆盖云端的远端版本，并按本地版本重新上传。",
+      title: quick ? "取回本地小记副本？" : "恢复本地被覆盖版？",
+      body: quick ? "会将回收站里的本地副本恢复为一条小记。"
+        : "会先保留当前文档的历史快照，再恢复所选的本地版本。下次同步会覆盖云端的远端版本。",
       confirmText: "恢复本地版",
     });
     if (!ok) return;
@@ -160,7 +162,7 @@ export function SyncConflictsSheet({ open, onClose, onOpenNote, onChanged }: Syn
         if (aliveRef.current) showToast(result.message || "恢复失败：该记录没有可用的历史快照", { type: "error" });
         return;
       }
-      if (aliveRef.current) showToast("已恢复本地版本；下次同步会覆盖云端");
+      if (aliveRef.current) showToast(result.restoredFromHistory ? "已恢复本地版本，下次同步会覆盖云端" : "已取回本地小记副本");
       await afterChange();
     } catch (reason) {
       if (aliveRef.current) toastActionError("恢复", reason);
@@ -186,15 +188,15 @@ export function SyncConflictsSheet({ open, onClose, onOpenNote, onChanged }: Syn
                 {formatConflictAt(row.at) ? "，" + formatConflictAt(row.at) : ""}
                 {row.resolvedAt ? "（已恢复）" : row.ackedAt ? "" : "（未读）"}
               </div>
-              {row.space === "quickNotes" && (
-                <div className="mb-set-item__desc">小记的同步记录仅可查看（恢复请在桌面版处理）。</div>
+              {row.space === "quickNotes" && !canRestoreConflict(row) && !row.resolvedAt && (
+                <div className="mb-set-item__desc">小记的同步记录仅可查看。可在回收站查找保留的副本。</div>
               )}
               <div className="mb-set-block__actions">
                 {onOpenNote && canOpenConflict(row) && (
                   <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => { onOpenNote(row.noteId); onClose(); }}>打开笔记</button>
                 )}
                 {canRestoreConflict(row) && (
-                  <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => void restore(row)}>恢复本地被覆盖版</button>
+                  <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => void restore(row)}>{row.space === "quickNotes" ? "取回本地小记副本" : "恢复本地被覆盖版"}</button>
                 )}
                 {!row.ackedAt && (
                   <button type="button" className="mb-btn mb-btn--ghost" disabled={busyKey !== null} onClick={() => void ack([row.id])}>标记已读</button>

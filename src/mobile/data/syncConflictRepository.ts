@@ -55,18 +55,22 @@ const INSERT_ROWS_PER_STATEMENT = 100;
 export async function insertSyncConflicts(d: MobileDb, events: readonly SyncConflictEvent[], now = new Date()): Promise<number> {
   if (events.length === 0) return 0;
   // 同一批内先按业务键去重（后到者丢弃，与「只留一条未解决」同语义）。
+  const keyOf = (space: string, noteId: string, kind: string, localHash?: string | null, remoteHash?: string | null) =>
+    kind === "remote_wins" && localHash
+      ? [space, noteId, kind, localHash, remoteHash ?? ""].join(":")
+      : [space, noteId, kind].join(":");
   const unique = new Map<string, SyncConflictEvent>();
   for (const event of events) {
-    const key = event.space + ":" + event.noteId + ":" + event.kind;
+    const key = keyOf(event.space, event.noteId, event.kind, event.localHash, event.remoteHash);
     if (!unique.has(key)) unique.set(key, event);
   }
   let inserted = 0;
   try {
     await d.transaction(async () => {
       const existing = await d.prepare(
-        "SELECT note_id, space, kind FROM sync_conflicts WHERE resolved_at IS NULL",
-      ).all() as Array<{ note_id: string; space: string; kind: string }>;
-      const taken = new Set(existing.map((row) => row.space + ":" + String(row.note_id) + ":" + row.kind));
+        "SELECT note_id, space, kind, local_hash, remote_hash FROM sync_conflicts WHERE resolved_at IS NULL",
+      ).all() as Array<{ note_id: string; space: string; kind: string; local_hash: string | null; remote_hash: string | null }>;
+      const taken = new Set(existing.map((row) => keyOf(row.space, row.note_id, row.kind, row.local_hash, row.remote_hash)));
       const rows: SyncConflictEvent[] = [];
       for (const [key, event] of unique) {
         if (taken.has(key)) continue;

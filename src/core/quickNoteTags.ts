@@ -15,6 +15,14 @@
 
 import { sha256Sync } from "./sha256Sync.js";
 
+const TAG_DIRECTORY_WRITE_CHANNELS = new Set([
+  "create_quick_note_tag", "update_quick_note_tag", "delete_quick_note_tag", "merge_quick_note_tags",
+]);
+
+export function isTagDirectoryWrite(channel: string | undefined): boolean {
+  return !!channel && TAG_DIRECTORY_WRITE_CHANNELS.has(channel);
+}
+
 export const MAX_QUICK_NOTE_TAGS = 20;
 export const MAX_QUICK_NOTE_TAG_LENGTH = 32;
 export const UNTAGGED_FILTER_LABEL = "无标签";
