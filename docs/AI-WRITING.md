@@ -9,20 +9,21 @@
 
 1. **只做桌面端**，不跨端、以后也不做；会话不参与 S3 同步。
 2. **模型 = 现有 AI 供应商配置**（设置 → AI 助手），不内置语雀 DeepSeek。未配置 → 页面给引导。
-3. **深度思考默认开启、不提供关闭入口**（沿用供应商配置里的 thinking / reasoningEffort）。
+3. **深度思考按供应商能力显示**。DeepSeek、小米 MiMo 的初始状态取供应商设置，输入区的开关显式控制下一条请求。
 4. **生成文档只选到「知识库」= 我们的笔记本**，不再选目录、不做同级/子级。
-5. 答案渲染 = **Markdown 交给 Lakex 只读 viewer**（与语雀同一条路径）：流式期间用轻量 `MarkdownView`，收尾后由内核 viewer 接管；内核失败/超时保留 `MarkdownView` 兜底。
+5. 流式与完成态共用基于 DeepSeek chat-demo 的 Markdown 渲染器。
 
 ## 信息架构
 
 - 新空间 `ai-writing`（左侧活动轨第 4 项，⌘4 切换）：隐藏左侧目录栏，**左栏可拖动调整宽度**（`SplitPane`，宽度设备本地；与日记空间同一种分栏原语）。
 - 左栏（280px）：「AI 写作」标题 / 「＋ 新对话」/「历史记录」按日期分组（今天/昨天/更早），行悬停出「…」（重命名=行内输入；删除=行内确认气泡）。
 - 主区：
-  - 空态：分段控件（对话写作 / 多文档推理）→ 大标题 → 「✦ 提示词」→ 输入卡 → 「点一点试试」两个 chip。
+  - 主区顶部固定显示「对话写作」「多文档推理」分段控件。
+  - 空态：大标题 → 输入卡 → 「点一点试试」。
   - 会话态：消息流 + 底部输入卡（固定底）。
 - 输入卡：提示词库入口、可选文档 chip（多文档模式）、textarea（占位「从这里开始对话」）、发送/停止。
   **提示词 = 点卡片直接把完整提示词写进输入框**（261110 用户定稿；已有文字则换行追加、不覆盖；面板随即关闭并聚焦输入框）。旧的「挂 chip」只保留给历史会话（存过 `promptText` 的仍显示 chip、可移除），新点击不再产生 chip。
-- 消息：用户右侧灰气泡；助手头像 + 「已深度思考（用时 X 秒）」+ 思考内容（有 reasoning 才显示）+ 答案 + 操作条（重新生成 / 复制 / 生成文档 / 保存到小记）。
+- 消息：用户右侧用主题淡色气泡，助手正文左对齐。上方显示当轮思考状态和用时，底部显示回复完成时间和操作条。
 
 ## 数据（本地 SQLite，主库）
 
@@ -30,14 +31,16 @@
 ai_writing_conversations(id TEXT PK, mode TEXT, title TEXT, prompt_text TEXT,
                          doc_refs TEXT, created_at TEXT, updated_at TEXT)
 ai_writing_messages(id TEXT PK, conversation_id TEXT, role TEXT, content TEXT,
-                    attach_refs TEXT, reasoning TEXT, duration_ms INTEGER, stopped INTEGER,
+                    attach_refs TEXT, reasoning TEXT, thinking_mode TEXT, duration_ms INTEGER, stopped INTEGER,
                     error TEXT, sort_order INTEGER, created_at TEXT)
 ```
 
 - 标题 = 首条用户消息首行 ≤24 字；可重命名。
+- 编辑提问和重新生成会创建独立的本地分支，复制该提问之前的记录。来源对话及其后续回复保存在历史。
 - `doc_refs` = JSON `[{kind:"note"|"quick-note", id, title}]`（选择时解析成具体文档，快捷组也落成具体清单）。
 - `attach_refs` = 该条**用户消息**随发的图片引用 JSON `[{noteId, filename, name?}]`（261116 Phase 1）；**存引用不存字节**，NULL = 该条没有附件；只有 user 消息允许。
 - 流式消息：先 insert（空 content）→ 结束后 update（content/reasoning/duration/stopped）。
+- `thinking_mode` 记录发送时的开关状态。旧消息没有这项记录，显示「已思考」。
 - 停止 = 保留已生成片段，`stopped=1`。
 
 ## 请求组装（`core/aiWriting`，纯函数）
@@ -70,24 +73,14 @@ ai_writing_messages(id TEXT PK, conversation_id TEXT, role TEXT, content TEXT,
 - 失败语义：主进程把供应商错误编码成 `{ok:false, error}` ⇒ 本轮按**消息级错误**落库（保留 400 原文 + 可执行提示），
   不再退化成「生成已中断」的空气泡（`aiWritingTurn` 对 `ok:false` 的判断由单测钉住）。
 
-## 模式判据与附件来源（261116 第四稿最终口径）
+## 模式与附件来源
 
-**单一判据 = 纯函数 + 表**（`src/core/aiWriting.ts` 的 `AI_WRITING_MODE_CAPABILITIES` / `aiWritingModeCapabilities()`；
-UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` 对表断言）：
+| 模式 | 可选参考资料 | 文档内图片附件 | 本机文件 |
+| --- | --- | --- | --- |
+| 对话写作 | 无 | 可选择 | 可选择 |
+| 多文档推理 | 选择文档后将正文加入当轮上下文 | 可选择 | 可选择 |
 
-| 模式 | 选文档（docRefs） | 文档附件来源 | 本机文件附件 | 附件是否限定已选文档 |
-| --- | --- | --- | --- | --- |
-| 对话写作 chat | ✗ | ✓（**按文档浏览**：选一篇文档 → 列它的附件；只寻址，不产生 docRefs） | ✓ | ✗ |
-| 多文档推理 docs | ✓（核心上下文） | ✓（**仅当前已选文档集合**） | ✗ | ✓ |
-
-- **对话写作 = 纯对话（codex 式）**：不显示/不接受 docRefs、无「已选 N 篇」/「请选择文档」、标题不出现文档名；
-  附件只把**选中的附件本身**作为当轮 user 的 image/text 块，**不注入任何文档正文**。
-  文档资产入口 = **与「选文档」同款形式的浏览面板**（复用 AiDocPicker 的笔记本 → 文档两级形式）：
-  选中一篇文档**仅用于寻址**，进入它的附件列表 → 勾选；chips 标注所属文档名。
-- **多文档推理 = 知识库问答**：必须选文档；附件入口只允许所选文档里的附件（无本机文件入口，IPC 也会拒绝混入）；
-  换选/移除文档时，引用被移除文档的附件**一并清掉**（不留悬空附件）；标题/空态体现「在 N 篇文档里问答」。
-- **模式切换（两向）= 结束当前会话视图（新会话）+ 清空 docRefs/attachRefs/输入（与提示词 chip）+ 取消在途请求**；
-  判据测试 `src/features/aiWriting/useAiWriting.test.tsx`（docs 带 23 篇 → 切 chat 后全部为 0、旧会话不被写改）。
+两端的附件菜单均先选择来源。文档附件按文档浏览图片，本机文件支持图片、可提取文本的 PDF 和文本或代码。参考资料与文档附件独立，增删参考资料不会改变已经添加的附件。
 
 ### 附件枚举：按文档取，**不做全库扫描**（有意简化）
 
@@ -98,7 +91,7 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 - 附件仍只收录「文档引用的资产」，不列资源页孤儿/缺失。
 - 通道数最终 = **191**（189 `list_note_image_assets` + 190 `pick_ai_local_files` + 191 `ai_save_pasted_image`）；四面 = registrar / preload / native 封装 / WEB_METHODS。
 
-### 本机文件附件（对话写作）
+### 本机文件附件
 
 - 主进程 `dialog.showOpenDialog`（图片 + 文本/代码扩展名白名单；多选取消返回空；>10 文件报错）；
   选完登记到主进程内存注册表，渲染层只拿 `{kind:"local", token, name, size, mimeType}`（**绝对路径与字节都不出主进程**）。
@@ -134,7 +127,7 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 | 一轮生成 | `src/features/aiWriting/aiWritingTurn.ts` | 流式聚合 + **停止/失败语义唯一实现**（stop 先置位再取消；abort 后正常结束也算停止） |
 | 资料读取 | `src/features/aiWriting/aiWritingContext.ts` | 注入 reader；文档优先 Markdown 缓存、小记取纯文本；单篇失败只跳过 |
 | 转换 | `src/features/aiWriting/convertAiMarkdown.ts` | Markdown→Lake（仅 render-timeout 重建重试一次，其它错误不重试；可见性等待 + 可取消） |
-| 答案渲染 | `AiAnswerViewer.tsx` + `aiAnswerViewer.css` | **lazy 边界**：只读 viewer + `setDocument("text/markdown")`（内核原生解析）；懒挂载、单实例复用、pending→rich 切换 |
+| 答案渲染 | `src/lib/markdown/MarkdownContent.tsx` | 桌面、Android、附属预览共用 AST 解析与渲染 |
 | 状态 | `src/features/aiWriting/useAiWriting.ts` | 列表/当前会话/输入卡/发送/停止/重新生成（只做编排，不写网络） |
 | 视图 | `AiWritingSidebar / AiComposer / AiPromptLibrary / AiDocPicker / AiImagePicker / AiMessageView / SaveQuickNoteDialog / AiWritingWorkspace` | 语雀同款交互；样式 `aiWriting.css`（`layer(feature)`，只用令牌） |
 | 图片附件 | `AiImagePicker.tsx` + `aiWritingAttachments.ts` | 选图器（docRefs 文档里的图片）+ 引用→资源 URL 换算（`?w=128`；资产图带 token、本机图走 `/ai-local/<token>`；不读字节、不转 base64） |
@@ -150,7 +143,7 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 
 ## 视觉与原语（261110 统一，用户定稿：先统一、再讨论改版）
 
-**AI 写作的控件全部接回 `kit.css` 的 `ln-*` 原语**，`aiWriting.css` 只留布局（宽度/内距/缩进/两行文本排布）与独有语义件（思考块 / 气泡 / 头像 / 空态 / 门禁 / 横幅 / 建议 chip / 行内确认气泡）。
+**AI 写作的控件全部接回 `kit.css` 的 `ln-*` 原语**，`aiWriting.css` 只留布局（宽度/内距/缩进/两行文本排布）与独有语义件（思考块 / 气泡 / 空态 / 门禁 / 横幅 / 建议 chip / 行内确认气泡）。
 
 | 控件 | 原语落点 |
 | --- | --- |
@@ -179,25 +172,23 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 | 置顶 | 设备本地 `lakex-local-notes-v3.aiwriting.pins`（有序 id，最新置顶在前；会话删除后自动剪枝）；列表顶部出现独立「置顶」段；**不做对话分组**。行内 ⋯ → 置顶/取消置顶 |
 | 气泡定位 | 提示词库 / 文档选择的气泡**锚点 = 整张输入卡**，在输入卡**下方居中**展开（`usePopoverPosition` 新增 `align: "center"`；下方放不下按既有规则翻上方，仍居中） |
 
-### 思考块默认折叠（261110 用户定稿；B 方案不做）
+### 思考状态与回复时间
 
-- 消息里的思考内容默认**只占一行**：「已深度思考（用时 X 秒）」/流式时「正在深度思考…」+ 主色小点；点这行展开 Markdown 正文，再点收起（`aria-expanded` + 箭头旋转，状态切换瞬时，不做装饰性过渡）。
-- 实现：`AiThinkingBlock`（独立件，不把内核 viewer 拖进测试）；`AiMessageView` 只接线。没有思考输出（label=null）时整块不渲染。
-- 保持现有对话布局，思考内容使用一行可展开摘要。
+- 已完成的回复根据当轮开关显示「已深度思考」或「已思考」，同时显示生成用时。底部时间按设备时区显示到秒。
+- `AiThinkingBlock` 默认折叠。供应商返回思考内容时，点击状态行可展开 Markdown（`aria-expanded` + 箭头旋转）。
+- 正文增量直接通过 IPC 转发。思考内容在生成结束时随结果返回，供展开查看和本地历史保存。
 
-## 答案渲染（v1.1，语雀同款）
+## 答案渲染
 
-- **路径**：`createLakeDocument(host, "viewer")` + `setDocument("text/markdown")`。实测内核原生解析覆盖标题/有序无序列表/**任务清单**/表格/引用/代码/行内与块级公式；`getDocument("text/lake")` 仍用于「生成文档」（任务清单落成 `lake-list-task` + checkbox 卡、公式落成 `name="math"` 卡）。
-- **流式**：流式期间只用 `MarkdownView`（轻、跟手）；消息收尾后 viewer 挂载并在内核出内容后回调 `onReady` 切换。切换前 viewer 绝对定位 + `visibility:hidden`（照常布局/测量、不占位、不与兜底双份可见）。
-- **性能/边界**：viewer 是 **lazy 边界**（内核 chunk ~1.6MB gz 不进首屏；护栏 `desktopKernelLazy.test.ts`）；消息进入视口（提前 600px）才建实例、同实例多次 `setDocument` 不重建；内核 6s 内没出内容 ⇒ 回退 MarkdownView 并保留正文。
-- **观感**：正文 14px / 阅读行高 / 正文 400（粗体走内核 700、斜体走 font-style）；标题按 em 缩放（1.6/1.35/1.15/1）；隐藏 viewer 自带的「返回文档」头；首尾块清外边距。
+- 共用组件位于 `src/lib/markdown/`，改编自 DeepSeek chat-demo 的 Markdown 渲染和按需高亮实现（提交 `cdf9617`，MIT 许可见 `public/vendor/deepseek-chat-demo/LICENSE`）。
+- 发送时首段正文直接进入 Markdown，后续增量按帧合并或短时分段。结束或停止时显示完整文本，正文组件贯穿整个过程。
+- GFM 表格、任务清单、代码高亮、KaTeX 和 Mermaid 走同一条渲染链。高亮、公式运行库和图表按需加载，桌面和 Android 用各自的排版令牌。
+- 原始 HTML 以文本显示，常规链接放行 HTTP(S)，远程图片显示为链接。Mermaid 图表以 SVG 图片显示。复制为 Lake 和生成文档仍通过现有文档转换接收原始 Markdown。
 
 ## 已知边界（review 记录）
 
 - 会话/消息只在本机主库：**整库备份**（DB 快照）会带上；**便携包**（桌面→手机）只搬笔记/小记/标签，**不含 AI 会话**（用户定稿：不跨端）。
-- **整库备份不含粘贴图**：`<userData>/ai-attachments/` 是设备本地临时文件（启动时清理无引用且 >7 天的），DB 快照恢复后历史里的粘贴图会失效（明确报「本机文件附件已失效」），不是静默丢；需要保留图片请用原图/文档资产。
-- 答案 viewer 复用固定 noteId `ai-writing-answer` 只为资源解析，不落盘、不建树节点；AI 输出里的远程图片按 URL 直出。
-- 流式期间仍用 MarkdownView（收尾后切内核 viewer），与语雀「直接流进 viewer」不同：实时 viewer 需要高频 `setDocument` 重排，按收益/复杂度暂不做（用户 261109 确认以实际效果为主即可）。
+- **整库备份不含粘贴图**：`<userData>/ai-attachments-v2/` 是设备本地临时文件（启动时清理无引用且 >7 天的），DB 快照恢复后历史里的粘贴图会失效（明确报「本机文件附件已失效」），不是静默丢；需要保留图片请用原图/文档资产。
 
 ## 测试与门禁
 
@@ -210,8 +201,7 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 
 ## 附件 Phase 2：PDF / 文档内容注入（261116 第七稿，桌面）
 
-**范围**：对话写作的**本机文件**附件支持 PDF（文档内容注入）；文本/代码类沿用 Phase 1.5。不做小记图片入口；
-多文档推理的附件源仍是「所选文档里的图片」；docx/其它二进制不解析（**不引新依赖**，明确拒绝）。
+**范围**：两种模式均允许从本机附加图片、PDF、文本和代码。PDF 在本机提取文本。
 
 - **解析链（主进程，唯一）**：`electron/ai/pdfText.ts`（unpdf）——源文件 ≤32MiB、结果 ≤6 万字符、单文档 10s；
   抽不到文字（扫描件）明确报错；**PDF 在「选择文件」时解析一次**并把结果缓存在 token 注册表（ref 只带
@@ -243,7 +233,7 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
   **不进树/搜索/S3/同步/便携包**；没有任何后台外发，只有用户点「发送」时 messages 随 `ai_chat` 请求发给用户配置的供应商。
 - **附件（文档资产图）**：只在 `attach_refs` 里存引用（noteId/filename），字节本来就在 `note-assets`（笔记数据）；
   **不复制进 AI 会话目录**；AI 请求时才由主进程读取。
-- **粘贴图片**：落盘目录 **`<userData>/ai-attachments/paste-<uuid>.<ext>`**（userData 顶层，单一来源
+- **粘贴图片**：落盘目录 **`<userData>/ai-attachments-v2/paste-<uuid>.<ext>`**（userData 顶层，单一来源
   `localAttachments.pastedAttachmentDir`）。**绝不能放 `note-assets/`**（会被资产声明/GC/同步扫到），
   也不进 `dist/`、不进 workspace 数据根、不进 S3。
 - **跨重启**：`paste-` token 可反推文件名 ⇒ 注册表 miss 时读取/预览回落读盘（历史缩略图、重新生成仍可用）；
@@ -260,6 +250,5 @@ UI、请求组装、IPC 校验都读它，测试 `src/core/aiWriting.test.ts` �
 ## v1 明确不做（用户 261109 定稿）
 
 - 移动端不接（移动端已有 AI 助手）；会话不跨端、不进 S3。
-- 关闭「深度思考」的入口不提供（默认开）。
 - 生成文档只选到知识库（笔记本），不选目录、不做同级/子级。
 - 不做停止/重连后的服务端续写；停止即终态（可重新生成）。

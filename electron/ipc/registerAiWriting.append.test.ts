@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * ai_writing_append_message 的 handler 级护栏（261116 review 缺口 P1-3）：
- * attachRefs 坏项/超限/角色、docs 模式本机文件拒绝、docs 资产必须来自已选文档。
+ * attachRefs 坏项/超限/角色，以及两个模式接受同样的附件。
  * 这些判据此前只有 parity 与 UI 测试，主进程校验删掉也不会红。
  */
 
@@ -115,23 +115,11 @@ describe("ai_writing_append_message · attachRefs 校验", () => {
   });
 });
 
-describe("ai_writing_append_message · 模式判据（docs 只收已选文档资产图）", () => {
-  it("docs 带本机文件 → 拒绝并给可执行提示", async () => {
-    state.mode = "docs";
-    state.docRefs = [{ kind: "note", id: "n1", title: "文档1" }];
-    const { call } = build();
-    await expect(call("ai_writing_append_message", { conversationId: "c1", role: "user", content: "x", attachRefs: [localRef()] })).rejects.toThrow(/多文档推理|本机文件/);
-    expect(state.appends).toHaveLength(0);
-  });
-
-  it("docs 的资产附件不在已选文档 → 拒绝；在 → 落库", async () => {
-    state.mode = "docs";
-    state.docRefs = [{ kind: "note", id: "n1", title: "文档1" }];
-    const { call } = build();
-    await expect(call("ai_writing_append_message", { conversationId: "c1", role: "user", content: "x", attachRefs: [assetRef({ noteId: "n2" })] })).rejects.toThrow(/已选文档|文档/);
-    expect(state.appends).toHaveLength(0);
-
-    await call("ai_writing_append_message", { conversationId: "c1", role: "user", content: "x", attachRefs: [assetRef()] });
-    expect(state.appends[0].attachRefs).toEqual([assetRef()]);
-  });
+it.each(["chat", "docs"] as const)(" %s 可附本机文件及未选作资料的文档图片", async (mode) => {
+  state.mode = mode;
+  state.docRefs = [];
+  const { call } = build();
+  const attachRefs = [localRef(), assetRef({ noteId: "n2" })];
+  await call("ai_writing_append_message", { conversationId: "c1", role: "user", content: "看附件", attachRefs });
+  expect(state.appends[0].attachRefs).toEqual(attachRefs);
 });

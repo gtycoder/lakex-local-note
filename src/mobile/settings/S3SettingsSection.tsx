@@ -1,7 +1,6 @@
 /**
  * 「云端与同步」设置分节（M-05 从 SettingsDrawer.tsx 拆出，纯搬移/零行为变化；与既有分节同形）：
- * 第三方说明 → S3 连接表单（保存/测试；手动同步入口统一在页面右上角云图标，此处不再放「立即同步」）→
- * 配置迁移 → 同步策略（启用闸门）→ 同步诊断（上次同步 / 诊断 / 被覆盖清单 / 警告清单）→ 导出迁移码。
+ * 第三方说明 → 配置迁移 → S3 连接表单（保存/测试）→ 同步策略（启用闸门）→ 同步诊断（上次同步 / 诊断 / 被覆盖清单 / 警告清单）→ 导出迁移码。
  * 契约：`data-set-id`（Field/Item/Block 的 itemId）逐个不变 —— settingsSearch.ts SETTING_ITEMS / MOBILE_ONLY_SETTING_IDS
  * 注册表与 settingsInputRows.render.test 的锚点断言都认这些 id，新增/改名必须先改注册表。
  * 状态面：表单 = useS3SettingsForm（水合在抽屉层，open && view === "s3" 页面级一次，261123 E2E）；
@@ -82,13 +81,22 @@ export function S3SettingsSection({
   };
   return (
     <>
-              {/* 261114 用户点单：第三方 S3 服务说明**放在最开始**（先说明计费/隐私，再让填连接信息）。 */}
               <Group title="服务说明" icon={<TriangleAlert size={16} />}>
                   <div className="mb-s3-notice" role="note">
                     <div className="mb-s3-notice__title">第三方 S3 服务说明</div>
                     <p>云存储由所选服务商提供并单独计费，本应用不收费、不含套餐；服务可用性与数据安全以服务商条款为准。</p>
                     <p className="mb-s3-notice__warn"><TriangleAlert size={14} aria-hidden="true" /><span>笔记与附件上传后不加密；请使用私有存储桶。</span></p>
                   </div>
+              </Group>
+
+              <Group title="配置迁移" icon={<Download size={16} />}>
+                  <Block itemId="s3-transfer" name="导入 / 导出迁移码" desc="在桌面端导出配置后，可在手机导入文件或粘贴迁移码。迁移码包含 S3 密钥，请仅在本人设备间使用。">
+                    <div className="mb-set-block__actions">
+                      <button className="mb-btn mb-btn--outlined" onClick={() => void importS3ConfigFromFile()}>从文件导入</button>
+                      <button className="mb-btn mb-btn--outlined" onClick={() => setS3ImportOpen(true)}>粘贴迁移码</button>
+                      <button className="mb-btn mb-btn--outlined" onClick={() => void openS3Export()}>导出迁移码</button>
+                    </div>
+                  </Block>
               </Group>
 
               <Group title="S3 对象存储" icon={<Cloud size={16} />}>
@@ -126,16 +134,6 @@ export function S3SettingsSection({
                     {s3Test && <div className="mb-set-item__desc">{s3Test}</div>}
                     {s3ProbeHint && <div className="mb-set-item__desc" data-testid="s3-probe-hint">{s3ProbeHint}</div>}
                     {syncProgressText && <div className="mb-set-item__desc" aria-live="polite">{syncProgressText}</div>}
-                  </Block>
-              </Group>
-
-              <Group title="配置迁移" icon={<Download size={16} />}>
-                  <Block itemId="s3-transfer" name="导入 / 导出迁移码" desc="在桌面端导出配置后，可在手机导入文件或粘贴迁移码。迁移码包含 S3 密钥，请仅在本人设备间使用。">
-                    <div className="mb-set-block__actions">
-                      <button className="mb-btn mb-btn--outlined" onClick={() => void importS3ConfigFromFile()}>从文件导入</button>
-                      <button className="mb-btn mb-btn--outlined" onClick={() => setS3ImportOpen(true)}>粘贴迁移码</button>
-                      <button className="mb-btn mb-btn--outlined" onClick={() => void openS3Export()}>导出迁移码</button>
-                    </div>
                   </Block>
               </Group>
 

@@ -1,137 +1,118 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Plus, Tag } from "lucide-react";
-import { normalizeQuickNoteTag, type QuickNoteTagSummary } from "../../core/quickNoteTags";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { addQuickNoteTagId, normalizeQuickNoteTag, removeQuickNoteTagId, type QuickNoteTagSummary } from "../../core/quickNoteTags";
+import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { MobileSheet } from "../ui/MobileSheet";
+import { SheetFooter } from "../ui/SheetFooter";
+import { TagChoiceChips } from "../ui/TagChoiceChips";
 
 export interface MobileQuickNoteTagSheetProps {
   open: boolean;
   options: readonly QuickNoteTagSummary[];
-  /** 已选标签 ID。 */
   selected: readonly string[];
-  onAdd: (tagId: string) => void;
-  /** 新建标签（写标签表后返回 ID）。 */
+  onSave: (tagIds: string[]) => void | Promise<void>;
   onCreate: (name: string) => Promise<string>;
   onClose: () => void;
 }
 
-/** 移动端小记标签选择：候选集合来自标签表，当前小记已有标签置灰。 */
-export function MobileQuickNoteTagSheet({ open, options, selected, onAdd, onCreate, onClose }: MobileQuickNoteTagSheetProps) {
+export function MobileQuickNoteTagSheet({ open, options, selected, onSave, onCreate, onClose }: MobileQuickNoteTagSheetProps) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [createdOptions, setCreatedOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  // 261205 用户点单：搜索/新建行**默认收起**（不弹键盘），点开才聚焦输入。
+  const [busy, setBusy] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const selectedSet = useMemo(() => new Set(selected), [selected]);
-  const selectedNames = useMemo(
-    () => new Set(options.filter((option) => selectedSet.has(option.id)).map((option) => option.name)),
-    [options, selectedSet],
-  );
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
 
   useEffect(() => {
     if (!open) return;
+    setPicked([...selectedRef.current]);
+    setCreatedOptions([]);
     setQuery("");
     setError(null);
-    setSearchOpen(false); // 261205：打开不展开搜索、不弹键盘（点「搜索或新建标签」才聚焦）
+    setSearchOpen(false);
   }, [open]);
 
-  // 返回键 / 右滑 / 遮罩 / 焦点与滚动锁：MOB-11 起统一由 ui/MobileSheet 负责
-  //（此前这里是手写骨架 + 单独登记返回栈，返回栈有两处实现就容易漏）。
-
+  const allOptions = [...options, ...createdOptions.filter((created) => !options.some((option) => option.id === created.id))];
   let candidate = "";
   let candidateError = "";
   if (query.trim()) {
     try { candidate = normalizeQuickNoteTag(query); }
-    catch (reason) { candidateError = reason instanceof Error ? reason.message : "标签名无效"; }
+    catch (reason) { candidateError = getNativeErrorMessage(reason); }
   }
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = needle
-    ? options.filter((option) => option.name.toLocaleLowerCase().includes(needle))
-    : options;
-  const existing = options.find((option) => option.name === candidate);
-  const exactExists = !!existing || selectedNames.has(candidate);
-
-  const addExisting = (tagId: string) => {
-    onAdd(tagId);
-    onClose();
+  const existing = allOptions.find((option) => option.name === candidate);
+  const toggle = (id: string): void => {
+    setPicked((current) => current.includes(id) ? removeQuickNoteTagId(current, id) : addQuickNoteTagId(current, id));
   };
 
-  const create = async () => {
-    if (!candidate || candidateError || creating) return;
-    setCreating(true);
+  const selectOrCreate = async (): Promise<void> => {
+    if (!candidate || candidateError || busy) return;
+    if (existing) {
+      setPicked((current) => addQuickNoteTagId(current, existing.id));
+      setQuery("");
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
-      const tagId = await onCreate(candidate);
-      onAdd(tagId);
+      const id = await onCreate(candidate);
+      setCreatedOptions((current) => [...current, { id, name: candidate }]);
+      setPicked((current) => addQuickNoteTagId(current, id));
+      setQuery("");
+    } catch (reason) {
+      setError(getNativeErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(picked);
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "添加标签失败");
-    } finally { setCreating(false); }
+      setError(getNativeErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <MobileSheet
-      open={open}
-      title="添加标签"
-      onClose={onClose}
-      className="qn-tag-sheet"
-      // 261030：输入框 + 列表是本原语里最典型的「内容面板」⇒ 走 --form 页内距（16 + 底部安全区）。
-      // 此前只有裸 body（横向 0）⇒ 输入框与标签行直接贴屏幕边（用户截图红框处）。
-      bodyClassName="qn-tag-sheet__body mb-sheet__body--form"
+    <MobileSheet open={open} title="添加标签" onClose={() => { if (!busy) onClose(); }}
+      className="qn-tag-sheet" bodyClassName="qn-tag-sheet__body mb-sheet__body--form"
+      footer={<SheetFooter
+        cancel={{ label: "取消", disabled: busy, onClick: onClose }}
+        confirm={{ label: "完成", busy, onClick: () => void save() }}
+      />}
     >
       {!searchOpen && (
-        <button
-          type="button"
-          className="qn-tag-sheet__search-toggle"
-          onClick={() => { setSearchOpen(true); window.setTimeout(() => inputRef.current?.focus(), 80); }}
-        ><ChevronDown size={16} /><span>搜索或新建标签</span></button>
-      )}
-      {searchOpen && <div className="qn-tag-sheet__input-row">
-        <span className="mb-input qn-tag-sheet__input">
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => { setQuery(event.target.value); setError(null); }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || !candidate || candidateError) return;
-              event.preventDefault();
-              if (existing && !selectedSet.has(existing.id)) addExisting(existing.id);
-              else if (!exactExists) void create();
-            }}
-            placeholder="输入标签名..."
-            aria-label="标签名"
-          />
-        </span>
-        <button
-          type="button"
-          disabled={!candidate || !!candidateError || exactExists || creating}
-          onClick={() => { if (existing && !selectedSet.has(existing.id)) addExisting(existing.id); else void create(); }}
-        >添加</button>
-      </div>}
-      {(candidateError || error) && <div className="qn-tag-sheet__error">{error || candidateError}</div>}
-      {candidate && !candidateError && !exactExists && (
-        <button type="button" className="qn-tag-sheet__create" disabled={creating} onClick={() => void create()}>
-          <Plus size={16} /><span>创建标签 “{candidate}”</span>
+        <button type="button" className="qn-tag-sheet__search-toggle"
+          onClick={() => { setSearchOpen(true); window.setTimeout(() => inputRef.current?.focus(), 80); }}>
+          <ChevronDown size={16} /><span>搜索或新建标签</span>
         </button>
       )}
-      <div className="qn-tag-sheet__section"><Tag size={14} /><span>已有标签（{options.length}）</span></div>
-      <div className="qn-tag-sheet__list">
-        {visible.map((option) => {
-          const checked = selectedSet.has(option.id);
-          return (
-            <button
-              type="button"
-              key={option.id}
-              className={"qn-tag-sheet__item" + (checked ? " is-selected" : "")}
-              disabled={checked}
-              onClick={() => addExisting(option.id)}
-            >
-              <span className="mb-ellipsis">{option.name}</span>
-              {checked ? <Check size={17} /> : <span className="qn-tag-sheet__count">{option.count}</span>}
-            </button>
-          );
-        })}
-        {visible.length === 0 && !candidate && <div className="qn-tag-sheet__empty">暂无已有标签</div>}
-      </div>
+      {searchOpen && (
+        <div className="qn-tag-sheet__input-row">
+          <span className="mb-input qn-tag-sheet__input">
+            <input ref={inputRef} value={query} aria-label="标签名" placeholder="输入标签名..."
+              onChange={(event) => { setQuery(event.target.value); setError(null); }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void selectOrCreate();
+              }} />
+          </span>
+          <button type="button" disabled={!candidate || !!candidateError || busy || (!!existing && picked.includes(existing.id))}
+            onClick={() => void selectOrCreate()}>{existing ? "选中" : "新建"}</button>
+        </div>
+      )}
+      {(candidateError || error) && <div className="qn-tag-sheet__error" role="alert">{error || candidateError}</div>}
+      <TagChoiceChips options={allOptions} selected={picked} query={query} disabled={busy} onToggle={toggle} />
     </MobileSheet>
   );
 }

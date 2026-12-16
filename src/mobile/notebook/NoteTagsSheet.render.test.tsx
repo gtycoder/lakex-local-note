@@ -25,8 +25,8 @@ vi.mock("../bridge", () => ({
 }));
 vi.mock("../ui/toastBus", () => ({ showToast: mocks.showToast }));
 vi.mock("../ui/MobileSheet", () => ({
-  MobileSheet: ({ children, title }: { children: unknown; title?: unknown }) => (
-    <div data-testid="sheet"><div>{String(title ?? "")}</div>{children as never}</div>
+  MobileSheet: ({ children, title, footer }: { children: unknown; title?: unknown; footer?: unknown }) => (
+    <div data-testid="sheet"><div>{String(title ?? "")}</div>{children as never}{footer as never}</div>
   ),
 }));
 
@@ -51,7 +51,7 @@ async function render(): Promise<void> {
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
 
-const tagButtons = (): HTMLButtonElement[] => [...host.querySelectorAll(".qn-tag-sheet__item")] as HTMLButtonElement[];
+const tagButtons = (): HTMLButtonElement[] => [...host.querySelectorAll(".mb-chip[aria-pressed]")] as HTMLButtonElement[];
 const byText = (name: string): HTMLButtonElement => tagButtons().find((el) => (el.textContent ?? "").includes(name))!;
 /** 任意按钮按文字找（保存/取消/新建在 footer 或输入行，不属于标签行）。 */
 const buttonByText = (name: string): HTMLButtonElement =>
@@ -84,6 +84,7 @@ describe("NoteTagsSheet（文档标签多选）", () => {
   it("按目录顺序列出全部标签；已关联的预选（aria-pressed）", async () => {
     await render();
     expect(tagButtons().map((el) => (el.textContent ?? "").replace(/\s+/g, ""))).toEqual(["工作", "灵感"]);
+    expect(host.querySelector(".mb-chip-row--separated")?.textContent).toBe("灵感");
     expect(byText("工作").getAttribute("aria-pressed")).toBe("true");
     expect(byText("灵感").getAttribute("aria-pressed")).toBe("false");
     expect(host.textContent).toContain("已选 1");
@@ -93,7 +94,9 @@ describe("NoteTagsSheet（文档标签多选）", () => {
     await render();
     await click(byText("灵感"));
     expect(byText("灵感").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".mb-chip-row--separated")).toBeNull();
     await click(byText("工作"));
+    expect(host.querySelector(".mb-chip-row--separated")?.textContent).toBe("工作");
     expect(byText("工作").getAttribute("aria-pressed")).toBe("false");
     await act(async () => { buttonByText("保存").click(); await Promise.resolve(); await Promise.resolve(); });
     expect(mocks.setNoteTags).toHaveBeenCalledWith("n1", ["t_bbbbbbbbbbbbbbbb"]);

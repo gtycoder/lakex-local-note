@@ -15,6 +15,9 @@ import {
   type AiWritingMode,
 } from "../src/core/aiWriting.js";
 import type { AiWritingAttachment } from "../src/core/aiWriting.js";
+import type { ImportedChat } from "../src/lib/chatArchive/history.js";
+import type { AiLocalFileRef } from "../src/core/aiProviders.js";
+import type { AiThinkingMode } from "../src/core/aiProviders.js";
 
 interface ConversationRow {
   id: string;
@@ -24,6 +27,7 @@ interface ConversationRow {
   doc_refs: string | null;
   created_at: string;
   updated_at: string;
+  archive_source?: string | null;
 }
 
 interface MessageRow {
@@ -33,6 +37,7 @@ interface MessageRow {
   content: string;
   attach_refs: string | null;
   reasoning: string | null;
+  thinking_mode: AiThinkingMode | null;
   duration_ms: number | null;
   stopped: number;
   error: string | null;
@@ -45,6 +50,7 @@ export interface CreateConversationInput {
   title: string;
   promptText?: string | null;
   docRefs?: readonly AiWritingDocRef[];
+  forkFrom?: { conversationId: string; beforeMessageId: string };
 }
 
 export interface AppendMessageInput {
@@ -53,9 +59,12 @@ export interface AppendMessageInput {
   content: string;
   attachRefs?: readonly AiWritingAttachment[];
   reasoning?: string | null;
+  thinkingMode?: AiThinkingMode;
   durationMs?: number | null;
   stopped?: boolean;
   error?: string | null;
+  createdAt?: string;
+  id?: string;
 }
 
 export interface UpdateMessageInput {
@@ -128,12 +137,17 @@ function toMessage(row: MessageRow): AiWritingMessage {
     content: row.content,
     ...(attachRefs.length > 0 ? { attachRefs } : {}),
     reasoning: row.reasoning ?? null,
+    ...(row.thinking_mode ? { thinkingMode: row.thinking_mode } : {}),
     durationMs: typeof row.duration_ms === "number" ? row.duration_ms : null,
     stopped: row.stopped === 1,
     error: row.error ?? null,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
   };
+}
+
+function parseArchiveSource(raw: unknown): ImportedChat<AiLocalFileRef> | undefined {
+  return typeof raw === "string" ? JSON.parse(raw) as ImportedChat<AiLocalFileRef> : undefined;
 }
 
 function clipTitle(title: string): string {
@@ -158,27 +172,39 @@ export class AiWritingRepository {
 
   getConversation(id: string): AiWritingConversation | null {
     const row = this.db
-      .prepare("SELECT id, mode, title, prompt_text, doc_refs, created_at, updated_at FROM ai_writing_conversations WHERE id = ?")
+      .prepare("SELECT id, mode, title, prompt_text, doc_refs, created_at, updated_at, archive_source FROM ai_writing_conversations WHERE id = ?")
       .get(id) as ConversationRow | undefined;
-    return row ? toConversation(row) : null;
+    if (!row) return null;
+    const conversation = toConversation(row);
+    const archive = parseArchiveSource(row.archive_source);
+    if (archive?.session.lakex) conversation.archiveDocs = archive.session.lakex.docs;
+    return conversation;
   }
 
   createConversation(input: CreateConversationInput): AiWritingConversation {
     const id = newId("aiw");
     const now = nowIso();
     const docRefs = JSON.stringify((input.docRefs ?? []).slice(0, 200));
-    this.db
-      .prepare("INSERT INTO ai_writing_conversations(id, mode, title, prompt_text, doc_refs, created_at, updated_at) VALUES(?,?,?,?,?,?,?)")
-      .run(id, normalizeMode(input.mode), clipTitle(input.title), input.promptText ?? null, docRefs, now, now);
-    return {
-      id,
-      mode: normalizeMode(input.mode),
-      title: clipTitle(input.title),
-      promptText: input.promptText ?? null,
-      docRefs: parseDocRefs(docRefs),
-      createdAt: now,
-      updatedAt: now,
-    };
+    return this.db.transaction(() => {
+      this.db.prepare("INSERT INTO ai_writing_conversations(id, mode, title, prompt_text, doc_refs, created_at, updated_at) VALUES(?,?,?,?,?,?,?)")
+        .run(id, normalizeMode(input.mode), clipTitle(input.title), input.promptText ?? null, docRefs, now, now);
+      if (input.forkFrom) {
+        const history = this.listMessages(input.forkFrom.conversationId);
+        const index = history.findIndex((message) => message.id === input.forkFrom?.beforeMessageId && message.role === "user");
+        if (index < 0) throw new Error("分支的原提问已不存在");
+        for (const message of history.slice(0, index)) this.appendMessage({ ...message, id: undefined, conversationId: id });
+        const source = this.readArchiveSource(input.forkFrom.conversationId);
+        if (source?.session.lakex?.docs.length) {
+          const session = {
+            ...source.session, id, pinned: false, inserted_at: now, updated_at: now, current_message_id: 0, messages: [],
+            lakex: { ...source.session.lakex, replies: undefined },
+          };
+          this.db.prepare("UPDATE ai_writing_conversations SET archive_source = ? WHERE id = ?")
+            .run(JSON.stringify({ session, images: [] }), id);
+        }
+      }
+      return this.getConversation(id)!;
+    })();
   }
 
   renameConversation(id: string, title: string): AiWritingConversation | null {
@@ -203,6 +229,30 @@ export class AiWritingRepository {
     return this.getConversation(id);
   }
 
+  readArchiveSource(id: string): ImportedChat<AiLocalFileRef> | undefined {
+    const row = this.db.prepare("SELECT archive_source FROM ai_writing_conversations WHERE id = ?").get(id) as Pick<ConversationRow, "archive_source"> | undefined;
+    return parseArchiveSource(row?.archive_source);
+  }
+
+  importArchiveConversations(items: Array<{
+    conversation: AiWritingConversation;
+    source: ImportedChat<AiLocalFileRef>;
+    messages: AppendMessageInput[];
+  }>): void {
+    this.db.transaction(() => {
+      const insert = this.db.prepare(
+        "INSERT INTO ai_writing_conversations(id, mode, title, prompt_text, doc_refs, created_at, updated_at, archive_source) VALUES(?,?,?,?,?,?,?,?)",
+      );
+      const restoreDate = this.db.prepare("UPDATE ai_writing_conversations SET updated_at = ? WHERE id = ?");
+      for (const { conversation, source, messages } of items) {
+        const { id, mode, title, promptText, docRefs, createdAt, updatedAt } = conversation;
+        insert.run(id, mode, title, promptText, JSON.stringify(docRefs), createdAt, updatedAt, JSON.stringify(source));
+        for (const message of messages) this.appendMessage(message);
+        restoreDate.run(updatedAt, id);
+      }
+    })();
+  }
+
   /** 删除会话（消息级联）。 */
   deleteConversation(id: string): void {
     this.db.transaction(() => {
@@ -211,32 +261,39 @@ export class AiWritingRepository {
     })();
   }
 
+  clearConversations(): number {
+    return this.db.transaction(() => {
+      this.db.prepare("DELETE FROM ai_writing_messages").run();
+      return this.db.prepare("DELETE FROM ai_writing_conversations").run().changes;
+    })();
+  }
+
   listMessages(conversationId: string): AiWritingMessage[] {
     const rows = this.db
-      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE conversation_id = ? ORDER BY sort_order ASC")
+      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, thinking_mode, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE conversation_id = ? ORDER BY sort_order ASC")
       .all(conversationId) as MessageRow[];
     return rows.map(toMessage);
   }
 
   /** 追加消息（同时把会话 updated_at 推到最新 = 历史列表排序依据）。 */
   appendMessage(input: AppendMessageInput): AiWritingMessage {
-    if (!this.getConversation(input.conversationId)) throw new Error("会话不存在：" + input.conversationId);
+    if (!this.db.prepare("SELECT 1 FROM ai_writing_conversations WHERE id = ?").get(input.conversationId)) throw new Error("会话不存在：" + input.conversationId);
     const row = this.db
       .prepare("SELECT COALESCE(MAX(sort_order), -1) AS maxOrder FROM ai_writing_messages WHERE conversation_id = ?")
       .get(input.conversationId) as { maxOrder: number } | undefined;
     const sortOrder = (row?.maxOrder ?? -1) + 1;
-    const id = newId("aiwm");
+    const id = input.id ?? newId("aiwm");
     const now = nowIso();
     this.db.transaction(() => {
       this.db
         .prepare(
-          "INSERT INTO ai_writing_messages(id, conversation_id, role, content, attach_refs, reasoning, duration_ms, stopped, error, sort_order, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO ai_writing_messages(id, conversation_id, role, content, attach_refs, reasoning, thinking_mode, duration_ms, stopped, error, sort_order, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         )
-        .run(id, input.conversationId, input.role, input.content ?? "", input.role === "user" && input.attachRefs?.length ? JSON.stringify(normalizeAiWritingAttachments(input.attachRefs)) : null, input.reasoning ?? null, input.durationMs ?? null, input.stopped ? 1 : 0, input.error ?? null, sortOrder, now);
+        .run(id, input.conversationId, input.role, input.content ?? "", input.role === "user" && input.attachRefs?.length ? JSON.stringify(normalizeAiWritingAttachments(input.attachRefs)) : null, input.reasoning ?? null, input.role === "assistant" ? input.thinkingMode ?? null : null, input.durationMs ?? null, input.stopped ? 1 : 0, input.error ?? null, sortOrder, input.createdAt ?? now);
       this.db.prepare("UPDATE ai_writing_conversations SET updated_at = ? WHERE id = ?").run(now, input.conversationId);
     })();
     const saved = this.db
-      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
+      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, thinking_mode, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
       .get(id) as MessageRow | undefined;
     if (!saved) throw new Error("消息写入失败");
     return toMessage(saved);
@@ -245,7 +302,7 @@ export class AiWritingRepository {
   /** 流式结束/失败时回填内容、思考、耗时、停止与错误。 */
   updateMessage(id: string, patch: UpdateMessageInput): AiWritingMessage | null {
     const current = this.db
-      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
+      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, thinking_mode, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
       .get(id) as MessageRow | undefined;
     if (!current) return null;
     const content = patch.content === undefined ? current.content : patch.content;
@@ -257,7 +314,7 @@ export class AiWritingRepository {
       .prepare("UPDATE ai_writing_messages SET content = ?, reasoning = ?, duration_ms = ?, stopped = ?, error = ? WHERE id = ?")
       .run(content, reasoning, durationMs, stopped, error, id);
     const saved = this.db
-      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
+      .prepare("SELECT id, conversation_id, role, content, attach_refs, reasoning, thinking_mode, duration_ms, stopped, error, sort_order, created_at FROM ai_writing_messages WHERE id = ?")
       .get(id) as MessageRow | undefined;
     return saved ? toMessage(saved) : null;
   }
@@ -278,6 +335,10 @@ export class AiWritingRepository {
         const ref = item as { kind?: unknown; token?: unknown };
         if (ref.kind === "local" && typeof ref.token === "string" && ref.token.startsWith("paste-")) tokens.add(ref.token);
       }
+    }
+    const archiveRows = this.db.prepare("SELECT archive_source FROM ai_writing_conversations WHERE archive_source IS NOT NULL").all() as Array<Pick<ConversationRow, "archive_source">>;
+    for (const row of archiveRows) {
+      for (const { image } of parseArchiveSource(row.archive_source)?.images ?? []) tokens.add(image.token);
     }
     return tokens;
   }

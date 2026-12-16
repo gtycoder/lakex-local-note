@@ -50,7 +50,8 @@ export function dockKbOffset(input: {
   return Math.max(0, growing, Math.round(input.edgeToEdgeOffset));
 }
 
-/** 打开面板时捕获的「键盘区高度」（下限兜底：拿不到键盘高时也要占够一块区域）。 */
-export function capturePanelHeight(keyboardHeight: number, floor = 280): number {
-  return Math.max(Math.round(keyboardHeight), floor);
+/** 面板沿用当前或最近一次键盘高，最多占稳定视口的一半，为正文与操作区留空间。 */
+export function capturePanelHeight(keyboardHeight: number, fallback = 280, shellHeight = 0): number {
+  const preferred = Math.round(keyboardHeight > 0 ? keyboardHeight : fallback);
+  return shellHeight > 0 ? Math.min(preferred, Math.floor(shellHeight / 2)) : preferred;
 }

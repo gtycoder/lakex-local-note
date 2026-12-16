@@ -16,7 +16,8 @@ export interface AiMessageListProps {
   messages: readonly AiWritingMessage[];
   stream: AiWritingStream | null;
   busy: boolean;
-  onRegenerate: () => void;
+  onRegenerate: (id: string) => void;
+  onEditPrompt: (id: string, text: string) => Promise<boolean>;
   onCopy: (content: string) => void;
   onCopyAsLake: (content: string) => Promise<boolean>;
   onPublish: (content: string) => void;
@@ -24,7 +25,7 @@ export interface AiMessageListProps {
 }
 
 export const AiMessageList = memo(function AiMessageList({
-  messages, stream, busy, onRegenerate, onCopy, onCopyAsLake, onPublish, onSaveQuickNote,
+  messages, stream, busy, onRegenerate, onEditPrompt, onCopy, onCopyAsLake, onPublish, onSaveQuickNote,
 }: AiMessageListProps) {
   return (
     <div className="aiw-thread">
@@ -36,6 +37,7 @@ export const AiMessageList = memo(function AiMessageList({
           stream={stream !== null && stream.messageId === message.id ? stream : null}
           busy={busy}
           onRegenerate={onRegenerate}
+          onEditPrompt={onEditPrompt}
           onCopy={onCopy}
           onCopyAsLake={onCopyAsLake}
           onPublish={onPublish}

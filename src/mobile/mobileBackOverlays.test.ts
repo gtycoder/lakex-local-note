@@ -33,7 +33,6 @@ const RECORD_SHEET = read("./bitable/MobileBitableRecordSheet.tsx");
 const HOME = read("./home/HomePage.tsx");
 const AI_CORPUS = read("./ai/AiCorpusSheet.tsx");
 const AI_IMAGE = read("./ai/AiImageSheet.tsx");
-const AI_SEND = read("./ai/AiSendSheet.tsx");
 const AI_PAGE = read("./ai/MobileAiPage.tsx");
 const CONFIRM = read("./ui/ConfirmDialog.tsx");
 const CREATE = read("./ui/CreateSheet.tsx");
@@ -118,7 +117,6 @@ describe("移动端返回键先关浮层（MOB-01 / MOB-02）", () => {
     for (const [name, src] of [
       ["AiCorpusSheet", AI_CORPUS],
       ["AiImageSheet", AI_IMAGE],
-      ["AiSendSheet", AI_SEND],
       ["MobileAiPage.actionSheet", AI_PAGE],
       ["ConfirmDialog", CONFIRM],
       ["CreateSheet", CREATE],

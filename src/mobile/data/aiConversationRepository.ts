@@ -2,12 +2,9 @@
  * AI 历史对话的索引仓储（设备本地；261023 P1.6）。
  *
  * 分工：消息正文 + 资料快照在 `files/ai/conversations/{id}.json`（BodyStore 原子写，≤2MiB/份），
- * 这里只存「列表 / 搜索 / 淘汰」需要的元数据；**不进 S3**。
+ * 这里只存「列表 / 搜索」需要的元数据；**不进 S3**。
  */
 import type { MobileDb } from "./dbPortTypes";
-
-export const AI_CONVERSATION_MAX_COUNT = 50;
-export const AI_CONVERSATION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface AiConversationMeta {
   id: string;
@@ -54,23 +51,18 @@ function rowToMeta(row: DbRow): AiConversationMeta {
   };
 }
 
-/** 列表 / 搜索（title + preview 的 LIKE；最多 50 条）。 */
+/** 列表 / 搜索（title + preview）。 */
 export async function listAiConversations(d: MobileDb, query = ""): Promise<AiConversationMeta[]> {
   const keyword = query.trim();
-  if (!keyword) {
-    const rows = await d.prepare(
-      "SELECT id, title, preview, created_at, updated_at, message_count, bytes, docs_json FROM ai_conversations ORDER BY updated_at DESC LIMIT " + AI_CONVERSATION_MAX_COUNT,
-    ).all();
-    return rows.map(rowToMeta);
-  }
-  const like = "%" + keyword.replace(/[%_]/g, (ch) => "\\" + ch) + "%";
+  if (!keyword) return listAllAiConversations(d);
+  const like = "%" + keyword.replace(/[\\%_]/g, (ch) => "\\" + ch) + "%";
   const rows = await d.prepare(
-    "SELECT id, title, preview, created_at, updated_at, message_count, bytes, docs_json FROM ai_conversations WHERE title LIKE ? ESCAPE '\\' OR preview LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT " + AI_CONVERSATION_MAX_COUNT,
+    "SELECT id, title, preview, created_at, updated_at, message_count, bytes, docs_json FROM ai_conversations WHERE title LIKE ? ESCAPE '\\' OR preview LIKE ? ESCAPE '\\' ORDER BY updated_at DESC",
   ).all(like, like);
   return rows.map(rowToMeta);
 }
 
-/** 全量（仅供淘汰/迁移；不做分页上限）。 */
+/** 全量历史，用于列表和归档。 */
 export async function listAllAiConversations(d: MobileDb): Promise<AiConversationMeta[]> {
   const rows = await d.prepare(
     "SELECT id, title, preview, created_at, updated_at, message_count, bytes, docs_json FROM ai_conversations ORDER BY updated_at DESC",
@@ -110,15 +102,4 @@ export async function deleteAiConversation(d: MobileDb, id: string): Promise<voi
 
 export async function clearAiConversations(d: MobileDb): Promise<void> {
   await d.prepare("DELETE FROM ai_conversations").run();
-}
-
-/** 淘汰候选：超过条数上限或超过 30 天（纯函数，可单测）。保留最新的 maxCount 条。 */
-export function pickPruneIds(metas: readonly AiConversationMeta[], now: number = Date.now()): string[] {
-  const ids: string[] = [];
-  metas.forEach((meta, index) => {
-    const updated = Date.parse(meta.updatedAt);
-    const expired = !Number.isFinite(updated) || now - updated > AI_CONVERSATION_MAX_AGE_MS;
-    if (index >= AI_CONVERSATION_MAX_COUNT || expired) ids.push(meta.id);
-  });
-  return ids;
 }

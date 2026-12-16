@@ -139,10 +139,10 @@ describe("AI 弹窗定位护栏（261004）", () => {
   });
 
 
-  it("AI 回答正文走可替换的渲染接口 AiMessageBody（当前接自研 MarkdownView；换 md 库只改这一处）", () => {
-    expect(DIALOG).toContain("<AiMessageBody text={t.text} />");
+  it("AI 回答正文走可替换的渲染接口 AiMessageBody（流式与完成态共用）", () => {
+    expect(DIALOG).toContain("<AiMessageBody text={t.text} streaming={streaming} />");
     const BODY = readFileSync(new URL("./AiMessageBody.tsx", import.meta.url), "utf8");
-    expect(BODY).toContain("return <MarkdownView source={text} />;");   // 当前接的是共用渲染器（换库只改这一处）
+    expect(BODY).toContain("return <MarkdownView source={text} streaming={streaming} />;");   // 当前接的是共用渲染器（换库只改这一处）
     expect(BODY).not.toContain("dangerouslySetInnerHTML");
   });
 

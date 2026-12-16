@@ -115,6 +115,7 @@
 .mb-row__icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 20px; color: var(--lake-text-3); }
 .mb-row__icon > svg { display: block; }
 .mb-row__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+button.mb-row__main { border: 0; background: transparent; color: inherit; text-align: start; }
 .mb-row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-row__meta, .mb-list-item__meta { flex: 0 0 auto; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
 .mb-row--two-line .mb-row__title { font-size: var(--lake-font-size-bodyMd); }
@@ -200,6 +201,7 @@
 .mb-chip--shrink { min-width: 0; max-width: var(--mb-chip-max, none); }
 /* 胶囊行：换行铺开（字段类型/显示格式这类多候选取值）；单行横滑用 .mbt-chips-row。 */
 .mb-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lake-space-md); }
+.mb-chip-row--separated { border-top: .5px solid var(--lake-border-2); padding-top: var(--lake-space-sm); }
 /* 空态落进胶囊行时要占满一行，否则只剩自身内容宽（居中失效）。 */
 .mb-chip-row > .mb-empty { width: 100%; }
 
@@ -262,6 +264,7 @@
   min-height: 60px; padding: 12px 18px;
   border-top: .5px solid var(--lake-border-2);
 }
+.mb-set-item.mb-card { border-top-color: transparent; }
 .mb-set-section > .mb-set-item:first-child, .mb-set-section__title + .mb-set-item { border-top: 0; }
 .mb-set-item--field { align-items: flex-start; }
 /* 261116 A1：Field 控件列允许换行 —— 一个 Field 里可能不止一个控件（AI「模型」= 输入框 + 获取模型列表按钮，

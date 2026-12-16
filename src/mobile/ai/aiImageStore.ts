@@ -1,7 +1,7 @@
 /**
  * AI 会话图片存档（261023 P2.5）：让历史里“看到图”，而不只是 [图片] 占位。
  *
- * 目录（App 私有 Data）：`ai/conversations/{conversationId}/images/{imageId}.{ext}`
+ * 目录（App 私有 Data）：`ai/history/{conversationId}/images/{imageId}.{ext}`
  * · 只存**字节文件**，会话 JSON 只存 `{id,mime,ext}` 引用（不把 base64 塞进 JSON/预算）；
  * · 单会话图片总量上限 `AI_CONVERSATION_IMAGES_MAX_BYTES = 20MiB`（超出时新图不归档、历史仍显示占位）；
  * · 模型侧仍只发“当轮附件”（历史不重发图），存档仅用于**展示**；
@@ -9,7 +9,7 @@
  */
 import { Directory, Filesystem } from "@capacitor/filesystem";
 
-const ROOT = "ai/conversations";
+import { AI_CONVERSATION_DIR as ROOT } from "./aiHistoryFiles";
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const EXT_RE = /^[a-z0-9]{2,5}$/;
 export const AI_CONVERSATION_IMAGES_MAX_BYTES = 20 * 1024 * 1024;
@@ -42,7 +42,7 @@ export function isValidImageRef(ref: unknown): ref is AiStoredImageRef {
   if (!ref || typeof ref !== "object") return false;
   const value = ref as { id?: unknown; mime?: unknown; ext?: unknown };
   return typeof value.id === "string" && ID_RE.test(value.id)
-    && typeof value.mime === "string" && value.mime.startsWith("image/")
+    && typeof value.mime === "string" && (value.mime.startsWith("image/") || (value.mime === "application/octet-stream" && value.ext === "bin"))
     && typeof value.ext === "string" && EXT_RE.test(value.ext);
 }
 
@@ -81,10 +81,10 @@ async function usedImageBytes(conversationId: string): Promise<number> {
 }
 
 /** 存档一张图片；超单会话上限/写入失败返回 null（调用方保留 [图片] 占位）。 */
-export async function saveConversationImage(conversationId: string, image: AiStoredImageRef, bytes: Uint8Array): Promise<boolean> {
+export async function saveConversationImage(conversationId: string, image: AiStoredImageRef, bytes: Uint8Array, options?: { archive: boolean }): Promise<boolean> {
   if (!isValidImageRef(image) || bytes.length === 0) return false;
   try {
-    if ((await usedImageBytes(conversationId)) + bytes.length > AI_CONVERSATION_IMAGES_MAX_BYTES) return false;
+    if (!options?.archive && (await usedImageBytes(conversationId)) + bytes.length > AI_CONVERSATION_IMAGES_MAX_BYTES) return false;
     await Filesystem.writeFile({
       path: imagePath(conversationId, image),
       data: bytesToBase64(bytes),
@@ -135,7 +135,7 @@ export async function deleteConversationImages(conversationId: string): Promise<
  * 清理没有任何 DB 记录对应的会话图片目录（DB 丢行/早期删除失败留下的孤儿）。
  * 只删目录，不碰 `.json` 正文文件。
  */
-export async function sweepOrphanConversationDirs(validIds: readonly string[]): Promise<void> {
+export async function sweepOrphanConversationDirs(validIds: readonly string[], isActive?: (id: string) => boolean): Promise<void> {
   try {
     // 首次使用（还没有任何会话）时目录不存在：先建出来再读——
     // 否则 Capacitor Filesystem 的 readdir 会拒一次并打 console.error（regression 261029 P1-2）。
@@ -144,7 +144,7 @@ export async function sweepOrphanConversationDirs(validIds: readonly string[]): 
     const valid = new Set(validIds);
     for (const entry of listing.files ?? []) {
       if (entry.type !== "directory") continue;
-      if (valid.has(entry.name)) continue;
+      if (valid.has(entry.name) || isActive?.(entry.name)) continue;
       await removeDirectory(ROOT + "/" + entry.name);
     }
   } catch { /* 目录不存在 */ }

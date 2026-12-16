@@ -8,7 +8,9 @@ import { registeredLocalFileReader } from "../ai/localAttachments.js";
 import { parseThinkingOverride } from "../ai/aiThinking.js";
 import { activeAiProvider, aiBaseUrlChangeError, aiSettingsView, mergeAiSettings, validateAiBaseUrl, type AiChatRequestOptions, type AiProviderConfig, type AiProviderPatch, type AiSettings, type AiSettingsPatch } from "../../src/core/aiProviders.js";
 import { aiErrorInfo, aiErrorMessage } from "../../src/core/aiErrors.js";
+import { perfMessage } from "../../src/core/logFormat.js";
 import { IpcInputError } from "../ipcLimits.js";
+import { log } from "../logger.js";
 
 /**
  * AI IPC（P0）：设置读写 / 连通性测试 / 流式对话 / 取消。
@@ -76,7 +78,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     }
   });
 
-  // 第三参 = 请求级覆盖（AiChatRequestOptions）：可选，缺省 = 与改动前行为逐字节一致。
+  // 第三参 = 可选的请求选项（AiChatRequestOptions）。
   // 坏值不抛错（parseThinkingOverride 收敛成 undefined），避免旧渲染层/历史脏值让对话直接失败。
   ipc.handleEvent("ai_chat", async (event: IpcMainInvokeEvent, requestId: unknown, messages: unknown, requestOptions?: unknown) => {
     const id = typeof requestId === "string" && requestId ? requestId : "ai-" + Date.now();
@@ -88,28 +90,50 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     if (baseUrlError) return { ok: false, error: "AI 服务地址无效：" + baseUrlError + "（请到 设置 → AI 助手 重新填写）" };
     const controller = new AbortController();
     inflight.set(id, controller);
+    const options = requestOptions as AiChatRequestOptions | undefined;
+    const streamReasoning = options?.streamReasoning !== false;
+    const startedAt = performance.now();
+    let prepareMs: number | undefined;
+    let firstTextMs: number | undefined;
+    let lastTextAt: number | undefined;
+    let maxTextGapMs = 0;
+    let textChunks = 0;
+    let chars = 0;
+    let reasoning = "";
     try {
       const resolved = await resolveAiMessages(assertMessages(messages), store.orphanLifecycle, registeredLocalFileReader);
+      prepareMs = performance.now() - startedAt;
       // 「深度思考」开关（261116 用户裁决）：只在 provider 支持 thinking 时生效，否则忽略（不伪造参数）。
-      const thinkingOverride = parseThinkingOverride(requestOptions as AiChatRequestOptions | undefined);
-      // 思考内容与正文同一条通道：reasoning:true 的增量只给「已深度思考」卡片（不进上下文）。
-      let reasoning = "";
+      const thinkingOverride = parseThinkingOverride(requestOptions);
       const text = await aiChat({
         provider,
         messages: resolved,
         signal: controller.signal,
         thinkingOverride,
-        onDelta: (delta) => { try { event.sender.send("ai:stream", { requestId: id, delta }); } catch { /* 窗口已关 */ } },
+        onDelta: (delta) => {
+          const at = performance.now();
+          if (firstTextMs === undefined && /\S/.test(delta)) firstTextMs = at - startedAt;
+          if (lastTextAt !== undefined) maxTextGapMs = Math.max(maxTextGapMs, at - lastTextAt);
+          lastTextAt = at;
+          textChunks += 1;
+          chars += delta.length;
+          try { event.sender.send("ai:stream", { requestId: id, delta }); } catch { /* 窗口已关 */ }
+        },
         onReasoning: (delta) => {
           reasoning += delta;
-          try { event.sender.send("ai:stream", { requestId: id, delta, reasoning: true }); } catch { /* 窗口已关 */ }
+          if (streamReasoning) {
+            try { event.sender.send("ai:stream", { requestId: id, delta, reasoning: true }); } catch { /* 窗口已关 */ }
+          }
         },
       });
       return reasoning ? { ok: true, text, reasoning } : { ok: true, text };
     } catch (err) {
-      return { ok: false, error: aiErrorMessage(err) };
+      return { ok: false, error: aiErrorMessage(err), ...(!streamReasoning && reasoning ? { reasoning } : {}) };
     } finally {
       inflight.delete(id);
+      log.perf.info(perfMessage("ai.chat", performance.now() - startedAt, {
+        provider: provider.id, prepareMs, firstTextMs, maxTextGapMs, textChunks, chars, stopped: controller.signal.aborted,
+      }));
     }
   });
 

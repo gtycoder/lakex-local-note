@@ -150,7 +150,7 @@ describe("useAiWriting · 模式切换", () => {
     expect(h.aiWritingGet).toHaveBeenCalledTimes(1);
   });
 
-  it("docs 模式换选文档 ⇒ 引用被移除文档的附件一并清掉（不留悬空附件）", async () => {
+  it("换选资料不移除单独添加的附件", async () => {
     await flush();
     click("select");
     await flush();
@@ -158,10 +158,10 @@ describe("useAiWriting · 模式切换", () => {
     expect((state().attachKeys as string[]).sort()).toEqual(["n0/a.png", "n1/b.png"]);
     click("prune-docs");
     expect(state().docRefs).toBe(1);
-    expect(state().attachKeys).toEqual(["n1/b.png"]);
+    expect((state().attachKeys as string[]).sort()).toEqual(["n0/a.png", "n1/b.png"]);
   });
 
-  it("粘贴图片：chat 模式落盘并加引用；docs 模式拒绝且不保存", async () => {
+  it("两个模式都能粘贴图片", async () => {
     h.aiSavePastedImage.mockClear();
     await flush();
     click("paste-image");
@@ -174,9 +174,8 @@ describe("useAiWriting · 模式切换", () => {
     h.aiSavePastedImage.mockClear();
     click("paste-image");
     await flush();
-    expect(h.aiSavePastedImage).not.toHaveBeenCalled();
-    expect(state().attachKeys).toEqual([]);
-    expect(String(state().loadError)).toContain("多文档推理");
+    expect(h.aiSavePastedImage).toHaveBeenCalledTimes(1);
+    expect(state().attachKeys).toEqual(["local"]);
   });
 
   it("打开 chat 会话时忽略历史里残留的 docRefs（纯对话判据）", async () => {

@@ -133,7 +133,7 @@ AK/SK 只存本机加密 settings；**不要把真实桶名/Endpoint/密钥写�
 
 ### 4.2 桌面渲染层的两条硬边界
 
-1. **内核 lazy 边界**：桌面入口不得静态 import `features/editor/lakeRuntime`；内核只经 React.lazy 边界进入（`EditorTab` / `TrashPanel` / `NoteInfoDialog` / `HistoryPanel` / `QuickNoteEditor` / `AiAnswerViewer` 等），预取走 `features/editor/kernelPrefetch.ts`。**能否新增边界以 `features/editor/desktopKernelLazy.test.ts` 为准**（它按源码文本钉边界，不写死「几个」），字节预算由 `scripts/check-arch.mjs`（桌面首屏 600KB）与 `scripts/check-bundle-budget.mjs`（app-js 307,200B）兜底。
+1. **内核 lazy 边界**：桌面入口不得静态 import `features/editor/lakeRuntime`；内核只经 React.lazy 边界进入（`EditorTab` / `TrashPanel` / `NoteInfoDialog` / `HistoryPanel` / `QuickNoteEditor` 等），预取走 `features/editor/kernelPrefetch.ts`。**能否新增边界以 `features/editor/desktopKernelLazy.test.ts` 为准**（它按源码文本钉边界，不写死「几个」），字节预算由 `scripts/check-arch.mjs`（桌面首屏 600KB）与 `scripts/check-bundle-budget.mjs`（app-js 307,200B）兜底。
 2. **样式层序**：`@layer vendor, legacy, tokens, kit, shell, feature, overlay, a11y`；新样式写进对应层，不靠特异性/`!important` 取胜。令牌唯一来源 `src/styles/themes/*`，原语唯一来源 `src/styles/kit.css`（`ln-*`），浮层唯一来源 `src/components/ui/Overlay.tsx`。改样式必跑 `src/styles/cssLayers.test.ts` + `node scripts/ui-metrics.mjs`。
 
 ### 4.3 新增 kind 的警告

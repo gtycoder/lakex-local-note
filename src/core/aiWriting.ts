@@ -10,7 +10,7 @@
  * 规格：docs/AI-WRITING.md。
  */
 import { AI_MAX_IMAGES } from "./aiChatMessages";
-import type { AiAssetRef, AiChatMessage, AiContentPart, AiLocalFileRef } from "./aiProviders";
+import type { AiAssetRef, AiChatMessage, AiContentPart, AiLocalFileRef, AiThinkingMode } from "./aiProviders";
 
 export type AiWritingMode = "chat" | "docs";
 export const AI_WRITING_MODES: readonly AiWritingMode[] = ["chat", "docs"];
@@ -38,6 +38,8 @@ export interface AiWritingConversation {
   promptText: string | null;
   /** 多文档模式的已选资料（重开会话时恢复 chip）。 */
   docRefs: AiWritingDocRef[];
+  /** Imported context snapshots, available when opening a conversation. */
+  archiveDocs?: Array<AiWritingDocRef & { text?: string }>;
   createdAt: string;
   updatedAt: string;
 }
@@ -52,6 +54,8 @@ export interface AiWritingMessage {
   attachRefs?: AiWritingAttachment[];
   /** 思考内容（DeepSeek 等供应商的 reasoning_content）；null = 该供应商没有思考输出。 */
   reasoning: string | null;
+  /** 本轮请求的开关状态，历史中未记录的消息留空。 */
+  thinkingMode?: AiThinkingMode;
   durationMs: number | null;
   /** 用户主动停止：保留已生成片段，UI 标注「已停止」。 */
   stopped: boolean;
@@ -70,6 +74,7 @@ export interface AiWritingConversationCreateInput {
   title: string;
   promptText?: string | null;
   docRefs?: AiWritingDocRef[];
+  forkFrom?: { conversationId: string; beforeMessageId: string };
 }
 
 /** 输入卡状态补丁（提示词 chip / 文档 chip / 模式）：重开会话时恢复。 */
@@ -86,6 +91,7 @@ export interface AiWritingMessageAppendInput {
   /** 附件引用（仅 user 消息允许；主进程按 AI_WRITING_MAX_ATTACHMENTS + 模式判据校验）。 */
   attachRefs?: AiWritingAttachment[];
   reasoning?: string | null;
+  thinkingMode?: AiThinkingMode;
   durationMs?: number | null;
   stopped?: boolean;
   error?: string | null;
@@ -194,30 +200,9 @@ export function aiWritingAttachmentErrorHint(error: string | null | undefined, a
   return message + "（本次带了 " + attachmentCount + " 个附件：若当前模型不支持该附件类型（例如非视觉模型收到图片）会返回 400，可换用支持视觉的模型，或移除附件后重试。）";
 }
 
-/**
- * **模式判据（单一来源，261116 第四稿）**：UI / 请求组装 / IPC 校验都读这张表，不在各处 if。
- * - 对话写作 = 纯对话：不选文档（docs=false）；附件两类来源都可用（docAssets + localFiles）；
- * - 多文档推理 = 知识库问答：必须选文档（docs=true）；附件只允许「所选文档里的」（localFiles=false，
- *   attachmentsLimitedToDocs=true）。
- */
-export interface AiWritingModeCapabilities {
-  /** 是否显示/接受 docRefs（知识库上下文）。 */
-  docs: boolean;
-  /** 是否允许从「文档资产」选附件（图片引用，不注入正文）。 */
-  docAssets: boolean;
-  /** 是否允许从本机选文件附件（仅主进程可按 token 读字节）。 */
-  localFiles: boolean;
-  /** 附件是否必须限定在已选文档集合内。 */
-  attachmentsLimitedToDocs: boolean;
-}
-
-export const AI_WRITING_MODE_CAPABILITIES: Readonly<Record<AiWritingMode, AiWritingModeCapabilities>> = {
-  chat: { docs: false, docAssets: true, localFiles: true, attachmentsLimitedToDocs: false },
-  docs: { docs: true, docAssets: true, localFiles: false, attachmentsLimitedToDocs: true },
-};
-
-export function aiWritingModeCapabilities(mode: AiWritingMode): AiWritingModeCapabilities {
-  return AI_WRITING_MODE_CAPABILITIES[mode] ?? AI_WRITING_MODE_CAPABILITIES.chat;
+/** 资料选择只在多文档推理中提供。附件独立于资料和会话模式。 */
+export function aiWritingModeCapabilities(mode: AiWritingMode): { docs: boolean } {
+  return { docs: mode === "docs" };
 }
 
 export interface AiWritingHistoryTurn {
@@ -284,46 +269,6 @@ export function normalizeAiWritingAttachments(raw: unknown): AiWritingAttachment
   return out;
 }
 
-/**
- * 按模式过滤附件（**请求组装 / 渲染层 prune 共用**）：
- * - docs 模式：只留 noteId 在 docRefs 里的资产图片（本机文件与悬空资产一律剔除）；
- * - chat 模式：允许资产图片（不限定文档）与本机文件。
- */
-export function filterAiWritingAttachmentsForMode(
-  mode: AiWritingMode,
-  attachments: unknown,
-  docRefs: readonly AiWritingDocRef[] = [],
-): AiWritingAttachment[] {
-  const cap = aiWritingModeCapabilities(mode);
-  const allowedDocs = new Set(docRefs.map((doc) => doc.id));
-  return normalizeAiWritingAttachments(attachments).filter((ref) => {
-    if (isAiWritingLocalAttachment(ref)) return cap.localFiles;
-    if (!cap.docAssets) return false;
-    return !cap.attachmentsLimitedToDocs || allowedDocs.has(ref.noteId);
-  });
-}
-
-/** IPC 侧模式判据（返错不静默）：坏的组合给出可执行中文原因。 */
-export function aiWritingAttachmentModeError(
-  mode: AiWritingMode,
-  attachments: readonly AiWritingAttachment[],
-  docRefs: readonly AiWritingDocRef[] = [],
-): string | null {
-  const cap = aiWritingModeCapabilities(mode);
-  const allowedDocs = new Set(docRefs.map((doc) => doc.id));
-  for (const ref of attachments) {
-    if (isAiWritingLocalAttachment(ref)) {
-      if (!cap.localFiles) return "多文档推理只允许「所选文档里的附件」，不能混入本机文件";
-      continue;
-    }
-    if (!cap.docAssets) return "当前模式不允许文档资产附件";
-    if (cap.attachmentsLimitedToDocs && !allowedDocs.has(ref.noteId)) {
-      return "附件必须来自已选文档（《" + aiWritingAttachmentLabel(ref) + "》不在本次资料里）";
-    }
-  }
-  return null;
-}
-
 export interface BuildAiWritingMessagesInput {
   mode: AiWritingMode;
   /** 本轮用户输入（必填）。 */
@@ -331,11 +276,8 @@ export interface BuildAiWritingMessagesInput {
   /**
    * 本轮随发的附件（只出现在**本轮 user 消息**里；历史轮仍只送文本）。
    * 资产图片 → image 块；本机文件 → local_file 块（主进程按 token 读，渲染层不读字节）。
-   * docs 模式只允许 noteId ∈ docRefs 的资产图片；本机文件只在 chat 模式允许（判据见 mode capabilities）。
    */
   attachments?: readonly AiWritingAttachment[];
-  /** docs 模式的已选资料（用于过滤「附件必须来自已选文档」）。 */
-  docRefs?: readonly AiWritingDocRef[];
   /** 输入卡上的提示词（作为本轮约束追加到用户内容前）。 */
   promptText?: string | null;
   /** 多文档资料（chat 模式忽略）。 */
@@ -395,7 +337,7 @@ export function pickAiWritingHistory(history: readonly AiWritingHistoryTurn[]): 
  * 多文档模式把资料块并入本轮用户消息（与语雀「根据 N 篇文档推理分析」一致：资料属于提问）。
  */
 export function buildAiWritingMessages(input: BuildAiWritingMessagesInput): AiChatMessage[] {
-  const { mode, input: rawInput, promptText, docs = [], docRefs = [], history = [], attachments = [] } = input;
+  const { mode, input: rawInput, promptText, docs = [], history = [], attachments = [] } = input;
   const messages: AiChatMessage[] = [{ role: "system", content: AI_WRITING_SYSTEM_PROMPT }];
   for (const turn of pickAiWritingHistory(history)) {
     messages.push({ role: turn.role, content: turn.content });
@@ -411,15 +353,14 @@ export function buildAiWritingMessages(input: BuildAiWritingMessagesInput): AiCh
   }
   const content = parts.join("\n\n");
   // 附件**只挂在本轮 user 消息**：历史轮仍只送文本（不重发、不重复计费）。
-  // 组装层也按模式判据过滤一次（UI 已 prune；这里是请求侧的最后一道，防坏数据/越权组合）。
-  const attachmentsForMode = filterAiWritingAttachmentsForMode(mode, attachments, docRefs);
-  if (attachmentsForMode.length === 0) {
+  const files = normalizeAiWritingAttachments(attachments);
+  if (files.length === 0) {
     messages.push({ role: "user", content: content || inputText });
     return messages;
   }
   const userParts: AiContentPart[] = [];
   if (content) userParts.push({ type: "text", text: content });
-  for (const ref of attachmentsForMode) {
+  for (const ref of files) {
     if (isAiWritingLocalAttachment(ref)) {
       userParts.push({ type: "local_file", file: { kind: "local", token: ref.token, name: ref.name, size: ref.size, mimeType: ref.mimeType, ...(ref.pages ? { pages: ref.pages } : {}) } });
     } else {

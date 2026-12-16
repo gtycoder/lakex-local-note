@@ -5,7 +5,7 @@
  * 组件里**不写静态内联样式**；仅浮层定位这类动态坐标用 inline style（与 Sidebar 右键菜单同做法）。
  * 单元格值按 fieldId 存，编辑通过 onChange(value) 回传，由 BitableEditor 统一写 doc。
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { Popover as OverlayPopover } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
@@ -23,7 +23,8 @@ import "./bitableFieldCells.css";
 import "./bitableAiField.css";
 import "./bitableMarkdown.css";
 import "./bitableExpandPreview.css";
-import { MarkdownView, markdownToPlainText } from "../../components/ui/markdown/MarkdownView";
+import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
+import { markdownToPlainText } from "../../lib/markdown/parseMarkdown";
 import { native } from "../../lib/native.js";
 import { ATTACHMENT_GRID, BITABLE_FIELD_TYPES, BITABLE_FIELD_TYPE_LABEL, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_STAT_LABEL, aiPromptFieldNames, attachmentGridColumns, bitableAttachments, bitableDisplayValue, bitableFieldText, bitableRecordTitle, computeColumnStat, isKnownFieldType, optionChipStyle, relationRecordIds, relationTargetRecords, relationTargetTable, statDisplayText, type BitableAttachment, type BitableDisplayContext, type BitableField, type BitableFieldOption, type BitableRecord, type BitableStatType } from "../../core/bitableDoc.js";
 import { readOnlyBoolean, readOnlyLink, readOnlyProgress, readOnlyRating } from "../../core/bitableReadOnly.js";
@@ -935,7 +936,7 @@ export function MarkdownCell({ field, value, readOnly, onChange, onRegenerate }:
 }) {
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const preview = markdownToPlainText(text);
+  const preview = useMemo(() => markdownToPlainText(text), [text]);
   return (
     <div className="bt-md-cell">
       <span className="bt-md-cell-preview ln-ellipsis" title={preview || undefined}>{preview || "—"}</span>

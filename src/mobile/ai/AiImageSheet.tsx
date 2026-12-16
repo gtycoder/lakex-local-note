@@ -1,131 +1,145 @@
-/**
- * AI 资料图片选择器（261023 P2）：只列**当前会话资料集**里的图片。
- * 选中项以 `{noteId, filename}` 引用发送（原生读文件），缩略图经本地资源服务按视口请求。
- */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { pushBackHandler } from "../ui/backStack";
-import { useSwipeToClose } from "../ui/useSwipeToClose";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { bridge } from "../bridge";
-import { AI_IMAGES_MAX, type AiPendingImage } from "./aiImages";
-import { localAssetDisplaySrc } from "../../lib/assetPort";
-import { loadVisibleImageRequests } from "./visibleImageRequests";
+import { useKeyboardStableSheet } from "../hooks/useKeyboardStableSheet";
+import { toastActionError } from "../lib/actionError";
+import { pushBackHandler } from "../ui/backStack";
 import { EmptyState } from "../ui/EmptyState";
+import { useSwipeToClose } from "../ui/useSwipeToClose";
+import { localAssetDisplaySrc } from "../../lib/assetPort";
+import { AI_IMAGES_MAX, type AiPendingImage } from "./aiImages";
+import { loadVisibleImageRequests } from "./visibleImageRequests";
 
 interface DocRef { id: string; title: string }
-interface AssetItem { noteId: string; noteTitle: string; filename: string; thumbnail: string }
+interface AssetItem { filename: string; thumbnail: string }
 
 export interface AiImageSheetProps {
   open: boolean;
-  docs: DocRef[];
-  /** 已经选中的张数（叠加临时拍照图片时不能超过 10）。 */
   used: number;
+  selectedAssets: ReadonlySet<string>;
   onConfirm: (images: AiPendingImage[]) => void;
   onClose: () => void;
 }
 
-export function AiImageSheet({ open, docs, used, onConfirm, onClose }: AiImageSheetProps) {
+export function AiImageSheet({ open, used, selectedAssets, onConfirm, onClose }: AiImageSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [docs, setDocs] = useState<DocRef[]>([]);
+  const [doc, setDoc] = useState<DocRef>();
+  const [query, setQuery] = useState("");
   const [items, setItems] = useState<AssetItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   useSwipeToClose(sheetRef, onClose, open);
+  useKeyboardStableSheet(sheetRef, open);
 
   useEffect(() => {
-    if (!open) return;
-    setSelected(new Set());
-    setItems([]);
+    if (!open) {
+      setDoc(undefined);
+      setQuery("");
+      return;
+    }
     let cancelled = false;
-    void (async () => {
-      setLoading(true);
-      const collected: AssetItem[] = [];
-      for (const doc of docs) {
-        if (cancelled) return;
-        try {
-          const assets = await bridge.aiListNoteImages(doc.id);
-          for (const asset of assets) collected.push({ noteId: doc.id, noteTitle: doc.title, filename: asset.filename, thumbnail: localAssetDisplaySrc(doc.id, asset.filename, 256) });
-        } catch { /* 单篇失败跳过 */ }
-      }
+    setLoading(true);
+    setError("");
+    void bridge.getHomeSnapshot().then(({ notes }) => {
+      if (!cancelled) setDocs(notes.filter((note) => !note.isPurged).map(({ id, title }) => ({ id, title })));
+    }).catch((reason) => {
       if (cancelled) return;
-      setItems(collected);
-      setLoading(false);
-    })();
+      setError("无法读取文档列表");
+      toastActionError("读取文档列表", reason);
+    }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, docs]);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !doc) return;
+    let cancelled = false;
+    setError("");
+    setLoading(true);
+    setItems([]);
+    setSelected(new Set());
+    void bridge.aiListNoteImages(doc.id).then((assets) => {
+      if (!cancelled) setItems(assets.map(({ filename }) => ({ filename, thumbnail: localAssetDisplaySrc(doc.id, filename, 256) })));
+    }).catch((reason) => {
+      if (cancelled) return;
+      setError("无法读取该文档的附件");
+      toastActionError("读取附件", reason);
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [open, doc]);
 
   useEffect(() => {
     if (!open) return;
-    return pushBackHandler(() => { onClose(); return true; });
-  }, [open, onClose]);
+    return pushBackHandler(() => {
+      if (doc) {
+        setError("");
+        setLoading(false);
+        setDoc(undefined);
+      } else onClose();
+      return true;
+    });
+  }, [open, doc, onClose]);
 
   useEffect(() => {
     const root = scrollRef.current;
-    if (open && root && items.length > 0) return loadVisibleImageRequests(root);
+    if (open && root && items.length) return loadVisibleImageRequests(root);
   }, [open, items]);
 
-  const groups = useMemo(() => {
-    const map = new Map<string, AssetItem[]>();
-    for (const item of items) {
-      const key = item.noteId;
-      const list = map.get(key) ?? [];
-      list.push(item);
-      map.set(key, list);
-    }
-    return [...map.values()];
-  }, [items]);
-
   if (!open) return null;
-
-  const limit = AI_IMAGES_MAX - used;
+  const limit = Math.max(0, AI_IMAGES_MAX - used);
+  const keyword = query.trim().toLocaleLowerCase();
+  const shownDocs = docs.filter(({ title }) => title.toLocaleLowerCase().includes(keyword));
   return (
     <>
       <div className="mb-scrim" data-prevent-swipe onClick={onClose} aria-hidden="true" />
-      <div ref={sheetRef} className="mb-sheet ai-sheet" role="dialog" aria-modal="true" aria-label="资料里的图片" data-prevent-swipe>
+      <div ref={sheetRef} className="mb-sheet ai-sheet" role="dialog" aria-modal="true" aria-label="文档附件" data-prevent-swipe>
         <div className="mb-sheet__head mb-glass mb-glass--bar" data-mb-topbar data-edge="sheet">
-          <span className="mb-sheet__title">资料里的图片</span>
+          {doc && <button type="button" className="mb-iconbtn" aria-label="返回文档列表" onClick={() => {
+            setError("");
+            setLoading(false);
+            setDoc(undefined);
+          }}><ArrowLeft size={18} /></button>}
+          <span className="mb-sheet__title mb-ellipsis">{doc ? doc.title : "选择文档附件"}</span>
           <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={onClose}>取消</button>
         </div>
+        {!doc && <div className="ai-sheet__search">
+          <label className="mb-input ai-sheet__input">
+            <input className="mb-input__field" aria-label="搜索附件来源文档" placeholder="搜索文档…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        </div>}
         <div className="mb-sheet__body" ref={scrollRef}>
-          {loading && <EmptyState inset>读取中…</EmptyState>}
-          {!loading && items.length === 0 && <EmptyState inset>资料文档里没有可发送的图片</EmptyState>}
-          {groups.map((group) => (
-            <div key={group[0].noteId} className="ai-img-group">
-              <div className="ai-img-group__title">《{group[0].noteTitle}》，{group.length} 张</div>
-              <div className="ai-img-grid">
-                {group.map((item) => {
-                  const key = item.noteId + "/" + item.filename;
-                  const on = selected.has(key);
-                  return (
-                    <button key={key} type="button" className={"ai-img-cell" + (on ? " is-on" : "")} aria-pressed={on} aria-label={item.filename}
-                      onClick={() => {
-                        setSelected((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(key)) next.delete(key);
-                          else if (next.size < limit) next.add(key);
-                          return next;
-                        });
-                      }}>
-                      <img data-preview-src={item.thumbnail} decoding="async" alt="" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          {loading ? <EmptyState inset>读取中…</EmptyState> : error ? <EmptyState inset>{error}</EmptyState> : doc ? (
+            items.length ? <div className="ai-img-group"><div className="ai-img-grid">
+              {items.map(({ filename, thumbnail }) => {
+                const on = selected.has(filename);
+                const alreadyAdded = selectedAssets.has(doc.id + "/" + filename);
+                return <button key={filename} type="button" className={"ai-img-cell" + (on || alreadyAdded ? " is-on" : "")}
+                  aria-pressed={on || alreadyAdded} aria-label={filename} disabled={alreadyAdded || (!on && selected.size >= limit)}
+                  onClick={() => setSelected((previous) => {
+                    const next = new Set(previous);
+                    if (next.has(filename)) next.delete(filename);
+                    else if (next.size < limit) next.add(filename);
+                    return next;
+                  })}>
+                  <img data-preview-src={thumbnail} decoding="async" alt="" />
+                </button>;
+              })}
+            </div></div> : <EmptyState inset>这个文档没有可用的图片附件</EmptyState>
+          ) : shownDocs.length ? shownDocs.map((item) => (
+            <button key={item.id} type="button" className="mb-row" onClick={() => { setLoading(true); setDoc(item); }}>
+              <span className="mb-row__main"><span className="mb-row__title">{item.title}</span></span>
+            </button>
+          )) : <EmptyState inset>没有匹配的文档</EmptyState>}
         </div>
-        <div className="mb-sheet__foot">
-          <span className="ai-budget">已选 <b>{selected.size}</b> / {Math.max(0, limit)} 张（本轮最多 {AI_IMAGES_MAX} 张）</span>
-          <button type="button" className="mb-btn mb-btn--primary" disabled={selected.size === 0}
-            onClick={() => {
-              const picked: AiPendingImage[] = [];
-              for (const item of items) {
-                const key = item.noteId + "/" + item.filename;
-                if (!selected.has(key)) continue;
-                picked.push({ id: key + "-" + Date.now(), kind: "asset", noteId: item.noteId, filename: item.filename, title: item.noteTitle, dataUrl: item.thumbnail });
-              }
-              onConfirm(picked);
-            }}>添加</button>
-        </div>
+        {doc && <div className="mb-sheet__foot">
+          <span className="ai-budget">本轮已选 {used + selected.size} / {AI_IMAGES_MAX} 个附件</span>
+          <button type="button" className="mb-btn mb-btn--primary" disabled={loading || selected.size === 0}
+            onClick={() => onConfirm(items.filter(({ filename }) => selected.has(filename)).map(({ filename, thumbnail }) => ({
+              id: crypto.randomUUID(), kind: "asset", noteId: doc.id, filename, title: doc.title, dataUrl: thumbnail,
+            })))}>添加</button>
+        </div>}
       </div>
     </>
   );

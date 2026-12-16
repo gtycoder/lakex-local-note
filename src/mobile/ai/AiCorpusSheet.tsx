@@ -24,12 +24,13 @@ export interface AiCorpusSheetProps {
   open: boolean;
   candidates: CorpusCandidate[];
   selectedIds: string[];
+  editable: boolean;
   onToggle: (id: string) => void;
   onStart: () => void;
   onClose: () => void;
 }
 
-export function AiCorpusSheet({ open, candidates, selectedIds, onToggle, onStart, onClose }: AiCorpusSheetProps) {
+export function AiCorpusSheet({ open, candidates, selectedIds, editable, onToggle, onStart, onClose }: AiCorpusSheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   useSwipeToClose(sheetRef, onClose, open);
@@ -41,7 +42,7 @@ export function AiCorpusSheet({ open, candidates, selectedIds, onToggle, onStart
   }, [open, onClose]);
   if (!open) return null;
 
-  const kw = query.trim();
+  const kw = editable ? query.trim() : "";
   const rows = candidates.filter((doc) => !kw || doc.title.includes(kw));
   const selected = candidates.filter((doc) => selectedIds.includes(doc.id));
   const used = selected.reduce((sum, doc) => sum + (doc.chars ?? 0), 0);
@@ -49,21 +50,21 @@ export function AiCorpusSheet({ open, candidates, selectedIds, onToggle, onStart
   return (
     <>
       <div className="mb-scrim" data-prevent-swipe onClick={onClose} aria-hidden="true" />
-      <div ref={sheetRef} className="mb-sheet ai-sheet" role="dialog" aria-modal="true" aria-label="选择资料" data-prevent-swipe>
+      <div ref={sheetRef} className="mb-sheet ai-sheet" role="dialog" aria-modal="true" aria-label={editable ? "选择文档" : "本会话资料"} data-prevent-swipe>
         <div className="mb-sheet__head mb-glass mb-glass--bar" data-mb-topbar data-edge="sheet">
-          <span className="mb-sheet__title">选择资料</span>
-          <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={onClose}>取消</button>
+          <span className="mb-sheet__title">{editable ? "选择文档" : "本会话资料"}</span>
+          {editable && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={onClose}>取消</button>}
         </div>
-        <div className="ai-sheet__search">
+        {editable && <div className="ai-sheet__search">
           <span className="mb-input ai-sheet__input">
             <input aria-label="搜索文档" placeholder="搜索文档…" value={query} onChange={(event) => setQuery(event.target.value)} />
           </span>
-        </div>
+        </div>}
         <div className="mb-sheet__body">
           {rows.length === 0 && <EmptyState inset>没有匹配的文档</EmptyState>}
           {rows.map((doc) => {
             const on = selectedIds.includes(doc.id);
-            const disabled = Boolean(doc.disabledReason);
+            const disabled = !editable || doc.loading || Boolean(doc.disabledReason);
             return (
               <button
                 key={doc.id}
@@ -87,7 +88,7 @@ export function AiCorpusSheet({ open, candidates, selectedIds, onToggle, onStart
             已选 <b>{selected.length}</b> / {AI_CORPUS_MAX_DOCS} 篇，{used.toLocaleString("en-US")} / {AI_CORPUS_MAX_CHARS.toLocaleString("en-US")} 字
             {used > AI_CORPUS_MAX_CHARS ? "，超预算按顺序截断" : ""}
           </span>
-          <button type="button" className="mb-btn mb-btn--primary" disabled={selected.length === 0} onClick={onStart}>开始对话</button>
+          <button type="button" className="mb-btn mb-btn--primary" disabled={editable && (candidates.some((doc) => doc.loading) || !selected.some((doc) => (doc.chars ?? 0) > 0))} onClick={onStart}>{editable ? "确认选择" : "完成"}</button>
         </div>
       </div>
     </>

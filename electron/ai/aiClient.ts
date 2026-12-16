@@ -36,7 +36,7 @@ export interface AiStreamArgs {
 
 /**
  * 流式增量：正文与思考内容分开（DeepSeek 的 reasoning_content；少数兼容端点用 reasoning）。
- * 思考内容只用于展示（AI 写作空间的「已深度思考」卡片），不进正文、不进上下文。
+ * 思考内容与正文分别交给调用方，不作为下一轮上下文。
  */
 export interface AiStreamDelta {
   content?: string;

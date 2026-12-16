@@ -43,7 +43,7 @@ import {
  *
  * ⚠️ 只用于"建表/加列/建索引"这类幂等 DDL；**数据迁移仍然每次都按判据检查**（如旧库识别）。
  */
-export const MOBILE_SCHEMA_VERSION = 15; // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
+export const MOBILE_SCHEMA_VERSION = 16; // 261216：一次性清除旧 AI 对话索引。 // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
 // 13 = 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）；12 = folders 加 space 列。 // 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）。 // v12：folders 加 space 列（日记本标记；wire 镜像 lake 索引 folders[].space）
 
 /**
@@ -438,7 +438,7 @@ async function execSchemaStatements(db: MobileDb, statements: SchemaStatement[])
 }
 
 /** Apply idempotent mobile schema migrations and first-run seed data. */
-export async function applyMobileSchema(db: MobileDb): Promise<void> {
+export async function applyMobileSchema(db: MobileDb, retireLegacyAiFiles?: () => Promise<void>): Promise<void> {
   // 快路径（261021）：版本已到 ⇒ 建表/加列/索引全部跳过（冷启动省 ~2.4s）。
   const previousVersion = await readMobileSchemaVersion(db);
   if (previousVersion >= MOBILE_SCHEMA_VERSION) return;
@@ -456,6 +456,11 @@ export async function applyMobileSchema(db: MobileDb): Promise<void> {
   if (previousVersion > 0 && previousVersion < 6) {
     try { await db.exec("DELETE FROM quick_notes_search_index"); } catch { /* 旧库没有账本表 */ }
     try { await db.exec("DELETE FROM quick_notes_fts"); } catch { /* 无 FTS5 的环境 */ }
+  }
+  if (previousVersion < 16) {
+    // 产品要求清理旧 AI 历史。仅操作独立的会话索引及正文目录。
+    await retireLegacyAiFiles?.();
+    if (previousVersion > 0) await db.exec("DELETE FROM ai_conversations");
   }
   // 全部 DDL 成功后才写版本（失败下次仍会重放，幂等）。
   await db.exec(`PRAGMA user_version = ${MOBILE_SCHEMA_VERSION}`);

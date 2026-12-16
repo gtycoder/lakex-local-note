@@ -114,7 +114,7 @@ function exitApp(): void {
 }
 
 export type Route =
-  | { kind: "home"; tab: HomeTab }
+  | { kind: "home"; tab: HomeTab; backTo?: HomeTab }
   | { kind: "notebook"; notebookId: string; initialNoteId?: string | null; initialMode?: "viewer" | "editor" };
 
 export function MobileApp({ initialCapture = false, initialCaptureMode = null }: { initialCapture?: boolean; initialCaptureMode?: QuickNoteCaptureMode | null } = {}) {
@@ -146,7 +146,7 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
     setRoute((prev) => (prev.kind === "home" && !isHomeTabVisible(prev.tab) ? { ...prev, tab: visibleHomeTabs[0] ?? "quick" } : prev));
   }, [visibleHomeTabs, isHomeTabVisible]);
   /**
-   * 工作区打开来源的一级页（261110）：**从日记打开 ⇒ 关闭/返回时回「日记」**，其余保持既有「知识库」落点。
+   * 工作区打开来源的一级页。关闭或返回时恢复该页。
    * 两条返回路径（页面返回 = closeWorkspace；安卓返回键 = requestWorkspaceBack → 工作区 handler → closeWorkspace）
    * 都收敛到 useRouteTransition 的 onClosed 回调，所以只在这里记一次来源就够，不必各写一套。
    */
@@ -169,10 +169,19 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
     const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 3000 }) : window.setTimeout(load, 1500);
     return () => { cancelled = true; if (typeof cancelIdleCallback === "function") cancelIdleCallback(idle as number); else window.clearTimeout(idle as number); dispose?.(); };
   }, []);
+  const homeBackTab = route.kind === "home" ? route.backTo : undefined;
+  const backToHomeTab = useCallback(() => {
+    if (!homeBackTab) return;
+    setPendingQuickNoteId(null);
+    setRoute({ kind: "home", tab: homeBackTab });
+  }, [homeBackTab]);
   useEffect(() => {
-    if (route.kind !== "home" || route.tab !== "ai") return;
-    return pushBackHandler(() => { setRoute({ kind: "home", tab: lastNonAiTabRef.current }); return true; });
-  }, [route]);
+    if (route.kind !== "home") return;
+    if (route.backTo) return pushBackHandler(() => { backToHomeTab(); return true; });
+    if (route.tab === "ai") {
+      return pushBackHandler(() => { setRoute({ kind: "home", tab: lastNonAiTabRef.current }); return true; });
+    }
+  }, [backToHomeTab, route]);
   /**
    * 路由转场（261019，对齐语雀 push；状态机见 hooks/useRouteTransition）：
    * 工作区按需挂载、播完出场才卸载；首页层常驻（页栈语义）⇒ 返回时列表滚动位置与数据都在。
@@ -186,8 +195,7 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
     homeRef: routeHomeRef,
     wsRef: routeWsRef,
   } = useRouteTransition(route.kind, () => {
-    // 261110：回「打开它的那个一级页」（日记 → 日记页签），其余保持既有「知识库」落点；
-    // 记完即清，下一次打开重新记（不会把上一次的来源带到别处）。
+    // 返回后清除来源，避免影响下次打开。
     const origin = workspaceOriginTabRef.current;
     workspaceOriginTabRef.current = null;
     setRoute({ kind: "home", tab: origin ?? "library" });
@@ -790,17 +798,22 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
       cur = parentOfNote.get(cur) ?? null;
     }
     if (!notebookId) { showToast("未找到该文档所属笔记本（可在数据体检中修复）", { type: "error" }); return; }
-    // 来自首页/搜索/置顶等既有入口 ⇒ 返回落点保持原样（知识库）。
-    workspaceOriginTabRef.current = null;
+    // 同一个工作区内打开另一篇文档时沿用原来的来源页。
+    if (route.kind === "home") workspaceOriginTabRef.current = route.tab;
     // 先起转场：首页列表的 refreshAll 不必挡在路由前面（实测会把 push 延迟 ~700ms，观感像"点了没反应"）。
     setRoute({ kind: "notebook", notebookId, initialNoteId: id, initialMode: mode });
     void refreshAll().catch(() => undefined);
-  }, [notes, treeNodes, refreshAll]);
+  }, [notes, treeNodes, refreshAll, route]);
 
   /** 全局搜索命中「小记」：回首页小记 tab，交给 HomePage 定位/高亮（不自动进编辑态）。 */
   const openQuickNoteFromSearch = useCallback((id: string) => {
     setSearchOpen(false);
     setRoute({ kind: "home", tab: "quick" });
+    setPendingQuickNoteId(id);
+  }, []);
+
+  const openQuickNoteFromTags = useCallback((id: string) => {
+    setRoute({ kind: "home", tab: "quick", backTo: "tags" });
     setPendingQuickNoteId(id);
   }, []);
 
@@ -945,11 +958,13 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
           docCounts={docCounts}
           // 首页在后台（工作区打开）时，分页器的 scroll/resize 回写**不得改路由**：
           // 否则 pad 窗口 resize 会让隐藏首页把 tab 回写上来 ⇒ route 变 home、工作区被卸载（261107 实测）。
-          onTabChange={(tab) => { if (route.kind === "notebook") return; setRoute({ kind: "home", tab }); }}
+          onTabChange={(tab) => setRoute((current) =>
+            current.kind === "home" && current.tab !== tab ? { kind: "home", tab } : current)}
+          active={route.kind === "home" && !captureOpen}
+          onReturnToSource={homeBackTab ? backToHomeTab : undefined}
           onOpenNotebook={(id) => { workspaceOriginTabRef.current = null; setRoute({ kind: "notebook", notebookId: id }); }}
           onOpenNote={(id) => void openNote(id, "viewer")}
-          // 「标签」页点小记：与全局搜索同一条定位通路（回小记 tab + 高亮）。
-          onOpenQuickNote={openQuickNoteFromSearch}
+          onOpenQuickNote={openQuickNoteFromTags}
           onTagsChanged={refreshAll}
           pendingQuickNoteId={pendingQuickNoteId}
           onPendingQuickNoteConsumed={() => setPendingQuickNoteId(null)}

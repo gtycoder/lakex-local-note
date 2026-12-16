@@ -43,8 +43,9 @@ describe("AiThinkingBlock（默认折叠）", () => {
   });
 
   it("流式思考：行前有主色小点，默认仍折叠", () => {
-    render({ reasoning: "正在推理…", label: "正在深度思考…", live: true });
-    expect(document.querySelector(".aiw-think__dot")).toBeTruthy();
+    render({ reasoning: "", label: "正在深度思考…", live: true });
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("正在深度思考…");
+    expect(document.querySelector(".aiw-think__toggle")).toBeNull();
     expect(document.querySelector(".aiw-think")).toBeNull();
   });
 

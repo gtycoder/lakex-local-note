@@ -19,56 +19,16 @@ import path from "node:path";
 import { AI_PASTED_IMAGE_MAX_BYTES } from "../../src/core/aiChatMessages.js";
 import type { AiLocalFileRef } from "../../src/core/aiProviders.js";
 import { AppError } from "../../src/core/storeErrors.js";
-import { extOf, mimeTypeForFilename } from "../../src/core/assetNaming.js";
+import { ARCHIVE_IMAGE_MIMES, MAX_CHAT_IMAGE_BYTES } from "../../src/core/chatArchive/format.js";
+import { mimeTypeForFilename } from "../../src/core/assetNaming.js";
+import {
+  AI_LOCAL_TEXT_MAX_BYTES, localAttachmentKindOf, type LocalAttachmentKind,
+} from "../../src/core/aiAttachmentFiles.js";
+export {
+  LOCAL_ATTACHMENT_IMAGE_EXTS, LOCAL_ATTACHMENT_PDF_EXTS, LOCAL_ATTACHMENT_TEXT_EXTS,
+  AI_LOCAL_TEXT_MAX_BYTES, AI_LOCAL_TEXT_TOTAL_CHARS, heicConversionHint, localAttachmentKindOf,
+} from "../../src/core/aiAttachmentFiles.js";
 import { AI_PDF_MAX_BYTES, extractPdfText } from "./pdfText.js";
-
-/**
- * 图片扩展名。**heic/heif 明确不在内**（与 core/assetNaming 的 MIME 表同一裁决，见该文件注释
- * 「heic/heif 未列入（浏览器兼容差）」）：主进程唯一的图像解码器是 sharp，而本机 libvips 的
- * HEIF 输入只支持 AVIF（实测 sharp.format.heif.input.fileSuffix = [".avif"]）⇒ HEIC 会「选得进、
- * 发不出去（toImageDataUrl 抛无法读取图片）、预览破图」。macOS「照片」默认就是 HEIC，
- * 所以在选择/粘贴阶段就拒绝并给「先转 JPEG/PNG」的出口（heicConversionHint）。
- */
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
-/** 已知但**不支持**的图片容器：只用于给出可执行文案，绝不当图片处理。 */
-const UNSUPPORTED_IMAGE_EXTS = new Set(["heic", "heif"]);
-const PDF_EXTS = new Set(["pdf"]);
-const TEXT_EXTS = new Set([
-  "txt", "text", "md", "markdown", "mdx", "json", "jsonc", "csv", "tsv", "log", "yaml", "yml",
-  "toml", "ini", "cfg", "conf", "xml", "html", "htm", "css", "scss", "less", "js", "jsx", "ts", "tsx",
-  "mjs", "cjs", "vue", "svelte", "py", "go", "rs", "java", "kt", "kts", "swift", "c", "h", "cc", "cpp",
-  "hpp", "cs", "rb", "php", "sh", "bash", "zsh", "fish", "sql", "tex", "graphql", "gql", "env",
-  "gitignore", "dockerfile", "makefile", "properties", "gradle",
-]);
-
-/** 选文件对话框的扩展名白名单（不含点；与上面的类型表保持同源导出，避免两处漂移）。 */
-export const LOCAL_ATTACHMENT_IMAGE_EXTS = [...IMAGE_EXTS];
-export const LOCAL_ATTACHMENT_TEXT_EXTS = [...TEXT_EXTS];
-export const LOCAL_ATTACHMENT_PDF_EXTS = [...PDF_EXTS];
-
-/** 单个文本附件读取上限（字节）与单次注入总字符上限（与 PDF 的 6 万字符同口径）。 */
-export const AI_LOCAL_TEXT_MAX_BYTES = 200 * 1024;
-export const AI_LOCAL_TEXT_TOTAL_CHARS = 60_000;
-
-export type LocalAttachmentKind = "image" | "text" | "pdf" | "unsupported";
-
-/**
- * HEIC/HEIF 的专属可执行提示（返回 null = 不是这两种格式）。
- * 主进程解不了 HEIC（见 IMAGE_EXTS 注释），但错误文案必须说清「怎么办」，不能只报「无法读取图片」。
- */
-export function heicConversionHint(filename: string): string | null {
-  return UNSUPPORTED_IMAGE_EXTS.has(extOf(filename).toLowerCase())
-    ? "HEIC/HEIF 暂不支持（" + filename + "），请先转换为 JPEG 或 PNG 再添加"
-    : null;
-}
-
-export function localAttachmentKindOf(filename: string): LocalAttachmentKind {
-  const ext = extOf(filename).toLowerCase();
-  if (IMAGE_EXTS.has(ext)) return "image";
-  if (TEXT_EXTS.has(ext)) return "text";
-  if (PDF_EXTS.has(ext)) return "pdf";
-  return "unsupported";
-}
 
 export interface CachedPdfText {
   text: string;
@@ -141,6 +101,9 @@ export async function registerPickedLocalFile(absPath: string): Promise<PickedLo
     const mimeType = mimeTypeForFilename(name);
     const kind = localAttachmentKindOf(name);
     const entry: StoredEntry = { path: absPath, name, size: stat.size, mimeType };
+    if (kind === "text" && stat.size > AI_LOCAL_TEXT_MAX_BYTES) {
+      throw new AppError("InvalidInput", "文本附件过大：" + name + "（上限 200KB）");
+    }
     let pages: number | undefined;
     if (kind === "pdf") {
       // P0-1：**先按限额拒绝、再读盘**。读整文件是同步阻塞 + 内存峰值，超大 PDF 不该先被读进来再报错。
@@ -151,7 +114,7 @@ export async function registerPickedLocalFile(absPath: string): Promise<PickedLo
       try {
         const bytes = await readSmallFile(absPath, AI_PDF_MAX_BYTES);
         if (!bytes) throw new Error("PDF 在选择后变化或过大");
-        extracted = await extractPdfText(bytes, "local/" + name + "/" + bytes.length);
+        extracted = await extractPdfText(bytes);
       } catch (error) {
         throw new AppError("InvalidInput", pdfAttachmentErrorMessage(name, error));
       }
@@ -262,21 +225,26 @@ export function resetLocalAttachmentRegistryForTest(): void {
 export function localAttachmentImageSource(token: string): { path: string; mimeType: string; size: number; name: string } | null {
   const entry = registry.get(token);
   if (entry) {
-    if (localAttachmentKindOf(entry.name) !== "image") return null;
+    if (!entry.mimeType.startsWith("image/")) return null;
     return { path: entry.path, mimeType: entry.mimeType, size: entry.size, name: entry.name };
   }
   // 粘贴图片跨重启：注册表 miss 时按 token 回落到粘贴目录读盘（历史缩略图仍可用）。
   const persisted = pastedImageSource(token);
-  return persisted;
+  return persisted?.mimeType.startsWith("image/") ? persisted : null;
 }
 
 // ---------------------------------------------------------------------------
 // 粘贴图片（261116 用户需求：第三方剪贴板图片 → 落盘临时文件 → 跟随历史）
 // ---------------------------------------------------------------------------
 
-/** 粘贴图片目录（单一来源：<userData>/ai-attachments；设备本地，不进 S3/同步）。 */
+/** 粘贴图片目录（单一来源：<userData>/ai-attachments-v2；设备本地，不进 S3/同步）。 */
 export function pastedAttachmentDir(userDataDir: string): string {
-  return path.join(userDataDir, "ai-attachments");
+  return path.join(userDataDir, "ai-attachments-v2");
+}
+
+/** The previous on-device chats and their private attachment originals are retired together. */
+export async function retireLegacyAiAttachments(userDataDir: string): Promise<void> {
+  await fs.promises.rm(path.join(userDataDir, "ai-attachments"), { recursive: true, force: true });
 }
 
 /**
@@ -298,7 +266,7 @@ const IMAGE_MIME_EXT: Record<string, string> = {
   "image/gif": "gif",
   "image/bmp": "bmp",
 };
-const PASTE_TOKEN_RE = /^paste-[0-9a-fA-F-]{36}\.(png|jpg|jpeg|webp|gif|bmp)$/;
+const PASTE_TOKEN_RE = /^paste-[0-9a-fA-F-]{36}\.(png|jpg|jpeg|webp|gif|bmp|avif|tiff|heic|heif|bin)$/;
 
 /** 运行时粘贴目录（IPC 注册时配置；单测可指到临时目录）。 */
 let pastedDir: string | null = null;
@@ -314,7 +282,9 @@ function pastedImageSource(token: string): { path: string; mimeType: string; siz
     const stat = fs.statSync(file);
     if (!stat.isFile()) return null;
     const name = token.slice(PASTE_PREFIX.length);
-    return { path: file, mimeType: mimeTypeForFilename(name), size: stat.size, name };
+    const ext = name.split(".").at(-1);
+    const mime = Object.entries(ARCHIVE_IMAGE_MIMES).find(([, value]) => value === ext)?.[0];
+    return { path: file, mimeType: mime ?? mimeTypeForFilename(name), size: stat.size, name };
   } catch {
     return null;
   }
@@ -331,18 +301,32 @@ export interface SavePastedImageInput {
  * 校验：必须 image/*（png/jpeg/webp/gif/bmp/heic/heif）、非空、≤10MB；写盘用 tmp+rename（原子）。
  * token 形如 paste-<uuid>.<ext>，路径可由 token 反推 ⇒ 重启后历史缩略图/发送仍可用。
  */
-export async function savePastedImage(input: SavePastedImageInput): Promise<AiLocalFileRef> {
+export function savePastedImage(input: SavePastedImageInput): Promise<AiLocalFileRef> {
+  return saveAiImage(input, IMAGE_MIME_EXT, AI_PASTED_IMAGE_MAX_BYTES);
+}
+
+export function saveArchivedImage(input: SavePastedImageInput): Promise<AiLocalFileRef> {
+  return saveAiImage(input, ARCHIVE_IMAGE_MIMES, MAX_CHAT_IMAGE_BYTES);
+}
+
+export async function removePrivateAiAttachment(token: string): Promise<void> {
+  if (!pastedDir || !PASTE_TOKEN_RE.test(token)) return;
+  registry.delete(token);
+  await fs.promises.rm(path.join(pastedDir, token.slice(PASTE_PREFIX.length)), { force: true });
+}
+
+async function saveAiImage(input: SavePastedImageInput, extensions: Readonly<Record<string, string>>, maxBytes: number): Promise<AiLocalFileRef> {
   if (!pastedDir) throw new AppError("InvalidInput", "粘贴图片目录未初始化");
   const mime = String(input.mimeType || "").toLowerCase();
-  const ext = IMAGE_MIME_EXT[mime];
+  const ext = Object.hasOwn(extensions, mime) ? extensions[mime] : undefined;
   if (!ext) {
     const hint = mime.includes("heic") || mime.includes("heif") ? "；HEIC/HEIF 请先转换为 JPEG/PNG" : "";
     throw new AppError("InvalidInput", "不支持的粘贴类型：" + (input.mimeType || "未知") + "（只支持 PNG/JPEG/WebP/GIF/BMP）" + hint);
   }
   const bytes = input.bytes;
   if (!bytes || bytes.length === 0) throw new AppError("InvalidInput", "粘贴图片为空");
-  if (bytes.length > AI_PASTED_IMAGE_MAX_BYTES) {
-    throw new AppError("InvalidInput", "粘贴图片过大（上限 " + Math.round(AI_PASTED_IMAGE_MAX_BYTES / 1024 / 1024) + "MB）");
+  if (bytes.length > maxBytes) {
+    throw new AppError("InvalidInput", "粘贴图片过大（上限 " + Math.round(maxBytes / 1024 / 1024) + "MB）");
   }
   const token = PASTE_PREFIX + crypto.randomUUID() + "." + ext;
   const file = path.join(pastedDir, token.slice(PASTE_PREFIX.length));

@@ -12,11 +12,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUp, Brain, Check, Copy, CornerDownRight, LoaderCircle, Pencil, Pin, RotateCcw, Square, X } from "lucide-react";
-import { AiSparkIcon } from "./AiSparkIcon";
 import { Popover } from "../../components/ui/Overlay";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { activeEditorMount } from "../editor/activeEditor";
-import { AiMessageBody, AiStreamingMessageBody } from "./AiMessageBody";
+import { AiMessageBody } from "./AiMessageBody";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { copyMarkdownAsLake, type LakePayloadKernel } from "./aiLakeClipboard";
 import { aiScopeNoteId, isNoteHostAlive, readAiScope } from "./aiAssistantSession";
@@ -481,13 +480,8 @@ export function AiAssistantDialog({ open, request, scope, onClose }: {
                 );
                 return (
                   <div key={t.id} className="ai-dialog__msg ai-dialog__msg--assistant" data-ai-message-id={t.id}>
-                    {/* 261116：助手消息左侧 24px 圆形图标 + 无气泡正文（DeepSeek 网页版观感）。 */}
-                    <span className="ai-dialog__avatar" aria-hidden="true"><AiSparkIcon size={14} /></span>
                     <div className="ai-dialog__msg-main">
-                      {/* 流式中 = 节流版正文；生成结束换回完整正文（P1：来源 deepseek-ai/chat-demo）。 */}
-                      {t.text && (streaming
-                        ? <AiStreamingMessageBody text={t.text} />
-                        : <AiMessageBody text={t.text} />)}
+                      {t.text && <AiMessageBody text={t.text} streaming={streaming} />}
                       {streaming && !stopped && (
                         <div className="ai-dialog__progress" role="status" aria-live="polite" aria-atomic="true">
                           <LoaderCircle className="spin" size={14} aria-hidden="true" />

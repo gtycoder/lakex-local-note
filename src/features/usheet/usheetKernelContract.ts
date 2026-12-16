@@ -198,6 +198,8 @@ export const UNIVER_FEATURE_NAMES = [
   "BeforeCommandExecute",
   "LifeCycleChanged",
   "getCurrentLifecycleStage",
+  /** 移动阅读态双击仍选格，关闭权限弹窗；工作簿写权限仍由 setEditable 控制。 */
+  "setPermissionDialogVisible",
 ] as const;
 
 /** 「开始」页签里我们**不用**的内核工具项（走公开 MenuManager 的 updateMenuConfig({hidden:true}) 隐藏）。

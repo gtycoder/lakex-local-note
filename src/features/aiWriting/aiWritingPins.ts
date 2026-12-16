@@ -4,7 +4,7 @@
  * 存 localStorage 的有序 id 数组（最新置顶在前），不进 DB、不进 S3、不参与同步：
  * 与「侧栏宽度」同族——不同设备各自有各自的置顶顺序。
  */
-const PINS_KEY = "lakex-local-notes-v3.aiwriting.pins";
+const PINS_KEY = "lakex-local-notes-v3.aiwriting.pins-v2";
 
 type PinStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

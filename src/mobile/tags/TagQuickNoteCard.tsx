@@ -71,7 +71,7 @@ export function TagQuickNoteCard({ noteId, title, updatedAt, onOpen, onOpenActio
   }, [noteId]);
 
   return (
-    <div className="mb-set-item" {...pressProps(onOpenActions)}>
+    <div className="mb-set-item mb-card" {...pressProps(onOpenActions)}>
       <div
         className="mb-set-item__main"
         role="button"

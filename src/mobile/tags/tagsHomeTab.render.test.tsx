@@ -332,7 +332,7 @@ describe("标签页 · 交互骨架（无「管理」模式）", () => {
   it("详情：文档 / 小记 = 两个白块，段标题在各自块内；副标题在块外；不双层套卡", async () => {
     await renderTab({ tags: [tag("t_a", "工作")] });
     await click(rowMain("工作"));
-    const sections = [...host.querySelectorAll<HTMLElement>(".mb-set-section")];
+    const sections = [...host.querySelectorAll<HTMLElement>(".mobile-quick-cards > [role=group]")];
     expect(sections.length).toBe(2);
     const [docBlock, quickBlock] = sections;
     expect(docBlock.querySelector(":scope > .mb-set-section__title")!.textContent).toBe("文档（2）");
@@ -747,6 +747,17 @@ describe("详情 / 新建 / 空态 / 降级", () => {
   it("active=false 时不读关系", async () => {
     await renderTab({ active: false });
     expect(mocks.listNoteTagLinks).not.toHaveBeenCalled();
+  });
+
+  it("返回同一个标签详情时重新读取文档关系，隐藏期间不抢返回键", async () => {
+    await renderTab();
+    await click(rowMain("工作"));
+    expect(detailTitles()).toEqual(["周报", "月报"]);
+    await renderTab({ active: false });
+    expect(consumeBack()).toBe(false);
+    mocks.listNoteTagLinks.mockResolvedValue({ ...LINKS, n3: ["t_a"] });
+    await renderTab({ active: true });
+    expect(detailTitles()).toEqual(["周报", "月报", "无关文档"]);
   });
 });
 

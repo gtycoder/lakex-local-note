@@ -32,12 +32,14 @@ export interface SplitPaneProps {
   minRight?: number;
   /** 整个分栏暂时隐藏（回收站按页签切换用）。 */
   hidden?: boolean;
+  /** 左栏收起时隐藏分隔条，保留已记住的宽度。 */
+  showHandle?: boolean;
   /** 容器类名，默认 `history-split`（既有分栏原语）。 */
   className?: string;
   children: ReactNode;
 }
 
-export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 960, minRight = 240, hidden = false, className = "history-split", children }: SplitPaneProps) {
+export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 960, minRight = 240, hidden = false, showHandle = true, className = "history-split", children }: SplitPaneProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(() => readStored(storageKey));
   const [resizing, setResizing] = useState(false);
@@ -50,13 +52,13 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
   // 容器变窄（窗口缩放 / 切空间）时把存量宽度重新夹回合法区间：拖出来的宽度不能反过来把预览挤没。
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (!el || !showHandle || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       setWidth((prev) => (prev == null ? prev : clamp(prev, el.getBoundingClientRect().width)));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [clamp]);
+  }, [clamp, showHandle]);
 
   const commit = useCallback((next: number | null) => {
     setWidth(next);
@@ -81,7 +83,7 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
   return (
     <div ref={ref} className={className + (resizing ? " is-resizing" : "")} style={style}>
       {leftPane}
-      <SplitHandle
+      {showHandle && <SplitHandle
         className={`${className}-handle`}
         ariaLabel={ariaLabel}
         minWidth={minWidth}
@@ -93,7 +95,7 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
         onPreview={setWidth}
         onCommit={commit}
         onResizingChange={setResizing}
-      />
+      />}
       {rightPane}
     </div>
   );

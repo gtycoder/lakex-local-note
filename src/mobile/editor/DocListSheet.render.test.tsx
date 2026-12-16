@@ -226,7 +226,7 @@ describe("DocListSheet 多选模式（261106 task-82）", () => {
     expect(bridgeMock.listQuickNoteTags).toHaveBeenCalled();
     const search = host.querySelector('input[aria-label="搜索标签"]') as HTMLInputElement;
     expect(search).toBeTruthy();
-    const tagRow = [...host.querySelectorAll<HTMLButtonElement>(".qn-tag-sheet__item")]
+    const tagRow = [...host.querySelectorAll<HTMLButtonElement>(".mb-chip[aria-pressed]")]
       .find((el) => (el.textContent ?? "").includes("工作"))!;
     await act(async () => { tagRow.click(); await Promise.resolve(); });
     const confirm = [...host.querySelectorAll<HTMLButtonElement>(".mb-sheet__foot button")]

@@ -33,6 +33,7 @@ import { isTextEntryField } from "../../features/editor/fieldInsert";
 import { showNativeKeyboard } from "../native/nativeKeyboard";
 import { useActiveCommandStates, useEditorExec } from "./dockCommandState";
 import { DockPanels } from "./DockPanels";
+import { pushBackHandler } from "../ui/backStack";
 
 type PanelMode = "insert" | "font" | "more" | "emoji" | null;
 
@@ -90,10 +91,19 @@ export function EditorDock({ editor, editing, undoBackend = "kernel", undoLimits
    * restoreFocus 走 ref —— focusEditor 定义在早退之后，而 hook 调用必须在早退之前。
    */
   const focusEditorRef = useRef<() => void>(() => {});
-  // minPanelHeight 261104：Aa 面板内容（字号搬走后）实测 ≈300px，原下限 280 会裁掉末行 20px；
-  // 且「打开前键盘开着」捕获 312、「键盘关着」落到 280 ⇒ 同一个面板两种高度（观感不稳）。统一 312（≈常见键盘高）。
-  const surface = useEditSurface({ editing, dockRef, restoreFocus: () => focusEditorRef.current(), minPanelHeight: 312 });
+  const surface = useEditSurface({ editing, dockRef, restoreFocus: () => focusEditorRef.current(), fallbackPanelHeight: 312 });
   const { panelMode, renderedPanel, closing, closingHold, openPanel, closePanel } = surface;
+  const openPanelRef = useRef(openPanel);
+  openPanelRef.current = openPanel;
+  useEffect(() => {
+    if (!editing || !panelMode || linkSheetOpen) return;
+    return pushBackHandler(() => {
+      if (columnsAnchor) setColumnsAnchor(null);
+      else if (panelMode === "emoji") openPanelRef.current("insert");
+      else closePanel("hide");
+      return true;
+    });
+  }, [editing, panelMode, linkSheetOpen, columnsAnchor, closePanel]);
   // 261104：把「二级面板开合阶段」暴露成单一来源（工作区胶囊判据会读它）。
   // 面板开合本身会改变 IME/视口状态 ⇒ 旧的「键盘弹起就隐藏胶囊」会在过渡期抖一下，表现为胶囊闪入闪出；
   // 定稿口径是面板阶段内胶囊**不隐藏**、由层序盖住（见 dockPanelPhase.ts / capsuleVisibility.ts）。
@@ -101,11 +111,9 @@ export function EditorDock({ editor, editing, undoBackend = "kernel", undoLimits
   useEffect(() => () => setDockPanelPhase("closed"), []);
   const usable = surface.kbOffset;
   const keyboardOpen = surface.keyboardOpen;
-  const panelHeight = surface.panelHeight;
   /** 261120：链接编辑搬进底部浮窗后，面板里不再有需要输入法的控件 ⇒ 原「面板抬到键盘上方」
    *（linkKeyboard / data-link-kb）整段作废，--kb-offset 回到通用口径。 */
   const dockOffset = usable;
-  void panelHeight;
   const exec = useEditorExec(editor);
   const execRef = useRef(exec);
   execRef.current = exec;
@@ -261,6 +269,7 @@ export function EditorDock({ editor, editing, undoBackend = "kernel", undoLimits
       ref={dockRef}
       className="mobile-editor-dock"
       data-panel={panelMode ?? "none"}
+      data-keyboard={keyboardOpen || closing || panelMode ? "1" : undefined}
 
       style={{ ["--kb-offset" as string]: `${Math.round(dockOffset)}px` } as import("react").CSSProperties}
     >

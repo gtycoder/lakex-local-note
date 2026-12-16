@@ -26,15 +26,18 @@ function trimTo(text: string): string {
 }
 
 /** 按 ref 顺序读取资料正文；空内容 / 读取失败直接跳过（不抛错）。 */
-export async function resolveAiWritingDocs(refs: readonly AiWritingDocRef[], reader: AiWritingDocReader): Promise<AiWritingDocContext[]> {
+export async function resolveAiWritingDocs(refs: readonly AiWritingDocRef[], reader: AiWritingDocReader, snapshots: Array<AiWritingDocRef & { text?: string }> = []): Promise<AiWritingDocContext[]> {
   const out: AiWritingDocContext[] = [];
   for (const ref of refs) {
+    const fallback = snapshots.find((doc) => doc.id === ref.id && doc.kind === ref.kind)?.text;
+    let text: string | undefined;
     try {
-      const text = ref.kind === "note" ? await readNoteText(ref.id, reader) : await readQuickNoteText(ref.id, reader);
-      if (text) out.push({ title: ref.title, text });
+      text = ref.kind === "note" ? await readNoteText(ref.id, reader) : await readQuickNoteText(ref.id, reader);
     } catch {
-      // 单篇失败（被删 / 缺正文）跳过：本轮资料少一篇，不影响提问。
+      // 迁移到没有原文的设备时，可继续使用随历史归档迁来的资料。
     }
+    const context = text || fallback;
+    if (context) out.push({ title: ref.title, text: trimTo(context) });
   }
   return out;
 }

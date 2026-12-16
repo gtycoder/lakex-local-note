@@ -7,7 +7,7 @@
  * 更新日志直接渲染 docs/RELEASE-NOTES.md（?raw，与应用内/Release 同源）。
  * 视觉只用移动端既有 mb-* 原语与 MobileSheet，不新增 CSS。
  */
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, ScrollText } from "lucide-react";
 import { Field, Group, Item, Switch } from "../ui/settingsPrimitives";
 import { PickerSheet } from "../ui/PickerSheet";
@@ -30,7 +30,7 @@ import {
 } from "../update/updateCenterStore";
 import { loadUpdateRuntimeState, UPDATE_CHECK_INTERVAL_OPTIONS, type UpdateSettings } from "../update/updateSettings";
 import { androidUpdateAsset, isVersionIgnored } from "../update/updatePolicy";
-import { parseReleaseNoteLines, parseReleaseNotes, type ReleaseNoteLine } from "../update/releaseNotes";
+import { parseReleaseNotes } from "../update/releaseNotes";
 import { loadReleaseNotesText } from "../../lib/releaseNotesText";
 
 /** 检查间隔的三档文案（261116 用户点单：24 小时 / 每周 / 每月；与桌面 UpdateCenter 同文案）。 */
@@ -75,25 +75,13 @@ export function statusText(snapshot: ReturnType<typeof useUpdateCenter>, setting
   }
 }
 
-function ReleaseLines({ lines }: { lines: ReleaseNoteLine[] }) {
+const MarkdownContent = lazy(() => import("../../lib/markdown/MarkdownContent").then(({ MarkdownContent }) => ({ default: MarkdownContent })));
+
+function ReleaseMarkdown({ source }: { source: string }) {
   return (
-    <div className="mb-set-items">
-      {lines.map((line, index) => {
-        if (line.kind === "heading") {
-          return <div key={index} className="mb-set-block__name">{line.text}</div>;
-        }
-        if (line.kind === "subheading") {
-          return <div key={index} className="mb-set-name">{line.text}</div>;
-        }
-        if (line.kind === "bullet") {
-          return <div key={index} className="mb-set-item__desc">• {line.text}</div>;
-        }
-        if (line.kind === "code") {
-          return <div key={index} className="mb-set-item__desc mb-ellipsis">{line.text}</div>;
-        }
-        return <div key={index} className="mb-set-item__desc">{line.text}</div>;
-      })}
-    </div>
+    <Suspense fallback={<p role="status">加载更新日志…</p>}>
+      <MarkdownContent className="ai-md" source={source} />
+    </Suspense>
   );
 }
 
@@ -117,10 +105,6 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
   const notesVersions = useMemo(
     () => (releaseNotesText ? parseReleaseNotes(releaseNotesText) : []),
     [releaseNotesText],
-  );
-  const manifestNotes = useMemo(
-    () => (manifest ? parseReleaseNoteLines(manifest.notes) : []),
-    [manifest],
   );
 
   const applySettings = (patch: Partial<UpdateSettings>): void => {
@@ -273,7 +257,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
             {snapshot.error ? (
               <div className="mb-set-item__desc" role="alert">{snapshot.error}</div>
             ) : null}
-            <ReleaseLines lines={manifestNotes} />
+            {manifest?.notes && <ReleaseMarkdown source={manifest.notes} />}
           </div>
         </div>
       </MobileSheet>
@@ -283,7 +267,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
           {notesVersions.map((version) => (
             <div key={version.version} className="mb-set-block">
               <div className="mb-set-block__name">v{version.version}</div>
-              <ReleaseLines lines={version.lines} />
+              <ReleaseMarkdown source={version.markdown} />
             </div>
           ))}
         </div>

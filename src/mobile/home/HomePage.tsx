@@ -11,7 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, CloudUpload, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, CloudUpload, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
 import { SpaceIcon } from "./SpaceIcon";
 import type { TreeNode } from "../../lib/types";
 import type { LocalNoteSummary } from "../data/noteRepository";
@@ -70,12 +70,13 @@ const TagsHomeTab = lazy(() => import("../tags/TagsHomeTab").then((m) => ({ defa
 // 静态引入会直接抬高移动端 entry 预算（check:bundle 的 mobile-entry-js/preload 是硬门禁）。
 const DiaryPage = lazy(() => import("../diary/DiaryPage").then((m) => ({ default: m.DiaryPage })));
 /** 第五个空间（底部 Dock 的「AI」）：内嵌 AI 页（embedded 模式，不再全屏路由）。 */
+import type { MobileAiPageActions } from "../ai/MobileAiPage";
 const MobileAiPage = lazy(() => import("../ai/MobileAiPage").then((m) => ({ default: m.MobileAiPage })));
 import { HOME_TABS, type HomeTab } from "./tabPager";
 import { quickNoteDetailOf, useQuickNoteDetailCache } from "./useQuickNoteDetailCache";
 import { notifyMissingQuickNoteOnce } from "./missingQuickNoteNotice";
 import { useQuickNoteListModel } from "./useQuickNoteListModel";
-import { addQuickNoteTagId, buildQuickNoteTagOptions, type QuickNoteTag } from "../../core/quickNoteTags";
+import { buildQuickNoteTagOptions, type QuickNoteTag } from "../../core/quickNoteTags";
 import { toastActionError } from "../lib/actionError";
 import { EmptyState } from "../ui/EmptyState";
 
@@ -132,6 +133,8 @@ export interface HomePageProps {
   onQuickNoteTagsChanged: () => Promise<void>;
   /** 「标签」页点小记：回小记 tab 并定位/高亮（与全局搜索同一条通路）。 */
   onOpenQuickNote?: (id: string) => void;
+  active?: boolean;
+  onReturnToSource?: () => void;
   /** 标签目录/关系变了（标签页里的管理动作）：刷新快照。 */
   onTagsChanged?: () => Promise<void>;
   /** 全局搜索命中小记：首页常驻组件接力定位/高亮该条（不自动进编辑态）。 */
@@ -176,7 +179,7 @@ export function HomePage(props: HomePageProps) {
   const {
     tab, tabs, notebooks, notes, quickNotes, tagDirectory, docCounts, onTabChange, onOpenNotebook,
     onOpenNote, onOpenQuickNote, onTagsChanged, onOpenDrawer, onOpenSearch, onAiChanged, onCreateNotebook, onCreateNote, onTreeChanged, onQuickNotesChanged, onQuickNoteTagsChanged,
-    pendingQuickNoteId, onPendingQuickNoteConsumed,
+    pendingQuickNoteId, onPendingQuickNoteConsumed, active = true, onReturnToSource,
     diaryNodes, onOpenDiaryEntry, onOpenDiarySearch,
   } = props;
   const visibleTabs = tabs && tabs.length > 0 ? tabs : HOME_TABS;
@@ -244,6 +247,7 @@ export function HomePage(props: HomePageProps) {
   const { stageRef, alignNow } = useTabPager({ tab, tabs: visibleTabs, onTabChange });
   // v2（261107）：顶栏滚动状态用 class 直接切（滚动里 setState 会整页重渲染）。
   const topbarRef = useRef<HTMLElement | null>(null);
+  const aiActions = useRef<MobileAiPageActions>(null);
   const quickPaneRef = useRef<HTMLElement | null>(null);
   const quickScrollRef = useRef<HTMLDivElement | null>(null);
   const quickCardsRef = useRef<HTMLDivElement | null>(null);
@@ -680,12 +684,8 @@ export function HomePage(props: HomePageProps) {
 
   /** 标签关系是独立子系统：只改关联表，**不重写正文**（正文 hash 不变，也不推进正文更新时间）。 */
   const applyQuickNoteTags = async (id: string, tagIds: string[]): Promise<void> => {
-    try {
-      await bridge.setQuickNoteTags(id, tagIds);
-      await onQuickNotesChanged();
-    } catch (reason) {
-      toastActionError("更新标签", reason);
-    }
+    await bridge.setQuickNoteTags(id, tagIds);
+    await onQuickNotesChanged();
   };
 
   /** 标签页写操作后：目录（新建/改名/排序）与关系（合并/删除）都可能变 ⇒ 两边一起刷新。
@@ -783,7 +783,13 @@ export function HomePage(props: HomePageProps) {
         {/* 三组栅格（261109 二改）：左右两侧各占 1fr、tab 组按内容定宽 ⇒
             **tab 恒在整栏居中**；右侧（排序/视图 + 云同步）永远靠右，加 tab 也不会被挤出去。 */}
         <div className="mobile-topbar-group mobile-topbar-group--start">
-          <button className="toolbar__button" onClick={onOpenDrawer} aria-label="设置" title="设置"><Settings /></button>
+          {onReturnToSource ? (
+            <button className="toolbar__button" onClick={onReturnToSource} aria-label="返回标签" title="返回标签"><ArrowLeft /></button>
+          ) : (
+            <button className="toolbar__button" onClick={onOpenDrawer} aria-label="设置" title="设置"><Settings /></button>
+          )}
+          {tab === "ai" && <button type="button" className="toolbar__button" onClick={() => aiActions.current?.openHistory()}
+            aria-label="历史对话" title="历史对话"><Clock /></button>}
         </div>
         <div className="mobile-topbar-group mobile-topbar-group--center">
           {/* 261110 底部 Dock 改版：空间切换全部下沉到 Dock，顶栏中间只显示**当前空间标题**。 */}
@@ -796,6 +802,8 @@ export function HomePage(props: HomePageProps) {
           ) : tab === "library" ? (
             <button className="toolbar__button" onClick={toggleView} aria-label={libraryView === "shelf" ? "切换到列表" : "切换到书架"} title={libraryView === "shelf" ? "切换到列表" : "切换到书架"}>{viewIcon}</button>
           ) : null}
+          {tab === "ai" && <button type="button" className="toolbar__button" onClick={() => aiActions.current?.newChat()}
+            aria-label="新对话" title="新对话"><Plus /></button>}
           <button className="toolbar__button" onClick={onOpenSearch} aria-label="搜索" title="搜索"><Search /></button>
           {/* 261110 用户要求：云同步入口**始终可见**（不收起、不藏进菜单），恒在最右。 */}
           <button
@@ -972,7 +980,7 @@ export function HomePage(props: HomePageProps) {
             tags={tagDirectory}
             notes={notes}
             quickNotes={quickNotes}
-            active={tab === "tags"}
+            active={active && tab === "tags"}
             onOpenNote={onOpenNote}
             onOpenQuickNote={onOpenQuickNote ?? (() => showToast("小记入口暂不可用", { type: "error" }))}
             onChanged={applyTagsTabChanged}
@@ -984,7 +992,7 @@ export function HomePage(props: HomePageProps) {
           {aiMounted ? (
             <Suspense fallback={<div className="mb-ai-pane-skeleton" aria-hidden="true" />}>
               <MobileErrorBoundary scope="ai" title="AI 面板加载失败">
-                <MobileAiPage open embedded onClose={() => switchTab("quick")} onChanged={onAiChanged} />
+                <MobileAiPage open embedded ref={aiActions} onClose={() => switchTab("quick")} onChanged={onAiChanged} />
               </MobileErrorBoundary>
             </Suspense>
           ) : null}
@@ -1117,7 +1125,7 @@ export function HomePage(props: HomePageProps) {
             open
             options={quickNoteTagOptions}
             selected={note.tagIds}
-            onAdd={(tagId) => { void applyQuickNoteTags(note.id, addQuickNoteTagId(note.tagIds, tagId)); }}
+            onSave={(tagIds) => applyQuickNoteTags(note.id, tagIds)}
             onCreate={async (name) => {
               const created = await bridge.createQuickNoteTag(name);
               // 标签是独立子系统：建标签只刷新标签目录，不回读小记列表。

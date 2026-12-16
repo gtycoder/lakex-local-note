@@ -2,21 +2,21 @@
  * AI 历史对话的**文件正文**与序列化（261023 P1.6，多会话）。
  *
  * 分工：
- *  · 正文（消息 + 资料快照）→ App 私有 Data `ai/conversations/{id}.json`（BodyStore 原子写，≤2 MiB/份）；
- *  · 列表/搜索/淘汰元数据 → SQLite `ai_conversations`（见 data/aiConversationRepository.ts）；
- *  · **不进 S3、不跨设备、不存 API Key / baseUrl / 温度**；
- *  · 旧版单文件 `ai/last-conversation.json`（v1）在启动时迁移成一条会话后删除。
+ *  · 正文（消息 + 资料快照）→ App 私有 Data `ai/history/{id}.json`（BodyStore 原子写，≤2 MiB/份）；
+ *  · 列表/搜索元数据 → SQLite `ai_conversations`（见 data/aiConversationRepository.ts）；
+ *  · **不进 S3、不存 API Key / baseUrl / 温度**；历史迁移走 V3 ZIP。
  */
+import { MAX_CHAT_SESSION_BYTES } from "../../core/chatArchive/format";
+import type { ArchiveDocument, ImportedChat } from "../../lib/chatArchive/history";
+import type { AiWritingMode } from "../../core/aiWriting";
 import type { AiConversationMeta } from "../data/aiConversationRepository";
 import { isValidImageRef, type AiStoredImageRef } from "./aiImageStore";
 import { getBodyStore } from "../native/bodyStore";
 
-export const AI_CONVERSATION_DIR = "ai/conversations";
-export const AI_CONVERSATION_VERSION = 2;
+import { AI_CONVERSATION_DIR } from "./aiHistoryFiles";
+export const AI_CONVERSATION_VERSION = 3;
 export const AI_CONVERSATION_MAX_BYTES = 2 * 1024 * 1024;
-export const AI_CONVERSATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-/** 旧版单会话文件（v1，仅迁移用）。 */
-export const AI_LEGACY_PATH = "ai/last-conversation.json";
+const MAX_IMPORTED_BODY_BYTES = 2 * MAX_CHAT_SESSION_BYTES + AI_CONVERSATION_MAX_BYTES;
 
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 
@@ -24,9 +24,22 @@ export interface StoredAiMessage {
   role: "user" | "assistant";
   text: string;
   stopped?: boolean;
+  archiveId?: number;
+  createdAt?: string;
+  files?: Array<{ name: string; size: number }>;
+  completedAt?: string;
+  durationMs?: number;
+  thinkingMode?: "enabled" | "disabled";
+  reasoning?: string;
   error?: { message: string; retryable: boolean };
-  /** 存档图片引用（字节在 ai/conversations/{id}/images/，JSON 不存 base64）。 */
+  /** 存档图片引用（字节在 ai/history/{id}/images/，JSON 不存 base64）。 */
   images?: AiStoredImageRef[];
+}
+
+export interface StoredAiCorpusDoc extends Omit<ArchiveDocument, "kind"> {
+  kind?: ArchiveDocument["kind"];
+  text: string;
+  totalChars: number;
 }
 
 export interface StoredAiConversation {
@@ -36,17 +49,24 @@ export interface StoredAiConversation {
   preview: string;
   createdAt: string;
   updatedAt: string;
-  corpus: Array<{ id: string; title: string; text: string; totalChars: number }>;
+  corpus: StoredAiCorpusDoc[];
   sendIds: string[];
+  mode?: AiWritingMode;
+  archive?: ImportedChat<AiStoredImageRef>;
+  promptText?: string;
   messages: StoredAiMessage[];
 }
 
 export interface ConversationSnapshot {
   id: string;
   createdAt: string;
-  corpus: Array<{ id: string; title: string; text: string; totalChars: number }>;
+  title?: string;
+  corpus: StoredAiCorpusDoc[];
   sendIds: string[];
-  messages: Array<{ role: "user" | "assistant"; text: string; streaming?: boolean; stopped?: boolean; error?: { message: string; retryable: boolean }; images?: AiStoredImageRef[] }>;
+  mode?: AiWritingMode;
+  archive?: ImportedChat<AiStoredImageRef>;
+  promptText?: string;
+  messages: Array<StoredAiMessage & { streaming?: boolean }>;
 }
 
 export interface SerializedConversation {
@@ -68,35 +88,60 @@ export function conversationPreview(messages: readonly { role: string; text: str
   return (firstUser.replace(/\s+/g, " ").trim() + " " + lastAnswer.replace(/\s+/g, " ").trim()).trim().slice(0, 240);
 }
 
+function messageTiming(message: StoredAiMessage): Partial<StoredAiMessage> {
+  return {
+    ...(Number.isSafeInteger(message.archiveId) && message.archiveId! >= 0 ? { archiveId: message.archiveId } : {}),
+    ...(typeof message.createdAt === "string" && Number.isFinite(Date.parse(message.createdAt)) ? { createdAt: message.createdAt } : {}),
+    ...(Array.isArray(message.files) && message.files.length ? { files: message.files
+      .filter((file) => file && typeof file.name === "string" && Number.isSafeInteger(file.size) && file.size >= 0)
+      .map(({ name, size }) => ({ name, size })) } : {}),
+    ...(typeof message.completedAt === "string" && Number.isFinite(Date.parse(message.completedAt)) ? { completedAt: message.completedAt } : {}),
+    ...(typeof message.durationMs === "number" && Number.isFinite(message.durationMs) && message.durationMs >= 0 ? { durationMs: message.durationMs } : {}),
+    ...(message.thinkingMode === "enabled" || message.thinkingMode === "disabled" ? { thinkingMode: message.thinkingMode } : {}),
+  };
+}
+
 /** 序列化 + 生成索引元数据；空会话/超限返回 null。纯函数，可单测。 */
-export function serializeConversation(snapshot: ConversationSnapshot, now: number = Date.now()): SerializedConversation | null {
+export function serializeConversation(snapshot: ConversationSnapshot, now: number = Date.now(), updatedAt = new Date(now).toISOString()): SerializedConversation | null {
   const messages: StoredAiMessage[] = [];
   for (const message of snapshot.messages) {
-    if (!message.text && !message.error) continue;
+    if (!message.text && !message.error && !message.reasoning && !message.images?.length && !message.stopped && message.archiveId === undefined) continue;
     const images = (message.images ?? []).filter(isValidImageRef).map((image) => ({ id: image.id, mime: image.mime, ext: image.ext }));
     messages.push({
       role: message.role,
       text: message.text,
+      ...messageTiming(message),
+      ...(typeof message.reasoning === "string" && message.reasoning ? { reasoning: message.archiveId === undefined ? message.reasoning.slice(0, 32_000) : message.reasoning } : {}),
       ...(message.stopped || message.streaming ? { stopped: true } : {}),
       ...(message.error ? { error: message.error } : {}),
       ...(images.length > 0 ? { images } : {}),
     });
   }
-  if (messages.length === 0 && snapshot.corpus.length === 0) return null;
+  if (messages.length === 0 && snapshot.corpus.length === 0 && !snapshot.archive) return null;
   const payload: StoredAiConversation = {
     v: AI_CONVERSATION_VERSION,
     id: snapshot.id,
-    title: conversationTitle(messages),
+    title: snapshot.title ?? conversationTitle(messages),
     preview: conversationPreview(messages),
     createdAt: snapshot.createdAt,
-    updatedAt: new Date(now).toISOString(),
-    corpus: snapshot.corpus.map((doc) => ({ id: doc.id, title: doc.title, text: doc.text, totalChars: doc.totalChars })),
+    updatedAt,
+    corpus: snapshot.corpus.map(({ id, kind, title, text, totalChars }) => ({ id, kind, title, text, totalChars })),
+    mode: snapshot.mode ?? (snapshot.corpus.length ? "docs" : "chat"),
+    archive: snapshot.archive,
+    promptText: snapshot.promptText,
     sendIds: [...snapshot.sendIds],
     messages,
   };
-  const json = JSON.stringify(payload);
-  const bytes = new TextEncoder().encode(json).length;
-  if (bytes > AI_CONVERSATION_MAX_BYTES) return null;
+  const encoder = new TextEncoder();
+  let json = JSON.stringify(payload);
+  let bytes = encoder.encode(json).length;
+  const limit = snapshot.archive ? MAX_IMPORTED_BODY_BYTES : AI_CONVERSATION_MAX_BYTES;
+  if (bytes > limit && !snapshot.archive && messages.some((message) => message.reasoning)) {
+    for (const message of messages) delete message.reasoning;
+    json = JSON.stringify(payload);
+    bytes = encoder.encode(json).length;
+  }
+  if (bytes > limit) return null;
   return {
     json,
     meta: {
@@ -112,10 +157,11 @@ export function serializeConversation(snapshot: ConversationSnapshot, now: numbe
   };
 }
 
-/** 反序列化（版本/过期/损坏/超限/空 ⇒ null）。纯函数，可单测。 */
-export function parseConversation(raw: string | null, now: number = Date.now()): StoredAiConversation | null {
+/** 反序列化（版本/损坏/超限/空 ⇒ null）。纯函数，可单测。 */
+export function parseConversation(raw: string | null): StoredAiConversation | null {
   if (!raw) return null;
-  if (new TextEncoder().encode(raw).length > AI_CONVERSATION_MAX_BYTES) return null;
+  const bytes = new TextEncoder().encode(raw).length;
+  if (bytes > MAX_IMPORTED_BODY_BYTES) return null;
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return null; }
   const data = parsed as Partial<StoredAiConversation>;
@@ -123,7 +169,8 @@ export function parseConversation(raw: string | null, now: number = Date.now()):
   if (typeof data.id !== "string" || !ID_RE.test(data.id)) return null;
   if (typeof data.createdAt !== "string" || typeof data.updatedAt !== "string") return null;
   const updated = Date.parse(data.updatedAt);
-  if (!Number.isFinite(updated) || now - updated > AI_CONVERSATION_TTL_MS) return null;
+  if (!Number.isFinite(updated)) return null;
+  if (bytes > AI_CONVERSATION_MAX_BYTES && !data.archive) return null;
   if (!Array.isArray(data.messages) || !Array.isArray(data.corpus) || !Array.isArray(data.sendIds)) return null;
   const messages: StoredAiMessage[] = [];
   for (const message of data.messages) {
@@ -133,6 +180,8 @@ export function parseConversation(raw: string | null, now: number = Date.now()):
     messages.push({
       role: message.role,
       text: message.text,
+      ...messageTiming(message),
+      ...(typeof message.reasoning === "string" && message.reasoning ? { reasoning: message.archiveId === undefined ? message.reasoning.slice(0, 32_000) : message.reasoning } : {}),
       ...(message.stopped ? { stopped: true } : {}),
       ...(message.error && typeof message.error.message === "string"
         ? { error: { message: message.error.message, retryable: Boolean(message.error.retryable) } }
@@ -142,9 +191,9 @@ export function parseConversation(raw: string | null, now: number = Date.now()):
   }
   const corpus = data.corpus
     .filter((doc) => doc && typeof doc.id === "string" && typeof doc.title === "string" && typeof doc.text === "string" && typeof doc.totalChars === "number")
-    .map((doc) => ({ id: doc.id, title: doc.title, text: doc.text, totalChars: doc.totalChars }));
+    .map((doc) => ({ id: doc.id, kind: doc.kind === "quick-note" ? "quick-note" as const : "note" as const, title: doc.title, text: doc.text, totalChars: doc.totalChars }));
   const sendIds = data.sendIds.filter((id): id is string => typeof id === "string" && corpus.some((doc) => doc.id === id));
-  if (messages.length === 0 && corpus.length === 0) return null;
+  if (messages.length === 0 && corpus.length === 0 && !data.archive) return null;
   return {
     v: AI_CONVERSATION_VERSION,
     id: data.id,
@@ -153,22 +202,12 @@ export function parseConversation(raw: string | null, now: number = Date.now()):
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
     corpus,
+    mode: data.mode === "chat" || data.mode === "docs" ? data.mode : corpus.length ? "docs" : "chat",
+    archive: data.archive,
+    promptText: typeof data.promptText === "string" ? data.promptText : undefined,
     sendIds,
     messages,
   };
-}
-
-/** v1 旧文件（单会话）→ v2（生成 id/createdAt）。 */
-export function parseLegacyConversation(raw: string | null, id: string, now: number = Date.now()): StoredAiConversation | null {
-  if (!raw) return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return null; }
-  const data = parsed as { v?: unknown; updatedAt?: unknown; corpus?: unknown; sendIds?: unknown; messages?: unknown };
-  if (!data || data.v !== 1 || typeof data.updatedAt !== "string" || !Array.isArray(data.messages) || !Array.isArray(data.corpus)) return null;
-  const updated = Date.parse(data.updatedAt);
-  if (!Number.isFinite(updated) || now - updated > AI_CONVERSATION_TTL_MS) return null;
-  const migrated = JSON.stringify({ ...data, v: AI_CONVERSATION_VERSION, id, createdAt: data.updatedAt, title: undefined, preview: undefined });
-  return parseConversation(migrated, now);
 }
 
 export function conversationFilePath(id: string): string {
@@ -185,8 +224,8 @@ export async function readConversationFile(id: string): Promise<StoredAiConversa
   }
 }
 
-export async function writeConversationFile(snapshot: ConversationSnapshot): Promise<AiConversationMeta | null> {
-  const serialized = serializeConversation(snapshot);
+export async function writeConversationFile(snapshot: ConversationSnapshot, updatedAt?: string): Promise<AiConversationMeta | null> {
+  const serialized = serializeConversation(snapshot, updatedAt === undefined ? undefined : Date.parse(updatedAt), updatedAt);
   if (!serialized) return null;
   const body = getBodyStore();
   await body.writeText(conversationFilePath(snapshot.id), serialized.json);
@@ -195,12 +234,4 @@ export async function writeConversationFile(snapshot: ConversationSnapshot): Pro
 
 export async function deleteConversationFile(id: string): Promise<void> {
   try { await getBodyStore().remove(conversationFilePath(id)); } catch { /* 不存在/失败都算删掉 */ }
-}
-
-export async function readLegacyConversationFile(): Promise<string | null> {
-  try { return await getBodyStore().readText(AI_LEGACY_PATH); } catch { return null; }
-}
-
-export async function deleteLegacyConversationFile(): Promise<void> {
-  try { await getBodyStore().remove(AI_LEGACY_PATH); } catch { /* 不存在 */ }
 }

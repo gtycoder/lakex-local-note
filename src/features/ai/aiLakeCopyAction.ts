@@ -2,17 +2,15 @@
  * 「复制为 Lake」的通用入口（AI 写作等**没有活动文档编辑器**的场合，261110）。
  *
  * 内核来源顺序（一次点击只走命中得最早的一条）：
- * 1. AI 写作答案 viewer 登记的内核（aiLakeKernelRegistry：当前可见回答的实例）；
- * 2. 当前活动的文档编辑器内核（editorInstanceAt(activeEditorMount())，与文档 AI 弹窗同口径）；
- * 3. 都没有 ⇒ 懒建一个**屏幕外 1×1 的只读 viewer**，只建一次并缓存（隐藏宿主，永不显示）。
+ * 1. 当前活动的文档编辑器内核（editorInstanceAt(activeEditorMount())，与文档 AI 弹窗同口径）；
+ * 2. 没有活动编辑器 ⇒ 懒建一个**屏幕外 1×1 的只读 viewer**，只建一次并缓存（隐藏宿主，永不显示）。
  *
  * 转换 / 写剪贴板仍只有一套实现：aiLakeClipboard.copyMarkdownAsLake（本文件不碰剪贴板格式）。
  *
  * ⚠️ 禁止静态 import ../editor/lakeRuntime：桌面内核 chunk ≈1.6MB gz，必须留在 lazy 边界
- * 之后（desktopKernelLazy.test.ts / check:bundle）。这里只在第 3 步动态 import。
+ * 之后（desktopKernelLazy.test.ts / check:bundle）。这里只在第 2 步动态 import。
  */
 import { copyMarkdownAsLake, type LakePayloadKernel } from "./aiLakeClipboard";
-import { getRegisteredLakeKernel } from "./aiLakeKernelRegistry";
 import { activeEditorMount } from "../editor/activeEditor";
 import { editorInstanceAt } from "../editor/editorRegistry";
 
@@ -83,7 +81,7 @@ async function hiddenKernel(): Promise<LakePayloadKernel | null> {
  */
 export async function copyMarkdownAsLakeFromAnywhere(markdown: string): Promise<boolean> {
   if (!markdown) return false;
-  let kernel = getRegisteredLakeKernel() ?? activeDocumentKernel();
+  let kernel = activeDocumentKernel();
   if (!kernel) kernel = await hiddenKernel();
   if (!kernel) return false;
   try {

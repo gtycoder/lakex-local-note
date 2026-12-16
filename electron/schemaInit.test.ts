@@ -24,7 +24,7 @@ const columns = (raw: Database.Database, table: string): string[] =>
   (raw.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>).map((col) => col.name);
 
 describe("SchemaInit · ai_writing_messages.attach_refs 迁移", () => {
-  it("旧库（无 attach_refs）一次迁移补齐；第二次幂等；旧数据保留", () => {
+  it("旧会话只清理一次，重启保留更新后的对话", () => {
     const raw = new Database(":memory:");
     // 模拟 v1.2.0 之前的 AI 写作表（只有 schema 最小子集，缺 attach_refs）
     raw.exec(`
@@ -42,17 +42,19 @@ describe("SchemaInit · ai_writing_messages.attach_refs 迁移", () => {
         VALUES('m1','c1','user','旧消息',0,'2026-01-01');
     `);
     expect(columns(raw, "ai_writing_messages")).not.toContain("attach_refs");
+    expect(columns(raw, "ai_writing_messages")).not.toContain("thinking_mode");
 
     const init = makeInit(raw);
     init.migrate();
     expect(columns(raw, "ai_writing_messages")).toContain("attach_refs");
-    // 旧行保留且新列默认 NULL（不写空数组噪音）
-    const old = raw.prepare("SELECT content, attach_refs FROM ai_writing_messages WHERE id='m1'").get() as { content: string; attach_refs: string | null };
-    expect(old.content).toBe("旧消息");
-    expect(old.attach_refs).toBeNull();
+    expect(columns(raw, "ai_writing_messages")).toContain("thinking_mode");
+    expect(raw.prepare("SELECT id FROM ai_writing_messages WHERE id='m1'").get()).toBeUndefined();
+    expect(raw.prepare("SELECT id FROM ai_writing_conversations WHERE id='c1'").get()).toBeUndefined();
+    raw.prepare("INSERT INTO ai_writing_conversations(id, title, created_at, updated_at) VALUES('c2','新会话','2026-01-01','2026-01-01')").run();
 
-    // 重复启动：PRAGMA 已存在 ⇒ 不再 ALTER，不抛错
     expect(() => init.migrate()).not.toThrow();
+    expect(raw.prepare("SELECT id FROM ai_writing_conversations WHERE id='c2'").get()).toEqual({ id: "c2" });
     expect(columns(raw, "ai_writing_messages").filter((name) => name === "attach_refs")).toHaveLength(1);
+    expect(columns(raw, "ai_writing_messages").filter((name) => name === "thinking_mode")).toHaveLength(1);
   });
 });

@@ -11,7 +11,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { MarkdownView } from "/src/components/ui/markdown/MarkdownView.tsx";
-import { AiMessageBody, AiStreamingMessageBody } from "/src/features/ai/AiMessageBody.tsx";
+import { AiMessageBody } from "/src/features/ai/AiMessageBody.tsx";
 import { runAiChat, newAiRequestId } from "/src/lib/ai.ts";
 import { native } from "/src/lib/native.ts";
 import { buildDenseMarkdown, buildMarkdown } from "/scripts/ai-stream-probe-content.mjs";
@@ -55,11 +55,11 @@ export async function calibrate(sizes, mode) {
 }
 
 /**
- * 跑一次完整流：主进程 AI 网关 → IPC onAiStream → 累加文本 → AiStreamingMessageBody（真实 useThrottledMarkdown）
+ * 跑一次完整流：主进程 AI 网关 → IPC onAiStream → 累加文本 → AiMessageBody（真实 useThrottledMarkdown）
  * → MarkdownView。量「可见更新」（DOM 文本真的变了的帧）。
  *
  * 口径：流式窗口 = [t0, runAiChat resolve]；结束后的最终整段渲染单独记为 finalFlushMs（生产是
- * streaming=false 后换 AiMessageBody 当帧全量渲染）。
+ * streaming=false 时同一 AiMessageBody 当帧全量渲染）。
  */
 export async function runProbe(options) {
   const opts = options || {};
@@ -80,7 +80,7 @@ export async function runProbe(options) {
     const setStreaming = streamingState[1];
     api.set = setText;
     api.finish = function () { setStreaming(false); };
-    return React.createElement(streaming ? AiStreamingMessageBody : AiMessageBody, { text: text });
+    return React.createElement(AiMessageBody, { text, streaming });
   }
 
   const visible = [];      // 可见更新时刻（performance.now）

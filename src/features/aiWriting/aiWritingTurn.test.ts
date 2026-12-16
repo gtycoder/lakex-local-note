@@ -3,12 +3,10 @@ import { startAiWritingTurn, type AiWritingTurnDeps } from "./aiWritingTurn";
 
 function makeDeps(overrides: Partial<AiWritingTurnDeps> = {}): AiWritingTurnDeps & { cancel: ReturnType<typeof vi.fn> } {
   return {
-    run: async (_id, _messages, onDelta, onReasoning) => {
-      onReasoning?.("先想");
+    run: async (_id, _messages, onDelta) => {
       onDelta?.("答");
-      onReasoning?.("再想");
       onDelta?.("案");
-      return { ok: true };
+      return { ok: true, reasoning: "先想再想" };
     },
     cancel: vi.fn(async () => undefined),
     ...overrides,
@@ -19,15 +17,15 @@ const MSGS = [{ role: "user" as const, content: "hi" }];
 const NOW = () => 1000;
 
 describe("startAiWritingTurn", () => {
-  it("正常结束：正文与思考分别聚合，保留增量顺序", async () => {
-    const partials: Array<{ content: string; reasoning: string }> = [];
+  it("生成中只交付正文增量，思考内容随最终结果交付", async () => {
+    const partials: string[] = [];
     const turn = startAiWritingTurn({
       requestId: "r1", messages: MSGS, deps: makeDeps(), now: NOW,
-      onPartial: (content, reasoning) => partials.push({ content, reasoning }),
+      onPartial: (content) => partials.push(content),
     });
     const result = await turn.result;
     expect(result).toMatchObject({ content: "答案", reasoning: "先想再想", stopped: false, error: null, durationMs: 0 });
-    expect(partials.map((p) => p.content)).toEqual(["", "答", "答", "答案"]);
+    expect(partials).toEqual(["答", "答案"]);
   });
 
   it("供应商把正文放进最终结果时以结果为准（增量兜底）", async () => {
@@ -83,9 +81,9 @@ describe("startAiWritingTurn", () => {
       run: async (_id, _m, _d, _r, options) => { seen.push(options); return { ok: true }; },
       cancel: vi.fn(async () => undefined),
     };
-    await startAiWritingTurn({ requestId: "r1", messages: MSGS, deps, now: NOW, options: { thinking: "disabled" } }).result;
+    await startAiWritingTurn({ requestId: "r1", messages: MSGS, deps, now: NOW, thinking: "disabled" }).result;
     await startAiWritingTurn({ requestId: "r2", messages: MSGS, deps, now: NOW }).result;
-    expect(seen).toEqual([{ thinking: "disabled" }, undefined]);
+    expect(seen).toEqual([{ thinking: "disabled", streamReasoning: false }, { thinking: undefined, streamReasoning: false }]);
   });
 
   it("非 Error 抛出也给出可读错误", async () => {

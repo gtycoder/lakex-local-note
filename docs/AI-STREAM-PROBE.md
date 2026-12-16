@@ -25,7 +25,7 @@
 
 ### 1.1 机制（保持不变）
 
-`src/components/ui/markdown/useThrottledMarkdown.ts`（来源 deepseek-ai/chat-demo，MIT）：
+`src/lib/markdown/useThrottledMarkdown.ts`（来源 deepseek-ai/chat-demo，MIT）：
 每次真正提交后量 `cost = 本次渲染+提交耗时`，算下次允许更新时间点：
 
 ```
@@ -68,13 +68,13 @@ dev 实例（CDP 9222）
             └─ HTTP POST http://127.0.0.1:9123/v1/chat/completions（本脚本起的假供应商：text/event-stream）
                  ← 150 帧 × 20ms ≈ 3s，OpenAI chunk 格式（choices[0].delta.content），末尾 finish + [DONE]
        ← IPC onAiStream 逐 delta 回渲染层
-  └─ AiStreamingMessageBody（**真实** useThrottledMarkdown）→ MarkdownView（真实解析器）→ DOM
+  └─ AiMessageBody（**真实** useThrottledMarkdown）→ MarkdownView（真实解析器）→ DOM
 ```
 
 - 用的是**应用同一份模块**：Vite dev 会把 `scripts/ai-stream-probe-harness.mjs` 当 ES 模块转换，
-  其中 `import { runAiChat } from "/src/lib/ai.ts"`、`import { AiMessageBody, AiStreamingMessageBody } from "/src/features/ai/AiMessageBody.tsx"`
+  其中 `import { runAiChat } from "/src/lib/ai.ts"`、`import { AiMessageBody } from "/src/features/ai/AiMessageBody.tsx"`
   ⇒ 不是另写渲染器；`useThrottledMarkdown`、`MarkdownView`、主进程网关与 IPC 全在链路上。
-- **与真实聊天 UI 的差异（口径）**：探针把 `AiStreamingMessageBody` 挂在一个自管 React root 的 overlay 里，
+- **与真实聊天 UI 的差异（口径）**：探针把 `AiMessageBody` 挂在一个自管 React root 的 overlay 里，
   没有真实聊天弹窗外壳、会话落库、自动滚动/滚动跟随与输入框；delta 累加方式与 `AiAssistantDialog` 相同（每个 delta setState）。
   因此本文数字 = **渲染+IPC+主进程网关**的真实节奏，不含「滚动跟随/自动贴底」成本。
 - 前置：dev 库里需有一条 **loopback provider**（`baseUrl=http://127.0.0.1:<port>/v1`）。本机既有 `openai → http://127.0.0.1:9123/v1`；
@@ -201,10 +201,10 @@ node scripts/ai-stream-probe.mjs --label run-dense     --chars 640000 --dense
 
 | 文件 | 改动 |
 |---|---|
-| `src/components/ui/markdown/useThrottledMarkdown.ts` | 常量 2000→300、2→1.5；注释写明依据（算法未动） |
-| `src/components/ui/markdown/useThrottledMarkdown.render.test.tsx` | 6 例：合并/新上限 300/1.5×cost 档/禁用/结束当帧/卸载 |
+| `src/lib/markdown/useThrottledMarkdown.ts` | 常量 2000→300、2→1.5；注释写明依据（算法未动） |
+| `src/lib/markdown/useThrottledMarkdown.render.test.tsx` | 6 例：合并/新上限 300/1.5×cost 档/禁用/结束当帧/卸载 |
 | `scripts/ai-stream-probe.mjs`（新） | 假供应商（固定速率 SSE）+ CDP 驱动 + JSON 输出 + provider 临时切换/恢复 |
-| `scripts/ai-stream-probe-harness.mjs`（新） | 页面内 harness：真实 `runAiChat`/`AiStreamingMessageBody`/`MarkdownView` + DOM 可见更新计量 |
+| `scripts/ai-stream-probe-harness.mjs`（新） | 页面内 harness：真实 `runAiChat`/`AiMessageBody`/`MarkdownView` + DOM 可见更新计量 |
 | `scripts/ai-stream-probe-content.mjs`（新） | 合成 Markdown 生成 + 分帧（Node/页面共用） |
 | `docs/AI-STREAM-PROBE.md`（新） | 本文 |
 | `scripts/ai-stream-probe-harness.mjs`（261116 第二批修正） | 事件级 delta 计数（独立订阅 + drain）、longtask 观测、`finalFlushRawMs` 负值标注、`finalComplete` 长度代理 |

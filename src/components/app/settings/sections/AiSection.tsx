@@ -1,13 +1,30 @@
+import { useState } from "react";
 // 261112 R2-S7：设置页「ai」分组（纯搬移自 SettingsPanel.tsx；只改文件位置，不改任何设置项/文案）。
 import type { SettingsPanelContext } from "../useSettingsPanelScope";
 import { Group, Section, Field, Item, NumField, Block, Switch } from "../../../ui/settingsPrimitives";
 import { Sparkles, EyeOff, Eye } from "lucide-react";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import { AI_PROVIDERS, AI_REASONING_EFFORTS, AI_THINKING_MODES, type AiReasoningEffort, type AiThinkingMode } from "../../../../core/aiProviders";
+import { confirmClearAiWritingHistory, transferAiWritingHistory, type AiWritingHistoryAction } from "../../../../features/aiWriting/aiWritingHistoryTransfer";
+import { getNativeErrorMessage } from "../../../../lib/nativeErrors";
 import { saveAiEnabled } from "../../../../lib/aiEnabled";
 
 export function AiSection({ c }: { c: SettingsPanelContext }) {
-  const { activeAi, activeDef, aiDraft, aiEnableAlert, aiEnabled, aiErr, aiForceSave, aiKeyVisible, aiManualModel, aiModels, aiModelsRun, aiMsg, aiPending, aiProviderId, aiRun, fetchAiModels, forceSaveAi, saveAi, setAiDraft, setAiEnableAlert, setAiEnabled, setAiKeyVisible, setAiManualModel, switchAiProvider, testAi, testAndSaveAi } = c;
+  const { activeAi, activeDef, confirm, aiDraft, aiEnableAlert, aiEnabled, aiErr, aiForceSave, aiKeyVisible, aiManualModel, aiModels, aiModelsRun, aiMsg, aiPending, aiProviderId, aiRun, fetchAiModels, forceSaveAi, saveAi, setAiDraft, setAiEnableAlert, setAiEnabled, setAiKeyVisible, setAiManualModel, switchAiProvider, testAi, testAndSaveAi } = c;
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyMessage, setHistoryMessage] = useState("");
+  const transferHistory = async (action: AiWritingHistoryAction) => {
+    if (action === "clear" && !(await confirm(confirmClearAiWritingHistory))) return;
+    setHistoryBusy(true);
+    setHistoryMessage("");
+    try {
+      setHistoryMessage(await transferAiWritingHistory(action) ?? "");
+    } catch (error) {
+      setHistoryMessage(getNativeErrorMessage(error) || "对话历史操作失败");
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
   return (
     <>
               <>
@@ -118,10 +135,23 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                       }}
                     />
                   </Section>
+                  <Section title="对话历史">
+                    <Block itemId="ai-history" name="管理对话历史" desc="支持导入 DeepSeek 导出的会话。使用 V3 ZIP 在设备之间迁移对话历史。">
+                      <div className="config-block__actions">
+                        <button type="button" className="ln-btn ln-btn--secondary" disabled={historyBusy}
+                          onClick={() => void transferHistory("import")}>导入对话历史</button>
+                        <button type="button" className="ln-btn ln-btn--secondary" disabled={historyBusy}
+                          onClick={() => void transferHistory("export")}>导出对话历史</button>
+                        <button type="button" className="ln-btn ln-btn--primary ln-btn--danger" disabled={historyBusy}
+                          onClick={() => void transferHistory("clear")}>清空全部对话</button>
+                      </div>
+                      {historyMessage && <div className="config-note" role="status">{historyMessage}</div>}
+                    </Block>
+                  </Section>
                 </Group>
                 <Group title="说明">
                   <Block name="内容只在你主动触发时外发" desc="仅在你主动操作时发送所选内容；API Key 仅保存在本机。" />
-                  <Block name="多轮对话只保留最近 40 条消息" desc="更早的消息不会发送；关闭面板后清空。" />
+                  <Block name="文档内 AI 助手最多携带最近 40 条消息" desc="文档内的临时对话关闭后清空。AI 写作保存在本机历史。" />
                 </Group>
               </>
     </>

@@ -54,6 +54,7 @@
 | `[boot]` splash / window | info | `main.ts` | 启动链路节点 |
 | `[perf] ipc.<channel>` | debug | `electron/ipc/registrar.ts` | 每次 IPC 耗时（正式环境丢弃） |
 | `[perf] ipc.slow` | warn | 同上 | 单次 IPC ≥ 200ms（正式环境保留） |
+| `[perf] ai.chat` | info | `electron/ipc/registerAi.ts` | 每轮总时长、请求准备时间、首段非空正文到达主进程的时间、正文增量最大间隔、增量数与字符数 |
 | `[ipc] <channel> 失败` | error | 同上 | 通道名 + 耗时 + 错误摘要 |
 | `[perf] note.save` | debug / info | `electron/store.ts` | 保存耗时 + 正文字数；≥200ms 或 ≥1MB 升 info |
 | `[perf] sync.round` | info | `electron/syncEngineController.ts` | 一轮同步：耗时、上传/下载条数、字节数、文件夹数、墓碑数、冲突数、warnings |

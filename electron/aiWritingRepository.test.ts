@@ -6,11 +6,11 @@ import type { DbLike } from "./dbLike.js";
 const SCHEMA = `
 CREATE TABLE ai_writing_conversations (
   id TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'chat', title TEXT NOT NULL,
-  prompt_text TEXT, doc_refs TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  prompt_text TEXT, doc_refs TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archive_source TEXT
 );
 CREATE TABLE ai_writing_messages (
   id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
-  content TEXT NOT NULL DEFAULT '', attach_refs TEXT, reasoning TEXT, duration_ms INTEGER,
+  content TEXT NOT NULL DEFAULT '', attach_refs TEXT, reasoning TEXT, thinking_mode TEXT, duration_ms INTEGER,
   stopped INTEGER NOT NULL DEFAULT 0, error TEXT, sort_order INTEGER NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX ai_writing_messages_conversation ON ai_writing_messages(conversation_id, sort_order);
@@ -48,6 +48,23 @@ describe("AiWritingRepository", () => {
     expect(updated.durationMs).toBe(1200);
     expect(updated.stopped).toBe(true);
     expect(repo.updateMessage("missing", { content: "x" })).toBeNull();
+  });
+
+  it("编辑分支复制问题前的消息并保留时间，原会话及后续回复仍可读", () => {
+    const { repo } = makeRepo();
+    const source = repo.createConversation({ mode: "chat", title: "原对话" });
+    repo.appendMessage({ conversationId: source.id, role: "user", content: "第一问" });
+    const answer = repo.appendMessage({ conversationId: source.id, role: "assistant", content: "第一答", createdAt: "2026-12-01T09:00:00.000Z" });
+    const anchor = repo.appendMessage({ conversationId: source.id, role: "user", content: "第二问" });
+    repo.appendMessage({ conversationId: source.id, role: "assistant", content: "第二答" });
+    const branch = repo.createConversation({ mode: "chat", title: "新分支", forkFrom: { conversationId: source.id, beforeMessageId: anchor.id } });
+    const history = repo.listMessages(branch.id);
+    expect(history.map((message) => message.content)).toEqual(["第一问", "第一答"]);
+    expect(history[1].id).not.toBe(answer.id);
+    expect(history[1].createdAt).toBe(answer.createdAt);
+    expect(repo.listMessages(source.id).map((message) => message.content)).toEqual(["第一问", "第一答", "第二问", "第二答"]);
+    expect(() => repo.createConversation({ mode: "chat", title: "无效分支", forkFrom: { conversationId: source.id, beforeMessageId: answer.id } })).toThrow();
+    expect(repo.listConversations()).toHaveLength(2);
   });
 
   it("输入卡状态（提示词/文档 chip）可保存并恢复", () => {
@@ -118,6 +135,21 @@ describe("AiWritingRepository", () => {
       ],
     });
     expect([...repo.listPastedAttachmentTokens()]).toEqual(["paste-abc"]);
+  });
+
+  it("清空全部对话时同时删除消息，保留其它本地表的数据", () => {
+    const { raw, repo } = makeRepo();
+    raw.exec("CREATE TABLE notes (id TEXT PRIMARY KEY); INSERT INTO notes VALUES ('keep');");
+    const first = repo.createConversation({ mode: "chat", title: "对话" });
+    const second = repo.createConversation({ mode: "docs", title: "资料" });
+    for (const { id } of [first, second]) repo.appendMessage({ conversationId: id, role: "user", content: "消息" });
+
+    expect(repo.clearConversations()).toBe(2);
+    expect(repo.clearConversations()).toBe(0);
+    expect(repo.listConversations()).toEqual([]);
+    expect(raw.prepare("SELECT id FROM ai_writing_messages").all()).toEqual([]);
+    expect(raw.prepare("SELECT id FROM notes").all()).toEqual([{ id: "keep" }]);
+    raw.close();
   });
 
   it("向不存在的会话追加消息 ⇒ 直接报错（不落孤儿消息）", () => {

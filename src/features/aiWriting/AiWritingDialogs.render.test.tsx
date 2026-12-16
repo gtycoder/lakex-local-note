@@ -9,14 +9,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PublishDocDialog } from "../../components/app/PublishDocDialog";
 import { SaveQuickNoteDialog } from "./SaveQuickNoteDialog";
 
-const answerViewerMock = vi.hoisted(() => ({ throwOnRender: false }));
-/** 弹窗正文改走内核只读视图（lazy）：测试里换掉它，避免在 jsdom 里拉起真内核；MarkdownView 兜底仍可见。 */
-vi.mock("./AiAnswerViewer", () => ({
-  default: () => {
-    if (answerViewerMock.throwOnRender) throw new Error("AI answer viewer failed");
-    return null;
-  },
-}));
 import type { TreeNode } from "../../lib/types";
 
 let host: HTMLDivElement;
@@ -36,7 +28,7 @@ const notebook: TreeNode = {
   noteFileId: null, sortOrder: 0, createdAt: "", updatedAt: "", isConflict: false, icon: null, space: null,
 } as TreeNode;
 
-afterEach(() => { answerViewerMock.throwOnRender = false; act(() => { root?.unmount(); }); host?.remove(); root = null; });
+afterEach(() => { act(() => { root?.unmount(); }); host?.remove(); root = null; });
 
 describe("AI 写作弹窗（浮动窗 + 原语 + 可缩放）", () => {
   it("生成文档：默认 780×460、浮动窗类、标题栏可拖、8 向缩放手柄齐全", () => {
@@ -61,7 +53,7 @@ describe("AI 写作弹窗（浮动窗 + 原语 + 可缩放）", () => {
     expect(el.style.width).toBe("860px");
     expect(el.style.height).toBe("620px");
     expect(el.querySelectorAll(".floating-dialog-resize").length).toBe(8);
-    // 内核只读视图（lazy）+ MarkdownView 兜底：不再暴露源码 textarea，正文以渲染态出现
+    // 共用 Markdown 预览，保存仍使用源码。
     expect(el.querySelector("textarea")).toBeNull();
     const preview = el.querySelector(".aiw-quicknote__preview")!;
     expect(preview.getAttribute("role")).toBe("document");
@@ -93,17 +85,4 @@ describe("AI 写作弹窗（浮动窗 + 原语 + 可缩放）", () => {
     expect(onConfirm).toHaveBeenCalledWith("nb1", "我改过的标题");
   });
 
-  it("小记预览的答案 viewer 渲染异常：保留 Markdown 兜底，弹窗不白屏", async () => {
-    answerViewerMock.throwOnRender = true;
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      render(<SaveQuickNoteDialog open content={"# 标题\n\n这是一条小记正文"} busy={false} error={null} onConfirm={() => {}} onClose={() => {}} />);
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      const preview = section().querySelector(".aiw-quicknote__preview");
-      expect(preview?.textContent).toContain("这是一条小记正文");
-      expect(errorSpy).toHaveBeenCalled();
-    } finally {
-      errorSpy.mockRestore();
-    }
-  });
 });

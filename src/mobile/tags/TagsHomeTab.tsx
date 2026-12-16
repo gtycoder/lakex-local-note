@@ -35,6 +35,7 @@ import { aggregateTagRows, tagCounts, type NoteTagLinks, type TagAggregateRow } 
 import { createTagFromName } from "./tagCreate";
 import { useTagDragSort } from "./useTagDragSort";
 import { useTagRowMenuPress } from "./useTagRowMenuPress";
+import { readSyncProgress, subscribeSyncProgress } from "../sync/syncProgressStore";
 import { TagResultPage } from "./TagResultPage";
 import { TagQuickNoteCard } from "./TagQuickNoteCard";
 import { MERGE_TAG_HINT, deleteTagConfirmBody } from "./tagManageCopy";
@@ -85,24 +86,32 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   const [renameError, setRenameError] = useState<string | null>(null);
   const [mergeSource, setMergeSource] = useState<QuickNoteTag | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const linksRequest = useRef(0);
   const loadLinks = useCallback(async (): Promise<void> => {
+    const request = ++linksRequest.current;
     setLoadingLinks(true);
     setLinksError(null);
     try {
-      setLinks(await bridge.listNoteTagLinks());
+      const next = await bridge.listNoteTagLinks();
+      if (request === linksRequest.current) setLinks(next);
     } catch (error) {
-      setLinks(null);
-      setLinksError(getNativeErrorMessage(error));
+      if (request === linksRequest.current) setLinksError(getNativeErrorMessage(error));
     } finally {
-      setLoadingLinks(false);
+      if (request === linksRequest.current) setLoadingLinks(false);
     }
   }, []);
 
-  // 只在真正切到这一页时读关系（三页常驻，冷启动不该多一次往返）。
+  // 首页常驻。每次标签页重新可见（含从工作区返回）时重读已提交的关系。
   useEffect(() => {
-    if (!active || links !== null || linksError !== null) return;
+    if (!active) return;
     void loadLinks();
-  }, [active, links, linksError, loadLinks]);
+    let syncing = readSyncProgress() !== null;
+    return subscribeSyncProgress(() => {
+      const next = readSyncProgress() !== null;
+      if (syncing && !next) void loadLinks();
+      syncing = next;
+    });
+  }, [active, loadLinks]);
 
   const counts = useMemo(() => tagCounts(tags, links, notes, quickNotes), [tags, links, notes, quickNotes]);
   const summaries = useMemo(
@@ -122,9 +131,9 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
 
   // 详情页的返回键：先回标签列表（返回 true 消费；不要落到「两次返回退出」那条兜底）。
   useEffect(() => {
-    if (!selectedTagId) return;
+    if (!active || !selectedTagId) return;
     return pushBackHandler(() => { setSelectedTagId(null); return true; });
-  }, [selectedTagId]);
+  }, [active, selectedTagId]);
 
   /** 任一写操作完成后：关系可能变了 ⇒ 关系 + App 快照一起刷。 */
   const reloadAll = useCallback(async (): Promise<void> => { await loadLinks(); await onChanged(); }, [loadLinks, onChanged]);
@@ -373,12 +382,12 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
           {rows.length === 0 ? (
             <EmptyState>该标签下暂无内容</EmptyState>
           ) : (
-            // 文档 / 小记 = 各自一个白色强调块（段标题在块内）；块外页内距 16，块内 12/16 与设置页分组一致。
+            // 两种内容分别分组，小记各自成卡。
             <div className="mobile-quick-cards">
               <TagResultPage key={selectedTag.id + ":doc"} title="文档" empty="还没有文档" rows={docs}
                 autoLoad={active && quickRows.length === 0} renderRow={renderDocRow} />
               <TagResultPage key={selectedTag.id + ":quick"} title="小记" empty="还没有小记" rows={quickRows}
-                autoLoad={active} renderRow={renderQuickRow} />
+                autoLoad={active} separateCards renderRow={renderQuickRow} />
             </div>
           )}
         </>

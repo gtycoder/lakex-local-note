@@ -233,6 +233,7 @@ class AiChatPlugin : Plugin() {
         Thread {
             var conn: HttpURLConnection? = null
             val text = StringBuilder()
+            val reasoning = StringBuilder()
             try {
                 val body = JSONObject()
                 body.put("model", model)
@@ -240,7 +241,8 @@ class AiChatPlugin : Plugin() {
                 body.put("temperature", temperature)
                 body.put("stream", true)
                 cfg.reasoningEffort?.let { body.put("reasoning_effort", it) }
-                cfg.thinking?.let { body.put("thinking", JSONObject().put("type", it)) }
+                val thinking = call.getString("thinking")?.takeIf { it == "enabled" || it == "disabled" } ?: cfg.thinking
+                thinking?.let { body.put("thinking", JSONObject().put("type", it)) }
 
                 conn = openConnection(cfg, stream = true)
                 inFlight[requestId] = conn
@@ -264,10 +266,13 @@ class AiChatPlugin : Plugin() {
                             val payload = pending.toString()
                             pending = StringBuilder()
                             if (payload == "[DONE]") break
-                            val delta = extractDelta(payload)
-                            if (!delta.isNullOrEmpty()) {
-                                text.append(delta)
-                                emitDelta(requestId, delta)
+                            val (content, thought) = extractDelta(payload) ?: continue
+                            if (!content.isNullOrEmpty()) {
+                                text.append(content)
+                                emitDelta(requestId, content)
+                            }
+                            if (!thought.isNullOrEmpty() && reasoning.length < 32_000) {
+                                reasoning.append(thought.take(32_000 - reasoning.length))
                             }
                         }
                         continue
@@ -277,10 +282,11 @@ class AiChatPlugin : Plugin() {
                         pending.append(line.removePrefix("data:").trimStart())
                     }
                 }
-                emitDone(requestId)
+                emitDone(requestId, reasoning.toString())
                 val out = JSObject()
                 out.put("ok", true)
                 out.put("text", text.toString())
+                if (reasoning.isNotEmpty()) out.put("reasoning", reasoning.toString())
                 call.resolve(out)
             } catch (e: Exception) {
                 if (cancelled.contains(requestId)) {
@@ -341,12 +347,14 @@ class AiChatPlugin : Plugin() {
                         if (text.isNotEmpty()) parts.put(JSONObject().put("type", "text").put("text", text))
                     }
                     "image" -> {
-                        if (imageCount >= 10) continue
+                        require(imageCount < 10) { "一次最多发送 10 张图片" }
                         val inline = part.optString("dataUrl", "")
-                        val url = if (inline.startsWith("data:image/")) inline else assetDataUrl(part.optJSONObject("asset")) ?: continue
-                        if (url.length > 3 * 1024 * 1024) continue
+                        val asset = part.optJSONObject("asset")
+                        val url = if (inline.startsWith("data:image/")) inline else assetDataUrl(asset)
+                        require(url != null) { "图片附件无法读取：" + (asset?.optString("filename") ?: "本机图片") }
+                        require(url.length <= 14 * 1024 * 1024) { "单张图片超过发送上限" }
                         totalImageChars += url.length.toLong()
-                        if (totalImageChars > 12L * 1024 * 1024) continue
+                        require(totalImageChars <= 28L * 1024 * 1024) { "图片总大小超过发送上限" }
                         imageCount += 1
                         parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
                     }
@@ -367,13 +375,15 @@ class AiChatPlugin : Plugin() {
         if (noteId.isEmpty() || filename.isEmpty()) return null
         if (noteId.contains('/') || noteId.contains("..") || filename.contains('/') || filename.contains("..")) return null
         val file = File(File(File(context.filesDir, "note-assets"), noteId), filename)
-        if (!file.isFile || file.length() > 8L * 1024 * 1024) return null
+        if (!file.isFile) return null
+        require(file.length() in 1L..(10L * 1024 * 1024)) { "图片为空或超过 10 MiB：" + filename }
         val bytes = try { file.readBytes() } catch (e: Exception) { return null }
         val extension = filename.substringAfterLast('.', "").lowercase()
         val mime = when (extension) {
             "png" -> "image/png"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
             "heic" -> "image/heic"
             "heif" -> "image/heif"
             else -> "image/jpeg"
@@ -413,7 +423,7 @@ class AiChatPlugin : Plugin() {
     }
 
     /** 从 `{"choices":[{"delta":{"content":"..."}}]}` 里取增量；解析失败忽略该块。 */
-    private fun extractDelta(payload: String): String? {
+    private fun extractDelta(payload: String): Pair<String?, String?>? {
         return try {
             val obj = JSONObject(payload)
             val choices = obj.optJSONArray("choices") ?: return null
@@ -421,8 +431,9 @@ class AiChatPlugin : Plugin() {
             val delta = choices.getJSONObject(0).optJSONObject("delta") ?: return null
             // 注意：JSON 里 content 可能是 null（role/心跳块）——optString 会把它变成字符串 "null"，
             // 必须用 opt 判类型，否则流式正文里会混入 "null"。
-            val content = delta.opt("content")
-            if (content is String && content.isNotEmpty()) content else null
+            val content = delta.opt("content") as? String
+            val reasoning = delta.opt("reasoning_content") as? String ?: delta.opt("reasoning") as? String
+            content to reasoning
         } catch (e: Exception) { null }
     }
 
@@ -442,9 +453,10 @@ class AiChatPlugin : Plugin() {
         notifyListeners("ai:error", out)
     }
 
-    private fun emitDone(requestId: String) {
+    private fun emitDone(requestId: String, reasoning: String) {
         val out = JSObject()
         out.put("requestId", requestId)
+        if (reasoning.isNotEmpty()) out.put("reasoning", reasoning)
         notifyListeners("ai:done", out)
     }
 
@@ -469,6 +481,7 @@ class AiChatPlugin : Plugin() {
     }
 
     private fun codeForException(e: Exception): String = when (e) {
+        is IllegalArgumentException -> "bad_request"
         is SocketTimeoutException -> "timeout"
         is UnknownHostException -> "network"
         is java.net.ConnectException -> "network"

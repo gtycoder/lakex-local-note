@@ -1,20 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { AI_CONVERSATION_MAX_AGE_MS, pickPruneIds, type AiConversationMeta } from "./aiConversationRepository";
+import path from "node:path";
+import { expect, it, vi } from "vitest";
+import { listAiConversations, upsertAiConversation } from "./aiConversationRepository";
+import { applyMobileSchema } from "./schema";
+import { SqlJsAsyncDb, SqlJsDb } from "./sqliteDbWeb";
 
-const meta = (id: string, updatedAt: string): AiConversationMeta => ({
-  id, title: id, preview: "", createdAt: updatedAt, updatedAt, messageCount: 1, bytes: 1, docs: [],
-});
+vi.mock("sql.js/dist/sql-wasm.wasm?url", () => ({
+  default: path.join(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm"),
+}));
 
-describe("AI 历史淘汰（纯函数）", () => {
-  it("超过 50 条时淘汰最旧的", () => {
-    const now = Date.parse("2026-10-23T00:00:00.000Z");
-    const metas = Array.from({ length: 52 }, (_, i) => meta("c" + i, new Date(now - i * 1000).toISOString()));
-    expect(pickPruneIds(metas, now)).toEqual(["c50", "c51"]);
-  });
-
-  it("超过 30 天的淘汰，不论条数", () => {
-    const now = Date.parse("2026-10-23T00:00:00.000Z");
-    const metas = [meta("fresh", new Date(now - 1000).toISOString()), meta("old", new Date(now - AI_CONVERSATION_MAX_AGE_MS - 1000).toISOString())];
-    expect(pickPruneIds(metas, now)).toEqual(["old"]);
-  });
+it("keeps searchable history beyond the old 50-session and 30-day limits", async () => {
+  const db = new SqlJsAsyncDb(await SqlJsDb.open());
+  try {
+    await applyMobileSchema(db);
+    for (let index = 0; index < 52; index += 1) {
+      const at = new Date(Date.UTC(2020, 0, index + 1)).toISOString();
+      await upsertAiConversation(db, {
+        id: String(index), title: "原始会话 " + index, preview: index === 0 ? "早期对话" : "",
+        createdAt: at, updatedAt: at, messageCount: 1, bytes: 1, docs: [],
+      });
+    }
+    expect(await listAiConversations(db)).toHaveLength(52);
+    expect(await listAiConversations(db, "早期")).toMatchObject([{ id: "0" }]);
+  } finally {
+    await db.close();
+  }
 });

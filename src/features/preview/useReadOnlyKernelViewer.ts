@@ -52,8 +52,6 @@ export interface ReadOnlyKernelViewerOptions {
   mount?: ReadOnlyKernelMount;
   /** reveal-latch 的预挂载余量（px）。 */
   revealRootMarginPx?: number;
-  /** 实例创建/销毁回调（AI 答案据此把内核登记进 aiLakeKernelRegistry）。 */
-  onInstance?: (instance: LakeEditorInstance | null) => void;
   /** 失败回调（create 抛错 / setDocument 抛错）；调用方据此显示兜底视图。 */
   onError?: (message: string) => void;
 }
@@ -82,8 +80,6 @@ export function useReadOnlyKernelViewer(options: ReadOnlyKernelViewerOptions): R
   prefsRef.current = options.prefs;
   const scrollNodeRef = useRef(options.scrollNode);
   scrollNodeRef.current = options.scrollNode;
-  const onInstanceRef = useRef(options.onInstance);
-  onInstanceRef.current = options.onInstance;
   const onErrorRef = useRef(options.onError);
   onErrorRef.current = options.onError;
 
@@ -119,7 +115,6 @@ export function useReadOnlyKernelViewer(options: ReadOnlyKernelViewerOptions): R
       const scrollNode = typeof scrollNodeRef.current === "function" ? scrollNodeRef.current() : scrollNodeRef.current;
       editor = createLakeDocument(host, "viewer", () => {}, false, noteId, scrollNode ?? undefined, prefsRef.current);
       setInstance(editor);
-      onInstanceRef.current?.(editor);
     } catch (reason) {
       reportError(reason);
       return;
@@ -127,7 +122,6 @@ export function useReadOnlyKernelViewer(options: ReadOnlyKernelViewerOptions): R
     return () => {
       try { destroyLakeEditor(editor); } catch { /* 实例可能已被内核自己销毁 */ }
       setInstance(null);
-      onInstanceRef.current?.(null);
     };
     // 只认「内容身份 + 宿主 + 是否可见」：body/回调/prefs 变化不重建（同 key 复用实例）。
   }, [hostRef, revealed, key, noteId, hasBody]);

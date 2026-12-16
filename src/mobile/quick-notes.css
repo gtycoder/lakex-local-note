@@ -100,19 +100,13 @@
 /* 261205 用户点单：默认高度拉高（min-height 撑起列表）；搜索/新建行默认收起（见 __search-toggle）。 */
 .qn-tag-sheet { min-height: min(62vh, 560px); max-height: min(82vh, 720px); }
 .qn-tag-sheet__search-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--mb-radius-sm); background: var(--mb-bg-secondary, transparent); color: var(--lake-text-3); font: inherit; font-size: var(--lake-font-size-small); }
-.qn-tag-sheet__body { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
+.qn-tag-sheet__body { --mb-chip-max: 100%; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .qn-tag-sheet__input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .qn-tag-sheet__input { min-width: 0; }
 .qn-tag-sheet__input-row > button { min-width: 60px; min-height: var(--mb-tap-min); padding: 0 12px; border: 0; border-radius: var(--lake-radius-sm); color: var(--lake-accent-text); background: transparent; font-size: var(--lake-font-size-body); font-weight: 600; }
 .qn-tag-sheet__input-row > button:disabled { color: var(--lake-text-4); }
 .qn-tag-sheet__error { color: var(--lake-status-error); font-size: var(--lake-font-size-small); }
-.qn-tag-sheet__create, .qn-tag-sheet__item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--mb-tap-min); padding: 0; border: 0; border-radius: var(--lake-radius-sm); color: var(--lake-text-1); background: transparent; font-size: var(--lake-font-size-body); text-align: left; }
-.qn-tag-sheet__create { color: var(--lake-accent-text); }
-.qn-tag-sheet__item:disabled { color: var(--lake-text-4); }
-.qn-tag-sheet__item > span:first-child { flex: 1 1 auto; }
-.qn-tag-sheet__count { color: var(--lake-text-3); font-variant-numeric: tabular-nums; }
 .qn-tag-sheet__section { display: flex; align-items: center; gap: 6px; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
-.qn-tag-sheet__list { display: flex; flex-direction: column; }
 .qn-tag-sheet__empty { padding: 16px 8px; color: var(--lake-text-3); font-size: var(--lake-font-size-small); text-align: center; }
 
 /* 261105 标签管理（移动端）：行内 [置顶][名称][计数][更多] + 展开动作行；复用 qn-tag-sheet 面板骨架，不新建浮层。 */

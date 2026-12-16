@@ -172,6 +172,7 @@ const RULES: Record<string, Validator> = {
     if (args[1] !== undefined) numberArg(args, 1, "结果上限");
   },
   diary_open_date: (args) => { stringArg(args, 0, "日期"); optionalStringArg(args, 1, "模式", 20); },
+  ai_writing_export_archive: (args) => stringArrayArg(args, 0, "置顶会话列表"),
   ai_writing_get: idOnly("会话 id"),
   ai_writing_rename: (args) => { stringArg(args, 0, "会话 id"); stringArg(args, 1, "标题", 500); },
   ai_writing_delete: idOnly("会话 id"),

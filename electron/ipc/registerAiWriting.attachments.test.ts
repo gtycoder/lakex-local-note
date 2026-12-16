@@ -88,7 +88,7 @@ describe("ai_save_pasted_image：参数校验（坏 bytes / 非图片 MIME / 超
     const { call } = build();
     await expect(call("ai_save_pasted_image", { not: "bytes" }, "image/png")).rejects.toThrow(/粘贴图片数据无效/);
     await expect(call("ai_save_pasted_image", new Uint8Array(0), "image/png")).rejects.toThrow(/粘贴图片数据无效/);
-    const attachmentsDir = path.join(userData, "ai-attachments");
+    const attachmentsDir = path.join(userData, "ai-attachments-v2");
     expect(fs.existsSync(attachmentsDir) ? fs.readdirSync(attachmentsDir) : [], "坏输入不该落盘").toEqual([]);
   });
 
@@ -101,15 +101,15 @@ describe("ai_save_pasted_image：参数校验（坏 bytes / 非图片 MIME / 超
   it("超 10MB → 拒绝，不写盘", async () => {
     const { call } = build();
     await expect(call("ai_save_pasted_image", new Uint8Array(10 * 1024 * 1024 + 1), "image/png")).rejects.toThrow(/粘贴图片过大（上限 10MB）/);
-    expect(fs.existsSync(path.join(userData, "ai-attachments"))).toBe(false);
+    expect(fs.existsSync(path.join(userData, "ai-attachments-v2"))).toBe(false);
   });
 
-  it("合法：回引用（不泄露路径），文件落在 <userData>/ai-attachments", async () => {
+  it("合法：回引用（不泄露路径），文件落在 <userData>/ai-attachments-v2", async () => {
     const { call } = build();
     const ref = await call("ai_save_pasted_image", new Uint8Array(PNG), "image/png", "截图.png") as { token: string; name: string; size: number };
     expect(ref.token.startsWith("paste-")).toBe(true);
     expect(JSON.stringify(ref)).not.toContain(userData);
-    expect(fs.existsSync(path.join(userData, "ai-attachments", ref.token.slice("paste-".length)))).toBe(true);
+    expect(fs.existsSync(path.join(userData, "ai-attachments-v2", ref.token.slice("paste-".length)))).toBe(true);
   });
 });
 

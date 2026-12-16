@@ -6,14 +6,14 @@
  * - 生成文档 = 选知识库（笔记本）→ Markdown 转 Lake 正文 → 新建文档；
  * - 保存到小记 = 既有小记（含正文转换）；复制 = 复制 Markdown 原文。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FileStack, Settings2, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, FileStack, MessageCircle, MessageCirclePlus, PanelLeftClose, PanelLeftOpen, Settings2 } from "lucide-react";
 import type { TreeNode } from "../../lib/types";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { convertAiMarkdown } from "./convertAiMarkdown";
 import { copyMarkdownAsLakeFromAnywhere } from "../ai/aiLakeCopyAction";
-import { markdownToPlainText } from "../../core/markdown";
+import { markdownToPlainText } from "../../lib/markdown/parseMarkdown";
 import { isSaveConflict } from "../../lib/types";
 import { aiWritingTitleFrom } from "../../core/aiWriting";
 import { AiWritingSidebar } from "./AiWritingSidebar";
@@ -26,8 +26,10 @@ import { AI_WRITING_SUGGESTIONS, aiWritingChatTitle, aiWritingDocsTitle } from "
 import { useAiWriting } from "./useAiWriting";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { loadPinnedIds, prunePinnedIds, savePinnedIds, togglePinnedId } from "./aiWritingPins";
+import { subscribeAiWritingHistory } from "./aiWritingHistoryTransfer";
 import { SplitPane } from "../../components/ui/SplitPane";
 
+const SIDEBAR_COLLAPSED_KEY = "lakex-local-notes-v3.aiwriting.sidebar-collapsed";
 
 /** 「生成文档」的默认标题：首行摘要；摘要为空/兜底文案时用固定名。 */
 function publishTitleOf(markdown: string): string {
@@ -47,6 +49,20 @@ export interface AiWritingWorkspaceProps {
 
 export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSettings, onNotice, onOpenNote }: AiWritingWorkspaceProps) {
   const controller = useAiWriting({ active });
+  const sidebarId = useId();
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const focusSidebarToggle = useRef(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? "1" : "0"); } catch { /* 设备偏好不可写。 */ }
+  }, [sidebarCollapsed]);
+  useLayoutEffect(() => {
+    if (!focusSidebarToggle.current) return;
+    focusSidebarToggle.current = false;
+    sidebarToggleRef.current?.focus({ preventScroll: true });
+  }, [sidebarCollapsed]);
   /** 置顶会话（设备本地偏好；261110 用户定稿：搜索 + 置顶，不做对话分组）。 */
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedIds());
   useEffect(() => {
@@ -65,9 +81,17 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
       return next;
     });
   }, []);
+  const { reloadHistory, resetHistoryView } = controller;
+  useEffect(() => subscribeAiWritingHistory((cleared) => {
+    setPinnedIds(loadPinnedIds());
+    if (cleared) resetHistoryView();
+    else if (active) void reloadHistory().catch((error) => onNotice(getNativeErrorMessage(error) || "读取历史记录失败"));
+  }), [active, onNotice, reloadHistory, resetHistoryView]);
+
   const [publish, setPublish] = useState<{ open: boolean; content: string; busy: boolean; error: string | null }>({ open: false, content: "", busy: false, error: null });
   const [quickNote, setQuickNote] = useState<{ open: boolean; content: string; busy: boolean; error: string | null }>({ open: false, content: "", busy: false, error: null });
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
   /** 转换在途的取消句柄（弹窗「取消」/关闭要真的停下来，别把内核队列堵住）。 */
   const publishAbortRef = useRef<AbortController | null>(null);
   const quickNoteAbortRef = useRef<AbortController | null>(null);
@@ -81,10 +105,10 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
     controller.messages.length,
     lastMessage?.content.length ?? 0,
     controller.stream?.content.length ?? 0,
-    controller.stream?.reasoning.length ?? 0,
     controller.busy ? 1 : 0,
   ].join(":");
-  useStickToBottom({ scrollRef, contentSignal: stickSignal, enabled: active });
+  const { scrollToBottom } = useStickToBottom({ scrollRef, contentSignal: stickSignal, enabled: active });
+  useEffect(() => { setAwayFromBottom(false); }, [controller.activeConversation?.id]);
 
   const title = useMemo(() => {
     if (controller.mode === "docs") return aiWritingDocsTitle(controller.docRefs);
@@ -162,20 +186,20 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
     }
   }, [closeQuickNote, onNotice]);
 
-  const modeSwitch = (
-    <span className="ln-segment aiw-mode" role="group" aria-label="写作模式">
-      <button type="button" className={"ln-segment__item" + (controller.mode === "chat" ? " is-active" : "")} onClick={() => controller.setMode("chat")}>
-        <Sparkles size={14} aria-hidden="true" /> 对话写作
-      </button>
-      <button type="button" className={"ln-segment__item" + (controller.mode === "docs" ? " is-active" : "")} onClick={() => controller.setMode("docs")}>
-        <FileStack size={14} aria-hidden="true" /> 多文档推理
-      </button>
-    </span>
-  );
-
+  const modeLocked = controller.loading || controller.busy;
   const aiGate = !controller.aiEnabled
     ? { title: "AI 助手已关闭", desc: "AI 写作依赖 AI 助手：开启后才会向你的供应商发起请求。", action: "去开启" }
     : { title: "还没有配置 AI 供应商", desc: "到「设置 → AI 助手」填好服务地址、模型与 API Key 后即可使用。", action: "去配置" };
+  const toggleLabel = sidebarCollapsed ? "展开侧栏" : "收起侧栏";
+  const sidebarToggle = (
+    <button ref={sidebarToggleRef} type="button" className="ln-iconbtn" aria-controls={sidebarId}
+      aria-expanded={!sidebarCollapsed} aria-label={toggleLabel} title={toggleLabel} onClick={() => {
+        focusSidebarToggle.current = true;
+        setSidebarCollapsed((collapsed) => !collapsed);
+      }}>
+      {sidebarCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+    </button>
+  );
 
   return (
     <>
@@ -192,9 +216,13 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
         minWidth={200}
         maxWidth={520}
         minRight={480}
+        showHandle={!sidebarCollapsed}
         className="aiw"
       >
       <AiWritingSidebar
+        id={sidebarId}
+        hidden={sidebarCollapsed}
+        headerAction={!sidebarCollapsed && sidebarToggle}
         conversations={controller.conversations}
         activeId={controller.activeConversation?.id ?? null}
         pinnedIds={pinnedIds}
@@ -205,6 +233,26 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
         onTogglePin={togglePin}
       />
       <main className="aiw-main">
+        <header className="aiw-main__bar">
+          {sidebarCollapsed && (
+            <div className="aiw-collapsed-actions" role="group" aria-label="对话操作">
+              {sidebarToggle}
+              <button type="button" className="ln-iconbtn" aria-label="新对话" title="新对话" onClick={controller.newConversation}>
+                <MessageCirclePlus size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className="ln-segment aiw-mode" role="group" aria-label="对话模式">
+            <button type="button" className={"ln-segment__item" + (controller.mode === "chat" ? " is-active" : "")}
+              aria-pressed={controller.mode === "chat"} disabled={modeLocked && controller.mode !== "chat"} onClick={() => controller.setMode("chat")}>
+              <MessageCircle size={15} aria-hidden="true" /> 对话写作
+            </button>
+            <button type="button" className={"ln-segment__item" + (controller.mode === "docs" ? " is-active" : "")}
+              aria-pressed={controller.mode === "docs"} disabled={modeLocked && controller.mode !== "docs"} onClick={() => controller.setMode("docs")}>
+              <FileStack size={15} aria-hidden="true" /> 多文档推理
+            </button>
+          </div>
+        </header>
         {!controller.ready ? (
           <div className="aiw-gate">
             <span className="aiw-gate__icon" aria-hidden="true"><Settings2 size={22} /></span>
@@ -214,11 +262,13 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
           </div>
         ) : (
           <>
-            <div className="aiw-scroll" ref={scrollRef}>
+            <div className="aiw-scroll" ref={scrollRef} onScroll={(event) => {
+              const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+              setAwayFromBottom(scrollHeight - scrollTop - clientHeight > 80);
+            }}>
               {controller.loadError && <p className="aiw-banner" role="alert">{controller.loadError}</p>}
               {controller.messages.length === 0 && !controller.loading ? (
                 <div className="aiw-empty">
-                  {modeSwitch}
                   <h1 className="aiw-empty__title">{title}</h1>
                   <AiComposer
                     mode={controller.mode}
@@ -230,9 +280,9 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
                     treeNodes={treeNodes}
                     thinking={controller.thinking}
                     onInput={controller.setInput}
-                    onThinkingChange={controller.setThinking}
                     onSend={() => controller.send()}
                     onStop={controller.stop}
+                    onThinkingChange={controller.setThinking}
                     onSetPrompt={controller.setPromptText}
                     onSetDocRefs={controller.setDocRefs}
                     onAddAttachments={controller.addAttachments}
@@ -257,6 +307,7 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
                   stream={controller.stream}
                   busy={controller.busy}
                   onRegenerate={controller.regenerate}
+                  onEditPrompt={controller.editPrompt}
                   onCopy={copyContent}
                   onCopyAsLake={copyAsLake}
                   onPublish={openPublish}
@@ -266,6 +317,7 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
             </div>
             {controller.messages.length > 0 && (
               <div className="aiw-dock">
+                {awayFromBottom && <button type="button" className="ln-iconbtn aiw-jump" aria-label="回到底部" title="回到底部" onClick={scrollToBottom}><ArrowDown size={16} /></button>}
                 <AiComposer
                   mode={controller.mode}
                   input={controller.input}
@@ -276,9 +328,9 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
                   treeNodes={treeNodes}
                   thinking={controller.thinking}
                   onInput={controller.setInput}
-                  onThinkingChange={controller.setThinking}
                   onSend={() => controller.send()}
                   onStop={controller.stop}
+                  onThinkingChange={controller.setThinking}
                   onSetPrompt={controller.setPromptText}
                   onSetDocRefs={controller.setDocRefs}
                   onAddAttachments={controller.addAttachments}

@@ -200,7 +200,7 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   });
   registerHistoryIpc(ipc, store, () => deps.restartHistoryTimers());
   registerAiIpc(ipc, store);
-  registerAiWritingIpc(ipc, store);
+  registerAiWritingIpc(ipc, store, quickNotes);
   registerWebIpc(ipc, () => deps.getWebServerController());
   registerSyncIpc(ipc, {
     store,

@@ -59,10 +59,12 @@ describe("dockKbOffset：工具栏屏幕 Y 必须恒定", () => {
   });
 });
 
-describe("capturePanelHeight：打开瞬间捕获键盘区高度（带下限）", () => {
+describe("capturePanelHeight：沿用键盘高度并限制面板占用", () => {
   it("有键盘高就用它；拿不到（0）时用兜底下限", () => {
     expect(capturePanelHeight(IME)).toBe(IME);
     expect(capturePanelHeight(0)).toBe(280);
-    expect(capturePanelHeight(120)).toBe(280);
+    expect(capturePanelHeight(120)).toBe(120);
+    expect(capturePanelHeight(312, 280, 496)).toBe(248);
+    expect(capturePanelHeight(0, 312, 496)).toBe(248);
   });
 });

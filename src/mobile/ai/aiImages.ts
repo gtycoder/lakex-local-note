@@ -4,9 +4,10 @@
  *  · 资料文档里的图片 → 只传 `{noteId, filename}` 引用，原生读文件（字节不过 WebView）；
  *  · 单次 ≤10 张（对齐桌面 AI_MAX_IMAGES）。
  */
+import { AI_MAX_IMAGES } from "../../core/aiChatMessages";
 import type { AiRequestPart } from "../native/aiChat";
 
-export const AI_IMAGES_MAX = 10;
+export const AI_IMAGES_MAX = AI_MAX_IMAGES;
 export const AI_IMAGE_MAX_EDGE = 1600;
 export const AI_IMAGE_MAX_BYTES = 1024 * 1024;
 
@@ -38,17 +39,6 @@ export async function compressImageFile(file: File): Promise<{ dataUrl: string; 
   } catch {
     return null;
   }
-}
-
-export function canAddImage(current: number): string | null {
-  return current >= AI_IMAGES_MAX ? "一次最多发送 " + AI_IMAGES_MAX + " 张图片" : null;
-}
-
-/** 合并新图片（按上限截断），并返回被跳过的张数（UI 用于提示）。 */
-export function appendPendingImages(current: readonly AiPendingImage[], incoming: readonly AiPendingImage[]): { images: AiPendingImage[]; skipped: number } {
-  const room = Math.max(0, AI_IMAGES_MAX - current.length);
-  const take = incoming.slice(0, room);
-  return { images: [...current, ...take], skipped: incoming.length - take.length };
 }
 
 /** 待发送图片 → 请求内容块（text 由调用方另加）。 */

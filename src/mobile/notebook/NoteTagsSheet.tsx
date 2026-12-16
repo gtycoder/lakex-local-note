@@ -7,13 +7,13 @@
  * 版式复用移动端标签面板既有类名（.qn-tag-sheet__*），不新增 CSS。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
 import type { QuickNoteTag } from "../../core/quickNoteTags";
 import { normalizeQuickNoteTag } from "../../core/quickNoteTags";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { bridge } from "../bridge";
 import { MobileSheet } from "../ui/MobileSheet";
 import { SheetFooter } from "../ui/SheetFooter";
+import { TagChoiceChips } from "../ui/TagChoiceChips";
 import { showToast } from "../ui/toastBus";
 import type { NotebookTreeItem } from "./useNotebookTreeData";
 
@@ -37,18 +37,19 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
   useEffect(() => {
     if (!open || !noteId) return;
     aliveRef.current = true;
+    let cancelled = false;
     setOptions(null);
     setSelected([]);
     setQuery("");
     setError(null);
     void Promise.all([bridge.listQuickNoteTags(), bridge.listNoteTagLinks()])
       .then(([directory, links]) => {
-        if (!aliveRef.current) return;
+        if (cancelled) return;
         setOptions(directory);
         setSelected(links[noteId] ?? []);
       })
-      .catch((reason) => { if (aliveRef.current) setError(getNativeErrorMessage(reason)); });
-    return () => { aliveRef.current = false; };
+      .catch((reason) => { if (!cancelled) setError(getNativeErrorMessage(reason)); });
+    return () => { cancelled = true; aliveRef.current = false; };
   }, [open, noteId]);
 
   const toggle = useCallback((tagId: string): void => {
@@ -62,9 +63,8 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
     setError(null);
     try {
       const created = await bridge.createQuickNoteTag(name);
-      const directory = await bridge.listQuickNoteTags();
       if (!aliveRef.current) return;
-      setOptions(directory);
+      setOptions((current) => [created, ...(current ?? []).filter((tag) => tag.id !== created.id)]);
       setSelected((current) => [created.id, ...current.filter((id) => id !== created.id)]);
       setQuery("");
     } catch (reason) {
@@ -93,8 +93,6 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
     }
   }, [noteId, selected, onClose]);
 
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = (options ?? []).filter((option) => !needle || option.name.toLocaleLowerCase().includes(needle));
   let candidate = "";
   try { candidate = query.trim() ? normalizeQuickNoteTag(query) : ""; } catch { candidate = ""; }
   const exactExists = !!candidate && (options ?? []).some((option) => option.name === candidate);
@@ -104,9 +102,14 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
       open={open}
       title={note?.title ? "标签：" + note.title : "标签"}
       titleClassName="mb-ellipsis"
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
       className="qn-tag-sheet"
       bodyClassName="qn-tag-sheet__body mb-sheet__body--form"
+
+      footer={<SheetFooter
+        cancel={{ label: "取消", disabled: busy, onClick: onClose }}
+        confirm={{ label: "保存", disabled: options === null, busy, busyLabel: "保存中…", onClick: () => void save() }}
+      />}
     >
       {error && <div className="qn-tag-sheet__error" role="alert">{error}</div>}
       <div className="qn-tag-sheet__input-row">
@@ -116,37 +119,20 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
             aria-label="标签名"
             placeholder="输入标签名可筛选或新建…"
             onChange={(event) => { setQuery(event.target.value); setError(null); }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || !candidate || exactExists || busy || !options) return;
+              event.preventDefault();
+              void createAndSelect();
+            }}
           />
         </span>
-        <button type="button" disabled={!candidate || exactExists || busy} onClick={() => void createAndSelect()}>
+        <button type="button" disabled={!options || !candidate || exactExists || busy} onClick={() => void createAndSelect()}>
           {candidate && !exactExists ? "新建并选中" : "新建"}
         </button>
       </div>
       <div className="qn-tag-sheet__section"><span>选择标签（已选 {selected.length}）</span></div>
       {options === null && !error && <div className="qn-tag-sheet__empty">读取中…</div>}
-      {options !== null && visible.length === 0 && <div className="qn-tag-sheet__empty">还没有标签：在上方输入名称新建</div>}
-      <div className="qn-tag-sheet__list">
-        {visible.map((option) => {
-          const checked = selected.includes(option.id);
-          return (
-            <button
-              type="button"
-              key={option.id}
-              className={"qn-tag-sheet__item" + (checked ? " is-selected" : "")}
-              aria-pressed={checked}
-              disabled={busy}
-              onClick={() => toggle(option.id)}
-            >
-              <span className="mb-ellipsis">{option.name}</span>
-              {checked && <Check size={17} />}
-            </button>
-          );
-        })}
-      </div>
-      <SheetFooter
-        cancel={{ label: "取消", disabled: busy, onClick: onClose }}
-        confirm={{ label: "保存", disabled: options === null, busy, busyLabel: "保存中…", onClick: () => void save() }}
-      />
+      {options && <TagChoiceChips options={options} selected={selected} query={query} disabled={busy} onToggle={toggle} />}
     </MobileSheet>
   );
 }

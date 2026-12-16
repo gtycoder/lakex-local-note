@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { Group, Field, Block, Switch, TextField, Item } from "../ui/settingsPrimitives";
 import { PickerSheet } from "../ui/PickerSheet";
 import { bridge } from "../bridge";
 import { saveAiEnabled } from "../ai/aiSettings";
+import { transferMobileAiHistory } from "../ai/aiHistoryActions";
+import { toastActionError } from "../lib/actionError";
 import { clearAllConversations } from "../ai/aiChatStore";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { AI_PROVIDERS, AI_REASONING_EFFORTS, AI_THINKING_MODES } from "../../core/aiProviders";
@@ -22,6 +25,19 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
     aiProviderId, switchProvider, activeProviderDef, aiModels, aiModelsBusy, fetchAiModels,
     saveAiSettingsForm, testAiConnection,
   } = form;
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyMessage, setHistoryMessage] = useState("");
+  const transferHistory = async (action: "import" | "export") => {
+    setHistoryBusy(true);
+    setHistoryMessage("");
+    try {
+      setHistoryMessage(await transferMobileAiHistory(action) ?? "");
+    } catch (error) {
+      toastActionError(action === "import" ? "导入对话历史" : "导出对话历史", error);
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
   const supportsThinking = activeProviderDef?.supportsThinking === true;
   const showTemperature = !supportsThinking || aiForm.thinking !== "enabled";
   return (
@@ -129,14 +145,21 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                   setAiMsg("");
                 }}
               />
-              {/* 本机对话（移动端独有；桌面无此项 ⇒ 排在最后，不打断配置段的桌面顺序） */}
-              <Block itemId="ai-history" name="已保存的对话" desc="保留最近 50 条、30 天；仅保存在本机，不参与云同步，也不包含 API Key。">
+              <Block itemId="ai-history" name="对话历史" desc="支持导入 DeepSeek 导出的会话。使用 V3 ZIP 在设备之间迁移对话历史。">
                 <div className="ai-settings__actions">
-                  <button type="button" className="mb-btn mb-btn--secondary" onClick={() => {
+                  <button type="button" className="mb-btn mb-btn--secondary" disabled={historyBusy}
+                    onClick={() => void transferHistory("import")}>导入对话历史</button>
+                  <button type="button" className="mb-btn mb-btn--secondary" disabled={historyBusy}
+                    onClick={() => void transferHistory("export")}>导出对话历史</button>
+                  <button type="button" className="mb-btn mb-btn--secondary mb-btn--danger-text" disabled={historyBusy} onClick={() => {
                     void confirmMobile({ title: "清空全部历史对话？", body: "只影响本机保存的 AI 对话，不影响笔记与同步。", confirmText: "清空", danger: true })
-                      .then((ok) => { if (!ok) return; void clearAllConversations().then(() => setAiMsg("已清空本机保存的 AI 历史对话")); });
+                      .then((ok) => {
+                        if (ok) void clearAllConversations().then(() => setHistoryMessage("已清空本机保存的 AI 历史对话"))
+                          .catch((error) => toastActionError("清空对话", error));
+                      });
                   }}>清空全部对话</button>
                 </div>
+                {historyMessage && <div className="mb-form__desc" role="status">{historyMessage}</div>}
               </Block>
             </Group>
   );

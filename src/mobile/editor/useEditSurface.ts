@@ -160,8 +160,8 @@ export interface EditSurfaceOptions<M extends string> {
   restoreFocus: () => void;
   /** 首个 renderedPanel（默认 "insert" = 文档编辑面常驻插入面板）。表格侧没有默认面板 ⇒ null。 */
   panelDefault?: M | null;
-  /** 面板占位下限（默认 280 = 文档编辑面实测口径；表格「更多」7 行 / T 面板要 300）。 */
-  minPanelHeight?: number;
+  /** 本次编辑尚未打开输入法时的面板高度。 */
+  fallbackPanelHeight?: number;
   /** 捕获占位高时用的键盘高（默认 = 当前实测值；表格传历史最大键盘高，兜住"打开面板时键盘已收起"）。 */
   keyboardHeightHint?: number;
   /** 输入法抑制的作用域（默认 = 整篇 document 的可见可编辑元素；表格传自己的宿主容器）。 */
@@ -178,7 +178,7 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
   const {
     editing, dockRef, restoreFocus,
     panelDefault = "insert" as unknown as M,
-    minPanelHeight = 280,
+    fallbackPanelHeight = 280,
     keyboardHeightHint = 0,
     scopeRef,
     refocusOnSuppress = true,
@@ -187,6 +187,11 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
   } = opts;
   const { base, innerHeight, offset, height, keyboardOpen } = useKeyboard();
   const keyboardHeight = height;
+  const lastKeyboard = useRef({ base, height: 0 });
+  useEffect(() => {
+    if (!editing || lastKeyboard.current.base !== base) lastKeyboard.current = { base, height: 0 };
+    if (editing && keyboardOpen && height > lastKeyboard.current.height) lastKeyboard.current.height = height;
+  }, [base, editing, height, keyboardOpen]);
   /** 每个编辑面自己的 blur/focus 重入标记，不再用全应用共享布尔量。 */
   const imeMutationRef = useRef(false);
 
@@ -214,17 +219,16 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
   // 若放到 useEffect 会在"面板已打开"的那一帧先画一个空壳，下一帧才出现内容（文档侧 default="insert" 掩盖了这一点）。
   useLayoutEffect(() => { if (panelMode) setRenderedPanel(panelMode); }, [panelMode]);
   useEffect(() => { if (!editing) setPanel(null); }, [editing, setPanel]);           // 退出编辑态复位
-  // 输入法又冒出来 ⇒ 面板占位抬到实测键盘高（打开瞬间的快照在带候选条的真机上会偏小）。
+  // 键盘接管整个区域后才撤掉占位。键盘高度改变时，等 resize 稳定后再交接。
   useEffect(() => {
-    if (!panelMode || !keyboardOpen) return;
-    setPanelHeight((h) => Math.max(h, keyboardHeight));
-  }, [panelMode, keyboardOpen, keyboardHeight]);
-  // **等输入法真的回来**再清占位：固定延时会在键盘还没上来时先让出区域 ⇒ 工具栏掉到屏幕底部再弹回来。
-  useEffect(() => {
-    if (!closing || !keyboardOpen) return;
-    const raf = window.requestAnimationFrame(finishPanelClose);
-    return () => window.cancelAnimationFrame(raf);
-  }, [closing, keyboardOpen, finishPanelClose]);
+    if (!closing || !closingHold || !keyboardOpen) return;
+    if (keyboardHeight >= panelHeight) {
+      const frame = window.requestAnimationFrame(finishPanelClose);
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const timer = window.setTimeout(finishPanelClose, 160);
+    return () => window.clearTimeout(timer);
+  }, [closing, closingHold, keyboardHeight, keyboardOpen, panelHeight, finishPanelClose]);
   // restore 档：面板内容**保持到被键盘盖住**（261019(八)）。若输入法迟迟不来（硬件键盘 / 焦点失败），
   // 1800ms 后放行滑出 —— 实测输入法真正显示/视口收缩可能要 1s+（模拟器负载高时），
   // 太短会让面板在键盘还在上升时先滑走（= 用户报的那次闪烁）；2.5s 兜底仍负责最终卸载。
@@ -246,12 +250,19 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
 
   const openPanel = useCallback((mode: M) => {
     setClosing(false);
-    // 只在"从关到开"时捕获；下限与键盘高口径按编辑面参数（文档 280 / 表格 300 + 历史最大键盘高）。
-    if (!panelModeRef.current) setPanelHeight(capturePanelHeight(Math.max(keyboardHeight, keyboardHeightHint), minPanelHeight));
+    setClosingHold(false);
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (!panelModeRef.current) {
+      const measured = keyboardOpen ? keyboardHeight : lastKeyboard.current.height || keyboardHeightHint;
+      setPanelHeight(capturePanelHeight(measured, fallbackPanelHeight, base));
+    }
     setPanel(mode);
     // 同一帧挂面板、下一帧才收输入法：键盘是在已经铺满该区域的面板背后滑走的（不与面板对撞）。
-    requestAnimationFrame(() => suppressIme());
-  }, [setPanel, keyboardHeight, keyboardHeightHint, minPanelHeight, suppressIme]);
+    requestAnimationFrame(() => { if (panelModeRef.current) suppressIme(); });
+  }, [setPanel, base, keyboardOpen, keyboardHeight, keyboardHeightHint, fallbackPanelHeight, suppressIme]);
 
   const closePanel = useCallback((mode: "restore" | "hide" = "restore") => {
     setPanel(null);                                   // 先同步置空 ref（守卫读它）
@@ -260,7 +271,11 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
     if (mode === "restore") { restoreIme(); restoreFocusRef.current(); }   // ×/点正文：把键盘放回来
     else suppressIme();                                                    // ⌨：只收键盘、光标留住
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(finishPanelClose, 2500);     // 兜底：键盘没回来也不能永远占着
+    if (mode === "hide" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      finishPanelClose();
+    } else {
+      closeTimerRef.current = window.setTimeout(finishPanelClose, 2500);
+    }     // 兜底：键盘没回来也不能永远占着
   }, [setPanel, restoreIme, suppressIme, finishPanelClose]);
 
   const onPanelTransitionEnd = useCallback(() => {
@@ -268,8 +283,9 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
   }, [closing, closingHold, finishPanelClose]);
 
   // ── 几何 ───────────────────────────────────────────────────────────────────
-  const occupation = bottomOccupation({ panelOpen: !!panelMode, closing, panelHeight, keyboardOpen, keyboardHeight });
-  const kbOffset = dockKbOffset({ panelOpen: !!panelMode, closing, innerHeight, shellHeight: base, panelHeight, edgeToEdgeOffset: offset });
+  const visiblePanelHeight = capturePanelHeight(panelHeight, 0, base);
+  const occupation = bottomOccupation({ panelOpen: !!panelMode, closing, panelHeight: visiblePanelHeight, keyboardOpen, keyboardHeight });
+  const kbOffset = dockKbOffset({ panelOpen: !!panelMode, closing, innerHeight, shellHeight: base, panelHeight: visiblePanelHeight, edgeToEdgeOffset: offset });
   /** 面板态 = 面板开着或收起过渡（键盘可能正在面板背后收起）——外壳高必须显式钉住、不许靠 100% 兜底。 */
   const panelActive = Boolean(panelMode) || closing;
 
@@ -356,5 +372,5 @@ export function useEditSurface<M extends string = Exclude<PanelMode, null>>(opts
     };
   }, [dockRef, focusGuard, scopeRef]);
 
-  return { panelMode, renderedPanel, closing, closingHold, panelHeight, openPanel, closePanel, onPanelTransitionEnd, occupation, kbOffset, keyboardOpen, keyboardHeight, suppressIme, restoreIme };
+  return { panelMode, renderedPanel, closing, closingHold, panelHeight: visiblePanelHeight, openPanel, closePanel, onPanelTransitionEnd, occupation, kbOffset, keyboardOpen, keyboardHeight, suppressIme, restoreIme };
 }

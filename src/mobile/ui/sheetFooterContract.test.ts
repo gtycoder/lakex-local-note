@@ -227,7 +227,7 @@ describe("底栏几何单一账（B-1/B-3/B-5/B-6）", () => {
     const ai = readFileSync(path.join(SRC, "ai/ai.css"), "utf8");
     expect(ai, ".ai-sheet__foot 规则必须删除").not.toContain(".ai-sheet__foot {");
     expect(ai, ".ai-sheet__body 平行账必须删除").not.toContain(".ai-sheet__body {");
-    for (const f of ["ai/AiCorpusSheet.tsx", "ai/AiSendSheet.tsx", "ai/AiImageSheet.tsx"]) {
+    for (const f of ["ai/AiCorpusSheet.tsx", "ai/AiImageSheet.tsx"]) {
       const src = readFileSync(path.join(SRC, f), "utf8");
       expect(src, f + " 底栏必须用 .mb-sheet__foot").toContain('className="mb-sheet__foot"');
     }

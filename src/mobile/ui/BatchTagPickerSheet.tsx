@@ -1,15 +1,15 @@
 /**
  * 批量「打标签」选择器（261106 task-82）：只做**选择器**，不复用标签页的拖拽/管理模式。
  * - 支持搜索（按名称筛选）；
- * - 多选（行 aria-pressed）；确认按钮显示将影响的条数（「确认（N 条）」）；
+ * - 多选（已选、候选分组）；确认按钮显示将影响的条数（「确认（N 条）」）；
  * - 与 MobileQuickNoteTagSheet 同一套 mb-* / qn-tag-sheet 视觉；新建标签不在批量里做（避免在批量流程里分裂目录）。
  */
-import { useEffect, useMemo, useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { QuickNoteTagSummary } from "../../core/quickNoteTags";
-import { filterBatchTagOptions, toggleBatchTagSelection } from "../../core/batchTagging";
+import { toggleBatchTagSelection } from "../../core/batchTagging";
 import { MobileSheet } from "./MobileSheet";
 import { SheetFooter } from "./SheetFooter";
+import { TagChoiceChips } from "./TagChoiceChips";
 
 export interface BatchTagPickerSheetProps {
   open: boolean;
@@ -32,8 +32,6 @@ export function BatchTagPickerSheet({ open, options, count, busy, error, onConfi
     setQuery("");
     setPicked([]);
   }, [open]);
-
-  const visible = useMemo(() => filterBatchTagOptions(options, query), [options, query]);
 
   const toggle = (tagId: string): void => {
     setPicked((current) => toggleBatchTagSelection(current, tagId));
@@ -61,25 +59,11 @@ export function BatchTagPickerSheet({ open, options, count, busy, error, onConfi
       </span>
       <div className="qn-tag-sheet__section"><span>选择标签（已选 {picked.length}）</span></div>
       {error && <div className="qn-tag-sheet__error" role="alert">{error}</div>}
-      {visible.length === 0 && <div className="qn-tag-sheet__empty">{options.length === 0 ? "还没有标签：先到「标签」页新建" : "没有匹配的标签"}</div>}
-      <div className="qn-tag-sheet__list">
-        {visible.map((option) => {
-          const checked = picked.includes(option.id);
-          return (
-            <button
-              type="button"
-              key={option.id}
-              className={"qn-tag-sheet__item" + (checked ? " is-selected" : "")}
-              aria-pressed={checked}
-              disabled={busy}
-              onClick={() => toggle(option.id)}
-            >
-              <span className="mb-ellipsis">{option.name}</span>
-              {checked && <Check size={17} />}
-            </button>
-          );
-        })}
-      </div>
+      {options.length === 0 ? (
+        <div className="qn-tag-sheet__empty">还没有标签：先到「标签」页新建</div>
+      ) : (
+        <TagChoiceChips options={options} selected={picked} query={query} disabled={busy} onToggle={toggle} />
+      )}
     </MobileSheet>
   );
 }

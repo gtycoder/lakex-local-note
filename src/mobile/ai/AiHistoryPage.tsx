@@ -6,17 +6,23 @@
  *  · 详情：完整对话流程（用户气泡 + Markdown 回答 + 错误/已停止），可「继续对话」载入当前会话。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Paperclip, Search, Trash2, Upload } from "lucide-react";
 import type { AiConversationMeta } from "../data/aiConversationRepository";
 import type { StoredAiConversation } from "./aiConversationPersist";
 import { pushBackHandler } from "../ui/backStack";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { AiMarkdown } from "./AiMarkdown";
+import { AiReplyStatus, AiReplyTime } from "./AiReplyMeta";
 import { AiMessageImages } from "./AiMessageImages";
 import { EmptyState } from "../ui/EmptyState";
+import { showToast } from "../ui/toastBus";
+import { toastActionError } from "../lib/actionError";
+import { promptText } from "./aiChatStore";
+import { transferMobileAiHistory } from "./aiHistoryActions";
 
 export interface AiHistoryPageProps {
   open: boolean;
+  generating?: boolean;
   onClose: () => void;
   onList: (query: string) => Promise<AiConversationMeta[]>;
   onDetail: (id: string) => Promise<StoredAiConversation | null>;
@@ -31,9 +37,10 @@ function timeText(iso: string): string {
   return date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onDelete, onClearAll }: AiHistoryPageProps) {
+export function AiHistoryPage({ open, generating, onClose, onList, onDetail, onContinue, onDelete, onClearAll }: AiHistoryPageProps) {
   const [items, setItems] = useState<AiConversationMeta[]>([]);
   const [query, setQuery] = useState("");
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<StoredAiConversation | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -63,11 +70,12 @@ export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onD
   useEffect(() => {
     if (!open) return;
     return pushBackHandler(() => {
+      if (archiveBusy) return true;
       if (detail) { setDetail(null); return true; }
       onClose();
       return true;
     });
-  }, [open, detail, onClose]);
+  }, [open, detail, onClose, archiveBusy]);
 
   useEffect(() => {
     if (detail && scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -82,12 +90,29 @@ export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onD
     } finally { setDetailLoading(false); }
   }, [onDetail, loadList, query]);
 
+  const transferHistory = async (action: "import" | "export") => {
+    setArchiveBusy(true);
+    try {
+      const receipt = await transferMobileAiHistory(action);
+      if (!receipt) return;
+      if (action === "import") {
+        setQuery("");
+        await loadList("");
+      }
+      showToast(receipt);
+    } catch (error) {
+      toastActionError(action === "import" ? "导入对话历史" : "导出对话历史", error);
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
   if (!open) return null;
 
   return (
-    <div className="mobile-ai-page ai-history-page" role="dialog" aria-modal="true" aria-label="历史对话">
+    <div className="mobile-ai-page ai-history-page" role="dialog" aria-modal="true" aria-label="历史对话" aria-busy={archiveBusy}>
       <header className="toolbar toolbar--border mobile-topbar" data-mb-topbar data-edge="overlay" data-size="regular">
-        <button type="button" className="toolbar__button" onClick={() => { if (detail) setDetail(null); else onClose(); }} aria-label="返回"><ArrowLeft size={20} /></button>
+        <button type="button" className="toolbar__button" disabled={archiveBusy} onClick={() => { if (detail) setDetail(null); else onClose(); }} aria-label="返回"><ArrowLeft size={20} /></button>
         <span className="mobile-topbar-title">{detail ? detail.title : "历史对话"}</span>
         {detail ? (
           <button type="button" className="toolbar__button" onClick={() => {
@@ -95,10 +120,12 @@ export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onD
               .then((ok) => { if (!ok) return; void onDelete(detail.id).then(() => { setDetail(null); void loadList(""); }); });
           }} aria-label="删除对话"><Trash2 size={20} /></button>
         ) : (
-          <button type="button" className="toolbar__button" onClick={() => {
-            void confirmMobile({ title: "清空全部历史对话？", body: "只删除本机保存的 AI 对话，不影响笔记与同步。", confirmText: "清空", danger: true })
-              .then((ok) => { if (!ok) return; void onClearAll().then(() => setItems([])); });
-          }} aria-label="清空全部" disabled={items.length === 0}><Trash2 size={20} /></button>
+          <>
+            <button type="button" className="toolbar__button" aria-label="导入对话历史" disabled={archiveBusy || generating}
+              onClick={() => void transferHistory("import")}><Upload size={20} /></button>
+            <button type="button" className="toolbar__button" aria-label="导出对话历史" disabled={archiveBusy || generating}
+              onClick={() => void transferHistory("export")}><Download size={20} /></button>
+          </>
         )}
       </header>
 
@@ -111,15 +138,20 @@ export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onD
           <div className="ai-body ai-history-body" ref={scrollRef}>
             {detail.messages.map((message, index) => message.role === "user" ? (
               <div key={index} className="ai-msg ai-msg--user">
-                <div className="ai-bubble">{message.text}</div>
+                {promptText(message) && <div className="ai-bubble">{promptText(message)}</div>}
                 {message.images && message.images.length > 0 && (
                   <AiMessageImages conversationId={detail.id} images={message.images} />
                 )}
+                {message.files?.map(({ name }, index) => (
+                  <span key={index} className="ai-file-label"><Paperclip size={14} aria-hidden="true" />{name}</span>
+                ))}
               </div>
             ) : (
               <div key={index} className="ai-msg">
+                <AiReplyStatus message={message} />
                 {message.error ? <div className="ai-error">{message.error.message}</div> : <AiMarkdown text={message.text} />}
                 {message.stopped && <div className="ai-stopped">已停止</div>}
+                <AiReplyTime completedAt={message.completedAt} />
               </div>
             ))}
           </div>
@@ -139,27 +171,31 @@ export function AiHistoryPage({ open, onClose, onList, onDetail, onContinue, onD
             {detailLoading && <EmptyState inset>读取中…</EmptyState>}
             {!detailLoading && items.length === 0 && <EmptyState inset>{query.trim() ? "没有匹配的对话" : "还没有历史对话"}</EmptyState>}
             {items.map((item) => (
-              <button key={item.id} type="button" className="mb-row mb-row--two-line ai-history-row" onClick={() => void openDetail(item.id)}>
-                <span className="mb-row__main">
+              <div key={item.id} className="mb-row mb-row--two-line ai-history-row">
+                <button type="button" className="mb-row__main" disabled={archiveBusy} onClick={() => void openDetail(item.id)}>
                   <span className="mb-row__title">{item.title}</span>
                   <span className="mb-row__sub">
                     {timeText(item.updatedAt)}，{item.messageCount} 条消息{item.docs.length > 0 ? "；资料 " + item.docs.map((doc) => "《" + doc.title + "》").join("") : ""}
                   </span>
-                </span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  className="mb-iconbtn ai-history-row__delete"
-                  aria-label="删除对话"
-                  onClick={(event) => { event.stopPropagation(); void confirmMobile({ title: "删除这条对话？", body: "只删除本机保存的这条 AI 对话，不影响笔记与同步。", confirmText: "删除", danger: true }).then((ok) => { if (ok) void onDelete(item.id).then(() => void loadList(query)); }); }}
-                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.stopPropagation(); event.preventDefault(); } }}
-                >
+                </button>
+                <button type="button" className="mb-iconbtn ai-history-row__delete" aria-label="删除对话" disabled={archiveBusy}
+                  onClick={() => void confirmMobile({
+                    title: "删除这条对话？", body: "只删除本机保存的这条 AI 对话，不影响笔记与同步。", confirmText: "删除", danger: true,
+                  }).then((ok) => { if (ok) void onDelete(item.id).then(() => void loadList(query)); })}>
                   <Trash2 size={16} />
-                </span>
-              </button>
+                </button>
+              </div>
             ))}
             {loading && items.length > 0 && <div className="ai-history-foot">读取中…</div>}
-            {!loading && items.length > 0 && <div className="ai-history-foot">共 {items.length} 条，仅本机，最多保留 50 条 / 30 天</div>}
+            {!loading && items.length > 0 && !query.trim() && (
+              <div className="ai-history-foot">
+                <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" disabled={archiveBusy} onClick={() => {
+                  void confirmMobile({
+                    title: "清空全部历史对话？", body: "只删除本机保存的 AI 对话，不影响笔记与同步。", confirmText: "清空", danger: true,
+                  }).then((ok) => { if (ok) void onClearAll().then(() => setItems([])).catch((error) => toastActionError("清空对话", error)); });
+                }}>清空历史</button>
+              </div>
+            )}
           </div>
         </>
       )}

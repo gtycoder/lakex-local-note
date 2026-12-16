@@ -20,7 +20,6 @@ vi.mock("../../components/ui/markdown/MarkdownView", () => ({
     return <div className="md-mock">{source}</div>;
   },
 }));
-vi.mock("./AiAnswerViewer", () => ({ default: () => null }));
 vi.mock("../editor/imagePreview", () => ({ openImagePreview: vi.fn() }));
 
 import { AiMessageList, type AiMessageListProps } from "./AiMessageList";
@@ -35,6 +34,7 @@ function message(id: string, content: string): AiWritingMessage {
 const MESSAGES: AiWritingMessage[] = [message("history", HISTORY_CONTENT), message("streaming", "")];
 const CALLBACKS = {
   onRegenerate: () => undefined,
+  onEditPrompt: async () => true,
   onCopy: () => undefined,
   onCopyAsLake: async () => true,
   onPublish: () => undefined,
@@ -69,25 +69,24 @@ afterEach(() => {
 
 describe("AiMessageList · 渲染边界（P1-2）", () => {
   it("流式 50 个 delta：历史消息 render 0 次，流式消息持续更新", () => {
-    renderList({ messageId: "streaming", content: "a", reasoning: "" });
+    renderList({ messageId: "streaming", content: "a" });
     const initialHistoryRenders = historyRenders();
     expect(initialHistoryRenders).toBe(1);
 
     for (let i = 0; i < 50; i += 1) {
-      renderList({ messageId: "streaming", content: "a".repeat(i + 1), reasoning: "" });
+      renderList({ messageId: "streaming", content: "a".repeat(i + 1) });
     }
 
     // 历史条：初始 1 次，50 个 delta 期间 0 次新增。
     expect(historyRenders()).toBe(initialHistoryRenders);
     // 流式条确实在更新（不是整列表都被 memo 冻住）：渲染次数随 delta 增长。
-    // 注意正文有 useThrottledMarkdown（同帧内不重复提交），所以断言「渲染次数」而不是「渲染内容」每帧都变。
     const streamingRowRenders = h.markdownRenders.length - initialHistoryRenders;
     expect(streamingRowRenders).toBeGreaterThan(10);
   });
 
   it("对照基线：旧接线（stream 原样传给所有行）下历史条会随 delta 重渲染 N 次", () => {
     // 旧实现把 controller.stream 原样传给每一行；memo 浅比较因 stream 引用变化全部失效。
-    let current: AiWritingStream = { messageId: "streaming", content: "a", reasoning: "" };
+    let current: AiWritingStream = { messageId: "streaming", content: "a" };
     function OldWiring() {
       return (
         <div>
@@ -101,7 +100,7 @@ describe("AiMessageList · 渲染边界（P1-2）", () => {
     const baseline = historyRenders();
     expect(baseline).toBe(1);
     for (let i = 0; i < 50; i += 1) {
-      current = { messageId: "streaming", content: "a".repeat(i + 1), reasoning: "" };
+      current = { messageId: "streaming", content: "a".repeat(i + 1) };
       act(() => { root!.render(<OldWiring />); });
     }
     // 旧接线：历史条 50 次 delta ⇒ 多渲染 50 次（改后 = 0）。
@@ -113,7 +112,7 @@ describe("AiMessageList · 渲染边界（P1-2）", () => {
     const before = historyRenders();
     // 指向不存在的消息 id：两行都拿 null，列表 memo 下不应有任何 MarkdownView 重渲染。
     const beforeAll = h.markdownRenders.length;
-    renderList({ messageId: "not-in-list", content: "zzz", reasoning: "" });
+    renderList({ messageId: "not-in-list", content: "zzz" });
     expect(historyRenders()).toBe(before);
     expect(h.markdownRenders.length).toBe(beforeAll);
   });

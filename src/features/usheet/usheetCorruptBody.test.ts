@@ -34,7 +34,8 @@ describe("usheet 坏正文只读（CORE-02）", () => {
   it("移动端：编辑态降级为只读，capture 恒 null（行为见 mobileUsheetViewer.test.ts）", () => {
     expect(MOBILE).toMatch(/const editable = editing && !bodyUnreadable;/);
     expect(MOBILE).toContain("data-usheet-parse-error");
-    expect(MOBILE).toMatch(/book\.setEditable\(editingRef\.current && !bodyUnreadableRef\.current\)/);
+    expect(MOBILE).toMatch(/const initiallyEditable = editingRef\.current && !bodyUnreadableRef\.current;/);
+    expect(MOBILE).toContain("book.setEditable(initiallyEditable)");
     expect(MOBILE).toMatch(/if \(bodyUnreadableRef\.current\) return null;/);
     // 编辑面按 editable 渲染（坏正文时 dock / 公式栏 / 双击都不出现）。
     expect(MOBILE).toMatch(/\{editable && ready && \(/);

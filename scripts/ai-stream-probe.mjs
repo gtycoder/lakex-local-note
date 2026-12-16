@@ -4,7 +4,7 @@
  *
  * 目标：**不需要真实 API Key**，让真实流式路径跑起来并量「用户可见的更新节奏」。
  *   dev 实例（CDP 9222） → 主进程 AI 网关（openai SDK） → 本地假供应商（本文件起的 HTTP SSE）
- *   → IPC onAiStream → AiStreamingMessageBody → useThrottledMarkdown → MarkdownView → DOM
+ *   → IPC onAiStream → AiMessageBody → useThrottledMarkdown → MarkdownView → DOM
  *
  * 前置：
  *   · 桌面 dev 实例在跑（npm run dev，带 --remote-debugging-port=9222）；
@@ -25,7 +25,7 @@ import { connect } from "./css-audit/drive.mjs";
 import { buildDenseMarkdown, buildMarkdown, splitFrames } from "./ai-stream-probe-content.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const HOOK_SOURCE = path.join(ROOT, "src/components/ui/markdown/useThrottledMarkdown.ts");
+const HOOK_SOURCE = path.join(ROOT, "src/lib/markdown/useThrottledMarkdown.ts");
 
 function arg(name, fallback) {
   const index = process.argv.indexOf("--" + name);

@@ -89,7 +89,7 @@ export function assertResourceBytes(bytes: Uint8Array, filename = "附件"): voi
 
 export async function initializeDb(): Promise<NativeSqliteDb> {
   const openedDb = await NativeSqliteDb.open(MOBILE_DATABASE);
-  await applyMobileSchema(openedDb);
+  await applyMobileSchema(openedDb, async () => (await import("../ai/aiHistoryFiles")).retireLegacyAiHistoryFiles());
   // 261027 真机新装发现：v3 账本表原来只在 MobileDeviceStore.init 里建，而「新设备默认按需」判定/
   // 打开文档补拉（ensureAssetsNative）会在首次同步前读它 ⇒ 全新安装直接报 no such table。统一在开库时建。
   await ensureV3StateTable(openedDb);
@@ -136,7 +136,7 @@ export async function closeDbForPortableImport(): Promise<void> {
 /** 便携包导入专用开库：只建 schema + v3 账本表，**不播种默认笔记本/欢迎小记、不重建索引**。 */
 export async function reopenDbForPortableImport(): Promise<NativeSqliteDb> {
   const opened = await NativeSqliteDb.open(MOBILE_DATABASE);
-  await applyMobileSchema(opened);
+  await applyMobileSchema(opened, async () => (await import("../ai/aiHistoryFiles")).retireLegacyAiHistoryFiles());
   await ensureV3StateTable(opened);
   db = opened;
   dbInitialization = null;

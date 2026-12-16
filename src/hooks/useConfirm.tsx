@@ -24,8 +24,8 @@ export interface ConfirmOptions {
   body?: ReactNode;
   confirmText?: string;
   cancelText?: string;
-  /** 危险动作：确认按钮走危险色（kit 的 .ln-btn--danger-text，与目录删除确认同一套）。 */
-  danger?: boolean;
+  /** 危险动作确认使用红字；清空等操作可用实心危险按钮。 */
+  danger?: boolean | "solid";
 }
 
 interface PendingRequest {
@@ -95,7 +95,9 @@ export function useConfirm(): ConfirmController {
         )}
         <button
           type="button"
-          className={"ln-btn ln-btn--secondary" + (pending.options.danger ? " ln-btn--danger-text" : "")}
+          className={pending.options.danger === "solid"
+            ? "ln-btn ln-btn--primary ln-btn--danger"
+            : "ln-btn ln-btn--secondary" + (pending.options.danger ? " ln-btn--danger-text" : "")}
           onClick={() => settle(true)}
         >
           {pending.options.confirmText ?? (pending.kind === "notice" ? "知道了" : "确定")}

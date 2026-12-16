@@ -46,6 +46,7 @@ describe("记录面板选择器（项移动模型）", () => {
     await act(async () => { toggleOf(0).click(); });
     // 去重：已选的（进行中）不在候选区；候选只有未选中（已完成）+ 新建选项
     expect(candidateNames()).toEqual(["已完成", "新建选项"]);
+    expect(host.querySelector(".mbt-select__options.mb-chip-row--separated")).toBeNull();
   });
 
   it("点候选 = 移上来（单选取代：旧项移回下方）；点已选 = 移回下方", async () => {
@@ -68,6 +69,9 @@ describe("记录面板选择器（项移动模型）", () => {
   it("多选点候选追加、点已选移除；新建选项跳字段编辑器并收起", async () => {
     const { onPatch, onEditField } = await render(valueFor("", [multiField.options?.[1].id ?? ""]));
     await act(async () => { toggleOf(1).click(); }); // 第二个字段（标签）的选择器
+    const candidates = host.querySelector(".mbt-select__options.mb-chip-row--separated");
+    expect(candidates?.previousElementSibling?.textContent).toContain("紧急");
+    expect(candidates?.textContent).not.toContain("紧急");
     await act(async () => { [...host.querySelectorAll<HTMLButtonElement>('.mbt-select__options [role="checkbox"]')][0].click(); });
     expect(onPatch).toHaveBeenCalledWith("f-multi", expect.arrayContaining([expect.any(String)]));
     await act(async () => { [...host.querySelectorAll<HTMLButtonElement>('.mbt-select__chosen [aria-label^="取消 "]')].find((b) => b.getAttribute("aria-label") === "取消 紧急")!.click(); });

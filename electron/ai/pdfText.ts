@@ -1,8 +1,8 @@
 import { extractText, getDocumentProxy } from "unpdf";
 import { AppError } from "../../src/core/storeErrors.js";
 
-export const AI_PDF_MAX_BYTES = 32 * 1024 * 1024;
-export const AI_PDF_MAX_CHARS = 60_000;
+import { AI_PDF_MAX_BYTES, AI_PDF_MAX_CHARS } from "../../src/core/aiAttachmentFiles.js";
+export { AI_PDF_MAX_BYTES, AI_PDF_MAX_CHARS } from "../../src/core/aiAttachmentFiles.js";
 export const AI_PDF_TIMEOUT_MS = 10_000;
 
 interface PdfCacheEntry { text: string; pages: number; truncated: boolean; at: number }

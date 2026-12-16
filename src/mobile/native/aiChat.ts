@@ -50,11 +50,13 @@ export interface AiChatRequest {
   /** 覆盖设置里的模型/温度（本会话内应保持不变，否则缓存失效）。 */
   model?: string;
   temperature?: number;
+  thinking?: AiThinkingMode;
 }
 
 export interface AiChatResult {
   ok: boolean;
   text?: string;
+  reasoning?: string;
   /** 稳定错误码（见 `src/core/aiErrors.ts` 的 KIND_BY_CODE）。 */
   code?: string;
   status?: number;
@@ -64,7 +66,7 @@ export interface AiChatResult {
 
 export interface AiStreamEvent { requestId: string; delta: string }
 export interface AiErrorEvent { requestId: string; code: string; status?: number; detail?: string }
-export interface AiDoneEvent { requestId: string; finishReason?: string }
+export interface AiDoneEvent { requestId: string; reasoning?: string; finishReason?: string }
 
 export interface AiTestResult { ok: boolean; code?: string; status?: number; detail?: string }
 

@@ -53,20 +53,28 @@ function settingsFor(id: string, over: Record<string, unknown> = {}): AiSettings
   return { version: 1, activeProviderId: id, providers: { [id]: provider } };
 }
 
-function fakeEvent(): IpcMainInvokeEvent {
-  return { sender: { send: () => {} } } as unknown as IpcMainInvokeEvent;
-}
-
 async function invokeChat(settings: AiSettings, requestId: string, messages: unknown, options?: unknown) {
   const { ipc, events } = captureIpc();
   registerAiIpc(ipc, { settingsRepository: { getAiSettings: () => settings } } as unknown as Store);
   const entry = events.find((e) => e.channel === "ai_chat");
   expect(entry, "必须注册 ai_chat 通道").toBeTruthy();
   const args = options === undefined ? [requestId, messages] : [requestId, messages, options];
-  return { result: await entry?.handler(fakeEvent(), ...args), events };
+  const send = vi.fn();
+  const event = { sender: { send } } as unknown as IpcMainInvokeEvent;
+  return { result: await entry?.handler(event, ...args), events, send };
 }
 
 describe("ai_chat IPC：请求级 thinking 覆盖的接线", () => {
+  it("只流式转发正文，推理内容随最终结果返回", async () => {
+    vi.mocked(aiChat).mockImplementationOnce(async ({ onDelta, onReasoning }) => {
+      onReasoning?.("推理细节");
+      onDelta?.("回复");
+      return "回复";
+    });
+    const { result, send } = await invokeChat(settingsFor("mimo"), "ai-writing", [{ role: "user", content: "hi" }], { streamReasoning: false });
+    expect(send.mock.calls).toEqual([["ai:stream", { requestId: "ai-writing", delta: "回复" }]]);
+    expect(result).toEqual({ ok: true, text: "回复", reasoning: "推理细节" });
+  });
   it("第三参 { thinking: 'disabled' } ⇒ 网关收到 thinkingOverride='disabled'", async () => {
     vi.mocked(aiChat).mockClear();
     const { result } = await invokeChat(settingsFor("deepseek"), "ai-1", [{ role: "user", content: "hi" }], { thinking: "disabled" });

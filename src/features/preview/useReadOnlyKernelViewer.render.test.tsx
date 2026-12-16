@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *  - 忘 addAssetAccessToken ⇒ 预览里的图 401 / 不显示；
  *  - 忘 disableVirtualRendering ⇒ 正文只画一屏（由调用方 prefs 决定，本测试钉 prefs 原样透传）。
  *
- * 另：源码级断言「三处包装都只经本 hook」——防止以后又有人手抄第 4 份。
+ * 另：源码级断言「预览包装都只经本 hook」——防止以后又有人手抄第 4 份。
  */
 const h = vi.hoisted(() => ({ createLakeDocument: vi.fn(), destroyLakeEditor: vi.fn() }));
 vi.mock("../editor/lakeRuntime", () => ({
@@ -24,7 +24,7 @@ vi.mock("../editor/lakeRuntime", () => ({
 vi.mock("../../lib/assetPort", () => ({ addAssetAccessToken: (content: string) => "TOKEN:" + content }));
 
 import { useReadOnlyKernelViewer } from "./useReadOnlyKernelViewer";
-import type { LakeEditorInstance, LakeEditorPrefs } from "../editor/lakeRuntime";
+import type { LakeEditorPrefs } from "../editor/lakeRuntime";
 
 type FakeInstance = {
   setDocument: ReturnType<typeof vi.fn>;
@@ -67,7 +67,6 @@ interface HarnessProps {
   docType?: "text/lake" | "text/markdown";
   prefs?: Partial<LakeEditorPrefs>;
   scrollNode?: HTMLElement | (() => HTMLElement | null) | null;
-  onInstance?: (instance: LakeEditorInstance | null) => void;
   onError?: (message: string) => void;
 }
 
@@ -101,13 +100,10 @@ describe("useReadOnlyKernelViewer：生命周期契约", () => {
     expect(editors[1].setDocument).toHaveBeenCalledWith("text/lake", "TOKEN:<p>二</p>");
   });
 
-  it("卸载销毁实例；onInstance 先给实例再给 null", () => {
-    const onInstance = vi.fn();
-    render({ keyValue: "n1", body: "<p>一</p>", onInstance });
-    expect(onInstance).toHaveBeenCalledWith(editors[0]);
+  it("卸载时销毁实例", () => {
+    render({ keyValue: "n1", body: "<p>一</p>" });
     act(() => root.render(createElement("div")));
     expect(h.destroyLakeEditor).toHaveBeenCalledWith(editors[0]);
-    expect(onInstance).toHaveBeenLastCalledWith(null);
   });
 
   it("noteId 为空 / 正文为 null ⇒ 不创建；正文从有到无 ⇒ 销毁", () => {
@@ -221,12 +217,12 @@ describe("useReadOnlyKernelViewer：reveal-latch 视口闩锁（小记卡片兜�
   });
 });
 
-describe("单一来源：三处包装都经本 hook", () => {
+describe("单一来源：预览包装都经本 hook", () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
   /** 去掉注释再断言：注释里会说明「原实现 = createLakeDocument(...)」，不算调用。 */
   const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  it("useHistorySnapshotViewer / QuickNoteKernelPreview / AiAnswerViewer 不再各自调 createLakeDocument", () => {
-    for (const rel of ["../../components/hooks/useHistorySnapshotViewer.ts", "../quickNotes/QuickNoteKernelPreview.tsx", "../aiWriting/AiAnswerViewer.tsx"]) {
+  it("useHistorySnapshotViewer / QuickNoteKernelPreview 不再各自调 createLakeDocument", () => {
+    for (const rel of ["../../components/hooks/useHistorySnapshotViewer.ts", "../quickNotes/QuickNoteKernelPreview.tsx"]) {
       const src = code(read(rel));
       expect(src, rel).toContain("useReadOnlyKernelViewer(");
       expect(src, rel).not.toMatch(/createLakeDocument\(/);

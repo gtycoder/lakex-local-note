@@ -34,6 +34,11 @@ const MAX_WAIT_MS = 300;
  */
 const COST_RATE = 1.5;
 
+/** 大段增量在短窗口内逐步显示；小增量沿用供应商的节奏。 */
+const BURST_STEP_MS = 30;
+const BURST_WINDOW_MS = 120;
+const BURST_MIN_CHARS = 8;
+
 /** SSR 没有 layout effect，退化成 effect（本 hook 不依赖 DOM 布局）。 */
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -50,12 +55,14 @@ function now(): number {
  * @param enabled 是否节流；false = 立即返回 content（生成结束必须传 false）
  * @returns 本次应该渲染的内容（可能比 content 旧，但不会超过 MAX_WAIT_MS）
  */
-export function useThrottledMarkdown(content: string, enabled: boolean): string {
+export function useThrottledMarkdown(content: string, enabled: boolean, { paceBursts = false } = {}): string {
   // 首次渲染从挂载时开始计时。
   const startRef = useRef(now());
   /** 下次允许更新的时间点（0 = 立即可更新）。 */
   const updatableAtRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstEndRef = useRef(0);
+  const nextBurstStepRef = useRef(0);
   const [output, setOutput] = useState(content);
   /** 当前已提交的内容：与 content 相同就不必再排一次「原样重渲染」。 */
   const outputRef = useRef(output);
@@ -71,13 +78,15 @@ export function useThrottledMarkdown(content: string, enabled: boolean): string 
     updatableAtRef.current = at + Math.min(MAX_WAIT_MS, cost * COST_RATE);
   }, [output]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!enabled) {
       // 禁用（生成结束/即将卸载）：清掉已排定时器并立刻对齐最终内容，绝不残留截断。
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      burstEndRef.current = 0;
+      nextBurstStepRef.current = 0;
       setOutput((prev) => (prev === content ? prev : content));
       return;
     }
@@ -91,10 +100,30 @@ export function useThrottledMarkdown(content: string, enabled: boolean): string 
     }
     const update = () => {
       timerRef.current = null;
-      startRef.current = now();
-      setOutput(latestContentRef.current);
+      const at = now();
+      const previous = outputRef.current;
+      const latest = latestContentRef.current;
+      let next = latest;
+      const remaining = latest.length - previous.length;
+      if (paceBursts && remaining > BURST_MIN_CHARS && latest.startsWith(previous)) {
+        burstEndRef.current ||= at + BURST_WINDOW_MS;
+        const steps = Math.max(1, Math.floor((burstEndRef.current - at) / BURST_STEP_MS) + 1);
+        let end = previous.length + Math.max(BURST_MIN_CHARS, Math.ceil(remaining / steps));
+        // emoji 等代理对不能在中间截断。
+        const last = latest.charCodeAt(end - 1);
+        if (end < latest.length && last >= 0xd800 && last <= 0xdbff) end += 1;
+        next = latest.slice(0, end);
+      }
+      if (next === latest) {
+        burstEndRef.current = 0;
+        nextBurstStepRef.current = 0;
+      } else {
+        nextBurstStepRef.current = at + BURST_STEP_MS;
+      }
+      startRef.current = at;
+      setOutput(next);
     };
-    const delay = updatableAtRef.current - now();
+    const delay = paceBursts && output === "" ? 0 : Math.max(updatableAtRef.current, nextBurstStepRef.current) - now();
     if (delay <= 0) {
       update();
       return;
@@ -107,7 +136,7 @@ export function useThrottledMarkdown(content: string, enabled: boolean): string 
         timerRef.current = null;
       }
     };
-  }, [content, enabled]);
+  }, [content, enabled, output, paceBursts]);
 
   // 禁用时不必等 state 同步：直接透传最新内容。
   return enabled ? output : content;

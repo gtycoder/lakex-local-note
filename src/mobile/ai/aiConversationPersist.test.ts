@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_CONVERSATION_MAX_BYTES,
-  AI_CONVERSATION_TTL_MS,
   conversationPreview,
   conversationTitle,
   parseConversation,
-  parseLegacyConversation,
   serializeConversation,
   type ConversationSnapshot,
 } from "./aiConversationPersist";
@@ -59,26 +57,20 @@ describe("AI 历史对话（多会话）序列化", () => {
     expect(serializeConversation(snap({ messages: [{ role: "user", text: "x".repeat(AI_CONVERSATION_MAX_BYTES) }] }))).toBeNull();
   });
 
-  it("过期 / 版本不符 / 损坏 ⇒ null", () => {
-    const out = serializeConversation(snap())!;
-    expect(parseConversation(out.json, Date.now() + AI_CONVERSATION_TTL_MS + 1000)).toBeNull();
+  it("保留旧会话，拒绝未知版本和损坏数据", () => {
+    const old = Date.parse("2022-02-01T00:00:00.000Z");
+    const out = serializeConversation(snap({ createdAt: new Date(old).toISOString() }), old)!;
+    expect(parseConversation(out.json)).toMatchObject({ mode: "docs", updatedAt: "2022-02-01T00:00:00.000Z" });
     expect(parseConversation("{bad")).toBeNull();
     expect(parseConversation(JSON.stringify({ v: 99 }))).toBeNull();
   });
 
-  it("v1 旧文件可迁移（生成 id/createdAt，标题从消息推导）", () => {
-    const legacy = JSON.stringify({
-      v: 1,
-      updatedAt: "2026-10-23T00:00:00.000Z",
-      corpus: [{ id: "d1", title: "文档", text: "正文", totalChars: 2 }],
-      sendIds: ["d1"],
-      messages: [{ role: "user", text: "旧对话" }, { role: "assistant", text: "旧回答" }],
-    });
-    // 显式传 now：fixture 的 updatedAt 是固定日期，跟真实时钟跑会在 30 天 TTL 到期后假红（261122 实锤）。
-    const migrated = parseLegacyConversation(legacy, "22222222-2222-4222-8222-222222222222", Date.parse("2026-10-24T00:00:00.000Z"))!;
-    expect(migrated.id).toBe("22222222-2222-4222-8222-222222222222");
-    expect(migrated.createdAt).toBe("2026-10-23T00:00:00.000Z");
-    expect(migrated.title).toBe("旧对话");
+  it("只读取新版会话，并把本机文件写为元数据", () => {
+    const out = serializeConversation(snap({ messages: [
+      { role: "user", text: "分析附件", files: [{ name: "报告.pdf", size: 1240 }] },
+    ] }))!;
+    expect(parseConversation(out.json)?.messages[0].files).toEqual([{ name: "报告.pdf", size: 1240 }]);
+    expect(parseConversation(JSON.stringify({ ...JSON.parse(out.json), v: 2 }))).toBeNull();
   });
 
   it("标题/预览派生", () => {

@@ -209,7 +209,7 @@ describe("小记列表多选（task-82）", () => {
     await longPress(cards()[0]);
     await click(actionButton("打标签"));
     expect(host.querySelector('input[aria-label="搜索标签"]')).toBeTruthy();
-    const tagRow = [...host.querySelectorAll<HTMLButtonElement>(".qn-tag-sheet__item")]
+    const tagRow = [...host.querySelectorAll<HTMLButtonElement>(".qn-tag-sheet__body .mb-chip[aria-pressed]")]
       .find((el) => (el.textContent ?? "").includes("工作"))!;
     await click(tagRow);
     const confirm = [...host.querySelectorAll<HTMLButtonElement>(".mb-sheet__foot button")]

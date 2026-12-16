@@ -248,6 +248,9 @@ contextBridge.exposeInMainWorld("lakeNative", {
   aiChat: (requestId, messages, options) => invoke("ai_chat", requestId, messages, ...(options === undefined ? [] : [options])),
   aiCancel: (requestId) => invoke("ai_cancel", requestId),
   // AI 写作空间（261109，桌面本地会话；不走 S3）
+  aiWritingImportArchive: () => invoke("ai_writing_import_archive"),
+  aiWritingExportArchive: (pinnedIds) => invoke("ai_writing_export_archive", pinnedIds),
+  aiWritingClear: () => invoke("ai_writing_clear"),
   aiWritingList: () => invoke("ai_writing_list"),
   aiWritingGet: (id) => invoke("ai_writing_get", id),
   aiWritingCreate: (input) => invoke("ai_writing_create", input),

@@ -16,6 +16,7 @@
 /* ⚠️ min-width: 0 必需：flex 项默认 min-width:auto = 内容最小宽，历史标题会把左栏撑到 ~342px，
    于是 `flex-basis: var(--split-left)` 被顶住 ⇒ 拖拽 clamp 生效但视觉上"完全缩不小"（261110 现场）。 */
 .aiw-side { display: flex; flex: 0 0 var(--split-left, 288px); flex-direction: column; min-width: 0; overflow: hidden; min-height: 0; padding: var(--lake-space-xl) var(--lake-space-lg) var(--lake-space-lg); border-right: 0.5px solid var(--lake-border-2); background: var(--lake-bg-subtle); font-size: var(--lake-font-size-body); }
+.aiw-side[hidden] { display: none; }
 /* 261110 用户定稿：左栏字号统一 14px。**不覆盖 kit 原语**（跨所有权门禁 = 0）：
    行标题/搜索字段各自用自己的类设字号（feature 层压 kit 层），原语本身不动。 */
 /* 搜索行：与「新对话」同宽；气泡/行全部复用原语，这里只给外边距。 */
@@ -24,7 +25,7 @@
 .aiw-search__field { font-size: var(--lake-font-size-body); }
 /* 置顶行标题前的图钉（纯标记，不参与命中）。 */
 .aiw-hist__pin { flex: none; color: var(--lake-text-4); }
-.aiw-side__head { padding: 0 var(--lake-space-sm) var(--lake-space-md); }
+.aiw-side__head { display: flex; justify-content: space-between; align-items: center; gap: var(--lake-space-sm); padding: 0 var(--lake-space-sm) var(--lake-space-md); }
 .aiw-side__title { margin: 0; font-size: var(--lake-font-size-title); font-weight: var(--lake-font-weight-semibold); color: var(--lake-text-1); line-height: var(--lake-line-height-tight); }
 /* 新对话 = **重点按钮**（ln-btn ln-btn--primary，261110 用户点单），这里只留「铺满左栏 + 内容居中 + 外边距」布局。 */
 .aiw-new { align-self: stretch; justify-content: center; margin: 0 var(--lake-space-sm) var(--lake-space-md); }
@@ -49,12 +50,14 @@
 /* ---------------- 主区 ---------------- */
 /* flex 容器里主区必须自己吃掉剩余宽度（grid 时代是自动的）。 */
 .aiw-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+.aiw-main__bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding: var(--lake-space-sm) var(--lake-space-lg); border-bottom: 0.5px solid var(--lake-border-2); }
+.aiw-collapsed-actions { grid-area: 1 / 1; display: flex; gap: var(--lake-space-xxs); }
+.aiw-mode { grid-area: 1 / 2; }
 .aiw-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .aiw-banner { margin: var(--lake-space-md) auto 0; width: min(900px, calc(100% - 48px)); padding: var(--lake-space-sm) var(--lake-space-md); border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-sm); background: var(--lake-bg-block); color: var(--lake-text-2); font-size: var(--lake-font-size-body); }
 
 /* 空态 */
 .aiw-empty { display: flex; flex-direction: column; align-items: center; padding: 96px var(--lake-space-xxl) var(--lake-space-huge); }
-.aiw-mode { margin-bottom: var(--lake-space-xxl); }
 .aiw-empty__title { margin: 0 0 var(--lake-space-xxl); font-size: var(--lake-font-size-h1); font-weight: var(--lake-font-weight-semibold); color: var(--lake-text-1); line-height: var(--lake-line-height-tight); text-align: center; }
 .aiw-suggest { width: min(900px, 100%); margin-top: var(--lake-space-xl); }
 .aiw-suggest__label { margin: 0 0 var(--lake-space-md); color: var(--lake-text-3); font-size: var(--lake-font-size-body); }
@@ -68,23 +71,18 @@
 .aiw-thread { display: flex; flex-direction: column; gap: var(--lake-space-xxl); width: min(var(--lake-chat-thread-max), calc(100% - (var(--lake-space-huge) * 2))); margin: 0 auto; padding: var(--lake-space-xxl) 0 var(--lake-space-huge); }
 .aiw-msg { display: flex; }
 .aiw-msg--user { justify-content: flex-end; }
-.aiw-bubble { max-width: var(--lake-chat-bubble-max); padding: calc(var(--lake-space-sm) + var(--lake-space-xs)) var(--lake-space-xl); border-radius: var(--lake-chat-radius-bubble); background: var(--lake-bg-block); color: var(--lake-text-1); font-size: var(--lake-font-size-body); line-height: var(--lake-line-height-chat); white-space: pre-wrap; overflow-wrap: anywhere; }
-.aiw-msg--assistant { gap: var(--lake-space-md); align-items: flex-start; }
-.aiw-avatar { flex: none; display: grid; place-items: center; width: var(--lake-chat-avatar); height: var(--lake-chat-avatar); margin-top: var(--lake-space-xxs); border-radius: 50%; background: var(--lake-accent-tint); color: var(--lake-accent-text); }
+.aiw-bubble { max-width: var(--lake-chat-bubble-max); padding: calc(var(--lake-space-sm) + var(--lake-space-xs)) var(--lake-space-xl); border-radius: var(--lake-chat-radius-bubble); background: var(--lake-accent-tint); color: var(--lake-text-1); font-size: var(--lake-font-size-body); line-height: var(--lake-line-height-chat); white-space: pre-wrap; overflow-wrap: anywhere; }
 .aiw-msg__main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--lake-space-md); }
+.aiw-msg__footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--lake-space-xs) var(--lake-space-md); }
+.aiw-msg__meta { margin-inline-start: auto; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
 .aiw-answer .md-preview { line-height: var(--lake-line-height-chat); }
-.aiw-think { padding: var(--lake-space-sm) var(--lake-space-md); border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-card); background: var(--lake-bg-block); }
-.aiw-think__label { display: flex; align-items: center; gap: var(--lake-space-xs); margin: 0; color: var(--lake-text-3); font-size: var(--lake-font-size-body); }
-/* 折叠行 = 原语 ghost+compact（261110）：只保留紧凑内距与箭头旋转，其余视觉走 ln-btn。 */
-.aiw-think__toggle { padding: 0 2px; justify-content: flex-start; }
-.aiw-think__chevron { flex: none; color: var(--lake-text-4); }
+.aiw-think__label { display: flex; align-items: center; gap: var(--lake-space-xs); color: var(--lake-text-3); font-size: var(--lake-font-size-body); }
+.aiw-think__toggle { padding: 0; font-weight: var(--lake-font-weight-regular); }
+.aiw-think__icon { flex: none; color: var(--lake-accent-text); }
 .aiw-think__chevron.is-open { transform: rotate(90deg); }
-.aiw-think__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lake-accent); }
-.aiw-think__body { max-height: 240px; overflow-y: auto; margin-top: var(--lake-space-xs); color: var(--lake-text-2); font-size: var(--lake-font-size-body); }
-.aiw-think__body .md-preview { font-size: var(--lake-font-size-body); color: var(--lake-text-2); }
+.aiw-think { max-height: 240px; overflow-y: auto; margin-top: var(--lake-space-xs); padding-inline-start: var(--lake-space-md); border-inline-start: 0.5px solid var(--lake-border-2); }
+.aiw-think .md-preview { font-size: var(--lake-font-size-body); color: var(--lake-text-2); }
 .aiw-answer { position: relative; color: var(--lake-text-1); }
-/* 内核还没出内容时：viewer 绝对定位且不可见（照常布局/测量，但不占位、不与兜底 Markdown 双份可见）。 */
-.aiw-answer--pending .aiw-answer-viewer { position: absolute; inset: 0 auto auto 0; width: 100%; visibility: hidden; pointer-events: none; }
 .aiw-msg__note { margin: 0; color: var(--lake-text-4); font-size: var(--lake-font-size-body); }
 .aiw-msg__error { margin: 0; color: var(--lake-status-error, var(--lake-text-1)); font-size: var(--lake-font-size-body); }
 /* 操作条：按钮本身已是 ln-btn / ln-iconbtn，这里只剩排布与分隔线。 */
@@ -98,7 +96,8 @@
 .aiw-lake-badge { font-size: var(--lake-font-size-nano); font-weight: var(--lake-font-weight-semibold); letter-spacing: .1px; }
 
 /* 底部输入区（会话态固定底） */
-.aiw-dock { flex: none; padding: 0 var(--lake-space-xxl) var(--lake-space-lg); }
+.aiw-dock { position: relative; flex: none; padding: 0 var(--lake-space-xxl) var(--lake-space-lg); }
+.aiw-jump { position: absolute; inset-inline-start: 50%; inset-block-start: 0; transform: translate(-50%, -125%); background: var(--lake-bg-panel); border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-pill); }
 .aiw-dock .aiw-composer, .aiw-empty .aiw-composer { width: min(var(--lake-chat-thread-max), 100%); margin: 0 auto; }
 
 /* ---------------- 输入卡（261116 chat-demo 定稿；与 AI 助手**有意不同**） ---------------- */
@@ -150,6 +149,12 @@
 /* 历史消息里的随发图片（只读）：气泡下方一排缩略图；文件被清理后由浏览器显示破图，不加空占位。 */
 .aiw-user-block { display: flex; flex-direction: column; align-items: flex-end; gap: var(--lake-space-xs); max-width: var(--lake-chat-bubble-max); }
 .aiw-user-block .aiw-bubble { max-width: 100%; }
+.aiw-user-block:has(.chat-prompt-edit) { width: 100%; }
+.aiw-user-actions { display: flex; gap: var(--lake-space-xs); opacity: 0; }
+.aiw-msg--user:is(:hover,:focus-within,:nth-last-child(-n+2)) .aiw-user-actions { opacity: 1; }
+.aiw-user-block .chat-prompt-edit { align-self: stretch; padding: var(--lake-space-md); border: 0.5px solid var(--lake-ctl-border); border-radius: var(--lake-radius-card); background: var(--lake-bg-panel); }
+.aiw-user-block .chat-prompt-edit textarea { width: 100%; min-height: 3lh; max-height: 10lh; field-sizing: content; resize: none; }
+.aiw-user-block .chat-prompt-edit__actions { display: flex; justify-content: flex-end; gap: var(--lake-space-xs); }
 .aiw-bubble-attach { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--lake-space-xs); }
 .aiw-bubble-attach__img { width: 72px; height: 72px; border-radius: var(--lake-radius-card); object-fit: cover; background: var(--lake-bg-block); }
 /* 历史轮缩略图同样可点开大图（与输入卡 chips 同一交互语义）。 */
@@ -225,7 +230,6 @@
 .aiw-quicknote__body { display: flex; flex-direction: column; gap: var(--lake-space-md); height: 100%; min-height: 0; }
 /* 正文预览（261110 用户点单）：用内核只读视图渲染，滚动交给这个盒子；内距与文档正文一致。 */
 .aiw-quicknote__preview { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--lake-space-md) var(--lake-space-lg); }
-.aiw-quicknote__preview .aiw-answer-viewer { min-height: 0; }
 /* 左栏可拖（SplitPane）：分隔条视觉/命中带由 kit 的 .ln-split-handle 提供，
    但它的 ::before 是绝对定位的 10px 命中带 ⇒ 必须给**定位类**一个 position:relative 锚点（零宽 flex 项原地不占位）。
    261110 教训：上一轮按「零引用」把它删了 ⇒ 命中带落到初始包含块（视口左侧），鼠标完全抓不到；别再删。 */

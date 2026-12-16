@@ -125,14 +125,14 @@ afterEach(() => {
 });
 
 describe("useAiWriting · 流式合帧（P1-2）", () => {
-  it("同一帧内多个 delta 只提交最后一次：flush 帧前 stream 不更新，flush 后是最新值", async () => {
+  it("首段正文直接展示，后续同一帧只提交最新增量", async () => {
     const chat = deferredChat();
     await startTurn();
     expect(h.runAiChat).toHaveBeenCalledTimes(1);
 
     act(() => { chat.push("a"); chat.push("b"); chat.push("c"); });
-    // 合帧：帧未执行前不产生 state 更新。
-    expect(state().stream).toBeNull();
+    // 第一段先出屏，第二段起等待同一帧。
+    expect(state().stream).toBe(1);
     expect(frames.length).toBe(1);
 
     flushFrames();
@@ -193,13 +193,13 @@ describe("useAiWriting · 流式合帧（P1-2）", () => {
     const chatB = deferredChat();
     await startTurn();
     expect(h.runAiChat).toHaveBeenCalledTimes(2);
-    act(() => chatB.push("B 的首段"));
+    act(() => { chatB.push("B 的首段"); chatB.push("与后续"); });
     expect(frames).toHaveLength(1);
 
     write.resolve();
     await flushMicro();
     flushFrames();
-    expect(state()).toMatchObject({ busy: true, stream: "B 的首段".length });
+    expect(state()).toMatchObject({ busy: true, stream: "B 的首段与后续".length });
     chatB.resolve({ ok: true, text: "B 的最终回答" });
     await flushMicro();
     expect(state()).toMatchObject({ busy: false, stream: null, lastContent: "B 的最终回答" });

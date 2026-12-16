@@ -117,10 +117,12 @@ describe("AiComposer · 底部一行（261116 chat-demo）", () => {
   });
 
   it("深度思考关闭态：没有 is-on，aria-pressed=false", async () => {
-    await renderComposer({ thinking: false });
+    const { onThinkingChange } = await renderComposer({ thinking: false });
     const pill = buttonByLabel("深度思考")!;
     expect(pill.className).not.toContain("is-on");
     expect(pill.getAttribute("aria-pressed")).toBe("false");
+    pill.click();
+    expect(onThinkingChange).toHaveBeenCalledWith(true);
   });
 
   it("提示词药丸：仍是右下角弹层的锚（点击后出现提示词卡片）", async () => {
@@ -140,9 +142,9 @@ describe("AiComposer · 底部一行（261116 chat-demo）", () => {
     expect([...document.querySelectorAll(".ln-pill")].some((b) => (b.textContent || "").includes("请选择文档"))).toBe(false);
   });
 
-  it("对话写作的附件入口 = 菜单二选一（文档资产图片 / 本机文件），不是 disabled 占位", async () => {
+  it.each(["chat", "docs"] as const)("%s 无资料即可选择两种附件来源", async (mode) => {
     h.listAllNoteImages.mockResolvedValue({ items: [], hasMore: false, scannedNotes: 0, totalNotes: 0 });
-    const { onPickLocalFiles } = await renderComposer();
+    const { onPickLocalFiles } = await renderComposer({ mode });
     const attach = buttonByLabel("添加附件")!;
     expect(attach.disabled).toBe(false);
     expect(attach.getAttribute("aria-expanded")).toBe("false");

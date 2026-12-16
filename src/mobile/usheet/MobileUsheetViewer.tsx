@@ -2,7 +2,7 @@
  * 移动端表格查看/编辑器（kind=usheet）。
  *
  * 与桌面 `src/features/usheet/UniverSheetEditor.tsx` 同一套 Univer 内核。移动端有两种状态：
- * - 阅读态：`setEditable(false)`，不拉起输入法；浏览器焦点落到内部编辑器时直接 blur。
+ * - 阅读态：`setEditable(false)`，双击保留选区，抑制内核权限弹窗和输入法。
  * - 编辑态：`setEditable(true)`，单元格编辑/粘贴/公式都交给列移动 UI 插件；自动保存走父级
  *   `useAutoSave`（800ms 合并命令），“完成”时通过 onCapture 再同步取一次最新正文，避免最后编辑丢失。
  *
@@ -203,7 +203,7 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
     dockRef: hostRef,
     restoreFocus: openNativeEditor,
     panelDefault: null,
-    minPanelHeight: SHEET_PANEL_MIN_HEIGHT,
+    fallbackPanelHeight: SHEET_PANEL_MIN_HEIGHT,
     keyboardHeightHint: Math.max(keyboardHeight, keyboardHeightRef.current),
     scopeRef: hostRef,
     refocusOnSuppress: false,
@@ -649,8 +649,11 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
           { plugins: [UniverSheetsCrosshairHighlightMobileUIPlugin] as unknown as IPresetPlugin[] },
         ],
       });
+      const initiallyEditable = editingRef.current && !bodyUnreadableRef.current;
+      // 阅读态下内核仍识别双击；隐藏权限弹窗，单元格仍由 WorkbookEdit 权限保护。
+      univerAPI.setPermissionDialogVisible(initiallyEditable);
       const book = univerAPI.createWorkbook(workbook as never) as unknown as UniverBook;
-      book.setEditable(editingRef.current && !bodyUnreadableRef.current);
+      book.setEditable(initiallyEditable);
       // 261022 晚：十字高亮**默认关闭**（内核初始即关；需要时点 ⋯ →「十字高亮」开，纯本机视图）。
       // 首次基线同样先 normalize（与 capture 同口径），否则打开后第一次 capture 会被误判为改动。
       const baseline = book.save() as unknown as UsheetWorkbook;
@@ -661,7 +664,7 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
       created = { univer, univerAPI, book };
       instanceRef.current = { ...created, last };
       // 只读：行/列 resize 权限不随 WorkbookEdit 关闭；命令守卫兜底未初始化完的权限窗口。
-      setUsheetDimensionPermissions(created.univer, created.univerAPI, !(editingRef.current && !bodyUnreadableRef.current));
+      setUsheetDimensionPermissions(created.univer, created.univerAPI, !initiallyEditable);
       disposables.push(installUsheetReadOnlyCommandGuard(created.univerAPI, () => !(editingRef.current && !bodyUnreadableRef.current)));
       disposables.push(subscribeUsheetReadOnlyAfterRender(created.univerAPI, () => {
         const state = instanceRef.current;
@@ -737,6 +740,7 @@ export function MobileUsheetViewer({ noteId, content, active, editing, onChange,
     // 读态本机筛选绝不能被"切回编辑态"带走：先还原，再切换可编辑性。
     if (editable) restoreReadFilter();
     if (state) {
+      state.univerAPI.setPermissionDialogVisible(editable);
       try { state.book.setEditable(editable); } catch (error) { reportMobileActionError("切换表格编辑态", error); }
       setUsheetDimensionPermissions(state.univer, state.univerAPI, !editable);
     }

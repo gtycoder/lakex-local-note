@@ -1,7 +1,6 @@
 /* 261116 AI 面 DeepSeek 化（用户点单）：只改 AI 对话面，外壳不动；代码块圆角/内距/底色同步。 */
-/* Markdown 轻量子集渲染的**共用排版**（261005 从 bitableMarkdown.css 提出，渲染件自带）。
+/* Markdown 渲染的**共用排版**（261005 从 bitableMarkdown.css 提出，渲染件自带）。
    作用域 `.md-preview`（中立名，bitable 与 AI 面板共用）；字号/间距/圆角/颜色一律走 --lake-* 令牌。 */
-/* 预览排版（渲染子集；无现成原语，故按令牌自建这一套） */
 .md-preview {
   color: var(--lake-text-1);
   font-size: var(--lake-font-size-body);
@@ -77,18 +76,9 @@
   padding: 0;
   background: transparent;
 }
-/* ── 代码块（261116 P4）：行号 + 复制 ────────────────────────────────
- * 行号用 CSS 计数器渲染（span 逐行），不产生额外 DOM 文本；复制按钮写的是原文。
- * 复制按钮默认低存在感，hover/focus-within 显现（触屏没有 hover ⇒ 常显，用 @media (hover: none) 兜底）。
- * 不引高亮库（体积/依赖红线），只做等宽 + 分组底色。 */
-.md-code {
-  position: relative;
-  margin: 0 0 var(--lake-space-md);
-}
-.md-code pre {
-  margin: 0;
-  counter-reset: md-code-line;
-}
+/* 代码行号由 CSS 生成，复制按钮使用原始代码。 */
+.md-code { margin: 0 0 var(--lake-space-md); }
+.md-code pre { margin: 0; counter-reset: md-code-line; }
 .md-code__line {
   display: block;
   padding-left: calc(var(--lake-space-lg) + 2ch);
@@ -104,41 +94,29 @@
   color: var(--lake-text-4);
   text-align: right;
   user-select: none;
-  -webkit-user-select: none;
 }
-.md-code__copy {
-  position: absolute;
-  top: var(--lake-space-sm);
-  right: var(--lake-space-sm);
+.md-code__header { display: flex; align-items: center; gap: var(--lake-space-sm); color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
+.md-code__copy { margin-inline-start: auto; }
+.md-code__header button {
   padding: 0 var(--lake-space-sm);
   border: 0.5px solid var(--lake-border-2);
   border-radius: var(--lake-radius-xs);
   background: var(--lake-bg-panel);
   color: var(--lake-text-3);
-  font-family: inherit;
-  font-size: var(--lake-font-size-nano);
-  opacity: 0;
+  font: inherit;
   cursor: pointer;
-  transition: none;
 }
-.md-code:hover .md-code__copy,
-.md-code:focus-within .md-code__copy {
-  opacity: 1;
-}
-.md-code__copy:hover {
-  color: var(--lake-text-1);
-  background: var(--lake-bg-hover);
-}
-.md-code__copy:focus-visible {
+.md-code__header button:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
+.md-code__header button:focus-visible {
   outline: var(--lake-focus-ring-width) solid var(--lake-accent);
   outline-offset: var(--lake-focus-ring-offset);
 }
-@media (hover: none) {
-  /* 选择器带上 .md-code 前缀：与上方基础规则同属性但不同组，避免被层围栏计成「重复组」。 */
-  .md-code .md-code__copy {
-    opacity: 1;
-  }
-}
+.md-preview .md-task-item { list-style: none; }
+.md-preview .md-diagram { display: block; max-width: 100%; height: auto; }
+.md-preview .md-math-block { overflow-x: auto; }
+.md-code :is(.md-token--string,.md-token--number) { color: var(--lake-accent-text); }
+.md-code :is(.md-token--comment,.md-token--punctuation) { color: var(--lake-text-3); }
+.md-code :is(.md-token--keyword,.md-token--function) { font-weight: var(--lake-font-weight-semibold); }
 
 .md-preview a {
   color: var(--lake-accent-text);

@@ -17,9 +17,8 @@ const PREFETCH = read("./kernelPrefetch.ts");
 const APP = read("../../App.tsx");
 const OVERLAYS = read("../../desktop/DesktopOverlays.tsx");
 const QUICK_NOTES = read("../../components/app/QuickNoteComposer.tsx");
-// 261109 AI 写作：答案的内核只读渲染（Markdown → viewer）同样必须 lazy。
 const AI_MESSAGE = read("../aiWriting/AiMessageView.tsx");
-const AI_VIEWER = read("../aiWriting/AiAnswerViewer.tsx");
+const AI_COPY = read("../ai/aiLakeCopyAction.ts");
 const AI_WORKSPACE = read("../aiWriting/AiWritingWorkspace.tsx");
 // 261112 R2 S6：意图预取（hover/pointerdown）随 TreeRowFace 搬到 ./sidebar/ ⇒ 聚合读。
 const SIDEBAR = read("../../components/app/Sidebar.tsx")
@@ -55,13 +54,11 @@ describe("P12 桌面内核 lazy 边界（静态契约）", () => {
     expect(QUICK_NOTES).toContain('lazy(() => import("../../features/quickNotes/QuickNoteEditor")');
   });
 
-  it("AI 写作：答案 viewer 只能 lazy 进入，工作区/消息组件不得静态 import 内核", () => {
-    expect(AI_MESSAGE.includes("import { AiAnswerViewer } from")).toBe(false);
-    expect(AI_MESSAGE).toContain('lazy(() => import("./AiAnswerViewer")');
-    // viewer 自己是边界内部：静态 import 内核是允许且必要的（只能被 lazy chunk 加载）。
-    expect(AI_VIEWER).toContain('from "../editor/lakeRuntime"');
+  it("AI 写作正文使用共用 Markdown，剪贴板转换仍按需加载内核", () => {
+    expect(AI_MESSAGE).toContain("<MarkdownView");
+    expect(AI_MESSAGE).not.toContain("lakeRuntime");
     expect(AI_WORKSPACE).not.toContain('from "../editor/lakeRuntime"');
-    expect(AI_WORKSPACE).not.toContain("import { AiAnswerViewer }");
+    expect(AI_COPY).toContain('import("../editor/lakeRuntime")');
   });
 
   it("kernelPrefetch：与 lazy 目标同一模块、空闲回调 + 立即预取两个入口、失败静默", () => {

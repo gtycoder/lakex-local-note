@@ -4,11 +4,12 @@ import type { TagAggregateRow } from "./tagAggregate";
 
 const PAGE_SIZE = 50;
 
-export function TagResultPage({ title, empty, rows, autoLoad, renderRow }: {
+export function TagResultPage({ title, empty, rows, autoLoad, separateCards = false, renderRow }: {
   title: string;
   empty: string;
   rows: readonly TagAggregateRow[];
   autoLoad: boolean;
+  separateCards?: boolean;
   renderRow: (row: TagAggregateRow) => ReactNode;
 }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -27,8 +28,9 @@ export function TagResultPage({ title, empty, rows, autoLoad, renderRow }: {
     return () => observer.disconnect();
   }, [autoLoad, hasMore, limit]);
 
+  const separate = separateCards && rows.length > 0;
   return (
-    <div className="mb-set-section" role="group" aria-label={title}>
+    <div className={separate ? "mb-set-items" : "mb-set-section"} role="group" aria-label={title}>
       <div className="mb-set-section__title">{title}（{rows.length}）</div>
       {rows.length === 0 ? <EmptyState inset>{empty}</EmptyState> : rows.slice(0, limit).map(renderRow)}
       {hasMore && (

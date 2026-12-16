@@ -20,6 +20,7 @@ const calls: {
   created: number;
   disposed: number;
   editable: boolean[];
+  permissionDialog: boolean[];
   core: Record<string, unknown> | null;
   container: string | null;
   setValue: Array<unknown>;
@@ -36,7 +37,7 @@ const calls: {
   savedBook: Record<string, unknown> | null;
   /** 单元格图片写入记录（insertCellImageAsync 的 source）。 */
   images: string[];
-} = { created: 0, disposed: 0, editable: [], core: null, container: null, setValue: [], setFormula: [], fontSize: [], insertSheet: 0, commands: [], savedBook: null, images: [], eventHandlers: {} };
+} = { created: 0, disposed: 0, editable: [], permissionDialog: [], core: null, container: null, setValue: [], setFormula: [], fontSize: [], insertSheet: 0, commands: [], savedBook: null, images: [], eventHandlers: {} };
 
 /** 表单视图读数据用的区域（getRange(0,0,rows,cols) 走它）。 */
 const formRange = {
@@ -112,6 +113,7 @@ vi.mock("@univerjs/presets", () => ({
           save: () => calls.savedBook ?? ({ id: "workbook", sheetOrder: ["s1"], sheets: { s1: { id: "s1", name: "Sheet1", rowCount: 5, columnCount: 3, cellData: {} } } }),
         }),
         setTheme: () => undefined,
+        setPermissionDialogVisible: (visible: boolean) => { calls.permissionDialog.push(visible); },
         getActiveWorkbook: () => workbook,
         addEvent: (name: string, cb: (event: { id?: string; cancel?: boolean; stage?: number }) => void) => {
           calls.eventHandlers[name] = cb;
@@ -492,6 +494,32 @@ describe("移动端表格查看/编辑器（dock v5）", () => {
     await click(host, "关闭");
     expect(host.querySelector(".mb-usheet-form-sheet")).toBeNull();
     root.unmount();
+  });
+
+  it("阅读态关闭权限弹窗，进入编辑打开，完成后关闭（复用同一内核）", async () => {
+    calls.created = 0;
+    calls.permissionDialog.length = 0;
+    calls.editable.length = 0;
+    const { root, host } = await mount(true, false);
+    const { act } = await import("react");
+    const grid = host.querySelector(".mobile-usheet-root")!;
+    calls.commands.length = 0;
+    await act(async () => {
+      for (let tap = 0; tap < 2; tap += 1) {
+        grid.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 200 }));
+      }
+    });
+    expect(calls.commands.some(({ id }) => id === "sheet.operation.set-cell-edit-visible")).toBe(false);
+    for (const editing of [true, false]) {
+      await act(async () => {
+        root.render(createElement(MobileUsheetViewer, { noteId: "n1", content: BODY, active: true, editing, onChange: () => undefined }));
+      });
+    }
+    expect(calls.created).toBe(1);
+    expect(calls.permissionDialog).toEqual([false, true, false]);
+    expect(calls.editable).toEqual([false, true, false]);
+    await act(async () => root.unmount());
+    host.remove();
   });
 
   it("编辑态双击单元格 → 启动内核原生编辑（原生公式栏接管输入）", async () => {

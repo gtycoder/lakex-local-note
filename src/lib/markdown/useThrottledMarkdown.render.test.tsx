@@ -27,8 +27,8 @@ let root: ReturnType<typeof createRoot> | null = null;
  * 探针组件：先调 hook（计时起点），再推进 clock（模拟本次渲染剩余部分/提交的耗时）。
  * 这样 hook 量到的「上次渲染耗时」就是 cost，而不是 jsdom 里的 0ms。
  */
-function Probe({ text, enabled, cost = 0 }: { text: string; enabled: boolean; cost?: number }) {
-  const output = useThrottledMarkdown(text, enabled);
+function Probe({ text, enabled, cost = 0, paceBursts }: { text: string; enabled: boolean; cost?: number; paceBursts?: boolean }) {
+  const output = useThrottledMarkdown(text, enabled, { paceBursts });
   clock += cost;
   return <div data-output={output} />;
 }
@@ -37,7 +37,7 @@ function outputOf(): string | null {
   return host.querySelector("[data-output]")?.getAttribute("data-output") ?? null;
 }
 
-function render(props: { text: string; enabled: boolean; cost?: number }): void {
+function render(props: Parameters<typeof Probe>[0]): void {
   act(() => {
     root!.render(<Probe {...props} />);
   });
@@ -72,6 +72,40 @@ afterEach(() => {
 });
 
 describe("useThrottledMarkdown", () => {
+  it("首段小增量不等节流计时器", () => {
+    render({ text: "", enabled: true, cost: 20, paceBursts: true });
+    render({ text: "开头", enabled: true, paceBursts: true });
+    expect(outputOf()).toBe("开头");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("突发正文逐步显示，期间继续到达的增量也在原窗口内追上", () => {
+    const first = "中".repeat(39);
+    render({ text: "", enabled: true, paceBursts: true });
+    render({ text: first, enabled: true, paceBursts: true });
+    expect(outputOf()).toBe(first.slice(0, 8));
+    tick(30);
+    expect(outputOf()).toBe(first.slice(0, 16));
+    const full = first + "续".repeat(23);
+    render({ text: full, enabled: true, paceBursts: true });
+    tick(30);
+    expect(full.startsWith(outputOf()!)).toBe(true);
+    expect(outputOf()!.length).toBeGreaterThan(16);
+    tick(30);
+    tick(30);
+    expect(outputOf()).toBe(full);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("分段不会截断 emoji 的代理对，结束时立即显示全文", () => {
+    const full = "中".repeat(7) + "😀" + "尾".repeat(15);
+    render({ text: "", enabled: true, paceBursts: true });
+    render({ text: full, enabled: true, paceBursts: true });
+    expect(outputOf()).toBe("中".repeat(7) + "😀");
+    render({ text: full, enabled: false, paceBursts: true });
+    expect(outputOf()).toBe(full);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("连续内容更新被合并：未到允许时间点不渲染，到期只提交最新内容", () => {
     render({ text: "A", enabled: true, cost: 500 });
     expect(outputOf()).toBe("A");

@@ -1,11 +1,12 @@
-// 261112 R2-S7：设置页「update」分组（纯搬移自 SettingsPanel.tsx；只改文件位置，不改任何设置项/文案）。
+import { lazy, Suspense } from "react";
 import type { SettingsPanelContext } from "../useSettingsPanelScope";
-import { UpdateCenterSection } from "../../UpdateCenter";
+
+const UpdateCenterSection = lazy(() => import("../../UpdateCenter").then(({ UpdateCenterSection }) => ({ default: UpdateCenterSection })));
 
 export function UpdateSection({ c: _c }: { c: SettingsPanelContext }) {
   return (
-    <>
-              <UpdateCenterSection />
-    </>
+    <Suspense fallback={<p role="status">加载更新中心…</p>}>
+      <UpdateCenterSection />
+    </Suspense>
   );
 }

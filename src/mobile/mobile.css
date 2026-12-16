@@ -665,7 +665,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
  *   ② dock 二级工具栏展开 ⇒ 靠层序：dock 容器 z-index 抬到 4（见 editor-dock.css），本规则压到 3 以下，
  *      面板从上面盖过来。**不要再把胶囊 z 抬到 dock 之上**（那就是 261103 图2 的「胶囊浮在色板上」）。 */
 .mobile-bottom-bar--above-dock {
-  bottom: calc(var(--mobile-bottom-bar-height) + var(--mobile-bar-gap));
+  bottom: calc(var(--mobile-bottom-bar-height) + var(--mobile-bar-gap) + var(--mobile-bottom-safe-area));
   z-index: 2;
   /* 261104：编辑态胶囊的显隐必须**瞬时**（无过渡）。面板开合会顺带切换 IME（开：收；关：放回），
      capsuleHidden 因此会在过渡里变一次；带 250ms 过渡就表现为「胶囊滑入/滑出」的闪。
@@ -673,7 +673,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   transition: none;
 }
 /* 编辑态胶囊出现后，正文底部要让出「dock + 胶囊」两级，否则最后一行被胶囊压住。 */
-.mobile-workspace--capsule-edit .mobile-doc-body { padding-bottom: calc(80px + var(--mobile-bottom-bar-height) + var(--mobile-bar-gap)); }
+.mobile-workspace--capsule-edit .mobile-doc-body { padding-bottom: calc(80px + var(--mobile-bottom-bar-height) + var(--mobile-bar-gap) + var(--mobile-bottom-safe-area)); }
 
 .bottom-bar-btn > svg, .mobile-bottom-bar__item > svg { width: 20px; height: 20px; flex-shrink: 0; }
 .bottom-bar-btn:active { color: var(--lake-text-2); background: var(--lake-bg-hover); transform: scale(.92); }

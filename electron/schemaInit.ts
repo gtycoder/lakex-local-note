@@ -159,6 +159,7 @@ export class SchemaInit {
         -- 261116 Phase 1：该条用户消息随发的图片引用（JSON AiAssetRef[]；存引用不存字节）。
         attach_refs TEXT,
         reasoning TEXT,
+        thinking_mode TEXT,
         duration_ms INTEGER,
         stopped INTEGER NOT NULL DEFAULT 0,
         error TEXT,
@@ -201,13 +202,20 @@ export class SchemaInit {
       // 日记本标记（261109）：列默认 NULL = 非日记，旧库不需要回填（AGENTS §3#7 不做数据迁移）。
       ["tree_nodes", "space", "ALTER TABLE tree_nodes ADD COLUMN space TEXT"],
       // AI 写作消息的图片附件引用（261116 Phase 1）：旧库补列，NULL = 该条没有附件。
+      ["ai_writing_conversations", "archive_source", "ALTER TABLE ai_writing_conversations ADD COLUMN archive_source TEXT"],
       ["ai_writing_messages", "attach_refs", "ALTER TABLE ai_writing_messages ADD COLUMN attach_refs TEXT"],
+      ["ai_writing_messages", "thinking_mode", "ALTER TABLE ai_writing_messages ADD COLUMN thinking_mode TEXT"],
       // 261214：孤儿资源「云端已删除·仅本地」标记（回收站语义，见 assets 同步规则 2）。
       ["orphan_assets", "cloud_deleted_at", "ALTER TABLE orphan_assets ADD COLUMN cloud_deleted_at TEXT"],
     ] as const) {
       const cols = this.ctx.db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>;
       if (!cols.some((c) => c.name === column)) this.ctx.db.exec(ddl);
     }
+    this.ctx.db.transaction(() => {
+      const marker = this.ctx.db.prepare("INSERT OR IGNORE INTO device_state(key,value) VALUES('ai_history_reset_v1','1')").run();
+      if (marker.changes === 0) return;
+      this.ctx.db.exec("DELETE FROM ai_writing_messages; DELETE FROM ai_writing_conversations;");
+    })();
     // Del-6（261029）：墓碑发布记账 = **单一水线**（device_state）：
     //   - 键 tombstones_published_at = 上次成功同步完成时间（desktopSync 成功后写入）；
     //   - 待同步判据 = deleted_at > 水线（见 electron/syncReconciliation.ts）；

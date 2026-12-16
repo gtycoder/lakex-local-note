@@ -39,16 +39,18 @@ describe("dismissKeyboard（移动端收键盘口径）", () => {
     expect(document.activeElement).not.toBe(el);
   });
 
-  it("返回键优先收键盘（261117 用户点单，Android 惯例）：焦点在输入上 ⇒ 只收键盘不触发返回", () => {
+  it("返回键优先收起可见的键盘，再交给浮层", () => {
+    expect(softKeyboardVisible()).toBe(false);
     const el = input();
     el.focus();
+    setViewport(530);
     expect(activeIsTextInput()).toBe(true);
     let returned = false;
     const off = pushBackHandler(() => { returned = true; return true; });
     expect(consumeBack()).toBe(true);
     expect(returned, "收键盘那一次不许触发返回动作").toBe(false);
     expect(document.activeElement).not.toBe(el);
-    // 焦点已离开输入 ⇒ 下一次返回才轮到栈顶
+    setViewport(768);
     expect(consumeBack()).toBe(true);
     expect(returned).toBe(true);
     off();

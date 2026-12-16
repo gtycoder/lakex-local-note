@@ -44,6 +44,7 @@ export function BitableSelectControl({ field, value, onChange, onEditField }: Bi
         aria-expanded={open}
         onClick={() => setOpen((on) => !on)}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setOpen((on) => !on); }
         }}
       >
@@ -67,8 +68,8 @@ export function BitableSelectControl({ field, value, onChange, onEditField }: Bi
           onClick={(event) => { event.stopPropagation(); setOpen((on) => !on); }}
         >{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
       </div>
-      {open && (
-        <div className="mb-chip-row mbt-select__options" role={multi ? "group" : "radiogroup"} aria-label={"选择 " + field.name}>
+      {open && (candidates.length > 0 || onEditField) && (
+        <div className={"mb-chip-row mbt-select__options" + (multi && chosen.length > 0 ? " mb-chip-row--separated" : "")} role={multi ? "group" : "radiogroup"} aria-label={"选择 " + field.name}>
           {candidates.map((option) => (
             <button
               key={option.id}

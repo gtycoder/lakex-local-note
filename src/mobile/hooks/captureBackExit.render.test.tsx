@@ -164,12 +164,10 @@ describe("快捷 capture 返回链（261119：收键盘后第 2 下直接退出�
     expect(document.activeElement).not.toBe(area);
   });
 
-  it("非 capture 语义不变：焦点在输入上时返回仍先收键盘（261117 规则保留），下一下才轮到 Sheet", async () => {
+  it("非 capture：系统已收起键盘后，残留的输入焦点不拦截 Sheet 返回", async () => {
     await render({ searchOpen: true });
     focusComposerInput();
-    closeKeyboard(); // 键盘已收但焦点还在 —— 其它界面保持旧语义（仍先收键盘那一下）
-    pressBack();
-    expect(calls).toEqual([]);
+    closeKeyboard(); // 系统先收起输入法，正文仍保留焦点。
     pressBack();
     expect(calls).toEqual(["sheets"]);
   });

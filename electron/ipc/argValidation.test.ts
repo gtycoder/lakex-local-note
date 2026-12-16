@@ -95,6 +95,8 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("ai_save_settings", [{ providers: [{ baseUrl: "x" }] }])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("ai_save_settings", [{ providers: [{ id: "deepseek", reasoningEffort: "ultra" }] }])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("ai_save_settings", [])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("ai_writing_export_archive", [["c1"]])).not.toThrow();
+    expect(() => validateIpcArgs("ai_writing_export_archive", [[42]])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("run_s3_deep_cleanup", [true, false])).not.toThrow();
     expect(() => validateIpcArgs("run_s3_deep_cleanup", ["yes"])).toThrow(IpcInputError);
   });

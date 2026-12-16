@@ -120,6 +120,10 @@ const SRC_IMPORT_ALLOWLIST: readonly SrcAllowEntry[] = [
       + "跨端共享的领域类型已下沉 src/core/sharedTypes.ts（CORE-10），这里是 re-export 门面 + 渲染层专属类型。",
   },
   {
+    target: "src/lib/chatArchive/history.ts",
+    reason: "桌面与 Android 共用 DeepSeek V3 会话 ZIP 编解码。该模块仅使用 Blob/File 与通用 ZIP 实现，独立于渲染层和原生文件选择。",
+  },
+  {
     target: "src/lib/layoutMetrics.ts",
     reason:
       "顶栏几何（TOPBAR_HEIGHT / TOPBAR_SEAM / TRAFFIC_LIGHT_DIAMETER）与 CSS --topbar-height 的单测胶水；"

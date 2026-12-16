@@ -12,10 +12,6 @@
  *
  * 提示词库（261110 用户定稿）：点卡片 = 把该卡片的完整提示词**直接写进输入框**（可继续补充上下文），
  * 不再挂成 chip。chip 只保留给旧会话（历史里存过 promptText 的仍会显示并可移除）。
- *
- * 深度思考（261116 用户裁决）：**默认开、可关**，请求级覆盖 = runAiChat 的 options.thinking
- * （经 useAiWriting → aiWritingTurn 透传；不传 ≠ 关，传 "enabled"/"disabled" 才覆盖供应商默认值）。
- * 有思考输出时由消息组件显示「已深度思考」。
  */
 import { useMemo, useRef, useState } from "react";
 import { ArrowUp, Brain, FileImage, FilePlus2, FileText, Paperclip, Sparkles, Square, X } from "lucide-react";
@@ -48,8 +44,8 @@ export interface AiComposerProps {
   /** 待发送附件（文档资产图片 / 本机文件；只随下一轮 user 消息；发送后由 controller 清空）。 */
   attachRefs: readonly AiWritingAttachment[];
   treeNodes: readonly TreeNode[];
-  /** 深度思考开关（默认开）：请求级覆盖走 useAiWriting → runAiChat options.thinking。 */
-  thinking: boolean;
+  /** 当前供应商支持切换时才提供。 */
+  thinking?: boolean;
   placeholder?: string;
   onInput: (value: string) => void;
   onSend: () => void;
@@ -59,9 +55,9 @@ export interface AiComposerProps {
   onSetDocRefs: (refs: AiWritingDocRef[]) => void;
   onAddAttachments: (refs: readonly AiWritingAttachment[]) => void;
   onRemoveAttachment: (asset: AiWritingAttachment) => void;
-  /** 主进程 dialog 选本机文件（只在对话写作可用；docs 模式 UI 不提供入口）。 */
+  /** 主进程 dialog 选本机文件。 */
   onPickLocalFiles: () => void;
-  /** 粘贴剪贴板图片（第三方复制）；docs 模式由 controller 拒绝并给可执行提示。 */
+  /** 粘贴剪贴板图片。 */
   onPasteImages: (files: File[]) => void;
 }
 
@@ -85,10 +81,10 @@ export function AiComposer({
   const [promptAnchor, setPromptAnchor] = useState<HTMLElement | null>(null);
   const [docAnchor, setDocAnchor] = useState<HTMLElement | null>(null);
   const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
-  /** 对话写作的附件来源菜单（文档资产图 / 本机文件）；docs 模式直接开选图器，没有本机文件入口。 */
+  /** 附件来源菜单（文档附件 / 本机文件）。 */
   const [attachMenuAnchor, setAttachMenuAnchor] = useState<HTMLElement | null>(null);
   const attachMenu = usePopoverPosition({ open: Boolean(attachMenuAnchor), anchor: attachMenuAnchor, gap: 6, margin: 10, width: 232 });
-  /** 对话写作：文档浏览面板（只寻址；选中一篇后进入它的附件列表，不产生 docRefs）。 */
+  /** 浏览文档附件时的文档选择，独立于参考资料。 */
   const [assetDocAnchor, setAssetDocAnchor] = useState<HTMLElement | null>(null);
   const [assetDoc, setAssetDoc] = useState<AiWritingDocRef | null>(null);
   const attachBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -209,19 +205,20 @@ export function AiComposer({
       />
       <div className="aiw-composer__bar">
         <div className="aiw-composer__tools">
-          {/* 深度思考 = 药丸开关（开：主色字 + 淡主色底；关：中性描边）。生成中禁改，避免半途换档。 */}
-          <button
-            type="button"
-            className={"ln-pill" + (thinking ? " is-on" : "")}
-            aria-pressed={thinking}
-            aria-label="深度思考"
-            title={thinking ? "深度思考：开（点击关闭）" : "深度思考：关（点击开启）"}
-            disabled={busy}
-            onClick={() => onThinkingChange(!thinking)}
-          >
-            <Brain size={14} aria-hidden="true" />
-            <span>深度思考</span>
-          </button>
+          {thinking !== undefined && (
+            <button
+              type="button"
+              className={"ln-pill" + (thinking ? " is-on" : "")}
+              aria-pressed={thinking}
+              aria-label="深度思考"
+              title={thinking ? "深度思考已开启" : "深度思考已关闭"}
+              disabled={busy}
+              onClick={() => onThinkingChange(!thinking)}
+            >
+              <Brain size={14} aria-hidden="true" />
+              <span>深度思考</span>
+            </button>
+          )}
           <button
             type="button"
             className={"ln-pill" + (promptText ? " is-on" : "")}
@@ -244,21 +241,17 @@ export function AiComposer({
           )}
         </div>
         <div className="aiw-composer__send">
-          {/* 添加附件（261116 第四稿，判据 = aiWritingModeCapabilities）：
-              · 对话写作：菜单二选一「文档资产图片 / 本机文件」；
-              · 多文档推理：只允许所选文档里的图片（无本机文件入口）。 */}
           <button
             type="button"
             ref={(node) => { attachBtnRef.current = node; }}
             className={"aiw-attach" + (attachRefs.length > 0 ? " is-on" : "")}
             aria-label="添加附件"
-            aria-expanded={caps.localFiles ? Boolean(attachMenuAnchor) : Boolean(attachAnchor)}
-            title={caps.localFiles ? "添加附件（文档里的附件 / 本机文件）" : "从已选文档的附件里选"}
+            aria-expanded={Boolean(attachMenuAnchor || assetDocAnchor || attachAnchor)}
+            title="添加附件"
             disabled={busy}
             onClick={(event) => {
               attachBtnRef.current = event.currentTarget;
-              if (caps.localFiles) setAttachMenuAnchor(attachMenuAnchor ? null : event.currentTarget);
-              else setAttachAnchor(attachAnchor ? null : event.currentTarget);
+              setAttachMenuAnchor(attachMenuAnchor ? null : event.currentTarget);
             }}
           >
             <Paperclip size={16} aria-hidden="true" />
@@ -294,14 +287,15 @@ export function AiComposer({
       <AiImagePicker
         open={Boolean(attachAnchor)}
         anchor={attachAnchor}
-        docs={caps.attachmentsLimitedToDocs ? docRefs : assetDoc ? [assetDoc] : []}
-        onBackToDocs={caps.localFiles ? () => { setAttachAnchor(null); setAssetDocAnchor(attachBtnRef.current); } : undefined}
+        docs={assetDoc ? [assetDoc] : []}
+        onBackToDocs={() => { setAttachAnchor(null); setAssetDocAnchor(attachBtnRef.current); }}
         selected={attachRefs}
         onAdd={onAddAttachments}
         onDismiss={() => setAttachAnchor(null)}
       />
       <AiDocPicker
         open={Boolean(assetDocAnchor)}
+        singleDocument
         anchor={assetDocAnchor}
         treeNodes={treeNodes}
         selected={assetDoc ? [assetDoc] : []}

@@ -106,13 +106,13 @@
   border-top: .5px solid var(--lake-border-2);
   box-shadow: none;
   height: var(--kb-offset, 0px);
-  max-height: 60dvh;
   overflow: hidden; /* 内容是整块滑出，不在这里滚 */
 }
+.mobile-editor-dock:not([data-keyboard]) .med-toolbar { bottom: var(--mobile-bottom-safe-area); }
 .med-panel-inner {
   height: 100%;
   box-sizing: border-box;
-  padding: 12px 12px 14px;
+  padding: 12px 12px calc(14px + var(--mobile-bottom-safe-area));
   /* 261103 六批 A1：面板内容也避让横屏刘海（竖屏 0）。 */
   padding-left: max(12px, var(--mobile-left-safe-area));
   padding-right: max(12px, var(--mobile-right-safe-area));
@@ -143,7 +143,7 @@
    面板自身高度与工具栏位置**不动**：那两处由 JS 的 --kb-offset 驱动，改了会把 261014 修好的「编辑区跳动」再引回来。 */
 .med-panel[data-kind="insert"] .med-panel-inner,
 .med-panel[data-kind="more"] .med-panel-inner,
-.med-panel[data-kind="font"] .med-panel-inner { padding: 6px 12px; }
+.med-panel[data-kind="font"] .med-panel-inner { padding: 6px 12px calc(6px + var(--mobile-bottom-safe-area)); }
 .med-ins-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -353,7 +353,7 @@
 
 /* 降低动效偏好：dock 全部关动画（与 mobile.css 的 reduced-motion 兜底同口径） */
 @media (prefers-reduced-motion: reduce) {
-  .med-toolbar, .med-panel, .med-btn, .med-ins-item, .med-f-btn { animation: none; transition: none; }
+  .med-toolbar, .med-panel, .med-panel-inner, .med-btn, .med-ins-item, .med-f-btn { animation: none; transition: none; }
 }
 
 /* 261112 R2 域归位（04 报告 P1-1）：编辑 dock 的按压反馈从 mobile.css 原样迁入（只搬不写）。

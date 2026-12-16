@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cancelAiChat, loadAiSettings, newAiRequestId, runAiChat } from "../../lib/ai";
 import { loadAiEnabled } from "../../lib/aiEnabled";
 import { native } from "../../lib/native";
-import { AI_PROVIDERS } from "../../core/aiProviders";
+import { AI_PROVIDERS, aiProviderDef, type AiThinkingMode } from "../../core/aiProviders";
 import {
   AI_WRITING_MAX_ATTACHMENTS,
   aiWritingAttachmentErrorHint,
@@ -20,8 +20,7 @@ import {
   aiWritingModeCapabilities,
   aiWritingTitleFrom,
   buildAiWritingMessages,
-  filterAiWritingAttachmentsForMode,
-  isAiWritingLocalAttachment,
+  normalizeAiWritingAttachments,
   type AiWritingAttachment,
   type AiWritingConversation,
   type AiWritingDocRef,
@@ -37,11 +36,12 @@ import { createFrameCoalescer, type Coalescer } from "./aiWritingStreamBatching"
 export interface AiWritingStream {
   messageId: string;
   content: string;
-  reasoning: string;
 }
 
 export interface AiWritingController {
   conversations: AiWritingConversation[];
+  reloadHistory: () => Promise<void>;
+  resetHistoryView: () => void;
   activeConversation: AiWritingConversation | null;
   messages: AiWritingMessage[];
   loading: boolean;
@@ -62,13 +62,12 @@ export interface AiWritingController {
   addAttachments: (refs: readonly AiWritingAttachment[]) => void;
   removeAttachment: (asset: AiWritingAttachment) => void;
   clearAttachments: () => void;
-  /** 主进程 dialog 选本机文件（只在允许 localFiles 的模式下可用）。 */
+  thinking: boolean | undefined;
+  setThinking: (value: boolean) => void;
+  /** 主进程 dialog 选本机文件。 */
   pickLocalFiles: () => Promise<void>;
   /** 粘贴剪贴板图片（第三方复制）：字节只此一次进主进程，落盘后只加引用。 */
   pasteImages: (files: File[]) => Promise<void>;
-  /** 深度思考（261116 用户裁决：默认开、可关）。请求级覆盖 = runAiChat options.thinking。 */
-  thinking: boolean;
-  setThinking: (value: boolean) => void;
   /** AI 可用性（总开关 + 供应商配置 + 供应商名） */
   ready: boolean;
   aiEnabled: boolean;
@@ -81,7 +80,8 @@ export interface AiWritingController {
   /** 发送（override = 「点一点试试」直接发送） */
   send: (override?: string) => void;
   stop: () => void;
-  regenerate: () => void;
+  regenerate: (assistantId: string) => void;
+  editPrompt: (messageId: string, text: string) => Promise<boolean>;
 }
 
 function providerLabelOf(activeProviderId: string): string {
@@ -105,10 +105,17 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
   const [docRefs, setDocRefsState] = useState<AiWritingDocRef[]>([]);
   /** 待发送图片附件（合并按 key 去重；上限 = core 的 AI_WRITING_MAX_ATTACHMENTS）。 */
   const [attachRefs, setAttachRefs] = useState<AiWritingAttachment[]>([]);
-  /** 深度思考开关：默认开（与改造前一致）；关闭 = 请求级覆盖 thinking="disabled"（见 runAssistant）。 */
-  const [thinking, setThinking] = useState(true);
   const [aiEnabled, setAiEnabled] = useState(false);
-  const [activeProviderId, setActiveProviderId] = useState(AI_PROVIDERS[0].id);
+  const [activeProvider, setActiveProvider] = useState<{ id: string; defaultThinking?: AiThinkingMode; thinking?: AiThinkingMode }>({
+    id: AI_PROVIDERS[0].id,
+  });
+  const thinkingMode = aiProviderDef(activeProvider.id)?.supportsThinking
+    ? activeProvider.thinking ?? activeProvider.defaultThinking ?? "enabled"
+    : undefined;
+  const thinking = thinkingMode === undefined ? undefined : thinkingMode === "enabled";
+  const setThinking = useCallback((value: boolean) => {
+    setActiveProvider((provider) => ({ ...provider, thinking: value ? "enabled" : "disabled" }));
+  }, []);
   const [ready, setReady] = useState(false);
 
   const messagesRef = useRef<AiWritingMessage[]>([]);
@@ -119,8 +126,8 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
   /** 发送中的哨兵：busyRef 要等占位消息写入后才置位，连点 Enter 会在这之前重复建会话。 */
   const sendingRef = useRef(false);
   const turnRef = useRef<AiWritingTurn | null>(null);
-  const composerRef = useRef({ mode, promptText, docRefs, thinking, attachRefs });
-  composerRef.current = { mode, promptText, docRefs, thinking, attachRefs };
+  const composerRef = useRef({ mode, promptText, docRefs, attachRefs, thinkingMode });
+  composerRef.current = { mode, promptText, docRefs, attachRefs, thinkingMode };
   /**
    * 流式 delta 合帧（261116 P1-2）：delta 最高 50+/s，逐条 setStream 会让整个 AI 写作工作区
    * 每 delta 重渲染一次。这里合并到一帧一次；**结束/停止时同步 flush**（见 runAssistant finally），
@@ -196,28 +203,16 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
 
   const setDocRefs = useCallback((next: AiWritingDocRef[]) => {
     setDocRefsState(next);
-    // 换选/移除文档 ⇒ 引用这些文档的附件一并清掉（不留悬空附件）；本机文件在多文档模式本来就不允许。
-    const allowed = new Set(next.map((doc) => doc.id));
-    setAttachRefs((prev) => prev.filter((ref) => !isAiWritingLocalAttachment(ref) && allowed.has(ref.noteId)));
     notifyComposer({ docRefs: next });
   }, [notifyComposer]);
 
-  /**
-   * 加附件：模式判据（capabilities 表）先过滤，再合并去重 + 上限。
-   * chat：文档资产图 + 本机文件都可；docs：只收 noteId ∈ 已选文档的资产图片（本机文件直接忽略）。
-   * 超出的部分静默丢弃（选择器已按剩余槽位限选）。
-   */
+  /** 两种来源共用去重和个数上限。 */
   const addAttachments = useCallback((refs: readonly AiWritingAttachment[]) => {
-    const { mode: currentMode, docRefs: currentDocs } = composerRef.current;
-    const cap = aiWritingModeCapabilities(currentMode);
-    const allowedDocs = new Set(currentDocs.map((doc) => doc.id));
     setAttachRefs((prev) => {
       const seen = new Set(prev.map(aiWritingAttachmentKey));
       const merged = [...prev];
       for (const ref of refs) {
         if (merged.length >= AI_WRITING_MAX_ATTACHMENTS) break;
-        if (isAiWritingLocalAttachment(ref) ? !cap.localFiles : !cap.docAssets) continue;
-        if (!isAiWritingLocalAttachment(ref) && cap.attachmentsLimitedToDocs && !allowedDocs.has(ref.noteId)) continue;
         const key = aiWritingAttachmentKey(ref);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -234,14 +229,8 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
 
   const clearAttachments = useCallback(() => setAttachRefs([]), []);
 
-  /** 本机文件：主进程 dialog 选文件（只回引用/元数据），能力表禁止时给出可执行原因。 */
   /** 与主进程 AI_PASTED_IMAGE_MAX_BYTES 同口径（10MB/张；附件总数沿用 AI_WRITING_MAX_ATTACHMENTS）。 */
   const pasteImages = useCallback(async (files: File[]) => {
-    const cap = aiWritingModeCapabilities(composerRef.current.mode);
-    if (!cap.localFiles) {
-      setLoadError("多文档推理只接受「所选文档里的附件」，不能粘贴图片；请切到「对话写作」再粘贴。");
-      return;
-    }
     const epoch = epochRef.current;
     const remaining = AI_WRITING_MAX_ATTACHMENTS - composerRef.current.attachRefs.length;
     if (remaining <= 0) {
@@ -271,11 +260,6 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
   }, [addAttachments]);
 
   const pickLocalFiles = useCallback(async () => {
-    const cap = aiWritingModeCapabilities(composerRef.current.mode);
-    if (!cap.localFiles) {
-      setLoadError("多文档推理只允许「所选文档里的附件」，本机文件请切到「对话写作」。");
-      return;
-    }
     const epoch = epochRef.current;
     try {
       const refs = await native.pickAiLocalFiles();
@@ -290,8 +274,12 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     setAiEnabled(loadAiEnabled());
     try {
       const settings = await loadAiSettings();
-      setActiveProviderId(settings.activeProviderId);
       const provider = settings.providers.find((item) => item.id === settings.activeProviderId);
+      const id = settings.activeProviderId;
+      const defaultThinking = provider?.thinking;
+      setActiveProvider((previous) => previous.id === id && previous.defaultThinking === defaultThinking
+        ? previous
+        : { id, defaultThinking });
       setReady(Boolean(provider?.hasApiKey && provider.model));
     } catch {
       setReady(false);
@@ -306,15 +294,30 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     return () => { window.removeEventListener("focus", onFocus); };
   }, [active, refreshReadiness]);
 
+  const historyRevision = useRef(0);
+  const reloadHistory = useCallback(async () => {
+    const revision = historyRevision.current;
+    const items = await native.aiWritingList();
+    if (revision === historyRevision.current) setConversations(items);
+  }, []);
+
   // ---- 会话列表：进入空间时加载 ----
   useEffect(() => {
     if (!active) return;
     let alive = true;
+    const revision = historyRevision.current;
     setLoading(true);
     void native.aiWritingList()
-      .then((items) => { if (alive) { setConversations(items); setLoadError(null); } })
-      .catch((error) => { if (alive) setLoadError(getNativeErrorMessage(error) || "读取历史记录失败"); })
-      .finally(() => { if (alive) setLoading(false); });
+      .then((items) => {
+        if (alive && revision === historyRevision.current) {
+          setConversations(items);
+          setLoadError(null);
+        }
+      })
+      .catch((error) => {
+        if (alive && revision === historyRevision.current) setLoadError(getNativeErrorMessage(error) || "读取历史记录失败");
+      })
+      .finally(() => { if (alive && revision === historyRevision.current) setLoading(false); });
     return () => { alive = false; };
   }, [active]);
 
@@ -357,6 +360,14 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     setInput("");
   }, [abortActiveRun, bumpEpoch]);
 
+  const resetHistoryView = useCallback(() => {
+    historyRevision.current += 1;
+    newConversation();
+    setConversations([]);
+    setLoading(false);
+    setLoadError(null);
+  }, [newConversation]);
+
   const renameConversation = useCallback(async (id: string, title: string) => {
     try {
       const updated = await native.aiWritingRename(id, title);
@@ -397,7 +408,7 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
     /** 本轮随发的附件（重新生成时沿用最后 user 消息的 attachRefs）。 */
     attachRefs?: readonly AiWritingAttachment[];
     /** send/regenerate 在 await 前捕获的请求快照（不在本轮中途重读 composerRef，避免模式/资料错配）。 */
-    request: { mode: AiWritingMode; promptText: string | null; docRefs: AiWritingDocRef[]; thinking: boolean };
+    request: { mode: AiWritingMode; promptText: string | null; docRefs: AiWritingDocRef[]; thinkingMode?: AiThinkingMode };
     /** 生成 epoch：await 后与当前 epoch/会话比对，不匹配就丢弃 UI 回写。 */
     epoch: number;
   }) => {
@@ -420,19 +431,22 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
       if (!placeholder) return;
       try {
         await native.aiWritingUpdateMessage(placeholder.id, {
-          content: "", reasoning: null, durationMs: null, stopped: true, error: "已切换会话，本次生成已取消",
+          content: "", durationMs: null, stopped: true, error: "已切换会话，本次生成已取消",
         });
       } catch { /* 会话可能已被删除：忽略 */ }
     };
 
     try {
-      const placeholderMessage = await native.aiWritingAppendMessage({ conversationId: conversation.id, role: "assistant", content: "" });
+      const placeholderMessage = await native.aiWritingAppendMessage({
+        conversationId: conversation.id, role: "assistant", content: "", thinkingMode: request.thinkingMode,
+      });
       placeholder = placeholderMessage;
       if (isStale()) { await settleStalePlaceholder(); return; }
       const base = [...(displayMessages ?? history), placeholderMessage];
       setMessages(base);
+      setStream({ messageId: placeholderMessage.id, content: "" });
 
-      const docs = request.mode === "docs" ? await resolveAiWritingDocs(request.docRefs, docReader) : [];
+      const docs = request.mode === "docs" ? await resolveAiWritingDocs(request.docRefs, docReader, conversation.archiveDocs) : [];
       if (isStale()) { await settleStalePlaceholder(); return; }
       const requestMessages = buildAiWritingMessages({
         mode: request.mode,
@@ -440,40 +454,42 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
         promptText: request.promptText,
         docs,
         attachments: turnAttachments,
-        docRefs: request.docRefs,
         history: history.map((message) => ({ role: message.role, content: message.content })),
       });
+      let hasVisibleDelta = false;
       turn = startAiWritingTurn({
         requestId: newAiRequestId(),
         messages: requestMessages,
         deps: { run: runAiChat, cancel: cancelAiChat },
-        // 深度思考 = 请求级覆盖（261116）：不传 ≠ 关；传 "enabled"/"disabled" 才覆盖供应商默认值。
-        options: { thinking: request.thinking ? "enabled" : "disabled" },
-        onPartial: (content, reasoning) => {
+        thinking: request.thinkingMode,
+        startedAt: Date.parse(placeholderMessage.createdAt),
+        onPartial: (content) => {
           // 切换后旧 turn 的 delta 一律丢弃（合帧器可能还有一帧待提交）。
           if (isStale()) return;
-          streamCoalescer.push({ messageId: placeholderMessage.id, content, reasoning });
+          const next = { messageId: placeholderMessage.id, content };
+          if (hasVisibleDelta) {
+            streamCoalescer.push(next);
+          } else if (content.trim()) {
+            // 第一段正文直接提交，后续高频增量再按帧合并。
+            hasVisibleDelta = true;
+            setStream(next);
+          }
         },
       });
       turnRef.current = turn;
       const outcome = await turn.result;
       if (turnRef.current === turn) turnRef.current = null;
 
-      const hint = aiWritingAttachmentErrorHint(outcome.error, turnAttachments.length);
-      const saved = await native.aiWritingUpdateMessage(placeholderMessage.id, {
+      const patch = {
         content: outcome.content,
-        reasoning: outcome.reasoning || null,
+        reasoning: outcome.reasoning ?? null,
         durationMs: outcome.durationMs,
         stopped: outcome.stopped,
-        error: hint,
-      });
+        error: aiWritingAttachmentErrorHint(outcome.error, turnAttachments.length),
+      };
+      const saved = await native.aiWritingUpdateMessage(placeholderMessage.id, patch);
       if (isStale()) return;
-      if (saved) {
-        setMessages(base.map((message) => (message.id === placeholderMessage.id ? saved : message)));
-      } else {
-        // 回填失败也要显示完整内容（否则结束当帧会残留截断的占位消息）。
-        setMessages(base.map((message) => (message.id === placeholderMessage.id ? { ...message, content: outcome.content, reasoning: outcome.reasoning || null, durationMs: outcome.durationMs, stopped: outcome.stopped, error: hint } : message)));
-      }
+      setMessages([...base.slice(0, -1), saved ?? { ...placeholderMessage, ...patch }]);
     } catch (error) {
       if (!isStale()) {
         // 占位消息写入失败 / 上下文读取异常：给出页面级错误，别把输入区永久卡在「生成中」。
@@ -492,41 +508,47 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
       busyRef.current = false;
       setBusy(false);
       // 历史列表的检索依据是 updated_at：轻量重拉一次排序。
-      void native.aiWritingList().then((items) => setConversations(items)).catch(() => undefined);
+      void reloadHistory().catch(() => undefined);
     }
-  }, [docReader]);
+  }, [docReader, reloadHistory]);
 
   // ---- 发送 ----
-  const send = useCallback((override?: string) => {
-    if (busyRef.current || sendingRef.current || loadingRef.current) return;
+  const send = useCallback((override?: string, forkBeforeId?: string): boolean => {
+    if (busyRef.current || sendingRef.current || loadingRef.current) return false;
     const text = (override ?? input).trim();
-    if (!text) return;
+    if (!text) return false;
+    const source = conversationRef.current;
+    const originalQuestion = forkBeforeId ? messagesRef.current.find((message) => message.id === forkBeforeId && message.role === "user") : undefined;
+    if (forkBeforeId && (!source || !originalQuestion)) return false;
+
     sendingRef.current = true;
-    // 请求快照 = await 前捕获：之后即使切模式/换资料也只用这份，避免「用新 mode 组装旧会话的请求」。
-    const { mode: requestMode, promptText: requestPrompt, docRefs: requestDocRefs, thinking: requestThinking, attachRefs: pendingAttachments } = composerRef.current;
-    const request = { mode: requestMode, promptText: requestPrompt, docRefs: requestDocRefs, thinking: requestThinking };
+    const { attachRefs: pendingAttachments, ...request } = composerRef.current;
     const epoch = epochRef.current;
-    // 请求前最后一道模式判据（UI 已 prune；防越权/脏数据）：chat 允许两类，docs 只留已选文档的资产图片。
-    const currentAttachments = filterAiWritingAttachmentsForMode(requestMode, pendingAttachments, requestDocRefs);
-    const history = messagesRef.current;
+    const currentAttachments = normalizeAiWritingAttachments(originalQuestion ? originalQuestion.attachRefs : pendingAttachments);
+    let history = messagesRef.current;
     void (async () => {
+      let pendingForkId: string | undefined;
       try {
-        let conversation = conversationRef.current;
+        let conversation = originalQuestion ? null : source;
         if (!conversation) {
           conversation = await native.aiWritingCreate({
-            mode: requestMode,
+            mode: request.mode,
             title: aiWritingTitleFrom(text),
-            promptText: requestPrompt,
-            docRefs: requestDocRefs,
+            promptText: request.promptText,
+            docRefs: request.docRefs,
+            ...(originalQuestion && source ? { forkFrom: { conversationId: source.id, beforeMessageId: originalQuestion.id } } : {}),
           });
-          if (epoch !== epochRef.current) {
-            // 建会话期间用户已切走：删掉刚建的空会话，别留孤儿历史。
-            void native.aiWritingDelete(conversation.id).catch(() => undefined);
-            return;
+          pendingForkId = conversation.id;
+          if (originalQuestion) {
+            const detail = await native.aiWritingGet(conversation.id);
+            if (!detail) throw new Error("读取分支失败");
+            history = detail.messages;
           }
-          conversationRef.current = conversation; // 立即写 ref：同 tick 内 runAssistant 的身份校验不误判
+          if (epoch !== epochRef.current) return;
+          conversationRef.current = conversation;
           setActiveConversation(conversation);
           setConversations((prev) => [conversation!, ...prev]);
+          pendingForkId = undefined;
         }
         const userMessage = await native.aiWritingAppendMessage({
           conversationId: conversation.id,
@@ -534,15 +556,13 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
           content: text,
           ...(currentAttachments.length > 0 ? { attachRefs: [...currentAttachments] } : {}),
         });
-        // 用户消息可能已落旧会话；但切换后不再启动本轮生成、不再回写新视图。
         if (epoch !== epochRef.current) return;
-        setInput("");
-        // 附件只随这一轮：发出即清空待发列表（历史通过消息 attachRefs 展示，不重发）。
-        if (currentAttachments.length > 0) setAttachRefs([]);
+        if (!originalQuestion) {
+          setInput("");
+          if (currentAttachments.length > 0) setAttachRefs([]);
+        }
         await runAssistant({
           conversation,
-          // 请求上下文不含本轮 user（历史上这里是 [...history, userMessage] 又把本轮拼一次 ⇒ 同一句问两遍）；
-          // 显示列表单独传，气泡照常出现。
           history,
           displayMessages: [...history, userMessage],
           userText: text,
@@ -553,57 +573,40 @@ export function useAiWriting(options: { active: boolean }): AiWritingController 
       } catch (error) {
         if (epoch === epochRef.current) setLoadError(getNativeErrorMessage(error) || "发送失败");
       } finally {
+        if (pendingForkId) void native.aiWritingDelete(pendingForkId).catch(() => undefined);
         if (epoch === epochRef.current) sendingRef.current = false;
       }
     })();
+    return true;
   }, [input, runAssistant]);
 
   const stop = useCallback(() => {
     turnRef.current?.stop();
   }, []);
 
-  /** 重新生成：删掉最后一条助手消息，用最后一条用户消息（连同它之前的历史）重跑。 */
-  const regenerate = useCallback(() => {
-    if (busyRef.current) return;
-    const conversation = conversationRef.current;
-    if (!conversation) return;
+  const editPrompt = useCallback(async (messageId: string, text: string) => send(text, messageId), [send]);
+
+  const regenerate = useCallback((assistantId: string) => {
     const list = messagesRef.current;
-    const lastUserIndex = list.toReversed().findIndex((message) => message.role === "user");
-    if (lastUserIndex < 0) return;
-    const index = list.length - 1 - lastUserIndex;
-    const lastUser = list[index];
-    const history = list.slice(0, index + 1);
-    // 与 send 一样在 await 前拍快照；删消息期间切走则不再启动。
-    const { mode: requestMode, promptText: requestPrompt, docRefs: requestDocRefs, thinking: requestThinking } = composerRef.current;
-    const request = { mode: requestMode, promptText: requestPrompt, docRefs: requestDocRefs, thinking: requestThinking };
-    const epoch = epochRef.current;
-    void (async () => {
-      await native.aiWritingDeleteLastAssistant(conversation.id);
-      if (epoch !== epochRef.current) return;
-      await runAssistant({
-        conversation,
-        history: list.slice(0, index), // 上下文不含本轮 user
-        displayMessages: history, // 列表里保留这条 user（重跑它的回答）
-        userText: lastUser.content,
-        attachRefs: lastUser.attachRefs ?? [],
-        request,
-        epoch,
-      });
-    })();
-  }, [runAssistant]);
+    const index = list.findIndex((message) => message.id === assistantId && message.role === "assistant");
+    if (index < 1) return;
+    const question = list.slice(0, index).findLast((message) => message.role === "user");
+    if (question) send(question.content, question.id);
+  }, [send]);
 
   return useMemo(() => ({
-    conversations, activeConversation, messages, loading, loadError, busy, stream,
+    conversations, reloadHistory, resetHistoryView, activeConversation, messages, loading, loadError, busy, stream,
     mode, setMode, input, setInput, promptText, setPromptText, docRefs, setDocRefs,
     attachRefs, addAttachments, removeAttachment, clearAttachments, pickLocalFiles, pasteImages,
     thinking, setThinking,
-    ready, aiEnabled, providerLabel: providerLabelOf(activeProviderId),
+    ready, aiEnabled, providerLabel: providerLabelOf(activeProvider.id),
     newConversation, selectConversation, renameConversation, deleteConversation,
-    send, stop, regenerate,
+    send, stop, regenerate, editPrompt,
   }), [
-    conversations, activeConversation, messages, loading, loadError, busy, stream,
-    mode, setMode, input, promptText, setPromptText, docRefs, setDocRefs, attachRefs, addAttachments, removeAttachment, clearAttachments, pickLocalFiles, pasteImages, thinking,
-    ready, aiEnabled, activeProviderId,
-    newConversation, selectConversation, renameConversation, deleteConversation, send, stop, regenerate,
+    conversations,
+    reloadHistory, resetHistoryView, activeConversation, messages, loading, loadError, busy, stream,
+    mode, setMode, input, promptText, setPromptText, docRefs, setDocRefs, attachRefs, addAttachments, removeAttachment, clearAttachments, pickLocalFiles, pasteImages,
+    thinking, setThinking, ready, aiEnabled, activeProvider.id,
+    newConversation, selectConversation, renameConversation, deleteConversation, send, stop, regenerate, editPrompt,
   ]);
 }

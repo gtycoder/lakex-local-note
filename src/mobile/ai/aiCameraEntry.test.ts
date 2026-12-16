@@ -12,8 +12,8 @@ const AI_PAGE = strip(read("src/mobile/ai/MobileAiPage.tsx"));
 
 describe("AI 助手「拍照」= 原生相机直出（261118）", () => {
   it("拍照走 takeCameraPhoto；相册仍是 pickLocalFiles（行为保持现状）", () => {
-    expect(AI_PAGE).toContain('void import("../native/cameraCapture").then((m) => m.takeCameraPhoto()).then((file) => addPickedImages(file ? [file] : [], "拍照"))');
-    expect(AI_PAGE).toContain('void pickLocalFiles("image/*").then((files) => addPickedImages(files, "相册"))');
+    expect(AI_PAGE).toContain('void import("../native/cameraCapture").then((m) => m.takeCameraPhoto())');
+    expect(AI_PAGE).toContain('pickAttachments("image/*")');
     expect(AI_PAGE).not.toContain('pickLocalFile("image/*", "environment")');
     expect(AI_PAGE).not.toContain("\"environment\"");
   });

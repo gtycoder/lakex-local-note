@@ -183,6 +183,9 @@ export interface LakeNative {
   aiCancel(requestId: string): Promise<void>;
   onAiStream(callback: (chunk: AiStreamEvent) => void): () => void;
   // ---- AI 写作空间（261109，桌面本地会话；不进 S3）----
+  aiWritingImportArchive(): Promise<{ imported: number; skipped: number; pinnedIds: string[] } | null>;
+  aiWritingExportArchive(pinnedIds: readonly string[]): Promise<boolean>;
+  aiWritingClear(): Promise<{ deleted: number }>;
   aiWritingList(): Promise<AiWritingConversation[]>;
   aiWritingGet(id: string): Promise<AiWritingConversationDetail | null>;
   aiWritingCreate(input: AiWritingConversationCreateInput): Promise<AiWritingConversation>;
@@ -544,6 +547,9 @@ export const native = {
   aiChat: (requestId: string, messages: AiChatMessage[], options?: AiChatRequestOptions) => api().aiChat(requestId, messages, options),
   aiCancel: (requestId: string) => api().aiCancel(requestId),
   onAiStream: (callback: (chunk: AiStreamEvent) => void) => api().onAiStream(callback),
+  aiWritingImportArchive: () => api().aiWritingImportArchive(),
+  aiWritingExportArchive: (pinnedIds: readonly string[]) => api().aiWritingExportArchive(pinnedIds),
+  aiWritingClear: () => api().aiWritingClear(),
   aiWritingList: () => api().aiWritingList(),
   aiWritingGet: (id: string) => api().aiWritingGet(id),
   aiWritingCreate: (input: AiWritingConversationCreateInput) => api().aiWritingCreate(input),

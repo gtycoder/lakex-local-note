@@ -28,6 +28,8 @@ const AI_TABLE_ALLOWED = new Set([
   "electron/ipc/registerAiWriting.ts",
   // IPC 入参运行时白名单：只做形状校验，不读写/上传 AI 数据。
   "electron/ipc/argValidation.ts",
+  "electron/ipc/argValidation.test.ts",
+  "electron/ipc/ipcChannelParity.test.ts",
   "electron/webApiServer.ts",
   // 本护栏自身（断言里必然出现表名）；不参与产品链路。
   "electron/aiWritingLocalOnly.test.ts",

@@ -18,7 +18,7 @@ describe("首页 tab 回写护栏（pad resize 不丢工作区）", () => {
   const PAGER = read("src/mobile/home/useTabPager.ts");
 
   it("工作区打开时 onTabChange 不改路由（后台首页分页器只对齐、不切 tab）", () => {
-    expect(APP).toContain('if (route.kind === "notebook") return;');
+    expect(APP).toContain('current.kind === "home" && current.tab !== tab ? { kind: "home", tab } : current');
   });
 
   it("useTabPager：programmatic-start 先于 scrollTo（resize 的首次 scroll 不得回写 tab）", () => {

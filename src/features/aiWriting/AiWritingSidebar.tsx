@@ -5,7 +5,7 @@
  * 交互仍收敛在既有原语上：搜索 = ln-input--search；行 = ln-row；行尾 ⋯ = ln-iconbtn--compact；
  * 重命名 = InlineRenameInput；菜单/确认 = Overlay 的 Menu/Popover + usePopoverPosition。
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Trash } from "lucide-react";
 import { Menu, Popover } from "../../components/ui/Overlay";
 import { InlineRenameInput } from "../../components/ui/InlineRenameInput";
@@ -13,6 +13,9 @@ import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { groupAiWritingHistory, splitPinnedConversations, type AiWritingConversation } from "../../core/aiWriting";
 
 export interface AiWritingSidebarProps {
+  id?: string;
+  hidden?: boolean;
+  headerAction?: ReactNode;
   conversations: readonly AiWritingConversation[];
   activeId: string | null;
   /** 置顶会话 id（有序，最新置顶在前；设备本地）。 */
@@ -24,7 +27,7 @@ export interface AiWritingSidebarProps {
   onTogglePin: (id: string) => void;
 }
 
-export function AiWritingSidebar({ conversations, activeId, pinnedIds, onNew, onSelect, onRename, onDelete, onTogglePin }: AiWritingSidebarProps) {
+export function AiWritingSidebar({ id, hidden, headerAction, conversations, activeId, pinnedIds, onNew, onSelect, onRename, onDelete, onTogglePin }: AiWritingSidebarProps) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   /**
@@ -35,6 +38,11 @@ export function AiWritingSidebar({ conversations, activeId, pinnedIds, onNew, on
    */
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  useEffect(() => {
+    if (!hidden) return;
+    setMenu(null);
+    setConfirm(null);
+  }, [hidden]);
   const menuPos = usePopoverPosition({ open: Boolean(menu), at: menu?.at ?? null, gap: 4, margin: 6 });
   const confirmPos = usePopoverPosition({ open: Boolean(confirm), at: confirm?.at ?? null, gap: 4, margin: 6 });
 
@@ -105,9 +113,10 @@ export function AiWritingSidebar({ conversations, activeId, pinnedIds, onNew, on
   };
 
   return (
-    <aside className="aiw-side" aria-label="AI 写作">
+    <aside id={id} className="aiw-side" aria-label="AI 写作" hidden={hidden}>
       <div className="aiw-side__head">
         <h2 className="aiw-side__title">AI 写作</h2>
+        {headerAction}
       </div>
       <button type="button" className="ln-btn ln-btn--primary aiw-new" onClick={onNew}>
         <Plus size={15} aria-hidden="true" />
@@ -147,7 +156,7 @@ export function AiWritingSidebar({ conversations, activeId, pinnedIds, onNew, on
 
       {/* 与知识库目录右键**同一套表面与项规格**（用户 261111 点单）：context-menu 表面
           + 每项 15px lucide + span + 分组分隔线 + 危险项 className="danger"。 */}
-      <Menu surfaceClassName="context-menu" open={Boolean(menu)} onDismiss={() => setMenu(null)} style={menuPos.style ?? undefined} surfaceRef={menuPos.surfaceRef} label="对话操作">
+      <Menu surfaceClassName="context-menu" open={!hidden && Boolean(menu)} onDismiss={() => setMenu(null)} style={menuPos.style ?? undefined} surfaceRef={menuPos.surfaceRef} label="对话操作">
         <button type="button" role="menuitem" className="ln-menu__item" onClick={() => { if (menu) { onTogglePin(menu.id); } setMenu(null); }}>
           {menu && pinnedSet.has(menu.id) ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
           <span>{menu && pinnedSet.has(menu.id) ? "取消置顶" : "置顶"}</span>
@@ -163,7 +172,7 @@ export function AiWritingSidebar({ conversations, activeId, pinnedIds, onNew, on
         </button>
       </Menu>
 
-      <Popover open={Boolean(confirm)} onDismiss={() => setConfirm(null)} style={confirmPos.style ?? undefined} surfaceRef={confirmPos.surfaceRef} label="删除对话">
+      <Popover open={!hidden && Boolean(confirm)} onDismiss={() => setConfirm(null)} style={confirmPos.style ?? undefined} surfaceRef={confirmPos.surfaceRef} label="删除对话">
         <div className="aiw-confirm">
           <p className="aiw-confirm__text">确定删除吗？</p>
           <div className="aiw-confirm__actions">

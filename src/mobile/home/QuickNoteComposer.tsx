@@ -48,7 +48,7 @@ import { emptyLakeBody } from "../../core/lakeDocForm.js";
 import { extractAssetRefs, mediaKindOfFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { sha256Sync } from "../../core/sha256Sync.js";
 import { isQuickNoteImageMime, quickNoteBodyFromTextAndImages, type StoredQuickNoteImage } from "../../core/quickNoteModel.js";
-import { addQuickNoteTagId, removeQuickNoteTagId, type QuickNoteTagSummary } from "../../core/quickNoteTags.js";
+import { removeQuickNoteTagId, type QuickNoteTagSummary } from "../../core/quickNoteTags.js";
 import { MOBILE_IMAGE_THUMB_WIDTH } from "../../core/quickNoteImageThumb.js";
 import { QUICK_NOTE_FULL_SYNC_TEXT } from "../../core/quickNoteSyncTypes.js";
 import { MobileQuickNoteTagSheet } from "./MobileQuickNoteTagSheet";
@@ -471,7 +471,7 @@ export function QuickNoteComposer({ editNote, tagOptions, onCreateTag, onSaved, 
         open={tagSheetOpen}
         options={tagOptions}
         selected={tagIds}
-        onAdd={(tagId) => setTagIds(addQuickNoteTagId(tagIds, tagId))}
+        onSave={setTagIds}
         onCreate={onCreateTag ?? (async (name) => (await bridge.createQuickNoteTag(name)).id)}
         onClose={() => setTagSheetOpen(false)}
       />

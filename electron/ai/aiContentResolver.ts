@@ -125,7 +125,7 @@ export async function resolveAiMessages(
         let extracted = localStat.pdf;
         if (!extracted) {
           try {
-            extracted = await extractPdfText(await readLocal(AI_PDF_MAX_BYTES), "local/" + localName + "/" + localStat.size);
+            extracted = await extractPdfText(await readLocal(AI_PDF_MAX_BYTES));
           } catch (error) {
             const reason = error instanceof Error ? error.message : "文件损坏或不是有效的 PDF";
             throw new AppError("InvalidInput", "PDF 解析失败：" + localName + "（" + reason + "）。请换用可复制文字的 PDF，或取消密码保护后重试。");

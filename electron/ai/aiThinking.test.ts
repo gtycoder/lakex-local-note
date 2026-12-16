@@ -19,7 +19,6 @@ import { defaultAiProviderConfig, type AiProviderConfig } from "../../src/core/a
  */
 
 function providerOf(id: string, over: Partial<AiProviderConfig> = {}): AiProviderConfig {
-  // deepseek = 唯一 supportsThinking 的预设；openai = supportsReasoning 但不 supportsThinking。
   return { ...defaultAiProviderConfig(id), model: "test-model", apiKey: "sk-test", ...over };
 }
 
@@ -40,9 +39,10 @@ function captureFactory(): { factory: AiClientFactory; calls: AiStreamArgs[] } {
 }
 
 describe("判据：provider 能力 + 覆盖解析（纯函数）", () => {
-  it("只有 deepseek 声明 supportsThinking", () => {
+  it("DeepSeek 和小米 MiMo 声明 supportsThinking", () => {
     expect(aiProviderSupportsThinking(providerOf("deepseek"))).toBe(true);
-    for (const id of ["openai", "qwen", "zhipu", "mimo", "custom"]) {
+    expect(aiProviderSupportsThinking(providerOf("mimo"))).toBe(true);
+    for (const id of ["openai", "qwen", "zhipu", "custom"]) {
       expect(aiProviderSupportsThinking(providerOf(id)), id + " 不应支持 thinking").toBe(false);
     }
   });
@@ -137,9 +137,11 @@ describe("真实请求体：本地 OpenAI 兼容端点抓原始 body", () => {
     expect(body.reasoning_effort, "reasoningEffort 语义不变").toBe("high");
   });
 
-  it("支持 thinking 的供应商 + enabled ⇒ thinking: { type: 'enabled' }（开关两向都生效）", async () => {
-    await aiChat({ provider: local("deepseek"), messages: [{ role: "user", content: "hi" }], thinkingOverride: "enabled" });
-    expect((lastBody().json as { thinking?: { type: string } }).thinking).toEqual({ type: "enabled" });
+  it.each(["deepseek", "mimo"])("%s 的开关两向均写入 HTTP 请求体", async (id) => {
+    for (const type of ["enabled", "disabled"] as const) {
+      await aiChat({ provider: local(id), messages: [{ role: "user", content: "hi" }], thinkingOverride: type });
+      expect(lastBody().json.thinking).toEqual({ type });
+    }
   });
 
   it("不支持的供应商 + override ⇒ 请求体**没有** thinking 键（不伪造参数）；reasoning 语义不变", async () => {

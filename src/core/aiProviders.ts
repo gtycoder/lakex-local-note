@@ -14,7 +14,7 @@ export type AiProtocol = "openai-compatible";
 
 /** 思考强度（DeepSeek 官方参数 `reasoning_effort`；OpenAI o 系列同义）。 */
 export type AiReasoningEffort = "low" | "high" | "max";
-/** 思考模式开关（DeepSeek 的 `thinking: {type}`）。 */
+/** 思考模式开关（DeepSeek / 小米 MiMo 的 `thinking: {type}`）。 */
 export type AiThinkingMode = "enabled" | "disabled";
 
 /**
@@ -31,6 +31,8 @@ export type AiThinkingMode = "enabled" | "disabled";
  */
 export interface AiChatRequestOptions {
   thinking?: AiThinkingMode;
+  /** 设为 false 时只在最终结果中返回思考内容。 */
+  streamReasoning?: boolean;
 }
 
 export const AI_REASONING_EFFORTS: readonly AiReasoningEffort[] = ["low", "high", "max"];
@@ -47,7 +49,7 @@ export interface AiProviderDef {
   defaultTemperature?: number;
   /** 该家是否支持「思考强度」（reasoning_effort）。 */
   supportsReasoning?: boolean;
-  /** 该家是否支持「思考模式」开关（DeepSeek 的 thinking）。 */
+  /** 该家是否支持 `thinking.type` 显式开启或关闭。 */
   supportsThinking?: boolean;
   defaultReasoningEffort?: AiReasoningEffort;
 }
@@ -105,6 +107,7 @@ export const AI_PROVIDERS: readonly AiProviderDef[] = [
     defaultModel: "mimo-v2.6-pro",
     models: ["mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.6-pro-ultraspeed", "mimo-v2.5-pro", "mimo-v2.5"],
     defaultTemperature: 0.7,
+    supportsThinking: true,
   },
   {
     id: "custom",

@@ -20,9 +20,8 @@
 
 /* 消息行。用户 = 右对齐浅灰气泡；助手 = 无气泡整段正文（左对齐 + 24px 圆形图标）。 */
 .ai-dialog__msg { display: flex; font-size: var(--lake-font-size-body); line-height: var(--lake-line-height-chat); white-space: pre-wrap; color: var(--lake-text-1); overflow-wrap: anywhere; }
-.ai-dialog__msg--user { align-self: flex-end; max-width: var(--lake-chat-bubble-max); padding: calc(var(--lake-space-sm) + var(--lake-space-xs)) var(--lake-space-xl); border-radius: var(--lake-chat-radius-bubble); background: var(--lake-bg-block); }
+.ai-dialog__msg--user { align-self: flex-end; max-width: var(--lake-chat-bubble-max); padding: calc(var(--lake-space-sm) + var(--lake-space-xs)) var(--lake-space-xl); border-radius: var(--lake-chat-radius-bubble); background: var(--lake-accent-tint); }
 .ai-dialog__msg--assistant { gap: var(--lake-space-md); align-items: flex-start; max-width: 100%; padding: 0; border: 0; background: transparent; }
-.ai-dialog__avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--lake-chat-avatar); height: var(--lake-chat-avatar); margin-top: var(--lake-space-xxs); border-radius: 50%; background: var(--lake-accent-tint); color: var(--lake-accent-text); }
 .ai-dialog__msg-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--lake-space-md); min-width: 0; }
 /* Markdown 排版仍由 MarkdownView 统一提供，这里只把行高收到对话档。 */
 .ai-dialog__msg-main .md-preview { line-height: var(--lake-line-height-chat); }

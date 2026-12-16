@@ -24,7 +24,7 @@ function renderSheet(open: boolean): { onClose: ReturnType<typeof vi.fn>; rerend
     open: isOpen,
     options: [],
     selected: [],
-    onAdd: () => undefined,
+    onSave: () => undefined,
     onCreate: async () => "tag-created",
     onClose,
   } satisfies MobileQuickNoteTagSheetProps);

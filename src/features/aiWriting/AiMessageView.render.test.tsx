@@ -4,7 +4,7 @@
  *
  * 用户原话：「AI 写作所有的输出提供转为 lake 的功能，类似文档的 AI 弹窗里的输出。」
  * 口径与文档 AI 弹窗一致：**每条**助手回答（有 content 时）都带按钮、lake 文字徽标、
- * 成功勾 1200ms 后复原、流式中不出现（按钮禁用条件 = 该条正在流式 + 操作条只在空闲时渲染）。
+ * 成功勾 1200ms 后复原，流式中不出现。
  */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,15 +14,6 @@ import type { AiWritingStream } from "./useAiWriting";
 import { AiMessageView, type AiMessageViewProps } from "./AiMessageView";
 
 const previewMock = vi.hoisted(() => ({ openImagePreview: vi.fn() }));
-const answerViewerMock = vi.hoisted(() => ({ throwOnRender: false }));
-
-/** 答案正文的内核 viewer 是 lazy 边界：本文件拦掉它避免真去加载内核 chunk；可按需模拟渲染失败。 */
-vi.mock("./AiAnswerViewer", () => ({
-  default: () => {
-    if (answerViewerMock.throwOnRender) throw new Error("AI answer viewer failed");
-    return null;
-  },
-}));
 vi.mock("../editor/imagePreview", () => ({ openImagePreview: previewMock.openImagePreview }));
 
 const MESSAGE: AiWritingMessage = {
@@ -47,6 +38,7 @@ function props(overrides: Partial<AiMessageViewProps> = {}): AiMessageViewProps 
     stream: null,
     busy: false,
     onRegenerate: vi.fn(),
+    onEditPrompt: vi.fn(async () => true),
     onCopy: vi.fn(),
     onCopyAsLake: vi.fn(() => Promise.resolve(true)),
     onPublish: vi.fn(),
@@ -75,12 +67,23 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  answerViewerMock.throwOnRender = false;
   act(() => { root?.unmount(); });
   host?.remove();
   root = null;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([
+  ["enabled", "已深度思考"],
+  ["disabled", "已思考"],
+  [undefined, "已思考"],
+] as const)("按当轮记录的模式 %s 显示状态、耗时与回复完成时间", (thinkingMode, label) => {
+  render({ message: { ...MESSAGE, thinkingMode } });
+  expect(host.querySelector(".aiw-think__label")?.textContent).toBe(label + "（用时 1.20 秒）");
+  expect(host.querySelector(".aiw-think__toggle")).toBeNull();
+  expect(host.querySelector(".aiw-avatar")).toBeNull();
+  expect(host.querySelector("time")?.dateTime).toBe("2026-11-10T00:00:01.200Z");
 });
 
 describe("AiMessageView · 复制为 Lake", () => {
@@ -122,8 +125,8 @@ describe("AiMessageView · 复制为 Lake", () => {
     expect(badgeText()).toBe("lake");
   });
 
-  it("该条正在流式时不出现「复制为 Lake」（操作条空闲才渲染，按钮本身也带 disabled 判据）", () => {
-    const stream: AiWritingStream = { messageId: MESSAGE.id, content: "流式输出中", reasoning: "" };
+  it("该条正在流式时不出现「复制为 Lake」（操作条空闲才渲染）", () => {
+    const stream: AiWritingStream = { messageId: MESSAGE.id, content: "流式输出中" };
     render({ stream, busy: true });
     expect(lakeButton()).toBeNull();
   });
@@ -133,22 +136,17 @@ describe("AiMessageView · 复制为 Lake", () => {
     expect(lakeButton()).toBeNull();
   });
 
-  it("答案 viewer 加载后渲染异常：回退 Markdown，不让整窗白屏", async () => {
-    answerViewerMock.throwOnRender = true;
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      render();
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(host.textContent).toContain("正文一段");
-      expect(errorSpy).toHaveBeenCalled();
-    } finally {
-      errorSpy.mockRestore();
-    }
+  it("标题和普通列表完成后沿用流式正文的 DOM", () => {
+    const content = "# 标题\n\n- **第一条**\n- 第二条";
+    const value = render({ message: { ...MESSAGE, content: "" }, stream: { messageId: MESSAGE.id, content }, busy: true });
+    const preview = host.querySelector(".md-preview");
+    expect(preview).not.toBeNull();
+    act(() => { root!.render(<AiMessageView {...value} message={{ ...MESSAGE, content }} stream={null} busy={false} />); });
+    expect(host.querySelector(".md-preview")).toBe(preview);
+    expect(preview?.querySelectorAll("li")).toHaveLength(2);
   });
+
+
 });
 
 describe("AiMessageView · 用户消息的随发图片（261116 Phase 1）", () => {

@@ -31,7 +31,7 @@ describe("mobile schema", () => {
     }
     // 261110 日记排序：notes.created_at ⇒ 版本 13（改表必须 +1，见 schema.ts 头注释）。
     // 261214：orphan_assets 加 space（小记孤儿并入同一账本）⇒ 版本 15。
-    expect(MOBILE_SCHEMA_VERSION).toBe(15);
+    expect(MOBILE_SCHEMA_VERSION).toBe(16);
   });
 
   it("261110 v13：旧库（user_version=12、notes 无 created_at）升级补列、**不回填**（261125 裁决：不为历史数据写迁移）", async () => {
@@ -117,6 +117,24 @@ describe("mobile schema", () => {
       "CREATE TABLE IF NOT EXISTS quick_notes_search_index (quick_note_id TEXT PRIMARY KEY, fts_rowid INTEGER NOT NULL, content_hash TEXT NOT NULL, text_cache TEXT NOT NULL, tags TEXT NOT NULL, indexed_at TEXT NOT NULL)",
     );
     expect(all).toContain("CREATE UNIQUE INDEX IF NOT EXISTS idx_quick_notes_search_rowid ON quick_notes_search_index(fts_rowid)");
+  });
+
+  it("updates an old history index once, leaving future conversations intact", async () => {
+    const raw = await SqlJsDb.open();
+    const mobile = new SqlJsAsyncDb(raw);
+    await applyMobileSchema(mobile);
+    raw.exec("PRAGMA user_version = 15");
+    const insert = raw.prepare("INSERT INTO ai_conversations(id,title,preview,created_at,updated_at,message_count,bytes) VALUES(?,?,'','2024-01-01','2024-01-01',1,10)");
+    insert.run("old", "旧会话");
+    insert.run("old-zip", "之前导入的会话");
+    let retireCalls = 0;
+    const retire = async () => { retireCalls += 1; };
+    await applyMobileSchema(mobile, retire);
+    expect(raw.prepare("SELECT id FROM ai_conversations").all()).toEqual([]);
+    insert.run("new", "新会话");
+    await applyMobileSchema(mobile, retire);
+    expect(raw.prepare("SELECT id FROM ai_conversations").all()).toEqual([{ id: "new" }]);
+    expect(retireCalls).toBe(1);
   });
 
   it("does not revive a deleted seed notebook on reapplication", async () => {
