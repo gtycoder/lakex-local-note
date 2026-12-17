@@ -80,6 +80,9 @@ export interface SyncConflictRow {
   /** 被覆盖的本地版本 hash 与远端版本 hash（审计/对账用，可为空）。 */
   localHash?: string | null;
   remoteHash?: string | null;
+  /** 261217：被覆盖本地版本 / 胜出远端版本的 updatedAt（冲突提示显示时间；旧记录可为空）。 */
+  localUpdatedAt?: string | null;
+  remoteUpdatedAt?: string | null;
   /** 被覆盖版本对应的历史快照引用（「恢复本地被覆盖版」用；无快照为空）。 */
   historyRef?: string | null;
   /** 已读时间（ack 只影响角标，不删数据）。 */
@@ -179,12 +182,23 @@ export interface QuickNoteTrashItem {
   createdAt: string;
   updatedAt: string;
   deletedAt: string;
+  /** 261217：回收站列表用内容开头（与活动小记列表同形）；空串/缺省时 UI 回落「小记」。 */
+  previewText?: string;
   /** v3：云端已彻底删除、本机仅保留回收站副本。 */
   cloudDeleted?: boolean;
 }
 
 /** S3 连接配置：单一来源 = src/core/syncUtils.ts（261029 三处定义收口；本文件只 re-export）。 */
 export type { S3Settings } from "../core/syncUtils";
+
+/** 261217：冲突留档清单条目（supersededNotes）——带空间与两版更新时间，冲突提示可说明「哪一版、几点更新进回收站」。 */
+export interface SupersededNote {
+  id: string;
+  title: string;
+  space?: "lake" | "quickNotes";
+  localUpdatedAt?: string;
+  remoteUpdatedAt?: string;
+}
 
 export interface SyncStatus {
   phase: "idle" | "syncing" | "success" | "error";
@@ -193,6 +207,15 @@ export interface SyncStatus {
   pendingChanges: number;
   /** 本轮同步的实时进度（仅 phase=syncing 时有意义；261215 桌面浮层同样显示动态计数）。 */
   progress?: SyncProgress | null;
+  /** 261217：轻量探测到云端 pointer 比本地 baseline 新（有待拉取的云端变更）。 */
+  remoteAhead?: boolean;
+}
+
+/** 261217：check_sync_remote 的返回（只读 pointer，失败 = null）。 */
+export interface SyncRemoteProbe {
+  remoteAhead: boolean;
+  generation: number | null;
+  baselineGeneration: number | null;
 }
 
 export interface DraftJournalEntry {
@@ -248,7 +271,7 @@ export interface SyncResult {
   /** 小记失败不否定 Lake 同步成功。 */
   quickNotes?: QuickNotesSyncStatus;
   /** 本地修改被远端覆盖、已存入历史的文档（用于 UI 提醒） */
-  supersededNotes: Array<{ id: string; title: string }>;
+  supersededNotes: SupersededNote[];
   autoMerged?: number;
   /** V5 §5.5：远端对象/资源缺失（B 方案——跳过受影响条目、不覆盖本地、其余继续；manifest 损坏仍中止）。 */
   warnings?: SyncWarning[];
@@ -580,7 +603,7 @@ export interface SyncProgress {
   message: string;
   autoMerged?: number;
   /** done 阶段附带：本地改动被远端覆盖、已存入历史的文档。 */
-  supersededNotes?: Array<{ id: string; title: string }>;
+  supersededNotes?: SupersededNote[];
   /** 同步失败时附带错误信息（自动同步失败也能让状态栏变为“同步失败”）。 */
   error?: string;
   /** 同步失败时的域错误码（S3v3SyncError.code；未知为 "unknown"）。 */

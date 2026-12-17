@@ -6,9 +6,9 @@ const SRC = readFileSync(new URL("./SearchPanel.tsx", import.meta.url), "utf8");
 
 describe("全局搜索：小记结果", () => {
   it("按 kind 分组并区分图标/徽标", () => {
-    // 结果形状收敛到 features/search（SearchHit）：kind 仍区分 note / quick-note
+    // 结果形状收敛到 features/search（SearchHit）：kind 区分 note / quick-note / ai-writing（261217）
     expect(SRC).toContain("type SearchHit");
-    expect(readFileSync(new URL("../../features/search/searchScope.ts", import.meta.url), "utf8")).toContain('kind?: "note" | "quick-note"');
+    expect(readFileSync(new URL("../../features/search/searchScope.ts", import.meta.url), "utf8")).toContain('kind?: "note" | "quick-note" | "ai-writing"');
     expect(SRC).toContain("firstQuickIndex");
     expect(SRC).toContain("search-panel-section");
     expect(SRC).toContain("<StickyNote size={14} />");
@@ -17,7 +17,7 @@ describe("全局搜索：小记结果", () => {
   it("小记结果走 onOpenQuickNote，不当作文档 openNote", () => {
     expect(SRC).toMatch(/if \(result\.kind === "quick-note"\) onOpenQuickNote\(result\.id\)/);
     expect(SRC).toContain("onOpenQuickNote: (id: string) => void");
-    expect(SRC).toContain("搜索标题、正文、标签和小记");
+    expect(SRC).toContain("搜索标题、正文、标签、小记和 AI 写作");
   });
 });
 /**
@@ -26,23 +26,22 @@ describe("全局搜索：小记结果", () => {
  * 这里只钉「面板确实接了这些能力」（避免以后改回只有关键词的搜索框）。
  */
 describe("全局搜索：范围筛选 / 最近搜索 / 空态引导", () => {
-  it("范围页签走 kit 的 .ln-tabs 原语，顺序来自 SEARCH_SCOPES 单一来源", () => {
-    expect(SRC).toContain("SEARCH_SCOPES");
-    expect(SRC).toContain('className="ln-tabs search-scope-tabs"');
-    expect(SRC).toContain('role="tablist"');
-    expect(SRC).toContain("aria-selected={scope === item.id}");
-    // 261109 日记空间：先按日记条目文档 id 集合收窄（单一来源 = features/diary/diarySearch），再走范围页签。
-    expect(SRC).toContain("filterDiarySearchHits(mergedResults, scopeNoteIds)");
-    expect(SRC).toContain("filterByScope(scopedResults, scope)");
-    // 范围是设备本地视图（localStorage 记忆），不写设置
-    expect(SRC).toContain("SEARCH_SCOPE_STORAGE_KEY");
-    expect(SRC).toContain("writeLocalStorage(SEARCH_SCOPE_STORAGE_KEY, scope)");
+  it("261217 二改：只剩一行「搜索空间」页签（SEARCH_SPACES 单一来源），无第二行搜索范围", () => {
+    expect(SRC).toContain("SEARCH_SPACES");
+    expect(SRC).toContain('aria-label="搜索空间"');
+    expect(SRC).toContain("aria-selected={space === item.id}");
+    expect(SRC).not.toContain('aria-label="搜索范围"');
+    expect(SRC).not.toContain("SEARCH_SCOPES");
+    expect(SRC).not.toContain("filterByScope(");
+    expect(SRC).not.toContain("SEARCH_SCOPE_STORAGE_KEY");
+    expect(SRC).toContain("filterBySearchSpace(results, space, diaryNoteIds)");
+    expect(SRC).toContain("normalizeSearchSpace(initialSpace)");
   });
 
-  it("标签命中用既有 IPC 拼接（不新增索引），与主进程结果按 kind:id 去重合并", () => {
+  it("标签空间命中用既有 IPC 拼接（不新增索引）；标签命中匹配由 matchTagSearch 产出", () => {
     expect(SRC).toContain("loadTagSearchIndex");
     expect(SRC).toContain("matchTagSearch(tagIndex, trimmedQuery)");
-    expect(SRC).toContain("mergeSearchHits(results, tagHits)");
+    expect(SRC).toContain("space === \"tags\"");
     expect(SRC).toContain("result.matchType === \"tag\"");
   });
 
@@ -54,11 +53,35 @@ describe("全局搜索：范围筛选 / 最近搜索 / 空态引导", () => {
     expect(SRC).toContain("最近搜索");
   });
 
-  it("空态/无结果引导：无关键词给搜索说明 + ⌘K；无结果按当前范围给放宽出口", () => {
-    expect(SRC).toContain("searchIdleHint()");
-    expect(SRC).toContain("searchNoResultHint(scope)");
-    expect(SRC).toContain("搜索全部范围");
-    expect(SRC).toContain("noResultHint.broadenToAll");
+  it("空态/无结果引导：无关键词给当前空间说明 + ⌘K；无结果只用 searchSpaceNoResultHint（无放宽按钮）", () => {
+    expect(SRC).toContain("searchIdleHint(space)");
+    expect(SRC).toContain("searchSpaceNoResultHint(space)");
+    expect(SRC).not.toContain("搜索全部范围");
+    expect(SRC).not.toContain("broadenToAll");
+  });
+
+  it("261217 二改空间筛选：SEARCH_SPACES 单一来源 + 默认空间来自 initialSpace + aria", () => {
+    expect(SRC).toContain("SEARCH_SPACES");
+    expect(SRC).toContain('aria-label="搜索空间"');
+    expect(SRC).toContain("aria-selected={space === item.id}");
+    expect(SRC).toContain("initialSpace");
+    expect(SRC).toContain("normalizeSearchSpace(initialSpace)");
+    expect(SRC).toContain("diaryNoteIds");
+    expect(SRC).toContain("changeSpace");
+    expect(SRC).not.toContain("SearchScope");
+  });
+
+  it("261217 AI 写作命中：复用 aiWritingList / matchAiWritingSearch，点击走 onOpenAiConversation，图标/徽标/元信息", () => {
+    expect(SRC).toContain("loadAiWritingSearchConversations");
+    expect(SRC).toContain("matchAiWritingSearch");
+    expect(SRC).toContain("onOpenAiConversation");
+    expect(SRC).toContain("onOpenAiConversation?.(result.id)");
+    expect(SRC).toContain("<Sparkles size={14} />");
+    expect(SRC).toContain('result.kind === "ai-writing"');
+    expect(SRC).toContain("aiWritingMode");
+    expect(SRC).toContain("searchResultBadge");
+    expect(SRC).toContain("searchResultMeta");
+    expect(SRC).toContain("firstAiIndex");
   });
 
   it("键盘与 Esc 不回归：↑↓ 步进（还没选时 ↓ 落第一条）+ Enter 打开 + Esc 关闭", () => {

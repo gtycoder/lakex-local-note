@@ -57,9 +57,9 @@ describe("判据：provider 能力 + 覆盖解析（纯函数）", () => {
 
   it("resolveThinkingMode：不传 = provider 现值；支持才生效；不支持则忽略", () => {
     const deepseek = providerOf("deepseek");
-    expect(deepseek.thinking, "预设默认开启，这是改动前的基线").toBe("enabled");
-    expect(resolveThinkingMode(deepseek)).toBe("enabled");
-    expect(resolveThinkingMode(deepseek, undefined)).toBe("enabled");
+    expect(deepseek.thinking, "261217：深度思考默认关闭（DeepSeek 移动端样式借鉴）").toBe("disabled");
+    expect(resolveThinkingMode(deepseek)).toBe("disabled");
+    expect(resolveThinkingMode(deepseek, undefined)).toBe("disabled");
     expect(resolveThinkingMode(deepseek, "disabled")).toBe("disabled");
     expect(resolveThinkingMode(deepseek, "enabled")).toBe("enabled");
 
@@ -159,14 +159,14 @@ describe("真实请求体：本地 OpenAI 兼容端点抓原始 body", () => {
     await aiChat({ provider: local("deepseek"), messages: [{ role: "user", content: "hi" }], thinkingOverride: undefined });
     const explicit = lastBody();
     expect(omitted.raw, "不传与显式 undefined 必须产生同一个请求体").toBe(explicit.raw);
-    // ③ 与「改动前的 body 形状」逐字段相同（改动前就是把 provider.thinking 原样发出去）
+    // ③ provider.thinking 原样发出去；261217 起预设默认是 disabled。
     expect(omitted.json).toEqual({
       model: "test-model",
       messages: [{ role: "user", content: "hi" }],
       temperature: 0.7,
       stream: true,
       reasoning_effort: "high",
-      thinking: { type: "enabled" },
+      thinking: { type: "disabled" },
     });
   });
 

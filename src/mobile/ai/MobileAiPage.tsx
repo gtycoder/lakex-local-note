@@ -35,7 +35,10 @@ import {
 } from "./aiChatStore";
 import { AI_IMAGES_MAX } from "./aiImages";
 import { AI_LOCAL_FILE_ACCEPT, readAiLocalAttachment, type AiPendingAttachment } from "./aiLocalFiles";
-import { AI_CORPUS_MAX_CHARS, AI_CORPUS_MAX_DOCS, AI_CORPUS_MIN_CHARS, answerTitle, lakeBodyFromText, suggestions } from "./aiSession";
+import { AI_CORPUS_MAX_CHARS, AI_CORPUS_MAX_DOCS, AI_CORPUS_MIN_CHARS, answerTitle, suggestions } from "./aiSession";
+import { DefaultNotebookPickerSheet, type DefaultNotebookOption } from "../settings/DefaultNotebookPickerSheet";
+import { libraryNotebooks } from "../notebook/libraryNotebooks";
+import { markdownToPlainText } from "../../lib/markdown/parseMarkdown";
 import { pickLocalFiles } from "../ui/pickFile";
 // takeCameraPhoto 动态引入（点击时才加载，不占 mobile-entry 预算）
 import { toastActionError } from "../lib/actionError";
@@ -64,6 +67,8 @@ const modeLabels: Record<AiWritingMode, string> = { chat: "对话写作", docs: 
 export interface MobileAiPageActions {
   openHistory(): void;
   newChat(): void;
+  /** 261217：全局搜索命中 AI 对话 → 切到 AI 空间并打开该会话（HomePage 待消费 id 后调用）。 */
+  openConversation(id: string): void;
 }
 
 export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(function MobileAiPage(
@@ -88,9 +93,14 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
   const [thinkingOverride, setThinkingOverride] = useState<{ provider: string; mode: AiThinkingMode }>();
   const provider = useMemo(() => inferAiProviderId(chat.settings?.baseUrl ?? "") ?? readAiProviderId() ?? "", [chat.settings]);
   const thinking = aiProviderDef(provider)?.supportsThinking
-    ? (thinkingOverride?.provider === provider ? thinkingOverride.mode : chat.settings?.thinking ?? "enabled")
+    ? (thinkingOverride?.provider === provider ? thinkingOverride.mode : chat.settings?.thinking ?? "disabled")
     : undefined;
   const [showJump, setShowJump] = useState(false);
+  /** 261217：AI 回答存为新文档必须先选笔记本（不能落到「默认笔记本」随便一个）；转换期间禁重复点。 */
+  const [saveDocDraft, setSaveDocDraft] = useState<{ text: string; question: string } | null>(null);
+  const [docNotebooks, setDocNotebooks] = useState<DefaultNotebookOption[]>([]);
+  const [docNotebooksBusy, setDocNotebooksBusy] = useState(false);
+  const [savingAnswer, setSavingAnswer] = useState(false);
   const lastMessage = chat.messages.at(-1);
   const { scrollToBottom } = useStickToBottom({
     scrollRef: listRef,
@@ -220,7 +230,17 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
   useImperativeHandle(actionsRef, () => ({
     openHistory: () => setHistoryOpen(true),
     newChat: () => { void startConversation("chat"); },
-  }), [startConversation]);
+    openConversation: (id: string) => {
+      attachmentEpoch.current += 1;
+      closeCorpus();
+      setImageSheetOpen(false);
+      setActionsOpen(false);
+      setEditingPrompt(null);
+      setPendingAttachments([]);
+      setDraft("");
+      void openConversation(id);
+    },
+  }), [startConversation, closeCorpus]);
 
   const sendDraft = useCallback(async () => {
     const question = draft.trim();
@@ -245,22 +265,53 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
     catch { showToast("复制失败", { type: "error" }); }
   }, []);
 
-  const saveAsDoc = useCallback(async (text: string, question: string) => {
+  /** AI 回答是 Markdown 文本：落库前必须走与桌面同源的 md→Lake 管线（不能把 ** / ## 直接当正文）。 */
+  const convertAnswerToLake = useCallback(async (text: string): Promise<string> => {
+    const { convertMarkdownToLake } = await import("../../features/import/markdownImportPipeline");
+    const converted = await convertMarkdownToLake({ markdown: text, convertTimeoutMs: 60_000 });
+    return converted.body;
+  }, []);
+
+  const openSaveDocPicker = useCallback((text: string, question: string) => {
+    if (savingAnswer) return;
+    setSaveDocDraft({ text, question });
+    setDocNotebooksBusy(true);
+    void bridge.getHomeSnapshot().then((home) => {
+      setDocNotebooks(libraryNotebooks(home.treeNodes).map((node) => ({ id: node.id, title: node.title || "未命名" })));
+    }).catch((error) => { toastActionError("读取笔记本", error); setSaveDocDraft(null); })
+      .finally(() => setDocNotebooksBusy(false));
+  }, [savingAnswer]);
+
+  const saveAsDocTo = useCallback(async (notebookId: string) => {
+    const draft = saveDocDraft;
+    if (!draft || savingAnswer) return;
+    setSaveDocDraft(null);
+    setSavingAnswer(true);
     try {
-      const title = answerTitle(question);
-      const note = await bridge.createNote(title);
-      await bridge.saveNote(note.id, title, lakeBodyFromText(text), note.parentId ?? null);
+      const title = answerTitle(draft.question);
+      const body = await convertAnswerToLake(draft.text);
+      const note = await bridge.createNote(title, notebookId);
+      await bridge.saveNote(note.id, title, body, notebookId);
       showToast("已存为新文档《" + title + "》");
       onChanged?.();
     } catch (error) {
       toastActionError("保存", error);
+    } finally {
+      setSavingAnswer(false);
     }
-  }, [onChanged]);
+  }, [saveDocDraft, savingAnswer, convertAnswerToLake, onChanged]);
 
   const saveAsQuickNote = useCallback(async (text: string) => {
-    try { await bridge.createQuickNote(text); showToast("已存为小记"); onChanged?.(); }
-    catch (error) { toastActionError("保存", error); }
-  }, [onChanged]);
+    if (savingAnswer) return;
+    setSavingAnswer(true);
+    try {
+      const body = await convertAnswerToLake(text);
+      await bridge.createQuickNote(markdownToPlainText(text).trim() || text, body);
+      showToast("已存为小记");
+      onChanged?.();
+    } catch (error) { toastActionError("保存", error); }
+    finally { setSavingAnswer(false); }
+  }, [savingAnswer, convertAnswerToLake, onChanged]);
 
   if (!open) return null;
 
@@ -348,8 +399,8 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
                   {!message.streaming && (message.text || message.error) && (
                     <div className="ai-actions">
                       {message.text && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={() => void copyAnswer(message.text)}>复制</button>}
-                      {message.text && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={() => void saveAsDoc(message.text, questionBefore(index))}>存为新文档</button>}
-                      {message.text && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" onClick={() => void saveAsQuickNote(message.text)}>存为小记</button>}
+                      {message.text && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" disabled={savingAnswer} onClick={() => openSaveDocPicker(message.text, questionBefore(index))}>存为新文档</button>}
+                      {message.text && <button type="button" className="mb-btn mb-btn--ghost mb-btn--sm" disabled={savingAnswer} onClick={() => void saveAsQuickNote(message.text)}>存为小记</button>}
                       <button type="button" className="mb-iconbtn mb-tap" aria-label="重新生成" disabled={chat.busy} onClick={() => {
                         scrollToBottom();
                         void retry(message.id, thinking).then((outcome) => {
@@ -372,14 +423,6 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
       )}
 
       <div className="ai-composer">
-        {docsMode && (
-          <div>
-            <button type="button" className="mb-btn mb-btn--secondary mb-btn--sm" onClick={openCorpus}>
-              <FileText size={16} aria-hidden="true" />
-              {hasContext ? "已选 " + docCount + " 篇" : "选择文档"}
-            </button>
-          </div>
-        )}
         {pendingAttachments.length > 0 && (
           <div className="ai-thumbrow">
             {pendingAttachments.map((attachment) => attachment.kind === "file" ? (
@@ -403,30 +446,51 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
             ref={inputRef}
             aria-label="向 AI 提问"
             value={draft}
-            placeholder={chat.enabled ? "问点什么…" : undefined}
+            placeholder={chat.enabled ? "发消息…" : undefined}
             disabled={!chat.enabled}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event) && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void sendDraft(); } }}
           />
         </span>
+        {/* 261217 DeepSeek 移动端样式：输入卡里「顶部输入 + 底部一行」——左 = 深度思考 / 文档 pill，右 = ＋ / 发送。
+            没有语音 ⇒ 最右的语音位就是发送（忙碌时变停止）；深度思考默认关（见 thinking 默认 disabled）。 */}
         <div className="ai-composer__bar">
           <div className="ai-composer__tools">
+            {thinking !== undefined && <button type="button" className="mb-btn mb-btn--secondary mb-btn--sm ai-tool-pill ai-think-toggle" aria-pressed={thinking === "enabled"} disabled={chat.busy}
+              onClick={() => setThinkingOverride({ provider, mode: thinking === "enabled" ? "disabled" : "enabled" })}><Brain size={16} />深度思考</button>}
+            {docsMode && (
+              <button type="button" className="mb-btn mb-btn--secondary mb-btn--sm ai-tool-pill" onClick={openCorpus}>
+                <FileText size={16} aria-hidden="true" />
+                {hasContext ? "已选 " + docCount + " 篇" : "选择文档"}
+              </button>
+            )}
+          </div>
+          <div className="ai-composer__actions">
             <button type="button" className="ai-round" onClick={() => setActionsOpen(true)}
               aria-label="添加附件" aria-expanded={actionsOpen} disabled={chat.busy}><Plus size={20} /></button>
-            {thinking !== undefined && <button type="button" className="mb-btn mb-btn--secondary" aria-pressed={thinking === "enabled"} disabled={chat.busy}
-              onClick={() => setThinkingOverride({ provider, mode: thinking === "enabled" ? "disabled" : "enabled" })}><Brain size={16} />深度思考</button>}
+            <button
+              type="button"
+              className={"ai-round ai-round--primary" + (chat.busy ? " is-stop" : "")}
+              aria-label={chat.busy ? "停止" : "发送"}
+              disabled={!chat.busy && !canSend}
+              onClick={() => { if (chat.busy) void stop(); else void sendDraft(); }}
+            >
+              {chat.busy ? <Square size={16} /> : <ArrowUp size={18} />}
+            </button>
           </div>
-          <button
-            type="button"
-            className={"ai-round ai-round--primary" + (chat.busy ? " is-stop" : "")}
-            aria-label={chat.busy ? "停止" : "发送"}
-            disabled={!chat.busy && !canSend}
-            onClick={() => { if (chat.busy) void stop(); else void sendDraft(); }}
-          >
-            {chat.busy ? <Square size={16} /> : <ArrowUp size={18} />}
-          </button>
         </div>
       </div>
+
+      {/* 261217：存为新文档先选笔记本（不再默认落到任意一本）。 */}
+      <DefaultNotebookPickerSheet
+        open={saveDocDraft !== null}
+        notebooks={docNotebooks}
+        currentId={null}
+        busy={docNotebooksBusy || savingAnswer}
+        title="选择笔记本"
+        onPick={(notebookId) => void saveAsDocTo(notebookId)}
+        onClose={() => { if (!savingAnswer) setSaveDocDraft(null); }}
+      />
 
       <AiHistoryPage
         generating={chat.busy}

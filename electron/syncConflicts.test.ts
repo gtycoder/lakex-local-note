@@ -39,7 +39,7 @@ describe("同步记录账本（桌面）", () => {
     store.createNoteInAtTopWithContent(nb.id, "Doc b", "<p>y</p>", [], "b");
     const at = new Date().toISOString();
     store.recordSyncConflictEvents([
-      { noteId: "a", space: "lake", kind: "remote_wins", at, title: "Doc a" },
+      { noteId: "a", space: "lake", kind: "remote_wins", at, title: "Doc a", localUpdatedAt: "2026-12-16T12:34:40.440Z", remoteUpdatedAt: "2026-12-16T12:30:00.000Z" },
       { noteId: "b", space: "lake", kind: "remote_purged", at },
     ]);
     const listed = store.listSyncConflicts();
@@ -47,6 +47,9 @@ describe("同步记录账本（桌面）", () => {
     expect(listed.unacked).toBe(2);
     const first = listed.items[0];
     expect(first).toMatchObject({ noteId: expect.any(String), space: "lake", kind: expect.any(String), ackedAt: null, resolvedAt: null });
+    // 261217：冲突提示用两版更新时间（旧库 ALTER 补列；旧行读回 null 不炸）。
+    expect(listed.items.find((row) => row.noteId === "a")).toMatchObject({ localUpdatedAt: "2026-12-16T12:34:40.440Z", remoteUpdatedAt: "2026-12-16T12:30:00.000Z" });
+    expect(listed.items.find((row) => row.noteId === "b")).toMatchObject({ localUpdatedAt: null, remoteUpdatedAt: null });
     expect(store.syncConflicts.ack([first.id])).toBe(1);
     expect(store.listSyncConflicts().unacked).toBe(1);
     // 全部标记已读

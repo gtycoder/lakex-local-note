@@ -8,6 +8,7 @@ import {
 } from "../lib/syncFailureText";
 import { rlog } from "../lib/log";
 import { planTabReload } from "../core/planTabReload";
+import { formatDateTime } from "../core/dateFormat";
 import { takeNotesWithMissingImages } from "../lib/assetErrorTracker";
 import { createRequestVersion } from "../core/requestVersion";
 import type { NoteDigest, NoteSummary, SyncStatus, TreeNode } from "../lib/types";
@@ -85,11 +86,11 @@ export function useSyncProgress({
       }
       const message = progress.message || (progress.phase === "done" ? "同步完成" : "同步中...");
       const terminal = Boolean(progress.error) || progress.phase === "done";
-      setSync((current) => ({ ...current, phase: progress.error ? "error" : progress.phase === "done" ? "success" : "syncing", message, progress: terminal ? null : progress }));
+      setSync((current) => ({ ...current, phase: progress.error ? "error" : progress.phase === "done" ? "success" : "syncing", message, progress: terminal ? null : progress, ...(progress.phase === "done" && !progress.error ? { remoteAhead: false } : {}) }));
       if (progress.phase !== "done" && !progress.error) refreshListsProgressively();
       if (progress.phase === "done" && !progress.error) {
         void native.getSyncStatus().then((status) => {
-          setSync((current) => ({ ...current, phase: "success", message: progress.autoMerged ? message : "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0, progress: null }));
+          setSync((current) => ({ ...current, phase: "success", message: progress.autoMerged ? message : "同步完成", lastSyncedAt: status.lastSyncedAt, pendingChanges: 0, progress: null, remoteAhead: false }));
         }).catch((error) => reportNativeActionError("同步后刷新", error));
         void native.getSyncSettings().then((cfg) => setCloudEnabled(cfg.enabled)).catch((error) => reportNativeActionError("同步后刷新", error));
         // 锁状态等元数据可能随同步变化，刷新摘要与树
@@ -209,13 +210,29 @@ export function useSyncProgress({
             setOpenTabs((tabs) => tabs.map((t) => deletedSet.has(t.noteId) ? { ...t, deleted: true, dirty: false } : t));
           }
           // 合并提示：冲突覆盖 → 点击查看历史；仅远端删除 → 点击查看回收站。
+          // 261217：小记冲突要说明「本地版本几时更新 → 进了小记回收站、保留的远端版本几时更新」，并提示确认。
           if (supersededList.length > 0 || deletedIds.length > 0) {
             const parts: string[] = [];
-            if (supersededList.length > 0) parts.push(`远端修改已覆盖本地 ${supersededList.length} 篇（已存历史）`);
+            const fmtTime = (iso?: string): string => {
+              if (!iso) return "";
+              const date = new Date(iso);
+              return Number.isNaN(date.getTime()) ? "" : formatDateTime(date);
+            };
+            const quickConflicts = supersededList.filter((item) => item.space === "quickNotes");
+            const lakeConflicts = supersededList.filter((item) => item.space !== "quickNotes");
+            if (lakeConflicts.length > 0) parts.push(`远端修改已覆盖本地 ${lakeConflicts.length} 篇（已存历史）`);
+            if (quickConflicts.length > 0) {
+              const first = quickConflicts[0];
+              const localAt = fmtTime(first.localUpdatedAt);
+              const remoteAt = fmtTime(first.remoteUpdatedAt);
+              parts.push(`小记冲突 ${quickConflicts.length} 条：本地版本${localAt ? `（${localAt} 更新）` : ""}已进小记回收站，保留远端版本${remoteAt ? `（${remoteAt} 更新）` : ""}，请确认`);
+            }
             if (deletedIds.length > 0) parts.push(`${deletedIds.length} 个打开的文档已被删除（已移入回收站）`);
-            const action: NoticeState["action"] = supersededList.length > 0
-              ? { label: "查看历史", onClick: () => { setHistoryNoteId(supersededList[0].id); setHistoryOpen(true); setNotice(null); } }
-              : { label: "查看回收站", onClick: () => { setTrashOpen(true); setNotice(null); } };
+            const action: NoticeState["action"] = lakeConflicts.length > 0
+              ? { label: "查看历史", onClick: () => { setHistoryNoteId(lakeConflicts[0].id); setHistoryOpen(true); setNotice(null); } }
+              : quickConflicts.length > 0
+                ? { label: "查看回收站", onClick: () => { setTrashOpen(true); setNotice(null); } }
+                : { label: "查看回收站", onClick: () => { setTrashOpen(true); setNotice(null); } };
             showNoticeWithAction(parts.join("；"), action);
           }
         })();

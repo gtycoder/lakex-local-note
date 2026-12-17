@@ -76,10 +76,10 @@
   --lake-text-on-accent: #ffffff;
 
   /* ── 移动材质 v3「清透」（261213）——深色 = 深蓝黑渐变 + 半透明深面；OLED 纯黑档仍平涂（见上）── */
-  --mb-canvas-1: #1d212a;
-  --mb-canvas-2: #0f1115;
-  --mb-canvas-glow: color-mix(in srgb, var(--lake-accent) 15%, transparent);
-  --mb-canvas-glow-2: color-mix(in srgb, var(--lake-accent) 8%, transparent);
+  --mb-canvas-1: #16181d;
+  --mb-canvas-2: #16181d;
+  --mb-canvas-glow: transparent;
+  --mb-canvas-glow-2: transparent;
   --mb-accent: var(--lake-accent);
   --mb-accent-ink: var(--lake-accent-ink);
   --mb-accent-soft: color-mix(in srgb, var(--mb-accent) 24%, var(--lake-bg-panel));

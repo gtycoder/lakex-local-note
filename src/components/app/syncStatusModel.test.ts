@@ -20,6 +20,16 @@ describe("buildSyncStatusModel", () => {
     expect(buildSyncStatusModel({ sync: base, pendingDocuments: 0, cloudEnabled: true, conflictSnapshotCount: 1 })).toMatchObject({ hasConflictSnapshot: true, accessibleLabel: expect.stringContaining("历史快照") });
   });
 
+  it("261217 远端有变更（remoteAhead）⇒ pending 色但文案是「有云端变更」；本地待同步优先", () => {
+    const synced = { ...base, phase: "success" as const, lastSyncedAt: "2026-08-31T10:00:00Z", message: "同步完成" };
+    expect(buildSyncStatusModel({ sync: { ...synced, remoteAhead: true }, pendingDocuments: 0, cloudEnabled: true }))
+      .toMatchObject({ statusClass: "pending", statusLabel: "有云端变更", remoteAhead: true });
+    expect(buildSyncStatusModel({ sync: { ...synced, remoteAhead: true }, pendingDocuments: 1, cloudEnabled: true }))
+      .toMatchObject({ statusClass: "pending", statusLabel: "待同步", remoteAhead: false });
+    expect(buildSyncStatusModel({ sync: synced, pendingDocuments: 0, cloudEnabled: true }))
+      .toMatchObject({ statusClass: "synced", statusLabel: "已同步", remoteAhead: false });
+  });
+
   it("shows combined cloud-check after sync completes (aligned with SiYuan)", () => {
     expect(buildSyncStatusModel({ sync: { ...base, phase: "success", lastSyncedAt: "2026-08-31T10:00:00Z", message: "同步完成" }, pendingDocuments: 0, cloudEnabled: true })).toMatchObject({ statusLabel: "已同步", statusClass: "synced" });
   });

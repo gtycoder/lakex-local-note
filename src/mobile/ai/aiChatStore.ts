@@ -364,8 +364,14 @@ export function init(): void {
     .catch(() => { settingsLoading = false; });
 }
 
+/**
+ * 261217：设置保存 / 「AI 助手」开关切换后，立即刷新运行中的 AI 页状态（无需重启 App）。
+ * 旧实现只改 localStorage，而 aiChatStore 的 enabled 只在首次 init() 时读一次 ⇒ 已挂载的
+ * AI 页一直显示「AI 助手已关闭，请在设置中开启」；settings 也停在旧值。
+ */
 export function refreshSettings(): void {
   settingsLoading = false;
+  set({ enabled: loadAiEnabled() });
   void bridge.aiGetSettings().then((settings) => set({ settings })).catch(() => undefined);
 }
 

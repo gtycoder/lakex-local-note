@@ -28,6 +28,10 @@ export interface SyncConflictEvent {
   remoteHash?: string;
   /** 被覆盖版本对应的历史快照引用（恢复用）；无快照则缺省。 */
   historyRef?: string;
+  /** 261217：被覆盖本地版本的 updatedAt（冲突提示说明「什么时间更新」用）。 */
+  localUpdatedAt?: string;
+  /** 261217：胜出的远端版本的 updatedAt。 */
+  remoteUpdatedAt?: string;
 }
 
 /** 保留上限（定稿：500 条 / 90 天，先到者为准）。 */

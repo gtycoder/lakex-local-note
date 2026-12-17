@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Clock, Cloud, CloudOff, HardDrive, History, LoaderCircle, Settings2, TriangleAlert, CloudUpload } from "lucide-react";
+import { Clock, Cloud, CloudDownload, CloudOff, HardDrive, History, LoaderCircle, Settings2, TriangleAlert, CloudUpload } from "lucide-react";
 import { isCloudActive } from "../../core/cloudState";
 import type { SyncStatus, SyncStatusInfo } from "../../lib/types";
 import { buildSyncProgressView, buildSyncStatusModel } from "./syncStatusModel";
@@ -190,11 +190,11 @@ export function SyncStatusPopover({
   };
   /** 待同步值：只列非零项（261205 智能省略随 B' 一并保留）；标签与数字紧排省宽（禁换行红线 ⇒ 极端值也要单行放得下）。 */
   const pendingText = model.pendingTotal === 0
-    ? "全部已同步"
+    ? (model.remoteAhead ? "云端有更新，点击云图标同步拉取" : "全部已同步")
     : model.pendingTotal + " 项（" + ([["文档", pendingDocuments], ["目录", pendingFolders], ["小记", pendingQuickNotes], ["标签", pendingTags]] as Array<[string, number]>)
         .filter(([, n]) => n > 0).map(([label, n]) => label + n).join("，") + "）";
 
-  const icon = localOnly ? <HardDrive size={14} /> : model.statusClass === "syncing" ? <LoaderCircle className="spin" size={14} /> : model.statusClass === "error" ? <TriangleAlert size={14} /> : model.statusClass === "disabled" ? <CloudOff size={14} /> : model.statusClass === "synced" ? <CloudCheckIcon size={14} /> : model.statusClass === "pending" ? <CloudUpload size={14} /> : <Cloud size={14} />;
+  const icon = localOnly ? <HardDrive size={14} /> : model.statusClass === "syncing" ? <LoaderCircle className="spin" size={14} /> : model.statusClass === "error" ? <TriangleAlert size={14} /> : model.statusClass === "disabled" ? <CloudOff size={14} /> : model.statusClass === "synced" ? <CloudCheckIcon size={14} /> : model.statusClass === "pending" ? (model.remoteAhead ? <CloudDownload size={14} /> : <CloudUpload size={14} />) : <Cloud size={14} />;
 
   return (
     <div className="sync-status-control" ref={controlRef}>

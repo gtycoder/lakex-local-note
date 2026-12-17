@@ -284,8 +284,12 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
       // F-01b（task-77）：**本地是回收站副本（trashed）且无基线 ⇒ 不是本地新建**。对端 purge 目录后，
       // 基线会被纯拉取轮推进到「不含该目录」的远端索引，上一版会在这里退化成 upload ⇒ 对端每轮把
       // 已 purge 的目录重新发布回云端 folders[]。回收站副本永远不参与上传（删除权威）。
-      if (!b && !l.trashedAt) pushFolder("upload");
-      else if (b && !l.trashedAt && l.updatedAt > b.updatedAt) pushFolder("upload");
+      // 261217 用户实测（测试本子）：本地新建的笔记本 + 文档在**首次同步前**就被整棵删除（无基线、无远端）
+      // ⇒ 必须先上传一次 trashed 条目，否则云端永远没有这本、另一端也拿不到目录层级（只剩孤儿文档）。
+      // 只有「基线曾存在、远端已缺席」的回收站副本才走 remote-purged-trash。原 F-01b 的「无基线 = 对端
+      // 已 purge 的副本」由 state.remotePurged 在 planWorldOf 过滤覆盖（纯拉取轮已记 purged），不再靠这里一刀切。
+      if (!b) pushFolder("upload");
+      else if (!l.trashedAt && l.updatedAt > b.updatedAt) pushFolder("upload");
       else pushFolder("remote-purged-trash");
       continue;
     }

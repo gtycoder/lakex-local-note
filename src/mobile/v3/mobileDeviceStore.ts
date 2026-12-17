@@ -525,8 +525,9 @@ export class MobileDeviceStore implements S3v3DeviceStore {
 
   /**
    * 小记冲突副本（C8，移动端）：双端同改、远端胜出时把本地版本归档进小记回收站。
-   * 语义对齐桌面 quickNotes.archiveLocalToTrash：新 id、纯本地（ready_to_sync=0，不向云端发布删除）、
-   * 正文与图片按新 id 复制、标签关系一并复制（恢复后是一条带标签的新小记）。
+   * 语义对齐桌面 quickNotes.archiveLocalToTrash：新 id、同步（ready_to_sync=1，261217 用户裁决：
+   * 回收站=带回收行为的笔记本，条目一样走 S3）、正文与图片按新 id 复制、标签关系一并复制
+   * （恢复后是一条带标签的新小记）。
    * 归档期间保留原条目的图片，后续同步失败时正文和附件仍能一起打开。
    */
   /** 261105 P1 第 4 项：同步记录账本落库（设备本地；判据由 core selectConflictEvents 给出）。 */
@@ -553,7 +554,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     const tagRows = await this.db.prepare("SELECT tag_id FROM tag_links WHERE target_kind='quickNote' AND target_id=? ORDER BY position").all(id) as Array<{ tag_id: string }>;
     await this.db.transaction(async () => {
       await this.db.prepare(
-        "INSERT INTO quick_notes (id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,deleted_at,ready_to_sync) VALUES (?,?,?,?,?,?,1,0,NULL,?,0)"
+        "INSERT INTO quick_notes (id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,deleted_at,ready_to_sync) VALUES (?,?,?,?,?,?,1,0,NULL,?,1)"
       ).run(newId, row.created_at, now, row.preview_text, row.image_count, row.content_hash, now);
       for (let i = 0; i < tagRows.length; i++) {
         await this.db.prepare("INSERT OR IGNORE INTO tag_links (target_kind,target_id,tag_id,position) VALUES ('quickNote',?,?,?)").run(newId, tagRows[i].tag_id, i);

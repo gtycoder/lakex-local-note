@@ -75,6 +75,19 @@ describe("移动端总回收站 · 云端已删除徽标", () => {
     expect(rows()[0].textContent).toContain("云端已删小记");
   });
 
+  it("261217 用户点单：云端已删除（仅本地）徽标三类页签都要有（含日记）", async () => {
+    const ts = "2026-10-25T00:00:00.000Z";
+    listTrashTree.mockResolvedValue([
+      { id: "d1", title: "云端已删日记", kind: "note", parentId: null, deletedAt: ts, cloudDeleted: true, fromDiary: true },
+      { id: "n1", title: "普通日记", kind: "note", parentId: null, deletedAt: ts, cloudDeleted: false, fromDiary: true },
+    ]);
+    await render();
+    await click(button("日记"));
+    expect(rows()).toHaveLength(2);
+    expect(badgeCount()).toBe(1);
+    expect(rows()[0].textContent).toContain("云端已删日记");
+  });
+
   it("261124 小记预览：笔记行与小记行都可点进预览（分别回传 note / quick），文件夹行不可点", async () => {
     const ts = "2026-11-24T00:00:00.000Z";
     const onPreview = vi.fn();

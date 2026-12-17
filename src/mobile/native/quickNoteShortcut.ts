@@ -177,3 +177,73 @@ export function subscribeQuickNoteShortcut(onTrigger: (mode: QuickNoteCaptureMod
     void listener?.remove();
   };
 }
+
+/** 261217 长按图标「AI 提问」深链（在「小记」系列之外新增：不参与 quickNoteShortcutMode，免得污染旧三模式）。 */
+const AI_SHORTCUT_URL = "lakexlocalnote-electron://ai-ask";
+
+export function isAiShortcutUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const normalized = url.trim().toLowerCase();
+  return normalized === AI_SHORTCUT_URL
+    || normalized.startsWith(AI_SHORTCUT_URL + "/")
+    || normalized.startsWith(AI_SHORTCUT_URL + "?");
+}
+
+/**
+ * 订阅「AI 提问」快捷方式（冷启动 getLaunchUrl 轮询 + 热启动 appUrlOpen）。
+ *
+ * 与 subscribeQuickNoteShortcut 同构（独立订阅、同样 1.5s 双路径去重、同样不做永久去重：
+ * 一次冷启动之后，进程存活期间再次长按必须还能触发）。回调只负责通知上层，不携带参数。
+ */
+export function subscribeAiShortcut(onTrigger: () => void): () => void {
+  if (!isNativePlatform()) return () => undefined;
+  let disposed = false;
+  let lastTriggerAt = 0;
+  let retryTimer: number | null = null;
+  let launchConsumed = false;
+  let listener: { remove(): void } | null = null;
+  const DEDUP_MS = 1500;
+
+  const handle = (url: string | null | undefined) => {
+    if (disposed || !isAiShortcutUrl(url)) return;
+    const now = Date.now();
+    if (now - lastTriggerAt < DEDUP_MS) return;
+    lastTriggerAt = now;
+    onTrigger();
+  };
+
+  void (async () => {
+    try {
+      const { App } = await import("@capacitor/app");
+      if (disposed) return;
+      let attempts = 0;
+      const readLaunchUrl = () => {
+        if (disposed || launchConsumed) return;
+        void App.getLaunchUrl()
+          .then((result) => {
+            if (result?.url) { launchConsumed = true; handle(result.url); return; }
+            attempts += 1;
+            if (attempts >= 10) return;
+            retryTimer = window.setTimeout(readLaunchUrl, 300);
+          })
+          .catch(() => {
+            attempts += 1;
+            if (attempts >= 10) return;
+            retryTimer = window.setTimeout(readLaunchUrl, 300);
+          });
+      };
+      readLaunchUrl();
+      const l = await App.addListener("appUrlOpen", (event) => handle(event?.url));
+      if (disposed) { void l.remove(); return; }
+      listener = l;
+    } catch {
+      // 非 Capacitor 环境（Web 预览/测试）：不订阅
+    }
+  })();
+
+  return () => {
+    disposed = true;
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    void listener?.remove();
+  };
+}

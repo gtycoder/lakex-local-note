@@ -50,28 +50,30 @@ for (const platform of ["desktop", "mobile"] as const) {
   }
   describe(platform + " 搜索反馈", () => {
     it("失败显示原因与重试，不冒充正常空结果；原地重试成功后清除错误", async () => {
-      request().mockRejectedValueOnce(new Error("索引暂不可用")).mockResolvedValueOnce([]);
+      request().mockRejectedValueOnce(new Error("索引暂不可用"));
+      if (platform === "mobile") request().mockResolvedValueOnce([]);
       render(); await flush();
       expect(document.querySelector('[role="alert"]')?.textContent).toContain("索引暂不可用");
       expect(document.body.textContent).not.toMatch(/没有匹配结果|无匹配结果/);
       const retry = [...document.querySelectorAll<HTMLButtonElement>("button")].find(e => e.textContent === "重试搜索")!;
+      request().mockResolvedValue([]);
       act(() => retry.click()); await flush();
-      expect(request()).toHaveBeenCalledTimes(2);
+      expect(request()).toHaveBeenCalledTimes(platform === "mobile" ? 4 : 2);
       expect(document.querySelector('[role="alert"]')).toBeNull();
       expect(document.body.textContent).toMatch(/没有匹配结果|无匹配结果/);
     });
     it("新关键词成功后，旧请求晚到的错误不能覆盖新结果", async () => {
       const old = deferred<[]>();
-      request().mockReturnValueOnce(old.promise).mockResolvedValueOnce([
+      request().mockImplementation((query: string) => query === "旧关键词" ? old.promise : Promise.resolve([
         { id: "new", kind: "note", title: "新结果", snippet: "", matchType: "title", updatedAt: "2026-11-05" },
-      ]);
+      ]));
       render(); await flush(); setQuery("新关键词"); await flush();
       await act(async () => old.reject(new Error("过期失败")));
       expect(document.body.textContent).toContain("新结果");
       expect(document.querySelector('[role="alert"]')).toBeNull();
     });
     it("清空关键词终止加载反馈，旧响应不重新填入结果", async () => {
-      const old = deferred<[]>(); request().mockReturnValueOnce(old.promise);
+      const old = deferred<[]>(); request().mockImplementation(() => old.promise);
       render(); await flush();
       expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
       setQuery(""); await flush();
@@ -80,12 +82,13 @@ for (const platform of ["desktop", "mobile"] as const) {
       expect(document.querySelector('[role="alert"]')).toBeNull();
     });
     it("关闭后到达的失败不会污染重新打开的搜索", async () => {
-      const old = deferred<[]>(); request().mockReturnValueOnce(old.promise).mockResolvedValueOnce([]);
+      const old = deferred<[]>(); request().mockImplementation(() => old.promise);
       render(); await flush(); render(false);
       await act(async () => old.reject(new Error("关闭前请求失败")));
+      request().mockResolvedValue([]);
       render(); await flush();
       expect(document.querySelector('[role="alert"]')).toBeNull();
-      expect(document.body.textContent).toMatch(/没有匹配结果|无匹配结果/);
+      expect(document.body.textContent).toMatch(/没有匹配结果|无匹配结果|搜知识库文档/);
     });
   });
 }

@@ -8,6 +8,6 @@
     <string name="shortcut_quick_note_long">新建小记</string>
     <string name="shortcut_camera_note_short">拍照小记</string>
     <string name="shortcut_camera_note_long">拍照小记</string>
-    <string name="shortcut_clipboard_note_short">剪切板小记</string>
-    <string name="shortcut_clipboard_note_long">剪切板小记</string>
+    <string name="shortcut_ai_ask_short">AI 提问</string>
+    <string name="shortcut_ai_ask_long">向 AI 提问</string>
 </resources>

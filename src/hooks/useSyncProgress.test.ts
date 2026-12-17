@@ -29,7 +29,7 @@ const refreshQuickNotes = vi.fn();
 const quickNotesRef = { current: { refresh: refreshQuickNotes } as never };
 const openTabsRef: { current: OpenTab[] } = { current: [] };
 
-function Harness({ reloadTagSpace, setSync }: { reloadTagSpace?: () => void | Promise<void>; setSync?: (updater: (current: SyncStatus) => SyncStatus) => void }) {
+function Harness({ reloadTagSpace, setSync, showNoticeWithAction, setTrashOpen }: { reloadTagSpace?: () => void | Promise<void>; setSync?: (updater: (current: SyncStatus) => SyncStatus) => void; showNoticeWithAction?: (text: string, action: unknown) => void; setTrashOpen?: (open: boolean) => void }) {
   const noop = () => undefined;
   useSyncProgress({
     setSync: (setSync ?? noop) as never,
@@ -41,8 +41,8 @@ function Harness({ reloadTagSpace, setSync }: { reloadTagSpace?: () => void | Pr
     setHistoryNoteId: noop as never,
     setHistoryOpen: noop as never,
     setNotice: noop as never,
-    setTrashOpen: noop as never,
-    showNoticeWithAction: noop as never,
+    setTrashOpen: (setTrashOpen ?? noop) as never,
+    showNoticeWithAction: (showNoticeWithAction ?? noop) as never,
     showNotice: noop as never,
     openSyncSettings: noop,
     quickNotesRef,
@@ -128,5 +128,30 @@ describe("useSyncProgress 同步完成后刷新标签空间（261208）", () => 
     await act(async () => { emit!(done); await tick(); await tick(); });
     const doneUpdate = setSync.mock.calls.at(-1)?.[0] as ((current: SyncStatus) => SyncStatus) | undefined;
     expect(doneUpdate?.({ phase: "syncing", message: "", lastSyncedAt: null, pendingChanges: 0, progress: live as never })).toMatchObject({ phase: "success", progress: null });
+  });
+});
+
+describe("261217 冲突提示：说明哪一版、几时更新进了回收站，请用户确认", () => {
+  it("小记冲突 ⇒ 提示含本地版本时间 / 已进小记回收站 / 远端版本时间 / 请确认，动作为查看回收站", async () => {
+    const showNoticeWithAction = vi.fn();
+    const setTrashOpen = vi.fn();
+    act(() => root.render(createElement(Harness, { showNoticeWithAction, setTrashOpen })));
+    await act(async () => {
+      emit!({
+        phase: "done", message: "同步完成",
+        supersededNotes: [{ id: "q1", title: "小记", space: "quickNotes", localUpdatedAt: "2026-12-17T01:30:00.000Z", remoteUpdatedAt: "2026-12-17T01:20:00.000Z" }],
+      } as never);
+      await tick(); await tick();
+    });
+    expect(showNoticeWithAction).toHaveBeenCalled();
+    const [text, action] = showNoticeWithAction.mock.calls.at(-1) as [string, { label: string; onClick: () => void }];
+    expect(text).toContain("小记冲突 1 条");
+    expect(text).toContain("本地版本");
+    expect(text).toContain("已进小记回收站");
+    expect(text).toContain("保留远端版本");
+    expect(text).toContain("请确认");
+    expect(action.label).toBe("查看回收站");
+    action.onClick();
+    expect(setTrashOpen).toHaveBeenCalledWith(true);
   });
 });

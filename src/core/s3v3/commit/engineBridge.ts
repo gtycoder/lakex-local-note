@@ -67,6 +67,55 @@ export function tagChangeDirections(
   return { up, down };
 }
 
+/**
+ * 261217：文档 / 小记**标签关联**变更的方向计数（同步弹层展示用；与标签目录的 tagChangeDirections 分开）。
+ * 对比 base / 改前本地 / 合并后 三个世界的 (tagIds 排序集合, tagsUpdatedAt)：
+ *   merged 与 base 同 ⇒ 不计；merged 与 localBefore 同 ⇒ 本地赢（up，随发布上传）；否则远端赢（down，本轮下载应用）。
+ * 旧索引条目缺 tagIds/tagsUpdatedAt 按空集合/空版本处理；条目缺席 = 空签名（无标签关联）。
+ */
+export interface TagLinkDirectionEntry {
+  id: string;
+  tagIds?: readonly string[];
+  tagsUpdatedAt?: string | null;
+}
+
+/** 空签名：缺字段 / 无标签且无版本；与「条目缺席」等价。 */
+const EMPTY_TAG_LINK_SIGNATURE = "\u0001";
+
+function tagLinkSignatureOf(entry: TagLinkDirectionEntry): string {
+  const ids = [...new Set(entry.tagIds ?? [])].sort();
+  const version = entry.tagsUpdatedAt ?? "";
+  return ids.length === 0 && version === "" ? EMPTY_TAG_LINK_SIGNATURE : ids.join("\u0000") + "\u0001" + version;
+}
+
+export function noteTagChangeDirections(
+  base: readonly TagLinkDirectionEntry[] | undefined,
+  localBefore: readonly TagLinkDirectionEntry[] | undefined,
+  merged: readonly TagLinkDirectionEntry[] | undefined,
+): { up: number; down: number } {
+  const byId = (entries: readonly TagLinkDirectionEntry[] | undefined): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const entry of entries ?? []) {
+      const signature = tagLinkSignatureOf(entry);
+      if (signature !== EMPTY_TAG_LINK_SIGNATURE) out.set(entry.id, signature);
+    }
+    return out;
+  };
+  const b = byId(base);
+  const l = byId(localBefore);
+  const m = byId(merged);
+  let up = 0;
+  let down = 0;
+  for (const id of new Set([...b.keys(), ...l.keys(), ...m.keys()])) {
+    const baseSig = b.get(id) ?? EMPTY_TAG_LINK_SIGNATURE;
+    const mergedSig = m.get(id) ?? EMPTY_TAG_LINK_SIGNATURE;
+    if (mergedSig === baseSig) continue;
+    if (mergedSig === (l.get(id) ?? EMPTY_TAG_LINK_SIGNATURE)) up += 1;
+    else down += 1;
+  }
+  return { up, down };
+}
+
 export function fieldChangedIdsOf(
   lakeNotes: readonly LakeNoteEntry[],
   baseById: ReadonlyMap<string, LakeNoteEntry>,

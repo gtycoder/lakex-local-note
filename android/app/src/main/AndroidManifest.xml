@@ -53,33 +53,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
-            <!-- 261106：Markdown 分享入口（单文件）。text/plain 已有上面那条 ⇒ 分享方把 .md 标成纯文本也能进来，
-                 插件再按 DISPLAY_NAME 的 .md/.markdown 后缀分类；这里补声明 markdown mime，让系统分享列表直接出现本 App。 -->
+            <!-- 261217 用户定稿：不再接收其它 App 分享的 Markdown（移除 markdown 单/多文件 intent-filter）。 -->
+
+            <!-- 261217：长按图标「AI 提问」深链 → MainActivity（singleTask）→ @capacitor/app getLaunchUrl/appUrlOpen。 -->
             <intent-filter>
-                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/markdown" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/x-markdown" />
-            </intent-filter>
-            <!-- 261106：Markdown 多文件分享（ACTION_SEND_MULTIPLE）；text/plain 也接，插件按扩展名过滤 .md。 -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/markdown" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/x-markdown" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="lakexlocalnote-electron" android:host="ai-ask" />
             </intent-filter>
 
             <!-- 长按桌面图标 → 静态快捷方式列表（res/xml/shortcuts.xml） -->

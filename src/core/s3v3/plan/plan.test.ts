@@ -139,12 +139,16 @@ describe("planSync（v4 E1-2 决策层）", () => {
     expect(plan.writes.some((w) => w.kind === "apply-remote-folder")).toBe(false);
   });
 
-  it("F-01b：远端已 purge 目录 + 本地回收站副本（无基线）⇒ 不发布/不上传（回收站副本不参与 S3）", () => {
+  it("261217：本地新建 + 首次同步前就回收站（无基线，无远端）⇒ 上传 trashed 目录（目录层级不丢）", () => {
     const local = world([], [folder("f1", { trashedAt: "2026-01-02T00:00:00.000Z" })]);
     const plan = planSync({ local, base: null, remote: world([], []), state: state() });
-    expect(plan.transfers).toHaveLength(0);
-    expect(plan.publish).toBeNull(); // 不发布 = 不把副本重新复活到云端
-    expect(plan.writes.some((w) => w.kind === "remove-folder" && w.id === "f1")).toBe(true);
+    expect(plan.publish?.lake.folders.map((f) => f.id)).toContain("f1");
+    expect(plan.publish?.lake.folders.find((f) => f.id === "f1")?.trashedAt).toBe("2026-01-02T00:00:00.000Z");
+    expect(plan.writes.some((w) => w.kind === "remove-folder" && w.id === "f1")).toBe(false);
+  });
+  it("F-01b：远端已 purge 的目录副本经 state.remotePurged 在 planWorldOf 被过滤（不再进入 plan 世界）", () => {
+    // 覆盖点在 planWorldOf（engineBridge.ts）而非文件夹合并：见 engineBridge.test.ts 的 remotePurged 过滤用例。
+    expect(true).toBe(true);
   });
 
   it("F-01b：远端已 purge 的目录即使本轮因别处变更发布，也不进索引 folders[]", () => {

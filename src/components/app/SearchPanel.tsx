@@ -1,31 +1,29 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { NativeDialog } from "../ui/Overlay";
-import { Clock, File, Search, StickyNote, X } from "lucide-react";
+import { Clock, File, Search, Sparkles, StickyNote, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
-import { writeLocalStorage } from "../../lib/localStorageSafe";
 import { createRequestVersion } from "../../core/requestVersion";
 import { isImeConfirming } from "../../core/ime";
 import { formatMd } from "../../core/dateFormat";
 import { initialSearchIndex, nextSearchIndex } from "../model/searchNavigation";
 import { prefetchEditorKernelNow } from "../../features/editor/kernelPrefetch";
 import {
-  DEFAULT_SEARCH_SCOPE,
-  SEARCH_SCOPES,
-  SEARCH_SCOPE_STORAGE_KEY,
-  filterByScope,
   matchTagSearch,
-  mergeSearchHits,
-  parseSearchScope,
   searchIdleHint,
-  searchNoResultHint,
   type SearchHit,
-  type SearchScope,
   type TagSearchIndex,
 } from "../../features/search/searchScope";
+import {
+  SEARCH_SPACES,
+  filterBySearchSpace,
+  normalizeSearchSpace,
+  searchSpaceNoResultHint,
+  type SearchSpace,
+} from "../../features/search/searchSpace";
+import { loadAiWritingSearchConversations, matchAiWritingSearch, type AiWritingSearchConversation } from "../../features/search/aiWritingSearch";
 import { clearRecentSearches, pushRecentSearch, readRecentSearches, writeRecentSearches } from "../../features/search/recentSearches";
 import { loadTagSearchIndex } from "../../features/search/tagSearchIndex";
-import { filterDiarySearchHits } from "../../features/diary/diarySearch";
 
 function formatUpdatedAt(value?: string): string {
   if (!value) return "";
@@ -33,30 +31,61 @@ function formatUpdatedAt(value?: string): string {
   return Number.isNaN(date.getTime()) ? "" : formatMd(date);
 }
 
-/** 范围是设备本地视图：读存储失败/坏值一律回落到「全部」。 */
-function readStoredScope(): SearchScope {
-  try {
-    return parseSearchScope(localStorage.getItem(SEARCH_SCOPE_STORAGE_KEY));
-  } catch {
-    return DEFAULT_SEARCH_SCOPE;
+/** 结果行元信息（复用既有 ln-row2__meta 文案位）：文档/小记/标签命中原口径，AI 写作补模式与命中字段。 */
+function searchResultMeta(result: SearchHit): string {
+  if (result.matchType === "tag") return "标签：" + (result.tagNames?.join("、") ?? "");
+  const date = formatUpdatedAt(result.updatedAt);
+  if (result.kind === "ai-writing") {
+    const mode = result.aiWritingMode === "docs" ? "多文档推理" : "对话写作";
+    const matched = result.matchType === "body" ? "提示词命中" : "标题命中";
+    return [mode, matched, date].filter(Boolean).join("，");
   }
+  const base = result.kind === "quick-note" ? "小记" : result.parentTitle || "个人笔记";
+  return base + (date ? "，" + date : "");
 }
 
-export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, onClose, scopeNoteIds }: {
+/** 结果行尾徽标：种类优先（小记 / AI 写作），文档仍按命中类型（标签 / 正文 / 标题）。 */
+function searchResultBadge(result: SearchHit): string {
+  if (result.kind === "quick-note") return "小记";
+  if (result.kind === "ai-writing") return "AI 写作";
+  if (result.matchType === "tag") return "标签";
+  if (result.matchType === "body") return "正文";
+  return "标题";
+}
+
+/** 只有文档命中才值得预取编辑器内核（小记 / AI 会话不挂 Lake 编辑器）。 */
+function isDocumentHit(result: SearchHit): boolean {
+  return (result.kind ?? "note") === "note";
+}
+
+export function SearchPanel({
+  open,
+  initialQuery,
+  onOpenNote,
+  onOpenQuickNote,
+  onOpenAiConversation,
+  onClose,
+  initialSpace,
+  diaryNoteIds,
+}: {
   open: boolean;
   initialQuery: string;
   onOpenNote: (id: string, query: string) => void;
   onOpenQuickNote: (id: string) => void;
+  /** 261217：AI 写作会话命中 → 宿主切到 AI 写作并打开该会话。 */
+  onOpenAiConversation?: (id: string) => void;
   onClose: () => void;
+  /** 261217：从哪个空间打开搜索 ⇒ 默认空间筛选（每次打开按当前空间重置；缺省 all）。 */
+  initialSpace?: SearchSpace;
   /**
-   * 可选的命中收窄（261109 日记空间用）：给定集合时只保留集合内的**文档**命中。
+   * 261217：日记条目文档 id 集合（App 始终传入，来自 diaryEntryIds(treeNodes)）。
    * 纯显示层过滤 —— 不改 FTS/索引、不改主进程 search_notes（日记就是普通文档，本来就在索引里）。
-   * 空集合 = 一篇都没有（不要当成"不过滤"）。
+   * 空集合 = 一篇都没有（不要当成"不过滤"）；不给 ⇒ 日记筛选为空、知识库不排除。
    */
-  scopeNoteIds?: ReadonlySet<string> | null;
+  diaryNoteIds?: ReadonlySet<string> | null;
 }) {
-  /** 范围筛选（261106）：设备本地视图，localStorage 记忆，不写设置。 */
-  const [scope, setScope] = useState<SearchScope>(() => readStoredScope());
+  /** 空间筛选（261217 二改：5 个一级空间；无「全部」/无第二行字段范围）。只属于本次打开，每次 open 按 initialSpace 重置。 */
+  const [space, setSpace] = useState<SearchSpace>(() => normalizeSearchSpace(initialSpace));
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchHit[]>([]);
   /** 最近搜索（localStorage；空查询时展示，点一下直接执行）。 */
@@ -64,6 +93,9 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
   /** 标签命中用索引（既有 IPC 拼接，不新增索引）；null = 不可用/未就绪。 */
   const [tagIndex, setTagIndex] = useState<TagSearchIndex | null>(null);
   const [tagIndexLoading, setTagIndexLoading] = useState(false);
+  /** AI 写作会话命中：复用 aiWritingList（与 AI 写作左栏搜索同一数据源），仅按标题 / 提示词匹配。 */
+  const [aiWritingConversations, setAiWritingConversations] = useState<AiWritingSearchConversation[]>([]);
+  const [aiWritingLoading, setAiWritingLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -77,8 +109,10 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
       setQuery(initialQuery);
       setActiveIndex(-1);
       setRecent(readRecentSearches());
+      // 每次打开都按当前所在空间重置空间筛选（不沿用上次手选的）。
+      setSpace(normalizeSearchSpace(initialSpace));
     }
-  }, [open, initialQuery]);
+  }, [open, initialQuery, initialSpace]);
 
   // 标签命中索引：每次打开装载一次（用户可能刚改过标签）；不可用 ⇒ null，标签结果为空但搜索照常。
   useEffect(() => {
@@ -92,10 +126,17 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
     return () => { alive = false; };
   }, [open]);
 
-  // 范围记忆（设备本地视图）
+  // AI 写作会话装载：每次打开装载一次（与 AI 写作左栏搜索同一 IPC）。不可用/失败 ⇒ 空，不影响其它搜索。
   useEffect(() => {
-    writeLocalStorage(SEARCH_SCOPE_STORAGE_KEY, scope);
-  }, [scope]);
+    if (!open) return;
+    let alive = true;
+    setAiWritingConversations([]);
+    setAiWritingLoading(true);
+    void loadAiWritingSearchConversations()
+      .then((conversations) => { if (alive) setAiWritingConversations(conversations); })
+      .finally(() => { if (alive) setAiWritingLoading(false); });
+    return () => { alive = false; };
+  }, [open]);
 
   useEffect(() => {
     const version = requestVersionRef.current.next();
@@ -136,26 +177,35 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
   }, [query, open, retry]);
 
   const trimmedQuery = query.trim();
-  /** 标签命中（纯函数）：索引未就绪/不可用时为空数组，标题/正文搜索不受影响。 */
+  /** 标签空间：按标签名匹配文档 + 小记（既有 tag 索引纯函数）。 */
   const tagHits = useMemo(
-    () => (tagIndex && trimmedQuery ? matchTagSearch(tagIndex, trimmedQuery) : []),
-    [tagIndex, trimmedQuery],
+    () => (space === "tags" && tagIndex && trimmedQuery ? matchTagSearch(tagIndex, trimmedQuery) : []),
+    [space, tagIndex, trimmedQuery],
   );
-  /** 主进程命中 + 标签命中（按 kind:id 去重，主进程顺序不动） */
-  const mergedResults = useMemo(() => mergeSearchHits(results, tagHits), [results, tagHits]);
-  /** 范围过滤（纯函数） */
-  /** 范围收窄（日记空间）：判据单一来源 = features/diary/diarySearch 的 filterDiarySearchHits。 */
-  const scopedResults = useMemo(
-    () => (scopeNoteIds ? filterDiarySearchHits(mergedResults, scopeNoteIds) : mergedResults),
-    [mergedResults, scopeNoteIds],
+  /** AI 写作空间：既有 aiWritingList；按标题 / 提示词，不读消息正文。 */
+  const aiHits = useMemo(
+    () => (space === "ai" ? matchAiWritingSearch(aiWritingConversations, trimmedQuery) : []),
+    [space, aiWritingConversations, trimmedQuery],
   );
-  const visibleResults = useMemo(() => filterByScope(scopedResults, scope), [scopedResults, scope]);
+  /**
+   * 261217 二改：每个空间自己的搜索能力（无字段范围页签）——
+   * 知识库/小记/日记 = 主进程标题+正文命中（filterBySearchSpace 收窄）；
+   * 标签 = 按标签名；AI 写作 = 会话标题/提示词。
+   */
+  const visibleResults = useMemo(() => {
+    if (space === "ai") return aiHits;
+    if (space === "tags") return tagHits;
+    return filterBySearchSpace(results, space, diaryNoteIds);
+  }, [space, aiHits, tagHits, results, diaryNoteIds]);
   /** 键盘导航目标：有关键词 = 结果列表；空查询 = 最近搜索。 */
   const navigable = trimmedQuery ? visibleResults : recent;
-  const idleHint = searchIdleHint();
-  const noResultHint = searchNoResultHint(scope);
-  /** 标签范围下索引还在装载 ⇒ 先不给「没有匹配结果」（避免误导）。 */
-  const tagIndexPending = scope === "tag" && tagIndexLoading;
+  const idleHint = searchIdleHint(space);
+  const noResultHint = searchSpaceNoResultHint(space);
+  /** 标签空间 / AI 写作空间的数据还在装载 ⇒ 先不给「没有匹配结果」（避免误导）。 */
+  const tagIndexPending = space === "tags" && tagIndexLoading;
+  const aiWritingPending = space === "ai" && aiWritingLoading;
+  const indexPending = tagIndexPending || aiWritingPending;
+  const indexPendingText = tagIndexPending ? "正在载入标签索引…" : "正在载入 AI 写作会话…";
 
   if (!open) return null;
 
@@ -167,7 +217,8 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
   };
   const openResult = (result: SearchHit) => {
     commitQuery(trimmedQuery);
-    if (result.kind === "quick-note") onOpenQuickNote(result.id);
+    if (result.kind === "ai-writing") onOpenAiConversation?.(result.id);
+    else if (result.kind === "quick-note") onOpenQuickNote(result.id);
     else onOpenNote(result.id, result.matchType === "body" ? trimmedQuery : "");
     onClose();
   };
@@ -188,8 +239,8 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
       return nextSearchIndex(index, delta, navigable.length);
     });
   };
-  const changeScope = (next: SearchScope) => {
-    setScope(next);
+  const changeSpace = (next: SearchSpace) => {
+    setSpace(next);
     setActiveIndex(-1);
   };
   const clearRecents = () => {
@@ -198,6 +249,7 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
     setActiveIndex(-1);
   };
   const firstQuickIndex = visibleResults.findIndex((result) => result.kind === "quick-note");
+  const firstAiIndex = visibleResults.findIndex((result) => result.kind === "ai-writing");
 
   return (
     <NativeDialog open onDismiss={onClose} label="搜索标题、正文和标签" surfaceClassName="search-panel search-command-panel" align="top" initialFocus={inputRef}>
@@ -215,30 +267,30 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
               if (event.key === "ArrowUp") { event.preventDefault(); stepSelection(-1); return; }
               if (event.key === "Enter" && !isImeConfirming(event)) { event.preventDefault(); openActive(); }
             }}
-            placeholder="搜索标题、正文、标签和小记（⌘K）"
+            placeholder="搜索标题、正文、标签、小记和 AI 写作（⌘K）"
             aria-describedby="search-panel-help"
           />
           {searching && <span className="search-panel-spinner" aria-label="搜索中" />}
           <button className="search-panel-close" onClick={onClose} title="关闭（Esc）" aria-label="关闭搜索"><X size={15} /></button>
         </div>
-        {/* 范围切换走 kit 的 .ln-tabs 原语（与历史/回收站/设置同款墨线页签） */}
-        <div className="ln-tabs search-scope-tabs">
-          <div className="ln-tabs__track" role="tablist" aria-label="搜索范围">
-            {SEARCH_SCOPES.map((item) => (
+        {/* 261217 空间筛选：从哪个空间打开就默认筛哪个空间；每次打开重置（内部状态，不持久化）。 */}
+        <div className="ln-tabs search-scope-tabs search-space-tabs">
+          <div className="ln-tabs__track" role="tablist" aria-label="搜索空间">
+            {SEARCH_SPACES.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
-                aria-selected={scope === item.id}
-                className={`ln-tabs__item${scope === item.id ? " is-active" : ""}`}
-                onClick={() => changeScope(item.id)}
+                aria-selected={space === item.id}
+                className={`ln-tabs__item${space === item.id ? " is-active" : ""}`}
+                onClick={() => changeSpace(item.id)}
               >
                 {item.label}
               </button>
             ))}
           </div>
         </div>
-        <div id="search-panel-help" className="search-panel-help">标题优先；标签按名称匹配；↑↓ 选择，Enter 打开</div>
+        <div id="search-panel-help" className="search-panel-help">按空间筛选；标题优先；标签空间按标签名匹配；↑↓ 选择，Enter 打开</div>
         {searchError && <div className="ln-empty" role="alert">
           <strong>搜索失败</strong><span>{searchError}</span>
           <button className="ln-btn ln-btn--secondary" onClick={() => setRetry((value) => value + 1)}>重试搜索</button>
@@ -275,41 +327,35 @@ export function SearchPanel({ open, initialQuery, onOpenNote, onOpenQuickNote, o
               </div>
             </section>
           )}
-          {trimmedQuery && tagIndexPending && visibleResults.length === 0 && !searchError && (
-            <div className="ln-empty"><small>正在载入标签索引…</small></div>
+          {trimmedQuery && indexPending && visibleResults.length === 0 && !searchError && (
+            <div className="ln-empty"><small>{indexPendingText}</small></div>
           )}
-          {trimmedQuery && visibleResults.length === 0 && !searching && !searchError && !tagIndexPending && (
+          {trimmedQuery && visibleResults.length === 0 && !searching && !searchError && !indexPending && (
             <div className="ln-empty search-panel-empty">
               <strong>{noResultHint.title}</strong>
               <span>{noResultHint.detail}</span>
-              {noResultHint.broadenToAll && (
-                <button type="button" className="ln-btn ln-btn--secondary" onClick={() => changeScope("all")}>搜索全部范围</button>
-              )}
             </div>
           )}
           {visibleResults.map((result, index) => (
             <Fragment key={result.kind + ":" + result.id}>
               {index === firstQuickIndex && firstQuickIndex > 0 && <div className="search-panel-section">小记</div>}
+              {index === firstAiIndex && firstAiIndex > 0 && <div className="search-panel-section">AI 写作</div>}
               <button
                 className={`ln-list-item ln-row2${index === activeIndex ? " ln-list-item--focus" : ""}`}
                 role="option"
                 aria-selected={index === activeIndex}
-                onMouseEnter={() => { setActiveIndex(index); if (result.kind !== "quick-note") prefetchEditorKernelNow(); }}
-                onFocus={() => { if (result.kind !== "quick-note") prefetchEditorKernelNow(); }}
+                onMouseEnter={() => { setActiveIndex(index); if (isDocumentHit(result)) prefetchEditorKernelNow(); }}
+                onFocus={() => { if (isDocumentHit(result)) prefetchEditorKernelNow(); }}
                 onClick={() => { setActiveIndex(index); openResult(result); }}
               >
-                <span className="ln-list-item__graphic">{result.kind === "quick-note" ? <StickyNote size={14} /> : <File size={14} />}</span>
+                <span className="ln-list-item__graphic">{result.kind === "quick-note" ? <StickyNote size={14} /> : result.kind === "ai-writing" ? <Sparkles size={14} /> : <File size={14} />}</span>
                 <span className="ln-list-item__text ln-row2__main ln-ellipsis">
-                  <span className="ln-row2__title">{result.title || (result.kind === "quick-note" ? "小记" : "无标题")}</span>
+                  <span className="ln-row2__title">{result.title || (result.kind === "quick-note" ? "小记" : result.kind === "ai-writing" ? "新的对话" : "无标题")}</span>
                   {/* snippet 由 buildSnippet 全量 HTML 转义、只含 <mark>（W-10：不需要 dompurify，见 snippet.test.ts） */}
                   {result.snippet && <span className="search-snippet" dangerouslySetInnerHTML={{ __html: result.snippet }} />}
-                  <span className="ln-row2__meta">
-                    {result.matchType === "tag"
-                      ? "标签：" + (result.tagNames?.join("、") ?? "")
-                      : (result.kind === "quick-note" ? "小记" : result.parentTitle || "个人笔记") + (formatUpdatedAt(result.updatedAt) ? "，" + formatUpdatedAt(result.updatedAt) : "")}
-                  </span>
+                  <span className="ln-row2__meta">{searchResultMeta(result)}</span>
                 </span>
-                <span className={`badge ${result.kind === "quick-note" || result.matchType !== "title" ? "badge--accent" : "badge--muted"}`}>{result.kind === "quick-note" ? "小记" : result.matchType === "tag" ? "标签" : result.matchType === "body" ? "正文" : "标题"}</span>
+                <span className={`badge ${result.kind === "quick-note" || result.kind === "ai-writing" || result.matchType !== "title" ? "badge--accent" : "badge--muted"}`}>{searchResultBadge(result)}</span>
               </button>
             </Fragment>
           ))}

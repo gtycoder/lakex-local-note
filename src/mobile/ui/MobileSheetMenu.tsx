@@ -15,6 +15,8 @@ export interface MobileSheetItem {
   id: string;
   label: string;
   icon?: LucideIcon;
+  /** 自定义图标节点（优先于 icon；如 TreeNode.icon 的 emoji / 语雀笔记本插画）。 */
+  iconNode?: ReactNode;
   /** 危险操作：红色（.mb-menusheet__item.is-danger） */
   danger?: boolean;
   disabled?: boolean;
@@ -78,6 +80,9 @@ export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }
     const hasChildren = !!it.children?.length;
     const expanded = path[depth]?.id === it.id;
     const Icon = it.icon;
+    const iconNode = it.iconNode != null
+      ? it.iconNode
+      : Icon ? <Icon size={18} /> : null;
     return (
       <button key={it.id} role="menuitem" disabled={it.disabled}
         className={"mb-menusheet__item" + (expanded ? " is-show" : "") + (it.danger ? " is-danger" : "")}
@@ -86,7 +91,9 @@ export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }
           if (hasChildren) { setPath((p) => [...p.slice(0, depth), it]); return; }
           onSelect(it, [...path.slice(0, depth), it]);
         }}>
-        {Icon ? <span className="mb-menusheet__icon"><Icon size={18} /></span> : <span className="mb-menusheet__icon" aria-hidden="true" />}
+        {iconNode != null
+          ? <span className="mb-menusheet__icon">{iconNode}</span>
+          : <span className="mb-menusheet__icon" aria-hidden="true" />}
         <span className="mb-menusheet__label">{it.label}</span>
         {it.note && <span className="mb-menu-note">{it.note}</span>}
         {hasChildren && <span className="mb-menusheet__icon"><ChevronRight size={16} /></span>}

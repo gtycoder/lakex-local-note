@@ -70,6 +70,8 @@
 .ai-composer__input > textarea::placeholder { color: var(--lake-text-4); }
 .ai-composer__tools { display: flex; flex-wrap: wrap; gap: var(--lake-space-xs); align-items: center; }
 .ai-composer__tools [aria-pressed="true"] { background: var(--lake-accent-tint); color: var(--lake-accent-text); }
+.ai-composer__actions { display: flex; align-items: center; gap: var(--lake-space-xs); flex: 0 0 auto; }
+.ai-tool-pill { border-radius: var(--lake-radius-pill); }
 .ai-composer__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--lake-space-sm); }
 .ai-round {
   flex: 0 0 auto; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;

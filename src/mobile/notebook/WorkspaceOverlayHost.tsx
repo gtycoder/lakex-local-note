@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Database, FilePlus, FolderOpen, FolderPlus, PenLine, PenTool, Plus, RotateCcw, Table, X } from "lucide-react";
+import { Book, Database, FilePlus, FolderPlus, PenLine, PenTool, Plus, RotateCcw, Table, X } from "lucide-react";
 import { bridge } from "../bridge";
 import { LAKE_PREVIEW_FONT_SIZE, LakeEditor } from "../../features/editor/LakeEditor";
 import { snapshotPreview } from "../../core/historyPreview";
@@ -159,7 +159,12 @@ export function WorkspaceOverlayHost(props: WorkspaceOverlayHostProps) {
       {/* 笔记本切换（思源 sheet 菜单：贴底、56dvh、下钻即整屏平移） */}
       <MobileSheetMenu
         open={notebookSwitchOpen}
-        items={notebooks.map((nb) => ({ id: nb.id, label: nb.title, icon: FolderOpen, note: nb.id === notebookId ? "当前" : undefined }))}
+        items={notebooks.map((nb) => ({
+          id: nb.id,
+          label: nb.title,
+          iconNode: <span className="mb-tree-icon" aria-hidden="true">{nb.icon ? <MobileNodeIconGlyph value={nb.icon} /> : <Book size={18} />}</span>,
+          note: nb.id === notebookId ? "当前" : undefined,
+        }))}
         onClose={props.onCloseNotebookSwitch}
         onSelect={(it) => props.onSwitchNotebook(it)}
       />

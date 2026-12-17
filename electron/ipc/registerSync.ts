@@ -6,7 +6,7 @@ import type { Store } from "../store.js";
 import { restoreMissingBodyFromCloud } from "../syncEngineController.js";
 import { testConnection } from "../s3Store.js";
 import type { SyncProgress } from "../syncTypes.js";
-import { runV3DeepCleanup } from "../s3v3/desktopSync.js";
+import { probeRemoteAhead, runV3DeepCleanup } from "../s3v3/desktopSync.js";
 import { readSyncErrorInfo } from "../s3v3/syncErrorInfo.js";
 import { AppError } from "../../src/core/storeErrors.js";
 import { canTouchNetwork, cloudStateHint, cloudStateOf } from "../../src/core/cloudState.js";
@@ -20,6 +20,9 @@ import type { IpcRegistrar } from "./registrar.js";
 
 const MAX_S3_STRING_LENGTH = 2048;
 const MAX_S3_KEY_LENGTH = 512;
+
+/** 261217：check_sync_remote 的 in-flight 去重（StrictMode 双挂 + focus 连发只发一个 pointer GET）。 */
+let remoteProbeInFlight: ReturnType<typeof probeRemoteAhead> | null = null;
 
 /**
  * W-14：S3 Secret 掩码。get_s3_settings 不再把解密后的明文 Secret 返回渲染层
@@ -254,6 +257,12 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
       ? [buildQuickNotesUnavailableReport(availability), ...reports]
       : reports;
     return { ...store.syncState.getSyncStatus(), v3Reports };
+  });
+  // 261217：轻量探测远端是否比本地基线新（只读 pointer）——顶栏云图标「有云端变更」提示。
+  ipc.handle("check_sync_remote", () => {
+    if (remoteProbeInFlight) return remoteProbeInFlight;
+    remoteProbeInFlight = probeRemoteAhead(store).finally(() => { remoteProbeInFlight = null; });
+    return remoteProbeInFlight;
   });
   ipc.handle("get_sync_pending_summary", () => {
     const lake = store.syncState.getSyncPendingSummary();

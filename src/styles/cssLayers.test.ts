@@ -84,7 +84,7 @@ const BASELINE: Record<string, { decls: number; dupGroups: number }> = {
   //   与 .dock-filter-row__inner 的 min-height）。两处都是合法新增（非覆盖回涨）。
   "components/app/noteTagRow.css": { decls: 17, dupGroups: 0 },   // 261107：补登记（此前漏在棘轮外）；261110 第二批：移除钮/添加钮迁 ln-iconbtn--compact / ln-chip--add ⇒ 38 → 17
   "components/app/sidebarPinned.css": { decls: 29, dupGroups: 0 },   // 261107：补登记
-  "components/app/syncConflictsPanel.css": { decls: 87, dupGroups: 0 },   // 261107：补登记
+  "components/app/syncConflictsPanel.css": { decls: 93, dupGroups: 0 },   // 261107：补登记；261217：冲突提示版本时间（__versions 5 + __newer 1）
   "features/editor/aiAssistantCard.css": { decls: 10, dupGroups: 0 },   // 261107：补登记
   "features/tags/tags.css": { decls: 199, dupGroups: 0 },   // 261215 收尾审计 B1：结果列表视口内行定位 +4，无重复声明。 261107：补登记；261110 第二批：两条行主区 button 复位迁 .ln-row__main--row ⇒ 217 → 195
   // 261110 +1 = .diary-dir 的 min-width:0（flex 项默认 min-width:auto 会被内容顶住，拖拽无效）。

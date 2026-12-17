@@ -12,6 +12,8 @@ export interface DesktopQuickNotesProps {
   visible?: boolean;
   quickNotesRef: RefObject<QuickNotesWorkspaceHandle | null>;
   topbarLeading: ReactNode;
+  /** 261217：顶栏最右侧（全文搜索入口）；与其它空间共用 App 的 topBarSearch 元素。 */
+  topbarTrailing?: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
   onConverted: (note: import("../lib/types").NoteDocument) => void;
   /** 云同步可用（canTouchNetwork(cloudStateOf(...))）：false ⇒「保存并同步」置灰（判据在 App 里算，单一来源）。 */
@@ -19,13 +21,15 @@ export interface DesktopQuickNotesProps {
 }
 
 export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
-  const { notebooks, visible = true, quickNotesRef, topbarLeading, onDirtyChange, onConverted, cloudReady = true } = props;
+  const { notebooks, visible = true, quickNotesRef, topbarLeading, topbarTrailing, onDirtyChange, onConverted, cloudReady = true } = props;
   return (
     <>
       <header className="tab-bar desktop-only" aria-label="顶栏">
         <div className="tabbar-leading">
           <DesktopWorkspaceSlotProvider workspace="quick-notes">{topbarLeading}</DesktopWorkspaceSlotProvider>
         </div>
+        <div className="tab-items" />
+        {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>
       <QuickNotesWorkspace ref={quickNotesRef as Ref<QuickNotesWorkspaceHandle>} notebooks={notebooks} visible={visible} cloudReady={cloudReady} onDirtyChange={onDirtyChange} onConverted={onConverted} />
     </>

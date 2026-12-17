@@ -26,6 +26,8 @@ export interface SyncConflictRow {
   title: string | null;
   localHash: string | null;
   remoteHash: string | null;
+  localUpdatedAt: string | null;
+  remoteUpdatedAt: string | null;
   historyRef: string | null;
   ackedAt: string | null;
   resolvedAt: string | null;
@@ -49,10 +51,16 @@ export class SyncConflictsRepository {
         history_ref TEXT,
         acked_at TEXT,
         resolved_at TEXT,
-        resolution TEXT
+        resolution TEXT,
+        local_updated_at TEXT,
+        remote_updated_at TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_sync_conflicts_at ON sync_conflicts(at DESC);
     `);
+    // 261217：冲突提示要显示「本地版本 / 远端版本 各在什么时间更新」——加列（旧库补列，无数据回填需求）。
+    const cols = this.db.prepare("PRAGMA table_info(sync_conflicts)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "local_updated_at")) this.db.exec("ALTER TABLE sync_conflicts ADD COLUMN local_updated_at TEXT");
+    if (!cols.some((c) => c.name === "remote_updated_at")) this.db.exec("ALTER TABLE sync_conflicts ADD COLUMN remote_updated_at TEXT");
   }
 
   /** 落库（同一「未解决 note+space+kind」只留一条，避免每轮重复刷屏）+ 轮转。 */
@@ -68,9 +76,10 @@ export class SyncConflictsRepository {
         if (exists) continue;
         const id = event.space + ":" + event.noteId + ":" + event.kind + ":" + event.at;
         this.db.prepare(
-          "INSERT OR IGNORE INTO sync_conflicts(id,note_id,space,kind,at,title,local_hash,remote_hash,history_ref) VALUES(?,?,?,?,?,?,?,?,?)",
+          "INSERT OR IGNORE INTO sync_conflicts(id,note_id,space,kind,at,title,local_hash,remote_hash,history_ref,local_updated_at,remote_updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         ).run(id, event.noteId, event.space, event.kind, event.at, event.title ?? null,
-          event.localHash ?? null, event.remoteHash ?? null, event.historyRef ?? null);
+          event.localHash ?? null, event.remoteHash ?? null, event.historyRef ?? null,
+          event.localUpdatedAt ?? null, event.remoteUpdatedAt ?? null);
         inserted += 1;
       }
     });
@@ -139,6 +148,8 @@ export class SyncConflictsRepository {
       title: row.title === null || row.title === undefined ? null : String(row.title),
       localHash: row.local_hash === null || row.local_hash === undefined ? null : String(row.local_hash),
       remoteHash: row.remote_hash === null || row.remote_hash === undefined ? null : String(row.remote_hash),
+      localUpdatedAt: row.local_updated_at === null || row.local_updated_at === undefined ? null : String(row.local_updated_at),
+      remoteUpdatedAt: row.remote_updated_at === null || row.remote_updated_at === undefined ? null : String(row.remote_updated_at),
       historyRef: row.history_ref === null || row.history_ref === undefined ? null : String(row.history_ref),
       ackedAt: row.acked_at === null || row.acked_at === undefined ? null : String(row.acked_at),
       resolvedAt: row.resolved_at === null || row.resolved_at === undefined ? null : String(row.resolved_at),

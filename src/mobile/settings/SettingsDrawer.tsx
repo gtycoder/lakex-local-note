@@ -21,7 +21,6 @@ import { probePinShortcut, requestPinQuickNoteShortcut } from "../native/pinShor
 import { canTouchNetwork, cloudStateOf } from "../../core/cloudState";
 import { CLOUD_SYNC_ENABLE_NEED_UNCONFIGURED, cloudSyncEnableGate } from "../../core/cloudSyncGate";
 import { AppearanceSettingsSection, HistorySettingsSection, AboutSettingsSection } from "./BasicSettingsSections";
-import { UpdateCenterSection } from "./UpdateCenterSection";
 import { useAiSettingsForm } from "./useAiSettingsForm";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { useS3SettingsForm } from "./useS3SettingsForm";
@@ -35,11 +34,9 @@ import { ResourceCleanupSheet, type ResourceCleanupMode } from "./ResourceCleanu
 import { SyncConflictsSheet } from "./SyncConflictsSheet";
 import type { OrphanAsset } from "./useSettingsSectionData";
 import { showToast } from "../ui/toastBus";
-import { readImportDefaultNotebook, writeImportDefaultNotebook } from "./importSettings";
 import { DEFAULT_HOME_TAB, DEFAULT_SPACE_OPTIONS, readDefaultHomeTab, writeDefaultHomeTab } from "./defaultSpace";
 import { useHiddenHomeTabs } from "./useHiddenHomeTabs";
 import type { HomeTab } from "../home/tabPager";
-import { DefaultNotebookPickerSheet, type DefaultNotebookOption } from "./DefaultNotebookPickerSheet";
 import { EmptyState } from "../ui/EmptyState";
 import { DelayedLoading } from "../ui/delayedLoading";
 import { PortableExportBlock } from "./PortableExportBlock";
@@ -54,15 +51,21 @@ export interface SettingsDrawerProps {
   onRefresh: () => Promise<void>;
   /** 点击同步告警：打开对应文档。 */
   onOpenNote?: (noteId: string) => void;
+  /** 261217：设置根页第一项「搜索」→ 打开全局搜索 Sheet（默认当前空间筛选）。 */
+  onOpenSearch?: () => void;
+  /** 261217：从 AI 快捷入口直达「AI 助手」设置子页（null/缺省 = 根菜单）。 */
+  initialView?: View | null;
 }
 
 import { SETTINGS_MENU as MENU, SETTINGS_MENU_GROUPS as MENU_GROUPS, settingsMenuLabel as MENU_LABEL, type SettingsView as View } from "./settingsMenu";
 
 export function SettingsDrawer(props: SettingsDrawerProps) {
-  const { open, onClose, onRefresh, onOpenNote } = props;
+  const { open, onClose, onRefresh, onOpenNote, onOpenSearch, initialView } = props;
   // 【视图状态机】view 单一来源（View 联合 = settingsMenu.ts）："menu" = 根菜单，其余 = 子页（互斥、同一时刻只渲染一个）。
   // 预览页（previewNoteId）叠在子页之上，返回键先关预览再回菜单；新增子页先在 settingsMenu 登记 key。
   const [view, setView] = useState<View>("menu");
+  // 261217：每次打开按调用方给的初始子页（AI 快捷入口直达「AI 助手」）；缺省回根菜单。
+  useEffect(() => { if (open) setView(initialView ?? "menu"); }, [open, initialView]);
 
   /** 小记桌面快捷方式：部分机型不展示静态快捷方式，这里给「添加到桌面」兜底（对齐思源）。 */
   const [pinState, setPinState] = useState<{ available: boolean; pinned: boolean } | null>(null);
@@ -97,7 +100,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   } = useSettingsSectionData({
     historyOpen: open && view === "history",
     resourcesOpen: open && view === "resources",
-    cacheOpen: open && view === "cache",
+    cacheOpen: open && view === "about",
     aboutOpen: open && view === "about",
   });
   /** 云同步开关（与桌面同语义：关闭 = 纯离线本地空间，任何路径都不出网） */
@@ -117,23 +120,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   } = useSyncSettingsForm(open);
   /** 「同步记录」列表页（261105 P1 第 4 项）：入口在「上次同步」下方。 */
   const [conflictsOpen, setConflictsOpen] = useState(false);
-  /** 「导入」分组（261106 task-86）：默认笔记本（设备本地）。笔记本清单在进入该页时读一次快照。 */
-  const [importNotebooks, setImportNotebooks] = useState<DefaultNotebookOption[]>([]);
-  const [importNotebookBusy, setImportNotebookBusy] = useState(false);
-  const [importPickerOpen, setImportPickerOpen] = useState(false);
-  const [importNotebookId, setImportNotebookId] = useState<string | null>(() => readImportDefaultNotebook());
-  useEffect(() => {
-    if (!open || view !== "import") return;
-    let alive = true;
-    setImportNotebookBusy(true);
-    void bridge.getHomeSnapshot().then((snapshot) => {
-      if (!alive) return;
-      setImportNotebooks(snapshot.treeNodes
-        .filter((node) => node.nodeType === "notebook")
-        .map((node) => ({ id: node.id, title: node.title || "未命名" })));
-    }).catch(() => { if (alive) setImportNotebooks([]); }).finally(() => { if (alive) setImportNotebookBusy(false); });
-    return () => { alive = false; };
-  }, [open, view]);
   // 缺正文/缺小记（261104 B-lite）：进「资源管理」时扫一次，恢复动作后 reload 刷新计数。
   const missingBodies = useMissingBodies(open && view === "resources");
   const [missingSheet, setMissingSheet] = useState<MissingBodiesMode | null>(null);
@@ -355,32 +341,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
 
           {view === "history" && hist && <HistorySettingsSection hist={hist} updateHist={updateHist} />}
 
-          {view === "import" && (
-            <Group>
-              <Block
-                itemId="import-default-notebook"
-                name="默认笔记本"
-                desc="系统分享导入的 Markdown 会保存到此笔记本；未设置时首次会提示选择。"
-              >
-                <div className="mb-set-block__actions">
-                  <span className="mb-row__meta">
-                    {importNotebookBusy
-                      ? "读取中…"
-                      : importNotebookId
-                        ? (importNotebooks.find((nb) => nb.id === importNotebookId)?.title ?? "（笔记本已不存在）")
-                        : "未设置"}
-                  </span>
-                  <button
-                    type="button"
-                    className="mb-btn mb-btn--outlined"
-                    disabled={importNotebookBusy}
-                    onClick={() => setImportPickerOpen(true)}
-                  >选择笔记本</button>
-                </div>
-              </Block>
-            </Group>
-          )}
-
           {view === "resources" && (
             <Group>
               <Block itemId="resources-usage" name="本地资源占用" desc="正文引用的图片与附件占用的本机空间；不含历史快照。">
@@ -485,27 +445,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
             </>
           )}
 
-          {view === "cache" && (
-            <Group>
-                <div className="mb-set-block">
-                  <div className="mb-set-item__desc">清理搜索缓存与临时文件；不会删除正文、附件、历史、回收站或未同步修改。</div>
-                  {cacheSummary && (
-                    <div className="mb-set-stats">
-                      <span>已下载资源（保留）：{cacheSummary.downloadableAssetBytes} 项</span>
-                      <span>待上传（保留）：{cacheSummary.pendingUploadBytes} 项</span>
-                    </div>
-                  )}
-                  <div className="mb-set-block__actions">
-                    <button className="mb-btn mb-btn--outlined" onClick={() => void clearCache()}>清理缓存</button>
-                  </div>
-                  {cacheMsg && <div className="mb-set-item__desc">{cacheMsg}</div>}
-                </div>
-            </Group>
-          )}
-
-          {view === "update" && <UpdateCenterSection appInfo={appInfo} />}
-
-          {view === "about" && <AboutSettingsSection appInfo={appInfo} diag={diag} onOpenBackup={() => setView("backup")} />}
+          {view === "about" && <AboutSettingsSection appInfo={appInfo} diag={diag} onOpenBackup={() => setView("backup")} cacheSummary={cacheSummary} cacheMsg={cacheMsg} clearCache={clearCache} />}
 
           {view === "trash" && (
             <TrashList key={listKey} title="回收站" onChanged={onRefresh} onPreview={(id, kind) => { setPreviewNoteId(id); setPreviewKind(kind); }} />
@@ -527,7 +467,10 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                     key={m.key}
                     className="mobile-settings-row"
                     data-set-id={m.key}
-                    onClick={() => { setView(m.key); setPreviewNoteId(null); }}
+                    onClick={() => {
+                      if (m.key === "search") { setPreviewNoteId(null); onOpenSearch?.(); return; }
+                      setView(m.key); setPreviewNoteId(null);
+                    }}
                   >
                     <span className="mb-set-item__icon" style={{ "--c": m.tone } as CSSProperties}><Icon size={19} /></span>
                     <span className="mb-set-name">{m.label}</span>
@@ -540,21 +483,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
           ))}
         </div>
       )}
-
-      <DefaultNotebookPickerSheet
-        open={importPickerOpen}
-        notebooks={importNotebooks}
-        currentId={importNotebookId}
-        busy={importNotebookBusy}
-        title="默认笔记本"
-        onClose={() => setImportPickerOpen(false)}
-        onPick={(id) => {
-          writeImportDefaultNotebook(id);
-          setImportNotebookId(id);
-          setImportPickerOpen(false);
-          showToast("已设为默认笔记本");
-        }}
-      />
 
       <SyncConflictsSheet
         open={conflictsOpen}

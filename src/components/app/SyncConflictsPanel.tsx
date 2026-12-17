@@ -99,6 +99,15 @@ export function SyncConflictsPanel({
                   </div>
                   <div className="sync-conflicts__title ln-ellipsis">{syncConflictTitle(row)}</div>
                   <div className="sync-conflicts__hint">{syncConflictKindHint(row.kind)}</div>
+                  {row.kind === "remote_wins" && (
+                    <div className="sync-conflicts__versions">
+                      <span>本地被覆盖版：{row.localUpdatedAt ? timeText(row.localUpdatedAt) + " 更新" : "更新时间未知"} → {row.space === "quickNotes" ? "已进小记回收站" : "已存历史快照"}</span>
+                      <span>保留的远端版：{row.remoteUpdatedAt ? timeText(row.remoteUpdatedAt) + " 更新" : "更新时间未知"}</span>
+                      {row.localUpdatedAt && row.remoteUpdatedAt && row.localUpdatedAt > row.remoteUpdatedAt && (
+                        <span className="sync-conflicts__newer">本地版更新时间更晚，仍按「远端已发布版本优先」保留远端版；可「取回本地小记副本 / 恢复本地被覆盖版」把本地版本取回并重新上传。</span>
+                      )}
+                    </div>
+                  )}
                   {isLake ? (
                   <div className="sync-conflicts__actions">
                     <button type="button" className="ln-btn ln-btn--ghost" aria-label={"打开笔记 " + syncConflictTitle(row)}
@@ -115,7 +124,7 @@ export function SyncConflictsPanel({
                   </div>
                   ) : (
                     <>
-                      <div className="sync-conflicts__hint" data-quick-notes-row>小记空间：到「小记」里查看该条记录。</div>
+                      <div className="sync-conflicts__hint" data-quick-notes-row>本地版本已进入小记回收站；可「取回本地小记副本」恢复为一条小记。</div>
                       {restorable && (
                         <div className="sync-conflicts__actions">
                           <button type="button" className="ln-btn ln-btn--secondary" disabled={busyId === row.id}

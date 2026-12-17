@@ -10,7 +10,8 @@ it("embedded AI routes history and new chat through the existing home top bar", 
   const header = HOME.slice(HOME.indexOf('ref={topbarRef}'), HOME.indexOf('</header>', HOME.indexOf('ref={topbarRef}')));
   expect(header).toContain("aiActions.current?.openHistory()");
   expect(header).toContain("aiActions.current?.newChat()");
-  expect(header).toContain('aria-label="搜索"');
+  // 261217：顶部搜索入口移除（搜索在设置根页第一位），云同步仍恒在最右。
+  expect(header).not.toContain('aria-label="搜索"');
   expect(header).toContain("MobileCloudSyncButton");
   expect(HOME).toContain("<MobileAiPage open embedded ref={aiActions}");
 });

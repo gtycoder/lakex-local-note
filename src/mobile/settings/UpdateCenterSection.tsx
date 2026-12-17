@@ -132,7 +132,7 @@ export function UpdateCenterSection({ appInfo }: { appInfo: AppInfo | null }) {
 
   return (
     <>
-      <Group>
+      <Group title="更新" icon={<RefreshCw size={16} />}>
         <Item
           itemId="update-check"
           name="检查更新"

@@ -1,7 +1,7 @@
 /**
  * 偏好设置面板（261112 R2-S7 拆分）：**只留导航 / 搜索 / 布局**。
  * - 状态/副作用/事件处理 = ./settings/useSettingsPanelScope（纯搬移，零行为变化）；
- * - 11 个分组的 JSX = ./settings/sections/*（纯搬移；设置项 id/name/desc 一字未改）；
+ * - 10 个分类的 JSX = ./settings/sections/*（设置项 id/name/desc 一字未改）；
  * - 分类导航、搜索框、命中列表、Dialog 外壳仍在本文件。
  * 护栏：settingsSearch.test / settingsGroups.test（按新文件扫描）、settingsBackupObservability。
  */
@@ -11,7 +11,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { DialogResizeHandles } from "../ui/DialogResizeHandles";
 import { S3ConfigImportDialog } from "./S3ConfigImportDialog";
 import { useSettingsPanelScope } from "./settings/useSettingsPanelScope";
-import { EditorSection, AppearanceSection, ShortcutsSection, SyncSection, BackupSection, HistorySection, MaintenanceSection, BrowserSection, AiSection, UpdateSection, AboutSection } from "./settings/sections";
+import { EditorSection, AppearanceSection, ShortcutsSection, SyncSection, BackupSection, HistorySection, MaintenanceSection, BrowserSection, AiSection, AboutSection } from "./settings/sections";
 import type { SettingsPanelProps } from "./settings/settingsPanelTypes";
 import { isImeConfirming } from "../../core/ime";
 
@@ -74,7 +74,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
             {category === "browser" && <BrowserSection c={s} />}
 
             {category === "ai" && <AiSection c={s} />}
-            {category === "update" && <UpdateSection c={s} />}
 
             {category === "about" && <AboutSection c={s} />}
           </div>

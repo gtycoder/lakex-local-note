@@ -132,3 +132,32 @@ describe("空态/无结果引导文案", () => {
     expect(tag.detail).toContain("标签");
   });
 });
+
+describe("261217 空间感知的空态/无结果引导", () => {
+  it("空闲态按空间给对应说明（默认 all 仍带标题/正文/标签 + ⌘K）", () => {
+    expect(searchIdleHint("ai").title).toContain("AI 写作");
+    expect(searchIdleHint("ai").detail).toContain("提示词");
+    expect(searchIdleHint("quick").title).toContain("小记");
+    expect(searchIdleHint("diary").title).toContain("日记");
+    expect(searchIdleHint("library").title).toContain("知识库");
+    expect(searchIdleHint("all").detail).toContain("⌘K");
+  });
+
+  it("空间不是全部：无结果也给「放宽范围」出口，文案点名空间", () => {
+    const spaceOnly = searchNoResultHint("all", "quick");
+    expect(spaceOnly.broadenToAll).toBe(true);
+    expect(spaceOnly.detail).toContain("小记");
+    const both = searchNoResultHint("title", "ai");
+    expect(both.broadenToAll).toBe(true);
+    expect(both.detail).toContain("AI 写作");
+    expect(both.detail).toContain("标题");
+    const tag = searchNoResultHint("tag", "diary");
+    expect(tag.broadenToAll).toBe(true);
+    expect(tag.detail).toContain("日记");
+    expect(tag.detail).toContain("标签");
+  });
+
+  it("范围与空间都全部时不给放宽出口", () => {
+    expect(searchNoResultHint("all", "all")).toMatchObject({ broadenToAll: false });
+  });
+});

@@ -141,7 +141,7 @@ LakeFolderEntry: { id, title, parentId, sortOrder, nodeType: "notebook"|"group",
   purged?: string[] }                 // 已彻底删除的小记 id（跨端传播「不可恢复删除」）
 ```
 
-小记软删除保留原 ID、`trashedAt`、正文和资产声明。另一端可以直接把从未持有的小记下载到回收站。依照旧协议留在本机、具备可恢复正文且可同步的普通软删除，升级后发布为该形态。冲突归档、转换记录、已彻底删除及标记为仅本机的副本不作为迁移来源。
+小记软删除保留原 ID、`trashedAt`、正文和资产声明。另一端可以直接把从未持有的小记下载到回收站。依照旧协议留在本机、具备可恢复正文且可同步的普通软删除，升级后发布为该形态。冲突归档、转换记录、已彻底删除及标记为仅本机的副本不作为迁移来源。**261217 用户裁决：回收站 = 带回收行为的笔记本，冲突归档（本地版本的副本）也要同步** ⇒ `archiveLocalToTrash` / `archiveQuickNote` 新 id 写 `ready_to_sync=1` 以 `trashedAt` 条目进 quick-notes 索引（不再纯本地）。
 
 **`purged` 是唯一类墓碑结构，且有保留窗口（SD-09）**：
 

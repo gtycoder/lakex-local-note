@@ -26,7 +26,7 @@ describe("移动端 AI 供应商本机偏好（261114）", () => {
     const deepseek = aiProviderPreset("deepseek");
     expect(deepseek.baseUrl).toContain("deepseek");
     expect(deepseek.reasoningEffort).toBe("high");
-    expect(deepseek.thinking).toBe("enabled");
+    expect(deepseek.thinking).toBe("disabled");
     const qwen = aiProviderPreset("qwen");
     expect(qwen.baseUrl).toContain("dashscope");
     expect(qwen.reasoningEffort).toBe("");

@@ -24,6 +24,7 @@ import { SplitPane } from "../ui/SplitPane";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { trashDaysUntilPurge, type TrashItem, type TrashScope } from "../../core/trashPolicy";
+import { quickNoteSummary } from "../../core/quickNoteModel";
 import { formatDateTime } from "../../core/dateFormat";
 import { cloudStateHint } from "../../core/cloudState";
 import { HistorySnapshotPreview } from "./HistorySnapshotPreview";
@@ -65,6 +66,13 @@ function trashItemMeta(item: TrashItem): string {
 
 /** 回收站小记行的标题（小记没有标题概念，行与预览头共用同一份文案，别在两处各写一个）。 */
 const QUICK_TRASH_TITLE = "小记";
+/** 261217 用户点单：回收站小记列表不再显示「小记」两个字，用内容开头（与活动小记列表同口径：剥待办前缀 + 30 字）。 */
+function quickTrashLabel(item: QuickNoteTrashItem): string {
+  const raw = (item.previewText || "").replace(/^\[\s*[xX]?\s*\]\s*/, "").trim();
+  if (!raw) return QUICK_TRASH_TITLE;
+  const summary = quickNoteSummary(raw);
+  return raw.length > summary.length ? summary + "…" : summary;
+}
 
 /** 正文文件不在本机（readNote.bodyMissing / hasFile=false）：回收站预览只给可操作说明，不挂空 viewer。 */
 const TRASH_BODY_MISSING_HINT = "正文文件不在本机，无法预览；恢复后可从云端补回（若云端也没有，只能依靠本机历史快照）。";
@@ -289,10 +297,10 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     try {
       const doc = await native.readTrashQuickNote(item.id);
       if (!previewVersionRef.current.isCurrent(version)) return;
-      setSelected({ id: doc.id, title: QUICK_TRASH_TITLE, noteId: doc.id, html: doc.content.body, kind: "doc" });
+      setSelected({ id: doc.id, title: quickTrashLabel(item), noteId: doc.id, html: doc.content.body, kind: "doc" });
     } catch (e) {
       if (!previewVersionRef.current.isCurrent(version)) return;
-      setSelected({ id: item.id, title: QUICK_TRASH_TITLE, noteId: null, html: "", hint: "读取小记失败，无法预览；可稍后重试，或先恢复这条小记再查看。" });
+      setSelected({ id: item.id, title: quickTrashLabel(item), noteId: null, html: "", hint: "读取小记失败，无法预览；可稍后重试，或先恢复这条小记再查看。" });
       setError(getNativeErrorMessage(e));
     } finally {
       if (previewVersionRef.current.isCurrent(version)) setPreviewing(false);
@@ -506,7 +514,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
                   <div
                     className={`ln-list-item ln-row2 trash-row${selected?.id === item.id ? " ln-list-item--focus is-selected" : ""}`}
                     role="group"
-                    aria-label={meta ? `${QUICK_TRASH_TITLE}，${meta}` : QUICK_TRASH_TITLE}
+                    aria-label={meta ? `${quickTrashLabel(item)}，${meta}` : quickTrashLabel(item)}
                     onClick={() => void previewQuick(item)}
                   >
                     <span className="ln-list-item__graphic"><File size={14} /></span>
@@ -516,10 +524,10 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
                         type="button"
                         className="ln-list-item__text ln-row2__main ln-ellipsis trash-row-text"
                         aria-current={selected?.id === item.id ? "true" : undefined}
-                        aria-label={`预览「${QUICK_TRASH_TITLE}」`}
+                        aria-label={`预览「${quickTrashLabel(item)}」`}
                         onClick={(event) => { event.stopPropagation(); void previewQuick(item); }}
                       >
-                        <span className="ln-row2__title">{QUICK_TRASH_TITLE}</span>
+                        <span className="ln-row2__title">{quickTrashLabel(item)}</span>
                         {meta ? <span className="ln-row2__meta">{meta}</span> : null}
                       </button>
                     </Tooltip>

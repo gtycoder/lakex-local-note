@@ -9,7 +9,7 @@
  * "每次 align 都压住回写 600ms"，它既是四份 ref 镜像之一，又会让点 tab 后的手势被静默吞掉；
  * 现在有 scrollend 就完全不用定时器（settled 由原生事件派发），没有才补一次。
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { HOME_TABS, initialPagerState, reducePager, type HomeTab, type PagerEvent, type PagerState } from "./tabPager";
 
@@ -82,7 +82,9 @@ export function useTabPager({ tab, tabs = HOME_TABS, onTabChange }: TabPagerOpti
   }, [dispatch]);
 
   // tab → 滚动位置：点顶部 tab / 父级改路由 / 离开后回来都在这里对齐（同 tab 时只销账）。
-  useEffect(() => {
+  // 261217：首次挂载改用 useLayoutEffect —— 必须在浏览器首次绘制前把 scrollLeft 放到位（配合
+  // reducePager 的 width===0 → behavior auto），否则会先画第 0 页再滚过来，冷启动「小记」轻微闪烁。
+  useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     dispatch({ type: "tab-click", tab, scrollLeft: el.scrollLeft, width: el.clientWidth });

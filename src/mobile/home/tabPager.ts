@@ -143,7 +143,11 @@ export function reducePager(state: PagerState, event: PagerEvent): PagerTransiti
       if (wasScrollCommit) return { state: next };
       const target = alignTarget(event.tab, width, state.tabs);
       if (state.interacting || Math.abs(event.scrollLeft - target) <= 1) return { state: next };
-      return { state: next, effect: { scrollLeft: target, behavior: "smooth" } };
+      // 261217：首次挂载时 width 还是 0（分页容器尚未量宽）：tab 对齐必须**立即**（auto）。
+      // 旧实现此时也用 smooth ⇒ 冷启动落在「小记」会从第 0 页（知识库）滑过来，用户看到轻微闪烁。
+      // 后续真实点击 tab（width 已量到）仍然是平滑滚动。
+      const behavior = state.width === 0 ? "auto" : "smooth";
+      return { state: next, effect: { scrollLeft: target, behavior } };
     }
     case "tabs": {
       const tabs = event.tabs.length > 0 ? event.tabs : HOME_TABS;

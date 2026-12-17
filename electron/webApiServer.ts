@@ -191,6 +191,7 @@ export const WEB_METHODS: Record<string, string> = {
   syncNow: "sync_now",
   getSyncStatus: "get_sync_status",
   getSyncPendingSummary: "get_sync_pending_summary",
+  checkSyncRemote: "check_sync_remote",
   listQuickNotes: "list_quick_notes",
   readQuickNote: "read_quick_note",
   createQuickNote: "create_quick_note",

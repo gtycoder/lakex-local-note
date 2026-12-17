@@ -441,6 +441,8 @@ describe("QuickNotesStore", () => {
     // 归档 = 新 id 的回收站条目：内容文件 + 资源文件都在，原条目不受影响
     expect(archivedId).not.toBe(note.id);
     expect(quickNotes.listQuickNoteTrash().map((i) => i.id)).toContain(archivedId);
+    // 261217 用户裁决：回收站=带回收行为的笔记本，冲突归档也一样走 S3（ready_to_sync=1）
+    expect(quickNotes.listAllDeleted().find((d) => d.id === archivedId)?.readyToSync).toBe(true);
     expect(quickNotes.listQuickNotes().some((i) => i.id === note.id)).toBe(true);
     expect(fs.existsSync(path.join(root, "quick-notes", "items", `${archivedId}.qnote`))).toBe(true);
     expect(fs.existsSync(path.join(root, "quick-notes", "assets", archivedId, image.filename))).toBe(true);

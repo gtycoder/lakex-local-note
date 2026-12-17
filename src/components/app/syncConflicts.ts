@@ -22,7 +22,7 @@ export const SYNC_CONFLICT_KIND_LABEL: Record<SyncConflictKind, string> = {
 /** 一行的补充说明（恢复语义/可做什么）。 */
 export function syncConflictKindHint(kind: SyncConflictKind): string {
   switch (kind) {
-    case "remote_wins": return "本地版本已存入历史；可恢复本地被覆盖版（恢复后按本机版本重新上传）。";
+    case "remote_wins": return "本地版本已存档（文档=历史快照，小记=小记回收站）；可恢复本地被覆盖版（恢复后按本机版本重新上传）。";
     case "remote_purged": return "该文档已被其它设备彻底删除；本机副本保留在回收站，并标记为「云端已删除（仅本地）」；恢复后会重新上传。";
     case "save_external_changed": return "保存时磁盘正文已被外部改过，本次未写盘；请打开文档处理（另存副本/覆盖/载入磁盘版）。";
     default: return "";

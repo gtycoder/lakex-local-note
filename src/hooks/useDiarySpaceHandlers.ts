@@ -130,7 +130,7 @@ export function useDiarySpaceHandlers(options: UseDiarySpaceHandlersOptions) {
   }, [refreshTree, setError, showNotice, native]);
 
   /** 日记内搜索入口 = 打开**现有**全局搜索面板（日记是文档，已在 FTS 里；不新增索引）。
-   *  范围收窄 = 面板的 `scopeNoteIds`（App 搜索面板处传入 `diaryNoteIds`），纯显示层过滤。 */
+   *  261217：默认空间筛选由 desktopWorkspace 推导为「日记」（initialSpace），日记集合走 diaryNoteIds；纯显示层过滤。 */
   const handleDiaryOpenSearch = useCallback(() => { sidebarOpenSearch(); }, [sidebarOpenSearch]);
 
   return {

@@ -18,12 +18,10 @@ import { setNoteRefMobileUi } from "../features/editor/noteRefMobileUi";
 import type { TreeNode } from "../lib/types";
 import { HomePage, type MobileQuickNote } from "./home/HomePage";
 import type { HomeTab } from "./home/tabPager";
-import { consumeSharedContent, sharedContentKind, sharedContentToSeed, sharedContentUnsupportedHint, sharedMarkdownFiles, subscribeSharedContent, type QuickNoteSeed, type SharedContent, type SharedMarkdownFile } from "./native/sharedContent";
-import { readImportDefaultNotebook, writeImportDefaultNotebook } from "./settings/importSettings";
+import { consumeSharedContent, sharedContentKind, sharedContentToSeed, sharedContentUnsupportedHint, subscribeSharedContent, type QuickNoteSeed, type SharedContent } from "./native/sharedContent";
 import { readDefaultHomeTab } from "./settings/defaultSpace";
 import { useHiddenHomeTabs } from "./settings/useHiddenHomeTabs";
-import type { DefaultNotebookOption } from "./settings/DefaultNotebookPickerSheet";
-const DefaultNotebookPickerSheet = lazy(() => import("./settings/DefaultNotebookPickerSheet").then(m => ({ default: m.DefaultNotebookPickerSheet })));
+import { defaultSearchSpaceForTab, type SearchSpace } from "./search/searchSpace";
 /** 261120 用户点单：文档引用的移动端弹层 = 底部可拖动 Sheet（按需加载，不占入口 chunk）。 */
 const NoteRefPickerSheetLazy = lazy(() => import("./editor/NoteRefSheets").then(m => ({ default: m.NoteRefPickerSheet })));
 const NoteRefEditorSheetLazy = lazy(() => import("./editor/NoteRefSheets").then(m => ({ default: m.NoteRefEditorSheet })));
@@ -56,7 +54,8 @@ const AttachmentPreview = lazy(() => import("../features/attachment/AttachmentPr
 const ImageLightbox = lazy(() => import("../features/editor/ImageLightbox").then(m => ({ default: m.ImageLightbox })));
 // 启动三页（启动失败/坏库/冷启动骨架）已拆到 ./MobileBootPages（M-06② 纯搬移）。
 import { MobileBootErrorPage, MobileDatabaseProblemPage, MobileHomeSkeleton } from "./MobileBootPages";
-import { subscribeQuickNoteShortcut, type QuickNoteCaptureMode } from "./native/quickNoteShortcut";
+import { subscribeAiShortcut, subscribeQuickNoteShortcut, type QuickNoteCaptureMode } from "./native/quickNoteShortcut";
+import { loadAiEnabled } from "./ai/aiSettings";
 import { ConfirmHost, confirmMobile } from "./ui/ConfirmDialog";
 import { readSyncStatus, subscribeSyncStatus } from "./sync/syncStatusStore";
 import { MobileErrorBoundary } from "./ui/MobileErrorBoundary";
@@ -154,14 +153,6 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    * 都收敛到 useRouteTransition 的 onClosed 回调，所以只在这里记一次来源就够，不必各写一套。
    */
   const workspaceOriginTabRef = useRef<HomeTab | null>(null);
-  /**
-   * 261110（底部 Dock 五格）：AI 空间是**页面而不是浮层** ⇒ 返回键应先回上一个非 AI 空间。
-   * 记录"最近一个非 AI 的首页 tab"，返回 AI 时回到它（默认小记）。
-   */
-  const lastNonAiTabRef = useRef<HomeTab>("quick");
-  useEffect(() => {
-    if (route.kind === "home" && route.tab !== "ai") lastNonAiTabRef.current = route.tab;
-  }, [route]);
   /** 261115 A04 / 261116：移动端 title 拦截器（触屏长按 450ms）改为**首帧后再动态加载** ——
    *  它不是首屏能力，但共享的安装逻辑会实打实占移动入口预算（50KB gzip 已吃紧）。
    *  加载失败不影响任何交互（只是没有自绘 tooltip）。 */
@@ -181,9 +172,6 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
   useEffect(() => {
     if (route.kind !== "home") return;
     if (route.backTo) return pushBackHandler(() => { backToHomeTab(); return true; });
-    if (route.tab === "ai") {
-      return pushBackHandler(() => { setRoute({ kind: "home", tab: lastNonAiTabRef.current }); return true; });
-    }
   }, [backToHomeTab, route]);
   /**
    * 路由转场（261019，对齐语雀 push；状态机见 hooks/useRouteTransition）：
@@ -241,13 +229,14 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    * 搜索范围（261109）：null = 全库（首页胶囊那条）；"diary" = 日记内搜索（日记页入口）。
    * **只在显示层过滤结果**（按日记条目 id 集合），不动 FTS/索引/public 搜索逻辑（docs/DIARY.md §搜索）。
    */
-  const [searchScope, setSearchScope] = useState<null | "diary">(null);
+  /** 261217：搜索默认空间（来自当前 home tab：知识库/小记/AI 写作/日记；标签等 = 全部）。 */
+  const [searchInitialSpace, setSearchInitialSpace] = useState<SearchSpace>("library");
   // 平板外接键盘：⌘/Ctrl+K = 全局搜索（手机不挂；判据见 pad/usePadShortcuts）。
   const padShell = useFormFactor() === "expanded";
   // 平板：⌘/Ctrl+K 全局搜索；Esc 逐层收（本层没东西可关时返回 false，把 Esc 让给工作区那条监听）。
   usePadShortcuts(padShell, {
     // ⌘/Ctrl+K 恒为**全库搜索**：不能让上一次「日记内搜索」的范围残留到这里。
-    search: () => { setSearchScope(null); setSearchOpen(true); },
+    search: () => { setSearchInitialSpace(defaultSearchSpaceForTab(homeTab)); setSearchOpen(true); },
     escape: () => {
       if (consumeBack()) return true;
       if (searchOpen) { setSearchOpen(false); return true; }
@@ -258,6 +247,12 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
   });
   /** 全局搜索命中「小记」后待首页打开的 id（首页常驻，交给 HomePage 的 effect 接力）。 */
   const [pendingQuickNoteId, setPendingQuickNoteId] = useState<string | null>(null);
+  /** 261217：搜索命中 AI 对话 → 待 HomePage（AI 页首次挂载后）消费的会话 id。 */
+  const [pendingAiConversationId, setPendingAiConversationId] = useState<string | null>(null);
+  /** 261217：长按图标「AI 提问」→ 待 HomePage（AI 页挂载后）消费的「新建对话」信号。 */
+  const [pendingAiNewChat, setPendingAiNewChat] = useState(false);
+  /** 261217：未配置/未开启 AI 时，从快捷入口直达设置 → AI 助手。 */
+  const [settingsInitialView, setSettingsInitialView] = useState<"ai" | null>(null);
   // 用 HomePage 导出的 MobileQuickNote：这条链（仓储 → bridge → 列表 → 卡片）字段必须一路一致，
   //  261015 加 createdAt 时就因为这里另写了一份内联类型而漏改（tsc 当场抓到）。
   const [quickNotes, setQuickNotes] = useState<MobileQuickNote[]>([]);
@@ -587,51 +582,8 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    * · image：保持原行为（落小记草稿 + 打开 capture）。
    * · file：保持「暂不支持该分享类型」可见提示。
    */
-  /**
-   * 分享 Markdown → 导入为文档（261106 task-86）：
-   * 默认笔记本 → 读文本 → 共享 md→lake 管线 → createNote + saveNote；多文件逐个导入并报进度。
-   * 失败逐条提示、不留半成品（服务层已把半成品软删回滚）；本地图片在分享场景不可达 ⇒ 管线降级为链接。
-   */
-  const [mdImportFiles, setMdImportFiles] = useState<SharedMarkdownFile[] | null>(null);
-  const runMarkdownShareImport = useCallback(async (files: SharedMarkdownFile[], notebookId: string) => {
-    const notebook = treeNodes.find((node) => node.id === notebookId && node.nodeType === "notebook");
-    if (!notebook) {
-      // 默认笔记本已不存在（可能被删/改名）：重新让用户选一次，不硬塞到未知父级。
-      setMdImportFiles(files);
-      return;
-    }
-    // 261111 首屏瘦身：Markdown 导入管线（含桌面共用 pipeline）只在真的分享导入时用 ⇒ 动态 import。
-    const { importSharedMarkdown, markdownTitleOf } = await import("./import/markdownShareImport");
-    const summary = await importSharedMarkdown({
-      files,
-      notebookId,
-      onProgress: (index, total, file) => {
-        showToast(total > 1 ? "正在导入 " + index + "/" + total + "：" + markdownTitleOf(file.filename, file.displayName) : "正在导入 " + markdownTitleOf(file.filename, file.displayName));
-      },
-    });
-    await refreshAll().catch(() => undefined);
-    if (summary.imported.length > 0) {
-      const warn = summary.warnings.length > 0 ? "（" + summary.warnings.length + " 处图片已降级为链接）" : "";
-      showToast("已导入 " + summary.imported.length + " 篇 Markdown 到「" + (notebook.title || "未命名") + "」" + warn);
-      successFeedback();
-    }
-    if (summary.failed.length > 0) {
-      const first = summary.failed[0];
-      showToast("导入失败 " + summary.failed.length + " 个：" + first.reason, { type: "error" });
-      warnFeedback();
-    }
-  }, [refreshAll, treeNodes]);
-
   const processSharedContent = useCallback(async (content: SharedContent) => {
     if (content.imageError) showToast(content.imageError, { type: "error" });
-    // 261106：Markdown（单/多文件）→ 导入为文档；与 PDF（手写板）按类型分流。
-    const markdownFiles = sharedMarkdownFiles(content);
-    if (markdownFiles.length > 0) {
-      const notebookId = readImportDefaultNotebook();
-      if (!notebookId) { setMdImportFiles(markdownFiles); return; }
-      await runMarkdownShareImport(markdownFiles, notebookId);
-      return;
-    }
     if (sharedContentKind(content) === "pdf") {
       try {
         const { importSharedPdf, sharedPdfImportToast } = await import("./ink/mobilePdfImport");
@@ -734,11 +686,6 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
   const diaryTreeNodes = useMemo(() => diaryNodesFrom(treeNodes, notes), [treeNodes, notes]);
   /** 日记条目 id 集合（日记内搜索的结果过滤；来自 core.diary.diaryEntries）。 */
   const diaryNoteIds = useMemo(() => new Set(diaryEntries(diaryTreeNodes, diaryNotebooks(diaryTreeNodes)[0]?.id ?? null).map((entry) => entry.noteId)), [diaryTreeNodes]);
-  /** 默认笔记本选择器（设置与首次分享共用）：只是把 treeNodes 里的笔记本投影成选项。 */
-  const notebookOptions: DefaultNotebookOption[] = useMemo(
-    () => notebooks.map((node) => ({ id: node.id, title: node.title || "未命名" })),
-    [notebooks],
-  );
   /** 首页常驻渲染：工作区打开期间它只是被盖住（inert），tab 值取当前 home 路由或回退「知识库」（返回落点）。 */
   // 工作区打开期间首页被盖住：tab 取「来源页」（从日记进入 ⇒ 日记页留在下层，返回时不会先闪一下知识库）。
   const homeTab: HomeTab = route.kind === "home" ? route.tab : (workspaceOriginTabRef.current ?? "library");
@@ -854,9 +801,38 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
     void refreshAll().catch(() => undefined);
   }, [refreshAll]);
 
-  /** 打开搜索：首页胶囊 = 全库；日记页 = 日记内（结果按日记条目 id 过滤，见 SearchSheet.scopeNoteIds）。 */
-  const openSearchAll = useCallback(() => { setSearchScope(null); setSearchOpen(true); }, []);
-  const openDiarySearch = useCallback(() => { setSearchScope("diary"); setSearchOpen(true); }, []);
+  /** 261217：搜索入口移到设置根页第一位；打开时默认当前空间筛选（从哪个空间进入）→ 宿主传 initialSpace。 */
+  const openSearchFromSettings = useCallback(() => {
+    setDrawerOpen(false);
+    setSearchInitialSpace(defaultSearchSpaceForTab(homeTab));
+    setSearchOpen(true);
+  }, [homeTab]);
+  /** 261217：搜索命中 AI 写作 → 切到 AI 页并把待打开的会话 id 交给 HomePage 接力。 */
+  const openAiConversationFromSearch = useCallback((id: string) => {
+    setPendingAiConversationId(id);
+    setRoute({ kind: "home", tab: "ai" });
+  }, []);
+
+  /**
+   * 261217：长按图标「AI 提问」→ 已配置且开启 ⇒ 切 AI 页并新建对话；
+   * 未配置/未开启 ⇒ 提示并直达「设置 → AI 助手」（不静默失败）。
+   */
+  const openAiShortcut = useCallback(() => {
+    void (async () => {
+      let settings: Awaited<ReturnType<typeof bridge.aiGetSettings>> | null = null;
+      try { settings = await bridge.aiGetSettings(); } catch { settings = null; }
+      const configured = Boolean(settings && settings.hasKey && settings.baseUrl.trim() && settings.model.trim());
+      if (!loadAiEnabled() || !configured) {
+        showToast("AI 助手还没配置或未开启，请先到「设置 → AI 助手」配置并开启。", { type: "error", timeout: 8000 });
+        setSettingsInitialView("ai");
+        setDrawerOpen(true);
+        return;
+      }
+      setRoute({ kind: "home", tab: "ai" });
+      setPendingAiNewChat(true);
+    })();
+  }, []);
+  useEffect(() => subscribeAiShortcut(openAiShortcut), [openAiShortcut]);
 
   /** 「文档引用」卡（内核自定义卡）在移动端也要能选目标文档：注册宿主（与桌面 App.tsx 同一接口）。
    *  移动端摘要只有 id/title/parentId/updatedAt ⇒ 补默认 sortOrder/syncState/isConflict；
@@ -953,6 +929,8 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
             onClose={() => setDrawerOpen(false)}
             onRefresh={refreshAll}
             onOpenNote={(id) => void openNote(id, "viewer")}
+            onOpenSearch={openSearchFromSettings}
+            initialView={settingsInitialView}
           />
         </MobileErrorBoundary>
       </DeferredPanel>
@@ -982,12 +960,14 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
           onTagsChanged={refreshAll}
           pendingQuickNoteId={pendingQuickNoteId}
           onPendingQuickNoteConsumed={() => setPendingQuickNoteId(null)}
-          onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenSearch={openSearchAll}
-          // 日记页（261109）：全量树给判据、条目进现有工作区、搜索复用全库并按日记条目过滤。
+          pendingAiConversationId={pendingAiConversationId}
+          onPendingAiConversationConsumed={() => setPendingAiConversationId(null)}
+          pendingAiNewChat={pendingAiNewChat}
+          onPendingAiNewChatConsumed={() => setPendingAiNewChat(false)}
+          onOpenDrawer={() => { setSettingsInitialView(null); setDrawerOpen(true); }}
+          // 日记页（261109）：全量树给判据、条目进现有工作区（搜索统一走全局搜索，空间=日记）。
           diaryNodes={diaryTreeNodes}
           onOpenDiaryEntry={openDiaryEntry}
-          onOpenDiarySearch={openDiarySearch}
           onAiChanged={() => void refreshAll()}
           onCreateNotebook={() => setCreateNbOpen(true)}
           onCreateNote={(notebookId) => void createNoteInParent(notebookId)}
@@ -1057,27 +1037,14 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
             onClose={() => setSearchOpen(false)}
             onOpenNote={(id) => void openNote(id, "viewer")}
             onOpenQuickNote={openQuickNoteFromSearch}
-            // 日记内搜索 = 同一个搜索面板 + 显示层过滤（不动 FTS/索引/公共搜索逻辑）。
-            scopeNoteIds={searchScope === "diary" ? diaryNoteIds : undefined}
-            title={searchScope === "diary" ? "搜索日记" : undefined}
+            onOpenAiConversation={openAiConversationFromSearch}
+            // 261217：空间筛选（全部/知识库/小记/AI 写作/日记）——从哪个空间进入默认该空间；日记按 diaryNoteIds 过滤。
+            initialSpace={searchInitialSpace}
+            diaryNoteIds={diaryNoteIds}
+            loadAiConversations={(q) => import("./ai/aiChatStore").then((m) => m.listConversations(q))}
           />
         </MobileErrorBoundary>
       </DeferredPanel>
-      {/* 首次分享 Markdown 且未设置默认笔记本：弹一次选择器，选完记住并继续导入。 */}
-      <Suspense fallback={null}><DefaultNotebookPickerSheet
-        open={mdImportFiles !== null}
-        notebooks={notebookOptions}
-        currentId={readImportDefaultNotebook()}
-        title="选择导入位置"
-        onClose={() => setMdImportFiles(null)}
-        onPick={(notebookId) => {
-          const files = mdImportFiles;
-          setMdImportFiles(null);
-          writeImportDefaultNotebook(notebookId);
-          if (files) void runMarkdownShareImport(files, notebookId);
-        }}
-      /></Suspense>
-
       {syncConflictsOpen && (
         <Suspense fallback={null}>
           <SyncConflictsSheet

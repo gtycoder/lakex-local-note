@@ -189,7 +189,8 @@ export function defaultAiProviderConfig(id: string = DEFAULT_AI_PROVIDER_ID): Ai
     model: def.defaultModel,
     temperature: def.defaultTemperature ?? DEFAULT_TEMPERATURE,
     reasoningEffort: def.supportsReasoning ? def.defaultReasoningEffort : undefined,
-    thinking: def.supportsThinking ? "enabled" : undefined,
+    // 261217：默认不深度思考（DeepSeek 移动端样式借鉴；需要时用输入条「深度思考」逐轮开）。
+    thinking: def.supportsThinking ? "disabled" : undefined,
   };
 }
 

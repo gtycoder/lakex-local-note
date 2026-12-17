@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceState } from "../../s3v3DeviceStore.js";
 import { indexHashOf, serializeLakeIndex, serializeQuickNotesIndex, type LakeNoteEntry, type QuickNoteEntry } from "../protocol/index.js";
-import { finalizeRemotePurged, intentLogOf, mergeRoundIntoState, planStateOf, planWorldOf, tagChangeDirections } from "./engineBridge.js";
+import { finalizeRemotePurged, intentLogOf, mergeRoundIntoState, noteTagChangeDirections, planStateOf, planWorldOf, tagChangeDirections } from "./engineBridge.js";
 import type { RoundResult } from "./runSyncRound.js";
 
 const ISO = "2026-10-28T00:00:00.000Z";
@@ -127,6 +127,73 @@ describe("261204 tagChangeDirections：标签变更方向计数（展示口径�
   });
 });
 
+describe("261217 noteTagChangeDirections：文档/小记标签关联变更方向计数（展示口径）", () => {
+  type Link = { id: string; tagIds?: string[]; tagsUpdatedAt?: string };
+  const l = (id: string, tagIds?: string[], tagsUpdatedAt?: string): Link => ({
+    id,
+    ...(tagIds === undefined ? {} : { tagIds }),
+    ...(tagsUpdatedAt === undefined ? {} : { tagsUpdatedAt }),
+  });
+
+  it("本地加/删标签（merged 与 localBefore 同）计 up", () => {
+    // 本地给文档加标签：正文 hash 没变，但 tagIds/tagsUpdatedAt 变了。
+    expect(noteTagChangeDirections([l("n1")], [l("n1", ["t1"], "T1")], [l("n1", ["t1"], "T1")])).toEqual({ up: 1, down: 0 });
+    // 本地删掉标签（空集合 + 新版本）。
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [l("n1", [], "T2")], [l("n1", [], "T2")])).toEqual({ up: 1, down: 0 });
+  });
+
+  it("远端加/删标签（merged 与 localBefore 不同）计 down", () => {
+    expect(noteTagChangeDirections([l("n1")], [l("n1")], [l("n1", ["t1"], "T1")])).toEqual({ up: 0, down: 1 });
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [l("n1", ["t1"], "T1")], [l("n1", [], "T2")])).toEqual({ up: 0, down: 1 });
+  });
+
+  it("无变化 / tagIds 仅顺序不同不算变化（集合语义）", () => {
+    expect(noteTagChangeDirections([l("n1", ["a", "b"], "T1")], [l("n1", ["a", "b"], "T1")], [l("n1", ["a", "b"], "T1")])).toEqual({ up: 0, down: 0 });
+    // 顺序是设备本地视图：集合相同且版本相同 ⇒ 不计。
+    expect(noteTagChangeDirections([l("n1", ["a", "b"], "T1")], [l("n1", ["b", "a"], "T1")], [l("n1", ["b", "a"], "T1")])).toEqual({ up: 0, down: 0 });
+  });
+
+  it("tagsUpdatedAt 变化也计（即使 tagIds 集合相同）；merged 与 base 同则不计", () => {
+    expect(noteTagChangeDirections([l("n1", ["a"], "T1")], [l("n1", ["a"], "T2")], [l("n1", ["a"], "T2")])).toEqual({ up: 1, down: 0 });
+    // 合并结果回到基线值（双方都没留下差异）⇒ 不计。
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [l("n1", ["t1", "t2"], "T2")], [l("n1", ["t1"], "T1")])).toEqual({ up: 0, down: 0 });
+  });
+
+  it("旧索引缺 tagIds/tagsUpdatedAt 按空集合/空版本处理", () => {
+    // 基线缺字段（旧索引）⇒ 本地补了标签 = up。
+    expect(noteTagChangeDirections([l("n1")], [l("n1", ["t1"], "T1")], [l("n1", ["t1"], "T1")])).toEqual({ up: 1, down: 0 });
+    // 两边都缺字段 = 空签名 = 无变化。
+    expect(noteTagChangeDirections([l("n1")], [l("n1", [])], [l("n1", [])])).toEqual({ up: 0, down: 0 });
+    // 基线有标签、本地（旧索引）缺字段 ⇒ 视为清空关联，本地赢。
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [l("n1")], [l("n1")])).toEqual({ up: 1, down: 0 });
+  });
+
+  it("新建带标签条目与删除带标签条目的方向", () => {
+    // 本地新建带标签 ⇒ up；远端新建带标签 ⇒ down。
+    expect(noteTagChangeDirections([], [l("n2", ["t1"], "T1")], [l("n2", ["t1"], "T1")])).toEqual({ up: 1, down: 0 });
+    expect(noteTagChangeDirections([], [], [l("n2", ["t1"], "T1")])).toEqual({ up: 0, down: 1 });
+    // 不带标签的新条目不计（不算标签关联变化）。
+    expect(noteTagChangeDirections([], [l("n2")], [l("n2")])).toEqual({ up: 0, down: 0 });
+    // 带标签条目被删：本地删 ⇒ up；远端删 ⇒ down。
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [], [])).toEqual({ up: 1, down: 0 });
+    expect(noteTagChangeDirections([l("n1", ["t1"], "T1")], [l("n1", ["t1"], "T1")], [])).toEqual({ up: 0, down: 1 });
+  });
+
+  it("小记条目（QuickNoteEntry 形状）同口径，多篇聚合互不串台", () => {
+    const q = (id: string, tagIds?: string[], tagsUpdatedAt?: string) => ({
+      id, createdAt: "T0", updatedAt: "T0", contentHash: "q-" + id,
+      ...(tagIds === undefined ? {} : { tagIds }), ...(tagsUpdatedAt === undefined ? {} : { tagsUpdatedAt }),
+    });
+    // q1 本地加标签（up）、q2 远端删标签（down）、q3 无变化。
+    const base = [q("q1"), q("q2", ["t2"], "T1"), q("q3", ["t3"], "T1")];
+    const localBefore = [q("q1", ["t1"], "T2"), q("q2", ["t2"], "T1"), q("q3", ["t3"], "T1")];
+    const merged = [q("q1", ["t1"], "T2"), q("q2", [], "T3"), q("q3", ["t3"], "T1")];
+    expect(noteTagChangeDirections(base, localBefore, merged)).toEqual({ up: 1, down: 1 });
+    // 空/缺省输入安全。
+    expect(noteTagChangeDirections(undefined, undefined, undefined)).toEqual({ up: 0, down: 0 });
+  });
+});
+
 describe("E2-3 engineBridge：规划输入映射", () => {
   it("本地世界/标记逐个字段映射（漏传会导致已删条目复活或意图失效）", () => {
     const s = state({ intents: [{ noteId: "a", targetEpoch: "e", targetGeneration: 3 }] });
@@ -139,6 +206,14 @@ describe("E2-3 engineBridge：规划输入映射", () => {
       restorePending: [], purgeIntents: ["a"], folderPurgeIntents: ["a"], quickDeletes: ["qd"], purgedQuickIds: ["qp"],
     });
     expect(intentLogOf(s).intents.map((i) => i.noteId)).toEqual(["a"]);
+  });
+
+  it("261217：remotePurged 的目录回收站副本在 planWorldOf 就被过滤（不靠 s3v3Merge 的文件夹分支兜底）", () => {
+    const folder = { id: "f-purged", title: "已删目录", parentId: null, sortOrder: 0, nodeType: "notebook" as const, icon: null, updatedAt: ISO, trashedAt: ISO, deletedFromParentId: null };
+    const s = state({ folders: [folder], lake: { v: 3 as const, space: "lake" as const, notes: [], folders: [folder] }, remotePurged: ["f-purged"] });
+    const w = planWorldOf(s);
+    expect(w.folders.map((f) => f.id)).not.toContain("f-purged");
+    expect(w.lake.folders.map((f) => f.id)).not.toContain("f-purged");
   });
 });
 

@@ -183,16 +183,14 @@ describe("日记页（移动端 v1）", () => {
     expect(onOpenEntry).toHaveBeenCalledTimes(1);
   });
 
-  it("点条目 → 现有工作区（viewer）；搜索入口在页内头部", async () => {
+  it("点条目 → 现有工作区（viewer）；261217 顶部搜索入口已移除（搜索统一在设置根页）", async () => {
     await render();
     const row = button("打开 2025-12-31 的日记");
     expect(row).toBeTruthy();
     await act(async () => { row!.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "d1231", notebookId: "nb-diary", mode: "viewer" });
-    const search = button("搜索日记");
-    expect(search).toBeTruthy();
-    await act(async () => { search!.click(); });
-    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+    expect(button("搜索日记")).toBeFalsy();
+    expect(onOpenSearch).not.toHaveBeenCalled();
   });
 
   it("v2 版式：玻璃页头 + 白卡分组（今日卡 / 年段都走 .mb-set-section 原语），不新造页面骨架", async () => {

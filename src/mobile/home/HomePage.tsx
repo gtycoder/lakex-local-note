@@ -11,7 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Search, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
 import { SpaceIcon } from "./SpaceIcon";
 import type { TreeNode } from "../../lib/types";
 import type { LocalNoteSummary } from "../data/noteRepository";
@@ -121,7 +121,8 @@ export interface HomePageProps {
   onOpenNotebook: (id: string) => void;
   onOpenNote: (id: string) => void;
   onOpenDrawer: () => void;
-  onOpenSearch: () => void;
+  /** @deprecated 261217：顶部搜索入口已移入设置根页第一项；保留可选 prop 以兼容旧调用/测试。 */
+  onOpenSearch?: () => void;
   /** AI 页内「存为文档 / 存为小记」后刷新首页数据（AI 现在是第四格分页，不再全屏路由）。 */
   onAiChanged?: () => void;
   onCreateNotebook: () => void;
@@ -141,6 +142,12 @@ export interface HomePageProps {
   /** 全局搜索命中小记：首页常驻组件接力定位/高亮该条（不自动进编辑态）。 */
   pendingQuickNoteId?: string | null;
   onPendingQuickNoteConsumed?: () => void;
+  /** 261217：全局搜索命中 AI 对话 → 切到 AI 页并打开该会话（待 AI 页首次挂载后消费）。 */
+  pendingAiConversationId?: string | null;
+  onPendingAiConversationConsumed?: () => void;
+  /** 261217：长按图标「AI 提问」→ 切到 AI 页并新建对话（待 AI 页挂载后消费）。 */
+  pendingAiNewChat?: boolean;
+  onPendingAiNewChatConsumed?: () => void;
   /**
    * 全量目录树（**含日记本**）：日记页的判据要看得见日记笔记本；知识库列表那份由 MobileApp 过滤掉日记本。
    * 缺省 [] ⇒ 日记页显示空态（render 测试不传也能渲染）。
@@ -148,7 +155,7 @@ export interface HomePageProps {
   diaryNodes?: readonly TreeNode[];
   /** 打开某天的日记：进现有工作区（日记不新造编辑面，正文输入仍走工作区 + dock）。 */
   onOpenDiaryEntry?: (input: { noteId: string; notebookId: string; mode: "viewer" | "editor" }) => void;
-  /** 搜索日记：复用移动端既有全库搜索，由宿主按日记条目 id 过滤。 */
+  /** @deprecated 261217：日记顶部搜索入口已移除（搜索统一从设置进入，按当前空间默认筛选）。 */
   onOpenDiarySearch?: () => void;
 }
 
@@ -179,9 +186,11 @@ const HOME_TAB_META: Record<HomeTab, { label: string }> = {
 export function HomePage(props: HomePageProps) {
   const {
     tab, tabs, notebooks, notes, quickNotes, tagDirectory, docCounts, onTabChange, onOpenNotebook,
-    onOpenNote, onOpenQuickNote, onTagsChanged, onOpenDrawer, onOpenSearch, onAiChanged, onCreateNotebook, onCreateNote, onTreeChanged, onQuickNotesChanged, onQuickNoteTagsChanged,
+    onOpenNote, onOpenQuickNote, onTagsChanged, onOpenDrawer, onAiChanged, onCreateNotebook, onCreateNote, onTreeChanged, onQuickNotesChanged, onQuickNoteTagsChanged,
     pendingQuickNoteId, onPendingQuickNoteConsumed, active = true, onReturnToSource,
-    diaryNodes, onOpenDiaryEntry, onOpenDiarySearch,
+    pendingAiConversationId, onPendingAiConversationConsumed,
+    pendingAiNewChat, onPendingAiNewChatConsumed,
+    diaryNodes, onOpenDiaryEntry,
   } = props;
   const visibleTabs = tabs && tabs.length > 0 ? tabs : HOME_TABS;
   const [composer, setComposer] = useState<ComposerState>(null);
@@ -259,6 +268,18 @@ export function HomePage(props: HomePageProps) {
   /** AI 页首次进入才挂载（懒 chunk，不进首页首屏）；切走后保留 DOM（会话/流在 store 里不丢）。 */
   const [aiMounted, setAiMounted] = useState(false);
   useEffect(() => { if (tab === "ai") setAiMounted(true); }, [tab]);
+  // 261217：搜索命中 AI 对话 → 等 AI 页挂载后调其命令式 openConversation（切 tab 是异步一次渲染）。
+  useEffect(() => {
+    if (!pendingAiConversationId || tab !== "ai" || !aiMounted) return;
+    aiActions.current?.openConversation(pendingAiConversationId);
+    onPendingAiConversationConsumed?.();
+  }, [pendingAiConversationId, tab, aiMounted, onPendingAiConversationConsumed]);
+  // 261217：AI 快捷入口 → 新建对话（同样等 AI 页挂载后调命令式 newChat）。
+  useEffect(() => {
+    if (!pendingAiNewChat || tab !== "ai" || !aiMounted) return;
+    aiActions.current?.newChat();
+    onPendingAiNewChatConsumed?.();
+  }, [pendingAiNewChat, tab, aiMounted, onPendingAiNewChatConsumed]);
 
   // ③ 非活动页 inert：各页都在 DOM 里，不能让读屏/焦点摸到屏幕外那页。
   useEffect(() => {
@@ -805,7 +826,6 @@ export function HomePage(props: HomePageProps) {
           ) : null}
           {tab === "ai" && <button type="button" className="toolbar__button" onClick={() => aiActions.current?.newChat()}
             aria-label="新对话" title="新对话"><Plus /></button>}
-          <button className="toolbar__button" onClick={onOpenSearch} aria-label="搜索" title="搜索"><Search /></button>
           {/* 261110 用户要求：云同步入口**始终可见**（不收起、不藏进菜单），恒在最右。 */}
           <MobileCloudSyncButton onClick={() => void requestManualSync()} />
         </div>
@@ -1000,7 +1020,6 @@ export function HomePage(props: HomePageProps) {
             <DiaryPage
               nodes={diaryNodes ?? EMPTY_DIARY_NODES}
               onOpenEntry={(input) => { onOpenDiaryEntry?.(input); }}
-              onOpenSearch={() => { onOpenDiarySearch?.(); }}
               onChanged={onTreeChanged}
             />
           </Suspense>

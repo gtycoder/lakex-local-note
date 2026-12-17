@@ -43,7 +43,7 @@ import type { SyncPlan } from "./s3v3/plan/types.js";
 import type { AssetChange, AssetSpace } from "./assetDirty.js";
 import { initialRound, type InitialRoundResult } from "./s3v3/commit/initialRound.js";
 import { pullRound, readRemoteIndexes } from "./s3v3/commit/pullRound.js";
-import { fieldChangedIdsOf, finalizeRemotePurged, mergeRoundIntoState, planStateOf, planWorldOf, tagChangeDirections } from "./s3v3/commit/engineBridge.js";
+import { fieldChangedIdsOf, finalizeRemotePurged, mergeRoundIntoState, noteTagChangeDirections, planStateOf, planWorldOf, tagChangeDirections } from "./s3v3/commit/engineBridge.js";
 import { createRoundPorts } from "./s3v3/commit/roundPorts.js";
 import { isSuspiciousBodyChange, isUnexplainedBodyChange } from "./s3v3/state/bodyChangeGuard.js";
 import type { DeviceBaseline, DeviceState, S3v3DeviceStore } from "./s3v3DeviceStore.js";
@@ -115,6 +115,10 @@ export interface S3v3SyncReport {
   uploadedTags?: number;
   /** 261204：本轮从远端应用的标签变更。 */
   downloadedTags?: number;
+  /** 261217：本轮上传的文档/小记标签关联变更（tagIds 排序集合 / tagsUpdatedAt），与标签目录计数分开。 */
+  uploadedTagLinks?: number;
+  /** 261217：本轮从远端应用的文档/小记标签关联变更。 */
+  downloadedTagLinks?: number;
   deletedObjects: number;
   published: boolean;
   generation: number | null;
@@ -123,7 +127,7 @@ export interface S3v3SyncReport {
   /** 结构化警告（UI 展示/点击定位；SyncWarningKind 见 src/core/sharedTypes.ts）。 */
   warningDetails: SyncWarning[];
   /** 本轮被远端覆盖、已强制写本地历史的文档（UI 冲突清单/角标；对齐旧协议 supersededNotes）。 */
-  supersededNotes: Array<{ id: string; title: string }>;
+  supersededNotes: Array<{ id: string; title: string; space?: "lake" | "quickNotes"; localUpdatedAt?: string; remoteUpdatedAt?: string }>;
   autoMerged?: number;
 }
 /** 引擎级进度（P0-6）：阶段 + 已下/总数 + 字节；UI 据此显示进度条与预计剩余。 */
@@ -231,7 +235,7 @@ export class S3v3SyncEngine {
   publishLockBusyRetries = 0;
   private warnings: string[] = [];
   private warningDetails: SyncWarning[] = [];
-  private supersededNotes: Array<{ id: string; title: string }> = [];
+  private supersededNotes: Array<{ id: string; title: string; space?: "lake" | "quickNotes"; localUpdatedAt?: string; remoteUpdatedAt?: string }> = [];
 
   constructor(opts: S3v3EngineOptions) {
     this.remote = opts.remote;
@@ -821,6 +825,24 @@ export class S3v3SyncEngine {
       report.uploadedTags = tagDirs.up;
       report.downloadedTags = tagDirs.down;
     }
+    // 261217：标签**关联**（文档/小记的 tagIds+tagsUpdatedAt）变更也分别计数——只打标不改目录时，
+    // 旧口径 uploadedTags=0 / uploadedDocuments=0 ⇒ 同步结果气泡说「无变更」。合并后世界用本轮发布的索引。
+    {
+      const mergedLake = round.publish?.lake ?? nextState.lake;
+      const mergedQuick = round.publish?.quickNotes ?? nextState.quickNotes;
+      const lakeLinks = noteTagChangeDirections(
+        baseline.lake.notes.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+        state.lake.notes.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+        mergedLake.notes.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+      );
+      const quickLinks = noteTagChangeDirections(
+        baseline.quickNotes.items.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+        state.quickNotes.items.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+        mergedQuick.items.map((n) => ({ id: n.id, tagIds: n.tagIds, tagsUpdatedAt: n.tagsUpdatedAt })),
+      );
+      report.uploadedTagLinks = lakeLinks.up + quickLinks.up;
+      report.downloadedTagLinks = lakeLinks.down + quickLinks.down;
+    }
     report.downloadedBytes = round.apply.downloaded.bytes + round.assets.downloaded.bytes;
     report.uploadedBytes = round.apply.uploaded.bytes + round.assets.uploaded.bytes;
     report.downloadedNotes = round.apply.downloaded.documents + round.apply.downloaded.quickNotes;
@@ -839,7 +861,18 @@ export class S3v3SyncEngine {
     // 冲突留档清单：既有路径在 pull 循环里 push，内核用 plan 的 conflict_kept_history 回填（UI 冲突清单/角标依赖）。
     for (const w of round.warnings) {
       if (w.code === "conflict_kept_history" && w.id && !this.supersededNotes.some((n) => n.id === w.id)) {
-        this.supersededNotes.push({ id: w.id, title: w.title ?? (w.space === "quickNotes" ? "小记" : w.id) });
+        const local = w.space === "quickNotes"
+          ? state.quickNotes.items.find((n) => n.id === w.id)
+          : state.lake.notes.find((n) => n.id === w.id);
+        const remoteWrite = round.plan.writes.find((wr) => wr.kind === "apply-remote" && wr.id === w.id && wr.space === w.space);
+        const remoteUpdatedAt = remoteWrite && remoteWrite.kind === "apply-remote" ? remoteWrite.meta?.updatedAt : undefined;
+        this.supersededNotes.push({
+          id: w.id,
+          title: w.title ?? (w.space === "quickNotes" ? "小记" : w.id),
+          ...(w.space ? { space: w.space } : {}),
+          ...(local?.updatedAt ? { localUpdatedAt: local.updatedAt } : {}),
+          ...(remoteUpdatedAt ? { remoteUpdatedAt } : {}),
+        });
       }
     }
     this.phase("round-finalize");
@@ -1063,12 +1096,18 @@ export class S3v3SyncEngine {
       const quick = new Map(state.quickNotes.items.map((n) => [n.id, n]));
       const remoteHashes = new Map(round.plan.writes.flatMap((write) =>
         write.kind === "apply-remote" && write.bodyHash ? [[write.space + ":" + write.id, write.bodyHash] as const] : []));
+      const remoteUpdatedAts = new Map(round.plan.writes.flatMap((write) =>
+        write.kind === "apply-remote" && write.meta?.updatedAt ? [[write.space + ":" + write.id, write.meta.updatedAt] as const] : []));
       for (const event of events) {
         const local = event.space === "lake" ? lake.get(event.noteId) : quick.get(event.noteId);
         if (local && "title" in local) event.title = local.title;
         if (event.kind === "remote_wins") {
           event.localHash = local?.contentHash;
           event.remoteHash = remoteHashes.get(event.space + ":" + event.noteId);
+          // 261217：冲突提示要能说清「哪一版（本地被覆盖版 / 远端胜出版）什么时间更新」。
+          if (local?.updatedAt) event.localUpdatedAt = local.updatedAt;
+          const remoteUpdatedAt = remoteUpdatedAts.get(event.space + ":" + event.noteId);
+          if (remoteUpdatedAt) event.remoteUpdatedAt = remoteUpdatedAt;
         }
       }
       await this.device.recordSyncConflicts(events);

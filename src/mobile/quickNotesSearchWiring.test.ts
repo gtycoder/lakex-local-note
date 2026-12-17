@@ -14,8 +14,8 @@ describe("移动端小记搜索", () => {
     expect(REPO).toContain("searchQuickNotesByScope(d, query, scope, 20)");
     expect(SHEET).toContain("onOpenQuickNote");
     expect(SHEET).toMatch(/if \(result\.kind === "quick-note"\) onOpenQuickNote\(result\.id\)/);
-    // 搜索框文案要覆盖文档 + 小记 + 标签（261105 新增标签范围）
-    expect(SHEET).toContain("搜索文档、小记与标签");
+    // 261217 二改：搜索框占位随当前空间动态显示（搜索知识库… / 搜索小记… 等）
+    expect(SHEET).toContain('placeholder={"搜索" + searchSpaceLabel(space) + "…"}');
   });
 
   it("搜索命中只回首页定位/高亮小记，不自动进编辑态", () => {

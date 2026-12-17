@@ -1,11 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 长按桌面图标出现的静态快捷方式（Android App Shortcuts），从上到下 = 拍照小记 / 剪切板小记 / 新建小记（261119 顺序与文案定稿）：
-     <shortcut> 块顺序即显示顺序；「新建小记」= 无参 capture 深链（现有「小记」语义零变化），
-     「拍照小记」/「剪切板小记」= 同一条 capture 深链加 ?src=camera / ?src=clipboard
-     （模式解析见 src/mobile/native/quickNoteShortcut.ts）。
+<!-- 长按桌面图标出现的静态快捷方式（Android App Shortcuts），从上到下 = AI 提问 / 拍照小记 / 新建小记（261217 用户定稿：去掉中间的「剪切板小记」，顶部加 AI 提问）：
+     <shortcut> 块顺序即显示顺序；「新建小记」= 无参 capture 深链，「拍照小记」= capture 深链加 ?src=camera，
+     「AI 提问」= lakexlocalnote-electron://ai-ask（MainActivity 接，进入 AI 写作并新建对话）。
      App 侧由 @capacitor/app 的 appUrlOpen / getLaunchUrl 接住（见 src/mobile/native/quickNoteShortcut.ts）。
      query 不影响 intent-filter 的 scheme+host 匹配（AndroidManifest 只声明 scheme+host、无 path）。 -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- AI 提问（261217 用户点单）：长按图标第一项 → 直接进 AI 写作并新建对话；未配置/未开启则提示去设置。 -->
+    <shortcut
+        android:shortcutId="ai-ask"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ai_ask_short"
+        android:shortcutLongLabel="@string/shortcut_ai_ask_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.lakexlocalnote.electron.android"
+            android:targetClass="com.lakexlocalnote.electron.android.MainActivity"
+            android:data="lakexlocalnote-electron://ai-ask" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
     <!-- 拍照小记（261119）：同一条 capture 深链 + ?src=camera ⇒ 写作卡就绪即调起系统相机；
          拍完走 captureSeed 草稿通道（text 空 + images=[拍照图]）——「替换」语义（261119 用户裁决）：
          整份替换未提交旧草稿，卡里只有这张图；取消 = 不落任何种子，旧草稿一动不动（卡仍走草稿恢复态）。 -->
@@ -20,21 +33,6 @@
             android:targetPackage="com.lakexlocalnote.electron.android"
             android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"
             android:data="lakexlocalnote-electron://quick-note?src=camera" />
-        <categories android:name="android.shortcut.conversation" />
-    </shortcut>
-    <!-- 剪切板小记（261119）：同一条 capture 深链 + ?src=clipboard ⇒ 读最新一条剪贴板文本，
-         同走 captureSeed 草稿通道预填（替换未提交旧草稿）；空/非文本 = 短 toast + 不落种子（卡仍走草稿恢复态）。 -->
-    <shortcut
-        android:shortcutId="quick-note-clipboard"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_clipboard_note_short"
-        android:shortcutLongLabel="@string/shortcut_clipboard_note_long">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="com.lakexlocalnote.electron.android"
-            android:targetClass="com.lakexlocalnote.electron.android.QuickNoteAlias"
-            android:data="lakexlocalnote-electron://quick-note?src=clipboard" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
     <shortcut

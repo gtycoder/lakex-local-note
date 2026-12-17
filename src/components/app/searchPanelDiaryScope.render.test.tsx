@@ -37,37 +37,46 @@ afterEach(() => {
 
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(220); });
 
-function render(scopeNoteIds?: ReadonlySet<string>) {
+function render(options: { initialSpace?: "library" | "quick" | "tags" | "ai" | "diary"; diaryNoteIds?: ReadonlySet<string> } = {}) {
   act(() => root.render(createElement(SearchPanel, {
     open: true,
     initialQuery: "命中",
     onOpenNote: vi.fn(),
     onOpenQuickNote: vi.fn(),
     onClose: vi.fn(),
-    scopeNoteIds,
+    initialSpace: options.initialSpace,
+    diaryNoteIds: options.diaryNoteIds,
   })));
 }
 
-describe("SearchPanel 日记范围收窄", () => {
-  it("给定日记集合时只留日记文档命中（小记与普通文档被排除）", async () => {
-    render(new Set(["d1"]));
+describe("SearchPanel 日记空间筛选（261217 空间筛选后的同口径）", () => {
+  it("日记空间 + 日记集合：只留日记文档命中（小记与普通文档被排除）", async () => {
+    render({ initialSpace: "diary", diaryNoteIds: new Set(["d1"]) });
     await flush();
     expect(document.body.textContent).toContain("日记里的命中");
     expect(document.body.textContent).not.toContain("普通文档命中");
     expect(document.body.textContent).not.toContain("小记命中");
   });
 
-  it("不传集合 = 全库范围（三种命中都出现）", async () => {
-    render(undefined);
+  it("默认空间 = 知识库（没传 diaryNoteIds 就不排除日记），小记不出现", async () => {
+    render();
     await flush();
     expect(document.body.textContent).toContain("日记里的命中");
     expect(document.body.textContent).toContain("普通文档命中");
-    expect(document.body.textContent).toContain("小记命中");
+    expect(document.body.textContent).not.toContain("小记命中");
   });
 
-  it("空集合 = 一篇都没有（不当成不过滤）", async () => {
-    render(new Set());
+  it("空日记集合 = 一篇都没有（不当成不过滤）", async () => {
+    render({ initialSpace: "diary", diaryNoteIds: new Set() });
     await flush();
     expect(document.body.textContent).toMatch(/没有匹配结果|无匹配结果/);
+  });
+
+  it("知识库空间：排除日记条目与小记（知识库, 非日记文档）", async () => {
+    render({ initialSpace: "library", diaryNoteIds: new Set(["d1"]) });
+    await flush();
+    expect(document.body.textContent).toContain("普通文档命中");
+    expect(document.body.textContent).not.toContain("日记里的命中");
+    expect(document.body.textContent).not.toContain("小记命中");
   });
 });

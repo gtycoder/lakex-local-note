@@ -16,6 +16,7 @@ const nativeMock = vi.hoisted(() => ({
   getS3Settings: vi.fn(),
   getSyncStatus: vi.fn(),
   getSyncPendingSummary: vi.fn(),
+  checkSyncRemote: vi.fn(),
   listDraftJournals: vi.fn(),
   listTreeNodes: vi.fn(),
   noteBodyMissing: vi.fn(),
@@ -74,6 +75,7 @@ beforeEach(() => {
   nativeMock.getS3Settings.mockResolvedValue(null);
   nativeMock.getSyncStatus.mockResolvedValue({ lastResult: null });
   nativeMock.getSyncPendingSummary.mockResolvedValue({ changes: 0 });
+  nativeMock.checkSyncRemote.mockResolvedValue({ remoteAhead: false, generation: null, baselineGeneration: null });
   nativeMock.listDraftJournals.mockResolvedValue([]);
   nativeMock.listTreeNodes.mockResolvedValue([]);
   nativeMock.noteBodyMissing.mockResolvedValue(false);
@@ -216,10 +218,19 @@ describe("useBootstrap 启动回填上次同步时间（261215）", () => {
     nativeMock.getSyncStatus.mockResolvedValue({ lastSyncedAt: at, lastResult: { supersededNotes: [] } });
     const setSync = vi.fn();
     await render({ setSync, restoreTabs: vi.fn(async () => 0), openNote: vi.fn(async () => true) });
-    await waitFor(() => setSync.mock.calls.some((call) => typeof call[0] === "function"), "lastSyncedAt 回填");
-    const updater = setSync.mock.calls.map((call) => call[0]).find((arg) => typeof arg === "function") as ((current: { lastSyncedAt: string | null }) => { lastSyncedAt: string | null });
+    await waitFor(() => setSync.mock.calls.some((call) => typeof call[0] === "function" && typeof call[0] === "function" && (call[0]({ lastSyncedAt: null } as never) as { lastSyncedAt?: string | null }).lastSyncedAt === at), "lastSyncedAt 回填");
+    const updater = setSync.mock.calls.map((call) => call[0]).find((arg) => typeof arg === "function" && (arg({ lastSyncedAt: null } as never) as { lastSyncedAt?: string | null }).lastSyncedAt === at) as ((current: { lastSyncedAt: string | null }) => { lastSyncedAt: string | null });
     expect(updater({ lastSyncedAt: null }).lastSyncedAt).toBe(at);
     // 启动回填是异步的：若自动同步已先完成，不能用旧值覆盖新时间。
     expect(updater({ lastSyncedAt: "2026-12-16T00:00:00.000Z" }).lastSyncedAt).toBe("2026-12-16T00:00:00.000Z");
+  });
+
+  it("261217 启动轻量探测到云端更新 ⇒ sync.remoteAhead=true（云图标变色为有云端变更）", async () => {
+    nativeMock.getSyncStatus.mockResolvedValue({ lastSyncedAt: "2026-12-15T07:42:25.943Z", lastResult: { supersededNotes: [] } });
+    nativeMock.checkSyncRemote.mockResolvedValue({ remoteAhead: true, generation: 80, baselineGeneration: 78 });
+    const setSync = vi.fn();
+    await render({ setSync, restoreTabs: vi.fn(async () => 0), openNote: vi.fn(async () => true) });
+    await waitFor(() => setSync.mock.calls.some((call) => typeof call[0] === "function" && call[0]({ lastSyncedAt: null, remoteAhead: false }).remoteAhead === true), "remoteAhead 回填");
+    expect(nativeMock.checkSyncRemote).toHaveBeenCalled();
   });
 });

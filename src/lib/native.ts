@@ -399,6 +399,7 @@ export interface LakeNative {
   syncNow(choice?: FirstEncounterChoice): Promise<SyncResult>;
   getSyncStatus(): Promise<SyncStatusInfo>;
   getSyncPendingSummary(): Promise<import("./types").SyncPendingSummary>;
+  checkSyncRemote(): Promise<import("./types").SyncRemoteProbe | null>;
   /** 列表只回投影（DT-05：不读正文）；单条完整文档用 readQuickNote。 */
   listQuickNotes(): Promise<QuickNoteListSummary[]>;
   readQuickNote(id: string): Promise<QuickNoteDocument>;
@@ -680,6 +681,7 @@ export const native = {
   syncNow: (choice?: FirstEncounterChoice) => api().syncNow(choice),
   getSyncStatus: () => api().getSyncStatus(),
   getSyncPendingSummary: () => api().getSyncPendingSummary(),
+  checkSyncRemote: () => api().checkSyncRemote(),
   listQuickNotes: () => api().listQuickNotes(),
   readQuickNote: (id: string) => api().readQuickNote(id),
   createQuickNote: (input: SaveQuickNoteInput) => api().createQuickNote(input),

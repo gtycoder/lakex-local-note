@@ -13,7 +13,7 @@
 /** 与 features/search/searchScope.ts 的 SearchHit 结构兼容（只要求这两个字段）。 */
 interface SearchHitLike {
   id: string;
-  kind?: "note" | "quick-note";
+  kind?: string;
 }
 
 /** 只留日记条目命中（保持原顺序；不改字段、不排序）。 */

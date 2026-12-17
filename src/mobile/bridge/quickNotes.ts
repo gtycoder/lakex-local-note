@@ -162,10 +162,14 @@ export const quickNotesDomain = {
     return mobileCloudState();
   },
 
-  async createQuickNote(text: string): Promise<string> {
+  /** 261217：body 可选 —— AI 回答落小记时传入 md→Lake 转换后的正文（不传 = 旧的纯文本合成正文）。 */
+  async createQuickNote(text: string, body?: string): Promise<string> {
     return runWrite("createQuickNote", async () => {
       const d = await ensureDb();
       const id = crypto.randomUUID();
+      if (body) {
+        return await quickNotesRepository.saveQuickNoteContent(d, id, { text, body, images: [] });
+      }
       const result = await quickNotesRepository.saveQuickNote(d, id, text, []);
       return result;
     });

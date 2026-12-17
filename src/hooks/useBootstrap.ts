@@ -36,6 +36,23 @@ export function useBootstrap({
   setWorkspace, setNotes, setSync, setCloudEnabled, setS3Settings, setCloudConfigured,
   setConflictSnapshotNotice, setPendingSummary, setDraftEntries, setTreeNodes, setError, openNote, restoreTabs,
 }: UseBootstrapOptions) {
+  // 261217：远端变更提醒。manual 模式下开应用不会自动同步 ⇒ 启动 / 窗口重新聚焦时轻量探一次 pointer
+  // （1 个 GET；只比 epoch/generation/commits）。有云端变更 ⇒ sync.remoteAhead=true，
+  // 云图标变 pending 色（CloudDownload 图标）+ 文案「有云端变更」；点击云图标即同步。
+  useEffect(() => {
+    let disposed = false;
+    const probe = () => {
+      void native.checkSyncRemote().then((result) => {
+        if (disposed || !result) return;
+        setSync((current) => (current.phase === "syncing" ? current : { ...current, remoteAhead: Boolean(result.remoteAhead) }));
+      }).catch(() => undefined);
+    };
+    probe();
+    const onFocus = () => { probe(); };
+    window.addEventListener("focus", onFocus);
+    return () => { disposed = true; window.removeEventListener("focus", onFocus); };
+  }, [setSync]);
+
   useEffect(() => {
     // 标签会话必须在任何异步/渲染落盘之前同步读走：App 的会话写入 effect 可能在恢复完成前先把 [] 写回去。
     const settings = loadSettings();
@@ -45,7 +62,9 @@ export function useBootstrap({
     // unknown（IPC 失败）与 active（安全模式）都既不恢复也不清（见下方 await readSafeModeStatus()）。
     // 启动速度优先：不加人为最短展示；桌面 boot 窗口负责遮住真实加载时间。
     void native.bootstrap().then(async (snapshot) => {
-      setWorkspace(snapshot); setNotes(snapshot.notes); setSync(snapshot.sync);
+      setWorkspace(snapshot); setNotes(snapshot.notes);
+      // 保留更早到达的远端探测结果（bootstrap 占位 sync 不带 remoteAhead）。
+      setSync((current) => ({ ...snapshot.sync, ...(current.remoteAhead ? { remoteAhead: true } : {}) }));
       void native.getSyncSettings().then((cfg) => setCloudEnabled(cfg.enabled)).catch((error) => reportNativeActionError("启动读取", error));
       void native.getS3Settings().then((cfg) => { setS3Settings(cfg); setCloudConfigured(Boolean(cfg)); }).catch((error) => reportNativeActionError("启动读取", error));
       void native.getSyncStatus().then((info) => {

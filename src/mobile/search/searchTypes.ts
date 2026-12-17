@@ -10,3 +10,15 @@ export type MobileSearchResult = SearchResult & {
   /** 命中的标签名（按标签目录顺序；非标签命中时缺省）。 */
   matchedTags?: string[];
 };
+/** 261217：全局搜索的「AI 写作」空间命中（AI 历史对话按标题/预览匹配）。 */
+export interface AiSearchHit {
+  id: string;
+  kind: "ai-writing";
+  title: string;
+  snippet: string;
+  matchType: "title";
+  updatedAt: string;
+  parentTitle: string | null;
+}
+
+export type MobileSearchHit = MobileSearchResult | AiSearchHit;

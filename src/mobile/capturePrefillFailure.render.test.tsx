@@ -40,6 +40,7 @@ vi.mock("./native/quickNoteShortcut", () => ({
     h.shortcutListener = onTrigger;
     return () => undefined;
   },
+  subscribeAiShortcut: () => () => undefined,
   whenQuickNoteLaunchResolved: async () => true,
   isNativePlatform: () => true,
   isQuickNoteShortcutUrl: () => true,

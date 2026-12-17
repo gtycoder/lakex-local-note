@@ -17,7 +17,7 @@ import { formatBytes } from "../../../lib/formatBytes";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { hostCapabilities } from "../../../lib/hostCapabilities";
 import { searchSettingItems, filterSettingsNav, type SettingItemEntry } from "../../model/settingsSearch";
-import { Type, Palette, Keyboard, Cloud, Archive, History, HardDrive, Globe, Sparkles, RefreshCw, Image as Info } from "lucide-react";
+import { Type, Palette, Keyboard, Cloud, Archive, History, HardDrive, Globe, Sparkles, Image as Info } from "lucide-react";
 import { backupUsageView, backupResultView } from "../settingsBackupObservability";
 import { formatDateTime } from "../../../core/dateFormat";
 import type { SettingsCategory, SettingsPanelProps } from "./settingsPanelTypes";
@@ -556,7 +556,7 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     } catch { setSyncDiagMsg("复制失败（剪贴板不可用）"); }
   };
 
-  // 分组顺序按使用频率：常规 → 外观 → 快捷键 → 云端与同步 → 备份与恢复 → 数据与历史 → 数据维护 → AI → 关于
+  // 分组顺序按使用频率：常规 → 外观 → 快捷键 → 云端与同步 → 备份与恢复 → 数据与历史 → 数据维护 → 浏览器端 → AI → 关于（顶部含更新中心）
   const nav = [
     { id: "editor" as const, label: "常规", keywords: "编辑器 字号 大纲 工具栏 标签页 附件 上限", icon: <Type size={15} /> },
     { id: "appearance" as const, label: "外观", keywords: "浅色 深色 主题", icon: <Palette size={15} /> },
@@ -567,8 +567,7 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     { id: "maintenance" as const, label: "数据维护", keywords: "体检 一致性 重建 恢复 回收站 搜索 日志 浏览器 扫描", icon: <HardDrive size={15} /> },
     { id: "browser" as const, label: "浏览器端", keywords: "浏览器 网页 web 端口 局域网 browser 127.0.0.1", icon: <Globe size={15} /> },
     { id: "ai" as const, label: "AI 助手", keywords: "AI 供应商 模型 key api openai deepseek 密钥", icon: <Sparkles size={15} /> },
-    { id: "update" as const, label: "更新", keywords: "更新 升级 检查更新 自动更新 下载 安装 版本 release latest", icon: <RefreshCw size={15} /> },
-    { id: "about" as const, label: "关于", keywords: "版本", icon: <Info size={15} /> },
+    { id: "about" as const, label: "关于", keywords: "版本 更新 升级 检查更新 自动更新 下载 安装 release latest", icon: <Info size={15} /> },
   ];
   const filteredNav = filterSettingsNav(nav, navQuery);
   // 跳到命中条目后，当前分类未必匹配查询词 → 分类列表会被过滤空，看不出自己在哪：把当前分类补回导航。

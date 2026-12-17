@@ -76,4 +76,6 @@
 
 .sync-conflicts__title { color: var(--lake-text-1); font-weight: var(--lake-font-weight-semibold); }
 .sync-conflicts__hint { color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
+.sync-conflicts__versions { display: flex; flex-direction: column; gap: 2px; color: var(--lake-text-2); font-size: var(--lake-font-size-tiny); }
+.sync-conflicts__newer { color: var(--lake-status-pending); }
 .sync-conflicts__actions { display: flex; flex-wrap: wrap; gap: var(--lake-space-xs); margin-top: var(--lake-space-xs); }

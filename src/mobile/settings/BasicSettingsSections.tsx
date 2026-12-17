@@ -1,4 +1,4 @@
-import { Palette, Info, Archive } from "lucide-react";
+import { Palette, Info, Archive, HardDrive } from "lucide-react";
 import { Group, Item, Seg, NumField } from "../ui/settingsPrimitives";
 import type { AppSettings } from "../../lib/settings";
 import type { HistoryMobileSettings } from "../bridge";
@@ -8,6 +8,7 @@ import { formatBytes } from "../../lib/formatBytes";
 import { formatCrashEntries, readCrashLog } from "../lib/crashLog";
 import { formatDiaryWarnings, readDiaryWarnings } from "../lib/diaryWarnLog";
 import { showToast } from "../ui/toastBus";
+import { UpdateCenterSection } from "./UpdateCenterSection";
 
 export function AppearanceSettingsSection({ settings, update }: { settings: AppSettings; update(patch: Partial<AppSettings>): void }) {
   return (
@@ -42,9 +43,28 @@ export function HistorySettingsSection({ hist, updateHist }: { hist: HistoryMobi
             </Group>
   );
 }
-export function AboutSettingsSection({ appInfo, diag, onOpenBackup }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"]; diag: ReturnType<typeof useSettingsSectionData>["diagnostics"]; onOpenBackup?: () => void }) {
+export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary, cacheMsg, clearCache }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"]; diag: ReturnType<typeof useSettingsSectionData>["diagnostics"]; onOpenBackup?: () => void; cacheSummary: ReturnType<typeof useSettingsSectionData>["cacheSummary"]; cacheMsg: ReturnType<typeof useSettingsSectionData>["cacheMsg"]; clearCache: ReturnType<typeof useSettingsSectionData>["clearCache"] }) {
   return (
             <>
+            {/* 261217 用户定稿：清理缓存 → 更新 → 关于（原来的三个设置项合并为「关于」一页）。 */}
+            <Group title="清理缓存" icon={<HardDrive size={16} />}>
+                <div className="mb-set-block">
+                  <div className="mb-set-item__desc">清理搜索缓存与临时文件；不会删除正文、附件、历史、回收站或未同步修改。</div>
+                  {cacheSummary && (
+                    <div className="mb-set-stats">
+                      <span>已下载资源（保留）：{cacheSummary.downloadableAssetBytes} 项</span>
+                      <span>待上传（保留）：{cacheSummary.pendingUploadBytes} 项</span>
+                    </div>
+                  )}
+                  <div className="mb-set-block__actions">
+                    <button className="mb-btn mb-btn--outlined" onClick={() => void clearCache()}>清理缓存</button>
+                  </div>
+                  {cacheMsg && <div className="mb-set-item__desc">{cacheMsg}</div>}
+                </div>
+            </Group>
+
+            <UpdateCenterSection appInfo={appInfo} />
+
             <Group title="关于" icon={<Info size={16} />}>
                 <div className="mb-set-block">
                   <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNote"}</div>

@@ -67,10 +67,11 @@
   /* ── 移动材质 v3「清透」（261213 用户点单：当前太厚重，要清透质感）──
    * 画布 = 极浅冷调渐变 + 一丝主色光晕；固定功能层用半透明纸面 + 轻模糊；正文/卡片仍是白面。
    * 对比度：半透明白罩在近白画布上，等效底仍接近白，正文/辅助字对比不降。 */
-  --mb-canvas-1: #fcfdff;
-  --mb-canvas-2: #eef4fb;
-  --mb-canvas-glow: color-mix(in srgb, var(--lake-accent) 8%, transparent);
-  --mb-canvas-glow-2: color-mix(in srgb, var(--lake-accent-tint) 36%, transparent);
+  /* 261217 用户：无渐变背景也要「清透」——去掉蓝灰渐变/光晕，换中性浅纸面 + 玻璃层（顶栏/浮层）承担通透感。 */
+  --mb-canvas-1: #f7f8fa;
+  --mb-canvas-2: #f7f8fa;
+  --mb-canvas-glow: transparent;
+  --mb-canvas-glow-2: transparent;
   --mb-accent: var(--lake-accent);
   --mb-accent-ink: var(--lake-accent-ink);
   --mb-accent-soft: color-mix(in srgb, var(--mb-accent) 12%, var(--lake-bg-panel));

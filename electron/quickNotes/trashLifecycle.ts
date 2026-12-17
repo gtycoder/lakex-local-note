@@ -57,9 +57,16 @@ export function deleteQuickNote(deps: QuickNoteTrashDeps, id: string, trashedAt?
   deleteSourceAndRemember(deps, row, null, true, true, trashedAt);
 }
 
-/** 小记回收站只读查询（含「云端已删除 · 仅本地」标记）。 */
-export function listQuickNoteTrash(deps: QuickNoteTrashDeps): Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean }> {
-  return deps.queries.listTrash();
+/** 小记回收站只读查询（含「云端已删除 · 仅本地」标记 + 261217 列表用内容开头 previewText）。 */
+export function listQuickNoteTrash(deps: QuickNoteTrashDeps): Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean; previewText: string }> {
+  return deps.queries.listTrash().map((row) => {
+    let previewText = "";
+    try {
+      const content = deps.queries.readStoredContent(row.id);
+      previewText = previewQuickNote(content.text, content.images.length);
+    } catch { /* 缺正文：行仍在，预览接口会给可操作提示，列表标题回落「小记」 */ }
+    return { ...row, previewText };
+  });
 }
 
 /**
@@ -213,8 +220,9 @@ export function rememberDeleted(deps: QuickNoteTrashDeps, item: { id: string; cr
 
 /**
  * 冲突归档（验收 #4 定稿：B 方案——远端覆盖本地，本地版本进小记回收站，恢复后作为一条新小记）。
- * 把本地小记复制为一条「新 id」的回收站条目：内容文件 + 资源文件保留，写墓碑（ready_to_sync=0，
- * 纯本地归档，不向云端发布删除记录——其他端从未持有该 id，避免幽灵回收站条目）；
+ * 把本地小记复制为一条「新 id」的回收站条目：内容文件 + 资源文件保留。
+ * 261217 用户裁决：回收站 = 带回收行为的笔记本，里面的条目一样要同步 ⇒ 冲突归档也发布到 S3
+ * （ready_to_sync=1，新 id 以 trashedAt 条目进 quick-notes 索引，各端回收站都能看到并对账）。
  * 恢复 = restoreQuickNote(newId) → 一条全新小记。返回新 id。
  * 调用方（sync 下载冲突分支）随后用远端内容覆盖原条目。
  */
@@ -250,7 +258,7 @@ export function archiveLocalToTrash(deps: QuickNoteTrashDeps, id: string): strin
     }
   }
   deps.db.transaction(() => {
-    deps.db.prepare("INSERT OR REPLACE INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync) VALUES(?,?,?,?,NULL,0)")
+    deps.db.prepare("INSERT OR REPLACE INTO quick_note_deleted(id,created_at,updated_at,deleted_at,conversion_target_note_id,ready_to_sync) VALUES(?,?,?,?,NULL,1)")
       .run(newId, row.created_at, row.updated_at, now);
     // 归档副本是「本地版本」的快照：标签关系一并复制，恢复后标签不丢。
     const insertLink = deps.db.prepare("INSERT OR IGNORE INTO tag_links(target_kind, target_id, tag_id, position) VALUES('quickNote',?,?,?)");

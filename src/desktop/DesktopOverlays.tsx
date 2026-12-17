@@ -12,6 +12,7 @@ import { ConfirmDelete } from "../components/app/Sidebar";
 import { ExportSubmenuItem, type ExportFormat } from "../components/ui/ExportSubmenuItem";
 import { DraftRecoveryDialog } from "../components/app/DraftRecoveryDialog";
 import { SearchPanel } from "../components/app/SearchPanel";
+import type { SearchSpace } from "../features/search/searchSpace";
 /** P12：回收站/历史面板都挂 Lake 内核（历史快照预览）⇒ 打开时才加载；未打开不挂载（避免启动即拉内核 chunk）。 */
 const TrashPanel = lazy(() => import("../components/app/TrashPanel").then((m) => ({ default: m.TrashPanel })));
 const HistoryPanel = lazy(() => import("../components/app/HistoryPanel").then((m) => ({ default: m.HistoryPanel })));
@@ -65,11 +66,15 @@ export interface DesktopOverlaysProps {
   onCloseDrafts: () => void;
 
   searchPanelOpen: boolean;
-  /** 日记空间里传入日记条目文档 id 集合 ⇒ 搜索只在这些文档里命中（纯显示层过滤）。 */
-  searchScopeNoteIds?: ReadonlySet<string> | null;
+  /** 261217：当前桌面空间 ⇒ 搜索面板的默认空间筛选（每次打开按此重置；其它空间 = all）。 */
+  searchInitialSpace?: SearchSpace;
+  /** 261217：日记条目文档 id 集合（App 始终传入）⇒ 日记筛选 / 知识库排除共用。 */
+  searchDiaryNoteIds?: ReadonlySet<string> | null;
   searchPanelQuery: string;
   onOpenNoteFromSearch: (id: string, query: string) => void;
   onOpenQuickNoteFromSearch: (id: string) => void;
+  /** 261217：AI 写作会话命中 ⇒ 宿主切到 AI 写作并打开该会话。 */
+  onOpenAiConversationFromSearch?: (id: string) => void;
   onCloseSearch: () => void;
 
   trashOpen: boolean;
@@ -108,7 +113,8 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
     focusMode, onToggleFocusMode, activeNoteId, activeKind, lockedNoteIds, onToggleNoteLock, onOpenAiAssistant,
     onExportAs, onCopyMarkdown, onCopyPaths, onCloseTopMenu,
     draftEntries, onRestoreDraft, onDiscardDraft, onCloseDrafts,
-    searchPanelOpen, searchPanelQuery, onOpenNoteFromSearch, onOpenQuickNoteFromSearch, onCloseSearch, searchScopeNoteIds,
+    searchPanelOpen, searchPanelQuery, onOpenNoteFromSearch, onOpenQuickNoteFromSearch, onCloseSearch,
+    searchInitialSpace, searchDiaryNoteIds, onOpenAiConversationFromSearch,
     trashOpen, onCloseTrash, onTrashChanged, onTrashRestored, trashEmbed = false,
     historyOpen, historyNoteId, onCloseHistory, onHistoryRestored,
     syncToast, syncAnchorRect, syncProgress, onCloseSyncToast,
@@ -166,7 +172,7 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
         )}
       </Menu>
       <DraftRecoveryDialog entries={draftEntries} onRestore={onRestoreDraft} onDiscard={onDiscardDraft} onClose={onCloseDrafts} />
-      <SearchPanel open={searchPanelOpen} initialQuery={searchPanelQuery} onOpenNote={onOpenNoteFromSearch} onOpenQuickNote={onOpenQuickNoteFromSearch} onClose={onCloseSearch} scopeNoteIds={searchScopeNoteIds} />
+      <SearchPanel open={searchPanelOpen} initialQuery={searchPanelQuery} onOpenNote={onOpenNoteFromSearch} onOpenQuickNote={onOpenQuickNoteFromSearch} onOpenAiConversation={onOpenAiConversationFromSearch} onClose={onCloseSearch} initialSpace={searchInitialSpace} diaryNoteIds={searchDiaryNoteIds} />
       {/* 弹窗形态：仅当非 embed 空间仍需浮层时；空间成页在 App 工作区渲染 */}
       {!trashEmbed && trashOpen && (
         <DesktopRecoveryBoundary overlay scope="回收站" title="回收站加载失败" onClose={onCloseTrash}>

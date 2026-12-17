@@ -239,7 +239,7 @@ describe("回收站预览（task-89）：整行可点 + 缺正文提示 + 标题
  *  ③ 读取失败不挂空 viewer：给可操作提示，不留空白占位；
  *  ④ 切页签清空选中：文档预览不残留在小记页签（右侧占位随页签改文案）。
  */
-async function renderQuickPanel(items: Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean }>) {
+async function renderQuickPanel(items: Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean; previewText?: string }>) {
   nativeMock.listTrash.mockResolvedValue([]);
   nativeMock.listQuickNoteTrash.mockResolvedValue(items);
   act(() => root.render(<TrashPanel open embed onClose={() => undefined} onRestored={() => undefined} />));
@@ -248,7 +248,7 @@ async function renderQuickPanel(items: Array<{ id: string; createdAt: string; up
   await activate(quickTab ?? null);
 }
 
-const quickItem = (over: Partial<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean }> = {}) => ({
+const quickItem = (over: Partial<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean; previewText?: string }> = {}) => ({
   id: "q1",
   createdAt: "2026-11-23T02:38:00.000Z",
   updatedAt: "2026-11-23T02:38:00.000Z",
@@ -270,6 +270,14 @@ describe("小记页签预览（261124）：与文档同一条预览链", () => {
     expect(previewCalls[0]).toMatchObject({ noteId: "q1", body: "<p>小记正文</p>", policyKey: "trash" });
     expect(container.querySelector(".history-preview-inline-title")?.textContent).toBe("小记");
     expect(container.textContent).not.toContain("选择左侧小记查看内容");
+  });
+
+  it("261217 回收站小记列表用内容开头（与活动小记列表同口径：剥待办前缀 + 30 字）", async () => {
+    await renderQuickPanel([quickItem({ previewText: "[ ] 买牛奶\n顺便买点水果，再看看明天的安排，是一件很长很长的内容，需要截断展示给用户看" })]);
+    const text = container.querySelector<HTMLButtonElement>("button.trash-row-text");
+    expect(text?.textContent).toContain("买牛奶 顺便买点水果");
+    expect(text?.textContent).not.toContain("小记");
+    expect(text?.textContent).toContain("…");
   });
 
   it("点行内空白/徽标（不是标题文字）同样进预览（与文档行 task-89 同口径）", async () => {

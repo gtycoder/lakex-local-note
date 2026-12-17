@@ -7,6 +7,7 @@
  *
  * 设备本地视图：范围是纯视图状态（localStorage 记忆），不写设置、不进正文/同步。
  */
+import { searchSpaceLabel, type SearchSpace } from "./searchSpace";
 
 export type SearchScope = "all" | "title" | "body" | "tag";
 
@@ -28,7 +29,8 @@ export function parseSearchScope(value: unknown): SearchScope {
 /** 一条搜索结果（主进程命中 或 渲染层拼出来的标签命中）。 */
 export interface SearchHit {
   id: string;
-  kind?: "note" | "quick-note";
+  /** note = 文档；quick-note = 小记；ai-writing = AI 写作会话（261217 全局搜索）。 */
+  kind?: "note" | "quick-note" | "ai-writing";
   title: string;
   snippet: string;
   matchType: "title" | "body" | "tag";
@@ -36,6 +38,8 @@ export interface SearchHit {
   parentTitle?: string | null;
   /** 标签命中时，命中的标签名（用于徽标/说明）；标题/正文命中不带。 */
   tagNames?: string[];
+  /** AI 写作会话命中（kind === "ai-writing"）时的会话模式：界面显示「对话写作 / 多文档推理」。 */
+  aiWritingMode?: "chat" | "docs";
 }
 
 export function hitKey(hit: Pick<SearchHit, "id" | "kind">): string {
@@ -131,20 +135,43 @@ export function mergeSearchHits(nativeHits: readonly SearchHit[], tagHits: reado
   return merged;
 }
 
-/** 空闲态引导（无关键词）。 */
-export function searchIdleHint(): { title: string; detail: string } {
-  return {
-    title: "搜索标题、正文、标签",
-    detail: "也可以搜小记；⌘K 随时唤起，↑↓ 选择，Enter 打开",
-  };
+/** 空闲态引导（无关键词）：按当前空间给对应的搜索说明（默认「全部」保持原文案）。 */
+export function searchIdleHint(space: SearchSpace = "all"): { title: string; detail: string } {
+  switch (space) {
+    case "library":
+      return { title: "搜索知识库文档", detail: "搜标题与正文，也可搜标签名；⌘K 随时唤起，↑↓ 选择，Enter 打开" };
+    case "quick":
+      return { title: "搜索小记", detail: "按小记正文匹配（标签请切到「标签」空间）；⌘K 随时唤起，↑↓ 选择，Enter 打开" };
+    case "tags":
+      return { title: "搜索标签", detail: "按标签名匹配文档与小记；⌘K 随时唤起，↑↓ 选择，Enter 打开" };
+    case "ai":
+      return { title: "搜索 AI 写作会话", detail: "按会话标题与提示词匹配；⌘K 随时唤起，↑↓ 选择，Enter 打开" };
+    case "diary":
+      return { title: "搜索日记", detail: "按日记标题与正文匹配；⌘K 随时唤起，↑↓ 选择，Enter 打开" };
+    default:
+      return {
+        title: "搜索标题、正文、标签",
+        detail: "也可以搜小记与 AI 写作；⌘K 随时唤起，↑↓ 选择，Enter 打开",
+      };
+  }
 }
 
-/** 无结果引导：当前范围不是「全部」时给出「放宽范围」出口。 */
-export function searchNoResultHint(scope: SearchScope): { title: string; detail: string; broadenToAll: boolean } {
+/**
+ * 无结果引导：字段范围或空间筛选不是「全部」时给出「放宽范围」出口。
+ * `space` 缺省 = all（老调用/单测兼容）；同时受限时文案两个维度都点名。
+ */
+export function searchNoResultHint(
+  scope: SearchScope,
+  space: SearchSpace = "all",
+): { title: string; detail: string; broadenToAll: boolean } {
+  const spaceScoped = space !== "all";
+  const spaceLabel = spaceScoped ? searchSpaceLabel(space) : "";
   if (scope === "tag") {
     return {
       title: "没有匹配结果",
-      detail: "标签按名称匹配；换个标签名试试，或放宽到全部范围",
+      detail: spaceScoped
+        ? "当前只在「" + spaceLabel + "」中按标签名称匹配；换个标签名试试，或放宽到全部范围"
+        : "标签按名称匹配；换个标签名试试，或放宽到全部范围",
       broadenToAll: true,
     };
   }
@@ -152,7 +179,16 @@ export function searchNoResultHint(scope: SearchScope): { title: string; detail:
     const label = SEARCH_SCOPES.find((item) => item.id === scope)?.label ?? "";
     return {
       title: "没有匹配结果",
-      detail: "当前只搜「" + label + "」；可以放宽到全部范围再试",
+      detail: spaceScoped
+        ? "当前只搜「" + spaceLabel + "」的「" + label + "」；可以放宽到全部范围再试"
+        : "当前只搜「" + label + "」；可以放宽到全部范围再试",
+      broadenToAll: true,
+    };
+  }
+  if (spaceScoped) {
+    return {
+      title: "没有匹配结果",
+      detail: "当前只在「" + spaceLabel + "」中搜索；可以放宽到全部范围再试",
       broadenToAll: true,
     };
   }

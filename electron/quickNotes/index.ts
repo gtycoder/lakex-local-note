@@ -344,7 +344,7 @@ export class QuickNotesStore {
   // ===== 删除/回收站/转换（委托 trashLifecycle） =====
 
   deleteQuickNote(id: string, trashedAt?: string): void { deleteQuickNote(this.trashDeps, id, trashedAt); }
-  listQuickNoteTrash(): Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean }> {
+  listQuickNoteTrash(): Array<{ id: string; createdAt: string; updatedAt: string; deletedAt: string; cloudDeleted?: boolean; previewText: string }> {
     return listQuickNoteTrash(this.trashDeps);
   }
   /** 回收站条目只读预览（261124）：行已离开 quick_notes ⇒ 不能走 readQuickNote；按墓碑 + 保留的正文文件读回。 */

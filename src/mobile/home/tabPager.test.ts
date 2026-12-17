@@ -192,6 +192,11 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
     expect(scroll.commitTab).toBeUndefined();
   });
 
+  it("261217 首帧（state.width 仍为 0，但已量到宽度）的 tab-click → 立即 auto 对齐，不滑过第 0 页", () => {
+    const first = reducePager(initialPagerState("quick", 0), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    expect(first.effect).toEqual({ scrollLeft: 412, behavior: "auto" });
+  });
+
   it("同一 tab 的 tab-click（挂载/恢复路由）：位置不对就补一次对齐，位置对就不滚", () => {
     const offscreen = reducePager(initialPagerState("quick", 412), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
     expect(offscreen.effect).toEqual({ scrollLeft: 412, behavior: "smooth" });

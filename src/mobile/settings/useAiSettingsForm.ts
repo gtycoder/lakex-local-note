@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bridge } from "../bridge";
 import { loadAiEnabled } from "../ai/aiSettings";
+import { refreshSettings as refreshAiChatSettings } from "../ai/aiChatStore";
 import { aiErrorInfoFromCode } from "../../core/aiErrors";
 import { aiProviderDef, DEFAULT_AI_PROVIDER_ID } from "../../core/aiProviders";
 import type { AiReasoningEffort, AiThinkingMode } from "../../core/aiProviders";
@@ -163,6 +164,8 @@ export function useAiSettingsForm(active: boolean) {
       const settings = await bridge.aiGetSettings();
       setAiMeta(settings as AiSettingsMeta);
       setAiForm(formFromSettings(settings as AiSettingsMeta, aiProviderId));
+      // 261217：保存后让已挂载的 AI 页立即拿到新配置/enabled（不再需要重启 App）。
+      refreshAiChatSettings();
       setAiMsg("已保存");
     } catch (error) {
       setAiMsg("保存失败：" + (error as Error).message);

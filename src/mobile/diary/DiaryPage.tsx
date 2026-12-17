@@ -22,7 +22,7 @@
  * 白卡分组（.mb-set-section / .mb-item 原语）；行 = 名称 + 时刻 + 行尾 ⋯。**零新增视觉语言**，不新写页面骨架。
  */
 import { useCallback, useMemo, useRef, useState } from "react";
-import { CalendarDays, Feather, FileText, MoreVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarDays, Feather, FileText, MoreVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   diaryConvertTargets,
   diaryEntries,
@@ -55,8 +55,8 @@ export interface DiaryPageProps {
   nodes: readonly TreeNode[];
   /** 打开某天的日记：进现有工作区（编辑器/阅读器由 mode 决定）。 */
   onOpenEntry(input: { noteId: string; notebookId: string; mode: "viewer" | "editor" }): void;
-  /** 搜索日记（宿主打开全库搜索并按日记条目过滤）。 */
-  onOpenSearch(): void;
+  /** @deprecated 261217：日记顶部搜索入口已移除；搜索统一从设置根页进入，默认日记空间筛选。 */
+  onOpenSearch?(): void;
   /** 目录变了（新建了本/年/月/文档）后刷新首页快照。 */
   onChanged(): Promise<void>;
 }
@@ -96,7 +96,7 @@ function entryClock(entry: DiaryEntry): string {
   return Number.isNaN(at.getTime()) ? "" : formatHm(at);
 }
 
-export function DiaryPage({ nodes, onOpenEntry, onOpenSearch, onChanged }: DiaryPageProps) {
+export function DiaryPage({ nodes, onOpenEntry, onChanged }: DiaryPageProps) {
   /** 在途守卫：＋/日历/写今天三条路共用（连点只发一次写请求；数据层另有单事务兜底）。 */
   const openingRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -259,9 +259,6 @@ export function DiaryPage({ nodes, onOpenEntry, onOpenSearch, onChanged }: Diary
               <MoreVertical size={18} />
             </button>
           )}
-          <button type="button" className="mb-iconbtn" aria-label="搜索日记" onClick={onOpenSearch}>
-            <Search size={18} />
-          </button>
           <button type="button" className="mb-iconbtn" aria-label="按日期新建日记" onClick={openCalendar}>
             <CalendarDays size={18} />
           </button>

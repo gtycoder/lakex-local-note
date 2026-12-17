@@ -4,11 +4,14 @@ import { Group, Block, Item } from "../../../ui/settingsPrimitives";
 import { Image as Info, HardDrive, Search, Monitor } from "lucide-react";
 import { formatBytes } from "../../../../lib/formatBytes";
 import { S3V3_POINTER_VERSION } from "../../../../core/s3v3/protocol/s3v3Types";
+import { UpdateSection } from "./UpdateSection";
 
 export function AboutSection({ c }: { c: SettingsPanelContext }) {
   const { LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, copyDiagnostics, depVersion, revealFolder, sysInfo } = c;
   return (
     <>
+              {/* 更新中心并入关于页顶部：Group title="更新" 由 UpdateCenter 提供，这里保留懒加载边界。 */}
+              <UpdateSection />
               <>
                 {!sysInfo && (
                   <Group title="关于" icon={<Info size={16} />}>

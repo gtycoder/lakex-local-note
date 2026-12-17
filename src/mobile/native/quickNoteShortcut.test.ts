@@ -28,7 +28,7 @@ vi.mock("@capacitor/app", () => ({
   App: { getLaunchUrl: h.getLaunchUrl, addListener: h.addListener },
 }));
 
-import { isQuickNoteShortcutUrl, quickNoteShortcutMode, subscribeQuickNoteShortcut } from "./quickNoteShortcut";
+import { isAiShortcutUrl, isQuickNoteShortcutUrl, quickNoteShortcutMode, subscribeAiShortcut, subscribeQuickNoteShortcut } from "./quickNoteShortcut";
 
 describe("小记深链订阅", () => {
   beforeEach(() => {
@@ -189,5 +189,51 @@ describe("冷启动性质判定（快捷入口 ⇒ useAutoSync 跳过本次整�
     (window as unknown as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => false };
     const mod = await import("./quickNoteShortcut");
     await expect(mod.whenQuickNoteLaunchResolved()).resolves.toBe(false);
+  });
+});
+describe("261217 长按图标「AI 提问」深链", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    h.getLaunchUrl.mockReset();
+    h.remove.mockReset();
+    h.setCb(null);
+    (window as unknown as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (window as unknown as { Capacitor?: unknown }).Capacitor;
+  });
+  it("isAiShortcutUrl：只认 ai-ask（容错尾斜杠/query/大小写），不误伤小记 URL", () => {
+    expect(isAiShortcutUrl("lakexlocalnote-electron://ai-ask")).toBe(true);
+    expect(isAiShortcutUrl("lakexlocalnote-electron://ai-ask/")).toBe(true);
+    expect(isAiShortcutUrl("lakexlocalnote-electron://ai-ask?x=1")).toBe(true);
+    expect(isAiShortcutUrl("LAKEXLOCALNOTE-ELECTRON://AI-ASK")).toBe(true);
+    expect(isAiShortcutUrl("lakexlocalnote-electron://quick-note")).toBe(false);
+    expect(isAiShortcutUrl("lakexlocalnote-electron://ai-ask-more")).toBe(false);
+    expect(isAiShortcutUrl(null)).toBe(false);
+  });
+
+  it("冷启动触发一次；同一次冷启动的 appUrlOpen 被短窗口去重；之后热启动仍可再次触发", async () => {
+    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnote-electron://ai-ask" });
+    const onTrigger = vi.fn();
+    const dispose = subscribeAiShortcut(onTrigger);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+    h.getCb()?.({ url: "lakexlocalnote-electron://ai-ask" });
+    expect(onTrigger).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1600);
+    h.getCb()?.({ url: "lakexlocalnote-electron://ai-ask" });
+    expect(onTrigger).toHaveBeenCalledTimes(2);
+    dispose();
+  });
+
+  it("非 AI URL 不触发（小记深链不会误开新 AI 对话）", async () => {
+    h.getLaunchUrl.mockResolvedValue({ url: "lakexlocalnote-electron://quick-note" });
+    const onTrigger = vi.fn();
+    const dispose = subscribeAiShortcut(onTrigger);
+    await vi.advanceTimersByTimeAsync(0);
+    h.getCb()?.({ url: "lakexlocalnote-electron://quick-note?src=camera" });
+    expect(onTrigger).not.toHaveBeenCalled();
+    dispose();
   });
 });

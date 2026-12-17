@@ -38,8 +38,9 @@ describe("工作区「更多」菜单（261014）", () => {
     expect(WORKSPACE).not.toContain('id: "search"');
     expect(WORKSPACE).not.toContain("onOpenSearch");
     expect(APP).not.toMatch(/<NotebookWorkspace[\s\S]{0,600}onOpenSearch/);
-    // 首页那条搜索入口必须还在（功能没丢）
-    expect(HOME).toContain('aria-label="搜索"');
+    // 261217：首页顶部搜索入口已移入设置根页第一项（功能没丢）
+    expect(HOME).not.toContain('aria-label="搜索"');
+    expect(readFileSync(new URL("../settings/settingsMenu.ts", import.meta.url), "utf8")).toContain('label: "搜索"');
   });
 
   it("目录抽屉「新建」：工具栏（笔记本层）+ 每一行（子项）都有，清单与桌面同款，六类创建项都能用", () => {

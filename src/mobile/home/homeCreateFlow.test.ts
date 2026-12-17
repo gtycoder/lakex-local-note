@@ -64,14 +64,15 @@ describe("首页新建流（261014）", () => {
     expect(HOME).toMatch(/aria-label="新建（长按上滑可速记）"/);
   });
 
-  it("顶栏：设置 | 当前空间标题 | 空间内动作 + 搜索 + 云同步（同步恒在最右、任何空间都可见）", () => {
+  it("顶栏：设置 | 当前空间标题 | 空间内动作 + 云同步（261217 搜索入口移入设置根页；同步恒在最右）", () => {
     const header = HOME.slice(HOME.indexOf("<header"), HOME.indexOf("</header>"));
     expect(header).toContain("mobile-topbar--home");
     expect(header).toContain("mobile-topbar-group--start");
     expect(header).toContain("mobile-topbar-group--center");
     expect(header).toContain("mobile-topbar-group--end");
-    // 顺序：设置 → 空间标题 → 排序/视图 → 搜索 → 云同步（云同步恒最后）
-    const order = ['aria-label="设置"', "mobile-home-space-title", 'aria-label="排序"', 'aria-label="搜索"', "<MobileCloudSyncButton"];
+    // 顺序：设置 → 空间标题 → 排序/视图 → 云同步（云同步恒最后）；261217 起顶部不再有搜索入口
+    expect(header).not.toContain('aria-label="搜索"');
+    const order = ['aria-label="设置"', "mobile-home-space-title", 'aria-label="排序"', "<MobileCloudSyncButton"];
     let last = -1;
     for (const label of order) {
       const at = header.indexOf(label);

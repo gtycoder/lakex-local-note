@@ -3,6 +3,7 @@ import { Group, Field, Block, Switch, TextField, Item } from "../ui/settingsPrim
 import { PickerSheet } from "../ui/PickerSheet";
 import { bridge } from "../bridge";
 import { saveAiEnabled } from "../ai/aiSettings";
+import { refreshSettings as refreshAiChatSettings } from "../ai/aiChatStore";
 import { transferMobileAiHistory } from "../ai/aiHistoryActions";
 import { toastActionError } from "../lib/actionError";
 import { clearAllConversations } from "../ai/aiChatStore";
@@ -142,6 +143,8 @@ export function AiSettingsSection({ form }: { form: ReturnType<typeof useAiSetti
                   }
                   saveAiEnabled(checked);
                   setAiEnabled(checked);
+                  // 261217：开关即时同步到已挂载的 AI 页 store（旧实现要重启 App 才生效）。
+                  refreshAiChatSettings();
                   setAiMsg("");
                 }}
               />

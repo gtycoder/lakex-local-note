@@ -1,14 +1,15 @@
 /**
- * 更新中心（桌面，261109）：设置分类「更新」的独立页面 —— 不再用弹窗，也不再混进「关于」。
+ * 更新中心（桌面，261109；261217 起并入「关于」页顶部，不再有独立「更新」分类）。
  *
  * 口径见 docs/UPDATE-CENTER.md：
  * - 只有稳定版（GitHub latest）；不做静默安装（下载后由用户打开安装包）；
  * - 自动检查/自动下载默认开；忽略版本只影响提示与自动下载，手动检查仍能看到；
- * - UI 只用既有原语（settingsPrimitives 的 Group/Item/Switch + ui/AdaptiveSelect + MarkdownView）与 --lake-* 令牌，
+ * - UI 只用既有原语（settingsPrimitives 的 Group/Section/Item/Switch + ui/AdaptiveSelect + MarkdownView）与 --lake-* 令牌，
  *   不写内联静态样式、不新增 CSS/依赖。
  */
 import { useCallback, useEffect, useState } from "react";
-import { Block, Group, Item, Switch } from "../ui/settingsPrimitives";
+import { Block, Group, Item, Section, Switch } from "../ui/settingsPrimitives";
+import { RefreshCw } from "lucide-react";
 import { AdaptiveSelect } from "../ui/AdaptiveSelect";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
@@ -104,8 +105,8 @@ export function UpdateCenterSection() {
     : "";
 
   return (
-    <>
-      <Group title="版本与检查">
+    <Group title="更新" icon={<RefreshCw size={16} />}>
+      <Section title="版本与检查">
         <Item
           itemId="update-check"
           name="当前版本"
@@ -116,10 +117,10 @@ export function UpdateCenterSection() {
           </button>
         </Item>
         <Item itemId="update-status" name="状态" desc={statusText(state)} />
-      </Group>
+      </Section>
 
       {manifest && asset && (
-        <Group title="可用更新">
+        <Section title="可用更新">
           <Item
             itemId="update-available"
             name={"新版本 v" + manifest.version}
@@ -157,10 +158,10 @@ export function UpdateCenterSection() {
               )}
             </span>
           </Item>
-        </Group>
+        </Section>
       )}
 
-      <Group title="自动更新">
+      <Section title="自动更新">
         <Switch
           itemId="update-auto-check"
           name="自动检查"
@@ -188,9 +189,9 @@ export function UpdateCenterSection() {
           disabled={!settings || busy}
           onChange={(checked) => saveSettings({ autoDownload: checked })}
         />
-      </Group>
+      </Section>
 
-      <Group title="更新日志">
+      <Section title="更新日志">
         <Item itemId="update-release-notes" name="更新日志（当前版本及历史）" desc="当前版本与历史版本的更新内容。">
           <button type="button" className="ln-btn ln-btn--outlined" onClick={() => setNotesOpen((value) => !value)}>
             {notesOpen ? "收起" : "查看更新日志"}
@@ -203,9 +204,9 @@ export function UpdateCenterSection() {
               : <MarkdownView source={notesText} />}
           </Block>
         )}
-      </Group>
+      </Section>
 
       {error && <p className="config-note" role="alert">{error}</p>}
-    </>
+    </Group>
   );
 }

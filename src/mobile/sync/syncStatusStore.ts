@@ -35,6 +35,9 @@ export interface MobileSyncStatus {
   /** 261205 对齐桌面：标签变更（随 quick 索引同步，无正文段）——设置页/气泡都要看得见。 */
   uploadedTags?: number;
   downloadedTags?: number;
+  /** 261217：文档/小记标签关联变更（tagIds 排序集合 / tagsUpdatedAt）——与标签目录计数分开。 */
+  uploadedTagLinks?: number;
+  downloadedTagLinks?: number;
   autoMerged?: number;
   /**
    * task-67：最近一轮的「跳过项」摘要（重启不丢）。**只留前 20 条**（防止 localStorage 膨胀）；
@@ -113,6 +116,8 @@ function parse(raw: string | null): MobileSyncStatus | null {
       uploadedQuickNotes: num(value.uploadedQuickNotes), downloadedQuickNotes: num(value.downloadedQuickNotes),
       uploadedFolders: num(value.uploadedFolders), downloadedFolders: num(value.downloadedFolders),
       uploadedBytes: num(value.uploadedBytes), downloadedBytes: num(value.downloadedBytes),
+      uploadedTags: num(value.uploadedTags), downloadedTags: num(value.downloadedTags),
+      uploadedTagLinks: num(value.uploadedTagLinks), downloadedTagLinks: num(value.downloadedTagLinks),
       ...(warnings ? { warnings } : {}),
       ...(supersededNotes ? { supersededNotes } : {}),
       ...(warningSummary ? { warningSummary } : {}),
@@ -170,28 +175,29 @@ export function describeSyncStatus(status: MobileSyncStatus): string {
   return `${time}，同步失败：${status.message}`;
 }
 
-/** 261028：上传/下载细分一行（文档/目录/小记/标签/字节；旧记录没有细分时返回 null）。 */
+/** 261028：上传/下载细分一行（文档/目录/小记/标签/关联标签/字节；旧记录没有细分时返回 null）。 */
 export function describeSyncBreakdown(status: MobileSyncStatus): string | null {
   if (status.uploadedDocuments == null && status.downloadedDocuments == null) return null;
-  const up = `上传 ${status.uploadedDocuments ?? 0}/${status.uploadedFolders ?? 0}/${status.uploadedQuickNotes ?? 0}/${status.uploadedTags ?? 0}，${formatBytesCompact(status.uploadedBytes ?? 0)}`;
-  const down = `下载 ${status.downloadedDocuments ?? 0}/${status.downloadedFolders ?? 0}/${status.downloadedQuickNotes ?? 0}/${status.downloadedTags ?? 0}，${formatBytesCompact(status.downloadedBytes ?? 0)}`;
-  return `${up}；${down}（文档/目录/小记/标签）`;
+  const up = `上传 ${status.uploadedDocuments ?? 0}/${status.uploadedFolders ?? 0}/${status.uploadedQuickNotes ?? 0}/${status.uploadedTags ?? 0}/${status.uploadedTagLinks ?? 0}，${formatBytesCompact(status.uploadedBytes ?? 0)}`;
+  const down = `下载 ${status.downloadedDocuments ?? 0}/${status.downloadedFolders ?? 0}/${status.downloadedQuickNotes ?? 0}/${status.downloadedTags ?? 0}/${status.downloadedTagLinks ?? 0}，${formatBytesCompact(status.downloadedBytes ?? 0)}`;
+  return `${up}；${down}（文档/目录/小记/标签/关联标签）`;
 }
 
 /** 261205 A 方案：气泡摘要（零省；上传/下载择主显；全零 = 无变更）。 */
 export function describeSyncResultSummary(status: MobileSyncStatus): string {
-  const segs = (prefix: string, docs: number, folders: number, quick: number, tags: number, bytes: number): string => {
+  const segs = (prefix: string, docs: number, folders: number, quick: number, tags: number, tagLinks: number, bytes: number): string => {
     const parts = [
       docs > 0 ? docs + " 文档" : "",
       folders > 0 ? folders + " 目录" : "",
       quick > 0 ? quick + " 小记" : "",
       tags > 0 ? tags + " 标签" : "",
+      tagLinks > 0 ? tagLinks + " 关联标签" : "",
     ].filter(Boolean);
     if (bytes > 0) parts.push(formatBytesCompact(bytes));
     return parts.length > 0 ? prefix + " " + parts.join("，") : "";
   };
-  const up = segs("上传", status.uploadedDocuments ?? 0, status.uploadedFolders ?? 0, status.uploadedQuickNotes ?? 0, status.uploadedTags ?? 0, status.uploadedBytes ?? 0);
-  const down = segs("下载", status.downloadedDocuments ?? 0, status.downloadedFolders ?? 0, status.downloadedQuickNotes ?? 0, status.downloadedTags ?? 0, status.downloadedBytes ?? 0);
+  const up = segs("上传", status.uploadedDocuments ?? 0, status.uploadedFolders ?? 0, status.uploadedQuickNotes ?? 0, status.uploadedTags ?? 0, status.uploadedTagLinks ?? 0, status.uploadedBytes ?? 0);
+  const down = segs("下载", status.downloadedDocuments ?? 0, status.downloadedFolders ?? 0, status.downloadedQuickNotes ?? 0, status.downloadedTags ?? 0, status.downloadedTagLinks ?? 0, status.downloadedBytes ?? 0);
   const body = [up, down].filter(Boolean).join("；") || "无变更";
   const merged = status.autoMerged ? `，已自动合并 ${status.autoMerged} 条` : "";
   return status.ok ? "同步成功：" + body + merged : "同步失败：" + (status.message || "未知原因");

@@ -86,7 +86,7 @@ describe("SyncConflictsPanel（同步记录页）", () => {
     // 已处理行有「已处理」标记
     expect(document.body.textContent).toContain("已处理");
     // 小记行：不给「打开笔记/查看历史」（导航在另一套空间），给明确说明
-    expect(document.body.textContent).toContain("小记空间：到「小记」里查看");
+    expect(document.body.textContent).toContain("本地版本已进入小记回收站");
     expect(byAria("打开笔记 小记一条")).toBeNull();
     expect(byAria("查看历史 小记一条")).toBeNull();
   });

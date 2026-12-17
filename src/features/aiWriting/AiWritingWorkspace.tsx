@@ -42,13 +42,27 @@ export interface AiWritingWorkspaceProps {
   treeNodes: readonly TreeNode[];
   /** 共享顶栏左侧（空间切换 + 同步段）由 App 注入（与小记同构）。 */
   topbarLeading: ReactNode;
+  /** 261217：顶栏最右侧（全文搜索入口）。 */
+  topbarTrailing?: ReactNode;
+  /** 261217：全局搜索命中 AI 写作会话时由 App 传入；消费一次并回调 onPendingOpenConversationConsumed。 */
+  pendingOpenConversationId?: string | null;
+  onPendingOpenConversationConsumed?: () => void;
   onOpenSettings: () => void;
   onNotice: (text: string, action?: { label: string; onClick: () => void }) => void;
   onOpenNote: (noteId: string) => void;
 }
 
-export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSettings, onNotice, onOpenNote }: AiWritingWorkspaceProps) {
+export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTrailing, pendingOpenConversationId, onPendingOpenConversationConsumed, onOpenSettings, onNotice, onOpenNote }: AiWritingWorkspaceProps) {
   const controller = useAiWriting({ active });
+  /** 261217：搜索结果打开会话 = App 设 pending id → 这里消费一次 → 回调清 pending。 */
+  const consumedPendingOpenIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingOpenConversationId) { consumedPendingOpenIdRef.current = null; return; }
+    if (consumedPendingOpenIdRef.current === pendingOpenConversationId) return;
+    consumedPendingOpenIdRef.current = pendingOpenConversationId;
+    controller.selectConversation(pendingOpenConversationId);
+    onPendingOpenConversationConsumed?.();
+  }, [pendingOpenConversationId, onPendingOpenConversationConsumed, controller.selectConversation]);
   const sidebarId = useId();
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const focusSidebarToggle = useRef(false);
@@ -208,6 +222,8 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, onOpenSet
           {/* 槽位归属由 App 包裹（features 不得反向 import desktop，check-arch 门禁）。 */}
           {topbarLeading}
         </div>
+        <div className="tab-items" />
+        {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>
       {/* 左栏可拖（SplitPane：与日记/回收站同一分隔条实现；宽度设备本地记忆）。 */}
       <SplitPane

@@ -251,21 +251,22 @@ describe("快捷方式三模式接线（261119）", () => {
     expect((MOBILE_APP.match(/startCaptureFlow\(/g) ?? []).length, "取数流只在触发与冷启动两处起（保存/取消不得再取）").toBe(2);
   });
 
-  it("shortcuts.xml 三块从上到下 = 拍照小记 / 剪切板小记 / 新建小记（旧块逐字不动只挪位），data URI 带 query", () => {
-    // <shortcut> 块顺序即显示顺序（261119 顺序定稿）
+  it("shortcuts.xml 三块从上到下 = AI 提问 / 拍照小记 / 新建小记（261217：去掉剪切板小记，顶部加 AI 提问）", () => {
+    // <shortcut> 块顺序即显示顺序。261217 用户定稿：AI 提问放最顶、中间剪切板小记删除。
     const order = [
+      SHORTCUTS.indexOf('android:shortcutId="ai-ask"'),
       SHORTCUTS.indexOf('android:shortcutId="quick-note-camera"'),
-      SHORTCUTS.indexOf('android:shortcutId="quick-note-clipboard"'),
       SHORTCUTS.indexOf('android:shortcutId="quick-note"'),
     ];
     expect(order.every((idx) => idx > -1), "三项都在").toBe(true);
-    expect(order, "顺序 = camera / clipboard / quick-note").toEqual([...order].sort((a, b) => a - b));
+    expect(order, "顺序 = ai-ask / camera / quick-note").toEqual([...order].sort((a, b) => a - b));
     expect(SHORTCUTS).toContain('android:shortcutId="quick-note"');
     expect(SHORTCUTS).toContain('android:shortcutId="quick-note-camera"');
-    expect(SHORTCUTS).toContain('android:shortcutId="quick-note-clipboard"');
+    expect(SHORTCUTS).not.toContain("quick-note-clipboard");
+    expect(SHORTCUTS).not.toContain("src=clipboard");
+    expect(SHORTCUTS).toContain('android:data="lakexlocalnote-electron://ai-ask"');
     expect(SHORTCUTS).toContain('android:data="lakexlocalnote-electron://quick-note"');
     expect(SHORTCUTS).toContain('android:data="lakexlocalnote-electron://quick-note?src=camera"');
-    expect(SHORTCUTS).toContain('android:data="lakexlocalnote-electron://quick-note?src=clipboard"');
     // 旧「小记」深链只此一份（无 query）；query URI 不影响 intent-filter 的 scheme+host 匹配
     expect(SHORTCUTS.split('android:data="lakexlocalnote-electron://quick-note"').length - 1).toBe(1);
   });

@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import type { SyncProgress, SyncResult } from "../syncTypes.js";
 import type { Store } from "../store.js";
 import { S3v3S3Remote } from "./s3Remote.js";
@@ -15,6 +18,9 @@ import { ENCOUNTER_TARGET_CHANGED, sameSyncTargetKey, targetKeyOf, type FirstEnc
 import { runQuickPush } from "../../src/core/s3v3/quickPush/pipeline.js";
 import { perfMessage } from "../../src/core/logFormat.js";
 import { mergeSyncWarnings, syncWarningOfApplyFailure } from "../../src/core/syncWarningMerge.js";
+import { canTouchNetwork, cloudStateOf } from "../../src/core/cloudState.js";
+import { S3V3_POINTER_KEY } from "../../src/core/s3v3/protocol/s3v3Keys.js";
+import { validatePointer, type S3v3Pointer } from "../../src/core/s3v3/protocol/s3v3Types.js";
 
 /**
  * 桌面 v3 同步入口（**唯一**协议；旧 quick-notes 通道与 LAKE_SYNC_PROTOCOL 开关均已删除）。
@@ -346,4 +352,60 @@ export async function pushQuickNoteWithV3(
     unchanged: result.unchanged,
     manifestId: "v3-g" + result.generation,
   };
+}
+
+/**
+ * 261217：轻量探测「云端是否有未拉取的变更」（只读 pointer.json，一个 GET）。
+ *
+ * 桌面同步图标原来只认「本地待同步 / 同步中 / 出错」，没有「远端比我新」这一档：
+ * manual 模式下开应用不发同步 ⇒ 图标仍显示「已同步」，用户看不到手机端改了东西。
+ * 这里把 pointer 与本地 baseline 的 epoch/generation/commits 对比：
+ *   - pointer 缺失 → 无远端（false）
+ *   - 无 baseline（全新设备）或有 bootstrap 底稿 → 云端有内容可拉（true）
+ *   - generation 更大 / commit 变了 → true
+ * 失败（网络/解析）一律返回 null（UI 不显示假提醒；下一次 check 会再试）。
+ */
+export interface RemoteAheadProbe {
+  remoteAhead: boolean;
+  generation: number | null;
+  baselineGeneration: number | null;
+}
+
+export async function probeRemoteAhead(store: Store, deps: { remote?: S3v3Remote } = {}): Promise<RemoteAheadProbe | null> {
+  try {
+    const cfg = store.settingsRepository.getSyncSettings();
+    const settings = store.settingsRepository.getS3Settings();
+    if (!settings) return null;
+    if (!canTouchNetwork(cloudStateOf(true, cfg))) return null;
+    const remote = deps.remote ?? new S3v3S3Remote({
+      endpoint: settings.endpoint, region: settings.region, bucket: settings.bucket,
+      accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey,
+      prefix: settings.prefix, forcePathStyle: settings.forcePathStyle,
+    });
+    const raw = await remote.get(S3V3_POINTER_KEY);
+    const baseline = await readDesktopBaseline(store);
+    const baselineGeneration = baseline?.generation ?? null;
+    if (!raw) return { remoteAhead: false, generation: null, baselineGeneration };
+    let pointer: S3v3Pointer;
+    try {
+      const parsed = validatePointer(JSON.parse(new TextDecoder().decode(raw)));
+      if (!parsed.ok) return null;
+      pointer = parsed.pointer;
+    } catch { return null; }
+    if (!baseline || baseline.bootstrap) return { remoteAhead: true, generation: pointer.generation, baselineGeneration };
+    const remoteAhead = pointer.epoch !== baseline.epoch
+      || pointer.generation > baseline.generation
+      || (pointer.generation === baseline.generation
+        && (pointer.lake.commit !== baseline.lakeCommit || pointer.quickNotes.commit !== baseline.quickNotesCommit));
+    return { remoteAhead, generation: pointer.generation, baselineGeneration };
+  } catch {
+    return null;
+  }
+}
+
+async function readDesktopBaseline(store: Store): Promise<{ epoch: string; generation: number; lakeCommit: string; quickNotesCommit: string; bootstrap?: boolean } | null> {
+  try {
+    const file = path.join(store.rootPath, "sync-v3", "baseline.json.gz");
+    return JSON.parse(gunzipSync(await readFile(file)).toString("utf8"));
+  } catch { return null; }
 }

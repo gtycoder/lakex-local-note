@@ -19,7 +19,6 @@ const SECTION_FILES: Record<string, string> = {
   maintenance: "MaintenanceSection.tsx",
   browser: "BrowserSection.tsx",
   ai: "AiSection.tsx",
-  update: "UpdateSection.tsx",
   about: "AboutSection.tsx",
 };
 /** 取某个分类的源码片段：拆分后 = 该分类的分组文件整份（原来 = SettingsPanel 里的分类分支）。 */
@@ -86,12 +85,26 @@ describe("设置页分组归属（重组后）", () => {
     const order = [...nav.matchAll(/id: "(\w+)" as const, label: "([^"]+)"/g)].map((m) => m[1] + ":" + m[2]);
     expect(order).toEqual([
       "editor:常规", "appearance:外观", "shortcuts:快捷键", "sync:云端与同步",
-      "backup:备份与恢复", "history:数据与历史", "maintenance:数据维护", "browser:浏览器端", "ai:AI 助手", "update:更新", "about:关于",
+      "backup:备份与恢复", "history:数据与历史", "maintenance:数据维护", "browser:浏览器端", "ai:AI 助手", "about:关于",
     ]);
   });
 
+  it("更新中心并入「关于」页顶部（保留 UpdateCenter 懒加载边界，不再有独立更新分支）", () => {
+    const about = blockOf("about");
+    expect(about).toContain("<UpdateSection />");
+    expect(about.indexOf("<UpdateSection />")).toBeLessThan(about.indexOf('title="关于"'));
+    const wrapper = readFileSync(new URL("./settings/sections/UpdateSection.tsx", import.meta.url), "utf8");
+    expect(wrapper).toContain('lazy(() => import("../../UpdateCenter")');
+    expect(wrapper).toContain("<Suspense");
+    const center = readFileSync(new URL("./UpdateCenter.tsx", import.meta.url), "utf8");
+    expect(center).toContain('<Group title="更新"');
+    const panel = readFileSync(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
+    expect(panel).not.toContain('category === "update"');
+    expect(panel).not.toContain("UpdateSection");
+  });
+
   it("每个 itemId 只属于一个分类，且注册表分类都能在面板找到分支", () => {
-    const categories = ["editor", "appearance", "shortcuts", "history", "maintenance", "sync", "backup", "ai", "browser", "update", "about"];
+    const categories = ["editor", "appearance", "shortcuts", "history", "maintenance", "sync", "backup", "ai", "browser", "about"];
     // 261114：快捷键行由 src/lib/shortcuts/registry.ts 生成（itemId={settingId}），静态扫不到 ⇒ 并入。
     const shortcutIds = [
       ...SHELL_COMMANDS.map((command) => command.settingId),

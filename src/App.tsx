@@ -89,6 +89,7 @@ const TrashPanel = lazy(() => import("./components/app/TrashPanel").then((m) => 
 /** 日记空间（docs/DIARY.md）：左栏年月 + 主区复用 EditorTab；组件内部再懒一层内核边界。 */
 const DiaryWorkspace = lazy(() => import("./features/diary/DiaryWorkspace").then((m) => ({ default: m.DiaryWorkspace })));
 import { documentTreeWithoutDiary, diaryEntryIds } from "./features/diary/diaryTree";
+import { searchSpaceForWorkspace } from "./features/search/searchSpace";
 import { formatDiaryDateKey } from "./core/diary";
 /** P1 标签空间（一级入口「标签」）：只读聚合 + 就地元数据管理；预览正文由组件内部再懒加载（内核边界）。 */
 const TagsWorkspace = lazy(() => import("./features/tags/TagsWorkspace").then((m) => ({ default: m.TagsWorkspace })));
@@ -113,6 +114,8 @@ export function App() {
   });
   const [infoNote, setInfoNote] = useState<TreeNode | null>(null);
   const [revealNodeId, setRevealNodeId] = useState<string | null>(null);
+  /** 261217：全局搜索命中 AI 写作会话 → 切到 AI 写作后由空间消费这个 pending id 打开会话。 */
+  const [pendingAiWritingConversationId, setPendingAiWritingConversationId] = useState<string | null>(null);
   /**
    * 顶栏「更多 → AI 助手」入口（用户 261005 定稿）：**永远纯提问** —— 只问 + 复制。
    * **不读选区、不提供「替换选区 / 插入到选区后」**：选区滚出可视区后从右上角进入会有锚点/滚动难题，
@@ -314,6 +317,15 @@ export function App() {
     await switchDesktopWorkspace("quick-notes");
     await quickNotesRef.current?.revealNote(id);
   }, [switchDesktopWorkspace, quickNotesRef]);
+  /**
+   * 261217：全局搜索命中「AI 写作」会话 → 切到 AI 写作空间，再把会话 id 交给空间消费。
+   * 只有切换真的成功（小记离开确认未取消）才设 pending，避免在别的空间留下待消费的 id。
+   */
+  const openAiWritingConversationFromSearch = useCallback(async (id: string) => {
+    const switched = await switchDesktopWorkspace("ai-writing");
+    if (switched) setPendingAiWritingConversationId(id);
+  }, [switchDesktopWorkspace]);
+  const clearPendingAiWritingConversation = useCallback(() => setPendingAiWritingConversationId(null), []);
 
   // 「文档引用」卡片的宿主注入（R2，261008）：自定义卡由**内核自己的 React 树**渲染，拿不到我们的
   // context/props ⇒ 把「文档清单 + 打开文档」注册到模块级注册表（与 imagePreview 同一姿势）。
@@ -1021,6 +1033,9 @@ export function App() {
             active={desktopWorkspace === "ai-writing"}
             treeNodes={treeNodes}
             topbarLeading={<DesktopWorkspaceSlotProvider workspace="ai-writing">{topBarLeading}</DesktopWorkspaceSlotProvider>}
+            topbarTrailing={topBarSearch}
+            pendingOpenConversationId={pendingAiWritingConversationId}
+            onPendingOpenConversationConsumed={clearPendingAiWritingConversation}
             onOpenSettings={() => { setSettingsCategory("ai"); setSettingsOpen(true); }}
             onNotice={(text, action) => { if (action) showNoticeWithAction(text, action); else showNotice(text); }}
             onOpenNote={(noteId) => {
@@ -1039,6 +1054,7 @@ export function App() {
             cloudReady={isCloudActive(cloudConfigured, cloudEnabled)}
             quickNotesRef={quickNotesRef}
             topbarLeading={topBarLeading}
+            topbarTrailing={topBarSearch}
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
             />
@@ -1329,7 +1345,9 @@ export function App() {
         }}
         onOpenQuickNoteFromSearch={(id) => void openQuickNoteFromSearch(id)}
         onCloseSearch={() => setSearchPanelOpen(false)}
-        searchScopeNoteIds={desktopWorkspace === "diary" ? diaryNoteIds : null}
+        searchInitialSpace={searchSpaceForWorkspace(desktopWorkspace)}
+        searchDiaryNoteIds={diaryNoteIds}
+        onOpenAiConversationFromSearch={(id) => void openAiWritingConversationFromSearch(id)}
         trashOpen={desktopWorkspace === "trash"}
         trashEmbed
         onCloseTrash={() => void switchDesktopWorkspace("library")}

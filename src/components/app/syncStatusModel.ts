@@ -17,6 +17,8 @@ export interface SyncStatusModel {
   statusClass: "local" | "pending" | "syncing" | "synced" | "error" | "disabled";
   accessibleLabel: string;
   hasConflictSnapshot: boolean;
+  /** 261217：仅因远端有变更而进入 pending（顶栏用下载图标、文案「有云端变更」）。 */
+  remoteAhead: boolean;
 }
 
 /** 同步进行中的实时进度文案（浮层显示；B' 分类合计仍是上一轮完成后的结果）。 */
@@ -69,11 +71,15 @@ export function buildSyncStatusModel(input: SyncStatusModelInput): SyncStatusMod
   } else if (pendingTotal > 0 || input.sync.pendingChanges > 0) {
     statusClass = "pending";
     statusLabel = "待同步";
+  } else if (input.sync.remoteAhead) {
+    // 261217：远端 pointer 比本地 baseline 新（手机改了、还没拉）⇒ 同样用 pending 色，但文案说明是云端有新变更。
+    statusClass = "pending";
+    statusLabel = "有云端变更";
   } else if (input.sync.lastSyncedAt) {
     // 对齐思源：同步完成后按钮为"云+对钩"组合图标（默认色、不变绿），仅文字标注"已同步"
     statusClass = "synced";
     statusLabel = "已同步";
   }
   const accessibleLabel = `${statusLabel}${input.conflictSnapshotCount ? `，${input.conflictSnapshotCount} 个历史快照提醒` : ""}`;
-  return { pendingTotal, statusLabel, statusClass, accessibleLabel, hasConflictSnapshot: Boolean(input.conflictSnapshotCount) };
+  return { pendingTotal, statusLabel, statusClass, accessibleLabel, hasConflictSnapshot: Boolean(input.conflictSnapshotCount), remoteAhead: Boolean(input.sync.remoteAhead) && pendingTotal === 0 && input.sync.pendingChanges <= 0 };
 }

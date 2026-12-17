@@ -183,6 +183,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   syncNow: (choice) => invoke("sync_now", choice),
   getSyncStatus: () => invoke("get_sync_status"),
   getSyncPendingSummary: () => invoke("get_sync_pending_summary"),
+  checkSyncRemote: () => invoke("check_sync_remote"),
   listQuickNotes: () => invoke("list_quick_notes"),
   readQuickNote: (id) => invoke("read_quick_note", id),
   createQuickNote: (input) => invoke("create_quick_note", input),

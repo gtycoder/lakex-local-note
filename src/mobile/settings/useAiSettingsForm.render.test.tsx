@@ -32,9 +32,9 @@ it("打开时按已保存 baseUrl 反推供应商；切换供应商填该家默�
   mocks.read.mockResolvedValue({ ...settings("deepseek-flash"), baseUrl: "https://api.deepseek.com/v1", reasoningEffort: null, thinking: null });
   await render(true);
   expect(form.aiProviderId).toBe("deepseek");
-  // 保存过的配置没存思考参数 ⇒ 回落该家默认（DeepSeek：high/enabled）
+  // 保存过的配置没存思考参数 ⇒ 回落该家默认（DeepSeek：high；261217 起 thinking 默认 disabled）
   expect(form.aiForm.reasoningEffort).toBe("high");
-  expect(form.aiForm.thinking).toBe("enabled");
+  expect(form.aiForm.thinking).toBe("disabled");
   act(() => form.switchProvider("qwen"));
   expect(form.aiProviderId).toBe("qwen");
   expect(form.aiForm.baseUrl).toContain("dashscope");
@@ -50,7 +50,7 @@ it("保存按供应商发送思考参数：支持家送 effort/thinking，不支
   await act(async () => { await form.saveAiSettingsForm(); });
   expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
     reasoningEffort: "high",
-    thinking: "enabled",
+    thinking: "disabled",
     apiKey: "sk-test",
   }));
   act(() => form.switchProvider("qwen"));

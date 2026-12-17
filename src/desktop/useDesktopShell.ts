@@ -157,13 +157,14 @@ export function useDesktopShell(options: UseDesktopShellOptions) {
   desktopWorkspaceRef.current = desktopWorkspace;
   // 261114：关闭 = 只隐藏**入口**，不阻断内部跳转（例如全局搜索打开一篇日记时仍要能进日记空间看它）。
   // 入口级过滤在菜单/⌘ 快捷键/默认空间/启动落点四处；这里保持原切换语义。
-  const switchDesktopWorkspace = useCallback(async (next: DesktopWorkspace) => {
-    if (next === desktopWorkspaceRef.current) return;
+  const switchDesktopWorkspace = useCallback(async (next: DesktopWorkspace): Promise<boolean> => {
+    if (next === desktopWorkspaceRef.current) return true;
     if (desktopWorkspaceRef.current === "quick-notes") {
       const canLeave = await quickNotesRef.current?.confirmLeave() ?? true;
-      if (!canLeave) return;
+      if (!canLeave) return false;
     }
     setDesktopWorkspace(next);
+    return true;
   }, [quickNotesRef]);
 
   // 261114：设置页里**关闭当前所在空间**时立即回落到知识库。
