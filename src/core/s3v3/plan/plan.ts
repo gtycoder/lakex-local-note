@@ -71,6 +71,8 @@ export interface PlanInput {
   observedCloudVersion?: string;
   trashRetentionProposal?: TrashRetentionProposal;
   expireMirroredTrash?: boolean;
+  /** 长期未同步/旧底稿的 cloud-wins：旧 baseline 没记录的本地独有项保留 upload（新建未上传）。 */
+  staleRebase?: boolean;
 }
 
 export interface PlanResult extends SyncPlan {}
@@ -186,6 +188,7 @@ export function planSync(input: PlanInput): SyncPlan {
     purgeIntents,
     folderPurgeIntents,
     encounter: input.encounter,
+    staleRebase: input.staleRebase === true,
     trashNow: input.now,
   });
   // P1-6：父环防护产出的结构化告警必须透出（否则只剩静默改写父关系）。
@@ -200,6 +203,7 @@ export function planSync(input: PlanInput): SyncPlan {
     new Set(input.state.purgedQuickIds ?? []),
     input.encounter,
     input.now,
+    input.staleRebase === true,
   );
 
   // 远端索引变化标记（用于 publish=null 零变更短路）。
@@ -383,9 +387,11 @@ export function planSync(input: PlanInput): SyncPlan {
   // additive/local-wins 的目录改写已在 s3v3Merge 落地（只增不删/冲突本机胜），此处只管 cloud-wins 的发布抑制。
   const folderCloudWins = input.encounter === "cloud-wins";
   for (const f of lakePlan.folders) {
+    const staleNewFolder = !!input.staleRebase && f.kind === "upload" && !!f.local && !f.remote && !baseFoldersById.has(f.id);
+    const cloudWinsThisFolder = folderCloudWins && !staleNewFolder;
     if (restore.has(f.id) && f.uploadLocal) indexChanged = true;
     if (expired.has(f.id)) writes.push({ kind: "remove-folder", id: f.id });
-    if (!folderCloudWins && (f.uploadLocal || f.kind === "local-delete" || f.kind === "local-purge")) indexChanged = true;
+    if (!cloudWinsThisFolder && (f.uploadLocal || f.kind === "local-delete" || f.kind === "local-purge")) indexChanged = true;
     // 261113（P2 #4 真实桶实测）：目录的**位置三件套同样独立三方合并**（与文档同口径）。
     // 他端改名会把 updatedAt 抬高，若只按 updatedAt 判，本地「移入/移出回收站」这一动作永远不会
     // 发布（删除不传播，对端一直可用）；恢复方向同理。位置本地赢 ⇒ 必须发布；远端赢 ⇒ 应用远端位置。
@@ -397,7 +403,7 @@ export function planSync(input: PlanInput): SyncPlan {
       remoteUpdatedAt: f.remote?.updatedAt ?? "",
     });
     const folderPosLocalWins = fPos.winner === "local";
-    if (folderPosLocalWins && !folderCloudWins) indexChanged = true;
+    if (folderPosLocalWins && !cloudWinsThisFolder) indexChanged = true;
     // 目录元数据也要真正落到本地状态（否则对端永远显示活跃：回收站/父级变更传不过去）。
     // 本地位置赢时把本地位置塞进 meta，避免远端后台元数据把本地「已进回收站」又拉回活跃。
     if (f.applyRemote && f.remote) {

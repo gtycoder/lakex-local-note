@@ -128,6 +128,8 @@ export interface EncounterItemContext {
   /** 基线是否认识该条目（共享历史）。**基线已知条目绝不走破坏性改写**（261124 数据事故：导入丢行 + 配置指纹不一致 +
    *  「以本地为准」把基线里明明存在的文档当「云端多出」发布成已删 ⇒ 他端整批进回收站）。 */
   basePresent: boolean;
+  /** 过期重同步/首遇带旧底稿：base 不认识的本地独有项是「新建未上传」，cloud-wins 不能把它扔进仅本地。 */
+  preserveNewLocal?: boolean;
 }
 
 /**
@@ -153,7 +155,11 @@ export function applyEncounterAction(mode: FirstEncounterMode, action: ItemActio
     return action;                                                    // local-purge-wins = 本机显式删除，照常传播
   }
   // cloud-wins
-  if (action === "upload") return ctx.remotePresent ? "remote-wins-keep-history" : "remote-purged-move-to-trash";
+  if (action === "upload") {
+    // 旧 baseline（或 bootstrap 底稿）不认识的本地独有项 = 新建未上传：拉完云端后应保留并上传。
+    if (ctx.preserveNewLocal && ctx.localPresent && !ctx.remotePresent && !ctx.basePresent) return "upload";
+    return ctx.remotePresent ? "remote-wins-keep-history" : "remote-purged-move-to-trash";
+  }
   if (action === "local-purge-wins") return "download";               // 云端为准：云端条目回拉（显式删除意图留下一轮生效）
   return action;
 }
@@ -209,7 +215,11 @@ export function applyQuickEncounterAction(mode: FirstEncounterMode, kind: Encoun
     return kind;
   }
   // cloud-wins
-  if (kind === "upload") return ctx.remotePresent ? "remote-wins-history" : "local-delete"; // 本地独有 → 小记回收站（local-delete+有本地行 = quick-soft-delete 发射）
+  if (kind === "upload") {
+    // 旧 baseline（或 bootstrap 底稿）不认识的本地独有项 = 新建未上传：保留并上传，不进小记回收站。
+    if (ctx.preserveNewLocal && ctx.localPresent && !ctx.remotePresent && !ctx.basePresent) return "upload";
+    return ctx.remotePresent ? "remote-wins-history" : "local-delete"; // 本地独有 → 小记回收站（local-delete+有本地行 = quick-soft-delete 发射）
+  }
   if (kind === "local-purge") return "download";
   if (kind === "local-delete" && !ctx.localPresent) return "download"; // 云端为准：云端条目回拉，不从云端删除
   return kind;

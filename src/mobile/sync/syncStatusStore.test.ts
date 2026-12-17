@@ -158,3 +158,22 @@ describe("标签关联计数随「上次同步」落盘", () => {
     expect(fresh.readSyncStatus()).toMatchObject({ uploadedTags: 1, downloadedTags: 2, uploadedTagLinks: 3, downloadedTagLinks: 4 });
   });
 });
+
+describe("lastSuccessAt（同步安全窗口判定依据）", () => {
+  const KEY = "lakex-local-notes-mobile.lastSync";
+  beforeEach(() => { localStorage.removeItem(KEY); });
+
+  it("成功轮写 lastSuccessAt=at；失败轮保留上一次成功时间", () => {
+    writeSyncStatus({ at: "2026-12-01T10:00:00.000Z", ok: true, message: "ok" });
+    expect(readSyncStatus()?.lastSuccessAt).toBe("2026-12-01T10:00:00.000Z");
+    writeSyncStatus({ at: "2026-12-17T10:00:00.000Z", ok: false, message: "网络错误" });
+    expect(readSyncStatus()?.lastSuccessAt).toBe("2026-12-01T10:00:00.000Z");
+  });
+
+  it("旧记录只有成功状态时，重启 parse 用 at 补 lastSuccessAt", async () => {
+    localStorage.setItem(KEY, JSON.stringify({ at: "2026-12-01T10:00:00.000Z", ok: true, message: "ok" }));
+    vi.resetModules();
+    const fresh = await import("./syncStatusStore");
+    expect(fresh.readSyncStatus()?.lastSuccessAt).toBe("2026-12-01T10:00:00.000Z");
+  });
+});

@@ -17,6 +17,7 @@ import { normalizeEndpoint, validateS3Settings, type S3Settings } from "../../sr
 import { probeCloudTarget, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { S3v3S3Remote } from "../s3v3/s3Remote.js";
 import type { IpcRegistrar } from "./registrar.js";
+import { SYNC_SAFETY_WINDOW_DAYS } from "../../src/core/settingsDefaults.js";
 
 const MAX_S3_STRING_LENGTH = 2048;
 const MAX_S3_KEY_LENGTH = 512;
@@ -200,12 +201,13 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     if (raw.autoMode !== "interval" && raw.autoMode !== "onOpenClose" && raw.autoMode !== "manual") {
       throw new IpcInputError("同步模式格式无效");
     }
+    const previous = store.settingsRepository.getSyncSettings();
     const next: Parameters<Store["settingsRepository"]["saveSyncSettings"]>[0] = {
       enabled: raw.enabled,
       autoMode: raw.autoMode,
       autoIntervalMinutes: clampNum(raw.autoIntervalMinutes, 15, 1, 1440),
+      syncSafetyWindowDays: clampNum(raw.syncSafetyWindowDays, previous.syncSafetyWindowDays ?? SYNC_SAFETY_WINDOW_DAYS, 1, 3650),
     };
-    const previous = store.settingsRepository.getSyncSettings();
     let alignWarning: string | undefined;
     if (previous.enabled && !next.enabled) {
       // 关掉云同步是**本地动作**：S3 连不上也必须能关（用户恰恰在 S3 不可用时最想关掉它，261006 实测关不掉）。

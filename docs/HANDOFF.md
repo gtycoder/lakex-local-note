@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261217 · 同步安全窗口 + 长期未同步按新端 cloud-wins（未发版）。** 新增 `SyncSettings.syncSafetyWindowDays`（默认 180，桌面/移动设置页可改）；统一同步墓碑保留窗口（Lake `deleted_notes` / `state.intents`、小记 `purged` / `quickPurges/quickPurgeTimes`）。调用方传 `lastSuccessfulSyncAt`（桌面 `last_synced_at`；移动新增 `syncStatusStore.lastSuccessAt`）——超窗且同目标旧 baseline 在 ⇒ `staleRebase` 强制 cloud-wins：旧 baseline 只读分类（旧有+云端无 → 仅本地回收站；旧无+新本地 → 保留 active 并本轮上传），旧 intents/恢复/待删队列/墓碑让位；bootstrap 底稿 cloud-wins 同口径。无旧 baseline 的首次相遇 cloud-wins、从云端恢复仍保持原语义（无法分类）。实机：桌面隔离双实例 20/20 PASS（stale 触发、新建保留并上传、冲突云端胜、old→cloudDeleted、lastSyncedAt 刷新、设置页 180 截图）；`src/core/s3v3StaleRebase.test.ts`、`s3v3StaleSync.test.ts`、`s3v3QuickPurgeWindow.test.ts` 覆盖。
 - **261217 · 回收站重构 review 修复（默认保留策略）。** 没有 confirmed/pending 共享策略的已配 S3 设备，`trashRetentionView` / `localTrashRetention` 回退本地天数（默认 90）而不是 0；`loadTrashRetentionProposal` 在 shared 为空时也 propose 本地天数（含默认 90），首次同步建立共享策略。新增 `src/core/trashRetentionPolicy.test.ts` 与 `electron/trashRetentionDefaults.test.ts`。
 
 - **261217 · 回收站重构完成。** 桌面与 Android 共用回收站子树投影、确认快照清空、共享保留策略与过期判定；设置提议按策略版本 CAS 结算，后台定时器只清本机 `cloudDeleted` 副本，镜像索引由同步在共同基线与最新删除状态上提交过期。彻底删除后恢复使用独立 `restoreId` / `objectVersion`，正文、附件和声明进入 v5 命名空间，恢复后的新版缺附件会重新下载，陈旧 `quickDeletes` 不会再次软删已恢复小记，目录同步保留日记身份。完整同步的声明、正文、资产统一使用上传/下载并发 12/20。最终验证：双 tsc；全量 Vitest；真实 S3 双实例 94/94、三实例 14/14；Android 模拟器 v16→v17 升级 11/11、桌面与 Android 混合端 46/46；真实 S3 5,000 文档 / 10,000 附件规模 1/1（546 秒），各测试前缀残留 0。最终产物真实 UI 冒烟：桌面 Electron 回收站三分区、恢复、彻底删除确认、小记清空、日记分区 10/10；Android 模拟器同等交互 10/10。

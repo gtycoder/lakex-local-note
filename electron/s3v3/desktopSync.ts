@@ -21,6 +21,7 @@ import { mergeSyncWarnings, syncWarningOfApplyFailure } from "../../src/core/syn
 import { canTouchNetwork, cloudStateOf } from "../../src/core/cloudState.js";
 import { S3V3_POINTER_KEY } from "../../src/core/s3v3/protocol/s3v3Keys.js";
 import { validatePointer, type S3v3Pointer } from "../../src/core/s3v3/protocol/s3v3Types.js";
+import { syncSafetyWindowDaysOf } from "../../src/core/settingsDefaults.js";
 
 /**
  * 桌面 v3 同步入口（**唯一**协议；旧 quick-notes 通道与 LAKE_SYNC_PROTOCOL 开关均已删除）。
@@ -167,9 +168,13 @@ export async function syncWithV3(
   // 转正后默认把「云端无 v3 pointer」视为首次上传：本地就是真相（旧 manifest 不迁移，符合无历史兼容）。
   const emptyMode = (process.env.LAKE_S3V3_EMPTY_CLOUD ?? "upload") as "upload" | "stay" | "throw";
   try {
+    const syncSafetyWindowDays = syncSafetyWindowDaysOf(store.settingsRepository.getSyncSettings());
+    const lastSuccessfulSyncAt = store.syncState.getSyncStatus().lastSyncedAt ?? undefined;
     const r = await engine.sync({
       ...(emptyMode === "throw" ? {} : { onEmptyCloud: emptyMode }),
       ...(encounterChoice ? { firstEncounter: { mode: encounterChoice.mode } } : {}),
+      syncSafetyWindowDays,
+      ...(lastSuccessfulSyncAt ? { lastSuccessfulSyncAt } : {}),
       targetKey,
       // 261215：与移动端同口径 —— 首拉正文分批落库（先小记、后文档），附件后下，UI/列表边下边长；
       // 中断后由 partial-pull 标记续拉，baseline 仍只在成功收口时写。
@@ -310,6 +315,7 @@ export async function pushQuickNoteWithV3(
   const quickPushDeps = {
     remote: counted.remote, device,
     deviceId: deps.deviceId ?? process.env.LAKE_S3V3_DEVICE_ID ?? desktopDeviceId(store),
+    tombstoneRetentionDays: syncSafetyWindowDaysOf(store.settingsRepository.getSyncSettings()),
     onPhase: (phase: string, ms: number) => { phases.push({ phase, ms }); },
   } as const;
   const startedAt = Date.now();

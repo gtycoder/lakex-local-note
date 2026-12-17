@@ -44,6 +44,8 @@ export interface RoundInput {
   encounter?: import("../../firstEncounter.js").FirstEncounterMode;
   /** 首次相遇落回收站用时间戳（trashedAt）。 */
   now?: string;
+  /** 长期未同步的 cloud-wins：旧 baseline 没记录的本地新建项保留 upload。 */
+  staleRebase?: boolean;
   trashRetentionProposal?: TrashRetentionProposal;
   expireMirroredTrash?: boolean;
   downloadConcurrency?: number;
@@ -76,7 +78,7 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
   const planInput = { local: input.local, base: input.base, remote: input.remote,
     observedCloudVersion: observedCloudVersion(basePointer),
     trashRetentionProposal: input.trashRetentionProposal, expireMirroredTrash: input.expireMirroredTrash,
-    state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now };
+    state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now, staleRebase: input.staleRebase === true };
   let plan = planSync(planInput);
   const mergedBodies = await prepareTextBodyMerges(plan, input.encounter ? null : input.base, input.local, input.remote, ports);
   let applyPorts = ports;

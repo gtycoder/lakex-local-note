@@ -16,6 +16,7 @@
  */
 
 import { hasExplicitRestoreSince, type TrashRetentionProposal } from "./trashPolicy.js";
+import { SYNC_SAFETY_WINDOW_DAYS } from "./settingsDefaults.js";
 import { sha256Hex } from "./syncUtils.js";
 import {
   S3V3_POINTER_KEY,
@@ -89,6 +90,12 @@ class PublishRetry extends Error {}
 export interface S3v3SyncOptions {
   trashRetentionProposal?: TrashRetentionProposal;
   expireMirroredTrash?: boolean;
+  /** 同步安全窗口（天）：墓碑保留与「长期未同步按新端 cloud-wins」共用；缺省 180。 */
+  syncSafetyWindowDays?: number;
+  /** 上次成功同步时间（ISO）；调用方从本地状态读入。缺省 = 不做长期未同步判定。 */
+  lastSuccessfulSyncAt?: string;
+  /** 内部：本轮按旧 baseline 分类的 cloud-wins（staleRebase / bootstrap 底稿）。 */
+  staleRebase?: boolean;
   /** 云端为空且本地有数据时的选择；未给则抛 empty-cloud，交给 UI 询问。 */
   onEmptyCloud?: "upload" | "stay";
   /** 按需资产（P0-4，261026）：首拉只拉 pointer/索引/正文，媒体字节延后到打开/预览时补拉。
@@ -212,6 +219,8 @@ export class S3v3SyncEngine {
   private readonly onProgress?: (progress: S3v3Progress) => void;
   private readonly transferConcurrency: number;
   private readonly downloadConcurrency: number;
+  /** 最近一轮使用的同步安全窗口（供单条小记推送 prune 沿用）。 */
+  private syncSafetyWindowDays = SYNC_SAFETY_WINDOW_DAYS;
   /** 大对象分片阈值（261027）：超过则按 Range 并发下载；0 = 关闭。 */
   private readonly largeAssetChunkBytes: number;
   private progressiveApply = false;
@@ -411,6 +420,7 @@ export class S3v3SyncEngine {
       now: this.now,
       lockWaitMs: this.lockWaitMs,
       transferConcurrency: this.transferConcurrency,
+      tombstoneRetentionDays: this.syncSafetyWindowDays,
       onPhase: (phase, ms) => { try { this.onPhase?.(phase, ms); } catch { /* 日志回调自行负责 */ } },
     }, id);
   }
@@ -491,10 +501,21 @@ export class S3v3SyncEngine {
   }
 
   private async syncOnceInner(opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
+    this.syncSafetyWindowDays = opts.syncSafetyWindowDays ?? SYNC_SAFETY_WINDOW_DAYS;
     const report: S3v3SyncReport = { downloadedNotes: 0, uploadedNotes: 0, deletedObjects: 0, published: false, generation: null, warnings: this.warnings, warningDetails: this.warningDetails, supersededNotes: this.supersededNotes };
     const state = (await this.device.loadState()) ?? emptyState();
     // 待补资产账本（261027）：与 state 同一引用；适配器持久化，失败记账、成功销账。
     state.pendingAssets ??= [];
+    // 同步安全窗口：统一淘汰同步墓碑（Lake deleted_notes / 小记 quick_note_deleted）。
+    // 只在已有成功同步时间时判龄（从未成功过时不能把未上传的本地删除墓碑裁掉）。
+    const safetyWindowDays = opts.syncSafetyWindowDays ?? SYNC_SAFETY_WINDOW_DAYS;
+    const lastSuccessMs = opts.lastSuccessfulSyncAt ? Date.parse(opts.lastSuccessfulSyncAt) : Number.NaN;
+    const tombstoneCutoffIso = Number.isFinite(lastSuccessMs)
+      ? new Date(Date.now() - safetyWindowDays * 86_400_000).toISOString() : undefined;
+    if (tombstoneCutoffIso) {
+      try { await this.device.pruneExpiredTombstones?.(tombstoneCutoffIso); } catch { /* 淘汰失败不影响本轮 */ }
+      state.intents = state.intents.filter((intent) => !(intent.purgedAt && intent.purgedAt < tombstoneCutoffIso));
+    }
     const rawBaseline = await this.device.loadBaseline(opts.targetKey);
     const pointer = await this.readPointer();
     // 261123（便携包零基线迁移，docs/PORTABLE-TRANSFER.md §3.1）：bootstrap 基线 = 导出时刻内容快照当
@@ -512,10 +533,34 @@ export class S3v3SyncEngine {
   const staleTarget = !!(rawBaseline && rawBaseline.targetKey && opts.targetKey && !sameSyncTargetKey(rawBaseline.targetKey, opts.targetKey));
     const noRelationship = !rawBaseline || bootstrap || staleTarget;
     const localNonEmpty = state.lake.notes.length > 0 || state.quickNotes.items.length > 0 || state.folders.length > 0;
-    const encounter = noRelationship ? opts.firstEncounter?.mode : undefined;
+    // 261217 安全窗口：超过 N 天没有成功同步 ⇒ 旧基线不再可信，按新端 cloud-wins 处理；
+    // 旧 baseline 仍只读用于区分「旧 baseline 认识的已删副本」和「旧 baseline 没记录的新建未上传」
+    // （staleRebase=true）；这不是普通三方合并。
+    const staleRebaseThisRound = !noRelationship && !!pointer && !!rawBaseline && !bootstrap
+      && Number.isFinite(lastSuccessMs) && Date.now() - lastSuccessMs > safetyWindowDays * 86_400_000;
+    const encounter = noRelationship ? opts.firstEncounter?.mode : staleRebaseThisRound ? "cloud-wins" : undefined;
     // 门控（261123）：mode 只对首次相遇轮生效——非首相遇轮把 firstEncounter 从下传 opts 剥掉，
     // 否则用户后续每次编辑都会被覆盖映射吃掉（idlePublish 实测：A 的 v2 编辑被 cloud-wins 映射成远端胜）。
     const roundOpts: S3v3SyncOptions = noRelationship ? opts : { ...opts, firstEncounter: undefined };
+    if (staleRebaseThisRound) {
+      roundOpts.firstEncounter = { mode: "cloud-wins" };
+      roundOpts.staleRebase = true;
+    } else if (noRelationship && encounter === "cloud-wins" && rawBaseline && bootstrap && !staleTarget) {
+      // bootstrap 底稿是导出时刻的快照：与 staleRebase 同一分类口径，别把导入后新建的项当仅本地。
+      roundOpts.staleRebase = true;
+    }
+    if (staleRebaseThisRound) {
+      // 以云端为准：旧端的删除/恢复意图与待删队列本轮全部让位，不能先带旧意图覆盖云端。
+      // 只读旧 baseline 做分类；旧墓碑（即便不足 180 天）也一并清掉，避免 loadState 下一轮又把旧 intent 带回来。
+      try { await this.device.pruneExpiredTombstones?.("9999-12-31T23:59:59.999Z"); } catch { /* 清理失败不影响本轮 cloud-wins */ }
+      state.intents = [];
+      state.restorePending = [];
+      state.quickPurges = [];
+      state.quickPurgeTimes = {};
+      state.quickDeletes = [];
+      state.pendingTagDeletes = [];
+      state.pending = [];
+    }
     if (noRelationship && pointer && localNonEmpty && !encounter) {
       // 261215：中断的渐进首拉已落下部分远端文档（无基线）⇒ 继续 pullAll，别把续拉误判成新的首次相遇。
       const partialPull = (await this.device.readPartialPull?.(opts.targetKey)) ?? false;
@@ -599,12 +644,13 @@ export class S3v3SyncEngine {
    */
   private async syncOnceRound(state: DeviceState, baseline: DeviceBaseline | null, pointer: S3v3Pointer | null, report: S3v3SyncReport, opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
     if (!pointer) throw new S3v3SyncError("pointer-corrupt", "四相内核需要云端 pointer（首拉/空桶请走既有路径）");
+    const safetyWindowDays = opts.syncSafetyWindowDays ?? SYNC_SAFETY_WINDOW_DAYS;
     let forcePublish = false;
     // 本轮因超窗被裁掉的墓碑 id：远端索引里还留着它们（还没来得及发布）——回填时必须跳过，否则永远裁不掉。
     const prunedThisRound = new Set<string>();
     // 小记墓碑保留窗口（事件驱动：只有存在墓碑时才裁剪）：判不出年龄的保守保留。
     if ((state.quickPurges ?? []).length > 0) {
-      const pruned = pruneQuickPurgedIds(state.quickPurges ?? [], state.quickPurgeTimes, this.now());
+      const pruned = pruneQuickPurgedIds(state.quickPurges ?? [], state.quickPurgeTimes, this.now(), safetyWindowDays);
       if (pruned.length !== (state.quickPurges ?? []).length) {
         const keep = new Set(pruned);
         for (const id of state.quickPurges ?? []) if (!pruned.includes(id)) prunedThisRound.add(id);
@@ -1097,6 +1143,7 @@ export class S3v3SyncEngine {
       } : {}),
       // opts 已在 syncOnceInner 按「仅首相遇轮生效」门控（roundOpts 剥离后续轮的 firstEncounter）。
       encounter: opts.firstEncounter?.mode,
+      staleRebase: opts.staleRebase === true,
       now: this.iso(),
       commitOptions: { lockWaitMs: this.publishLockWaitMs } }, ports);
     await this.confirmPublishedAssets(round, assetChanges);

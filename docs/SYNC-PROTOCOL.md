@@ -149,11 +149,11 @@ LakeFolderEntry: { id, title, parentId, sortOrder, nodeType: "notebook"|"group",
 **`purged` 是唯一类墓碑结构，且有保留窗口（SD-09）**：
 
 - 语义：只存 id、不携带正文/图片；表示云端已彻底删除，与带 `trashedAt` 的可恢复删除区分。已持有副本的设备将其保留在本机回收站。
-- 保留窗口 = `S3V3_QUICK_PURGE_RETENTION_DAYS = 90`（与回收站自动过期同口径），由 `pruneQuickPurgedIds(ids, quickPurgeTimes, now)` 裁剪：
+- 保留窗口 = `S3V3_QUICK_PURGE_RETENTION_DAYS = SYNC_SAFETY_WINDOW_DAYS`（默认 180，统一同步安全窗口 `SyncSettings.syncSafetyWindowDays`），由 `pruneQuickPurgedIds(ids, quickPurgeTimes, now, retentionDays)` 裁剪：
   - 有 `purgedAt`（`state.quickPurgeTimes[id]`）且早于窗口 ⇒ 从发布索引与本地账本一起移除；
   - **缺失/非法时间 ⇒ 保守保留**（判不出年龄就不删）；
   - 引擎在每轮增量同步里为「首次见到」的 id（含从他端墓碑收到的）**补记当前时间**（写回 `quickPurgeTimes`），
-    否则非 purge 发起端永远没有时间 ⇒ 发起端 90 天后移除墓碑时会被它们重新发布回云端（"保守保留"退化成无限复活）；
+    否则非 purge 发起端永远没有时间 ⇒ 发起端 180 天后移除墓碑时会被它们重新发布回云端（"保守保留"退化成无限复活）；
   - 删除=缺席语义不变（新设备本来就没有这些内容），窗口只决定「不可恢复删除」跨端传播多久。
 - 三个发布点都走同一裁剪：增量轮合并、单条小记推送、初始化上传。见 §10.4。
 
@@ -472,7 +472,7 @@ Lake 索引可以带 `trashRetention`，包含保留天数和策略版本。桌�
 ### 10.5 小记 `purged` 的差异
 
 - 小记是唯一带「墓碑式标记」的空间：`QuickNotesIndex.purged` 传播不可恢复删除；Lake 文档没有对应结构。
-- 保留窗口 90 天（§5.2）：超窗从云端索引与 `state.quickPurges/quickPurgeTimes` 一起移除，**这是有意的有界化**；
+- 保留窗口默认 180 天（§5.2；统一同步安全窗口）：超窗从云端索引与 `state.quickPurges/quickPurgeTimes` 一起移除，**这是有意的有界化**；
   接收端首次见到墓碑时补记时间（否则会被没有时间的端无限重新发布，窗口在集群里永远不生效）；
   删除=缺席不变——新设备从未持有过内容，迟到设备拿着很旧的基线也不会「复活」（内容本来就不在索引里）。
 - 小记可恢复删除由 `items[].trashedAt` 传播。旧索引中的缺席仍按原有基线与本地删除记录判断。
@@ -590,7 +590,7 @@ keep 集：
 - provider 未返回 `lastModified` ⇒ 无法判龄，**保守保留**（`ageUnknown`）；
 - `dryRun` 只返回候选，不删对象、不动本地 pending；真删后只摘除「目标确实被删」的 pending 项。
 
-> **两个窗口别混**：`deepCleanup.retentionDays`（对象保留，默认 7 天）≠ 小记 `purged` 传播窗口（90 天）≠ 回收站自动过期（`trashAutoPurgeDays`，默认 90 天）。
+> **两个窗口别混**：`deepCleanup.retentionDays`（对象保留，默认 7 天）≠ 小记 `purged` 传播窗口（默认 180 天）≠ 回收站自动过期（`trashAutoPurgeDays`，默认 90 天）。
 
 ## 15. 设备存储契约（`s3v3DeviceStore.ts`）
 
@@ -613,7 +613,7 @@ S3v3DeviceStore: init / loadState / saveState / loadBaseline / saveBaseline
 | `remotePurged` | 「云端已删除·仅本地」id（§10.2） |
 | `restorePending` | 显式恢复标记（§11；同步成功后清除） |
 | `quickDeletes` | 本地软删/待传播的小记 id |
-| `quickPurges` / `quickPurgeTimes` | 小记不可恢复删除墓碑与时间（90 天窗口依据） |
+| `quickPurges` / `quickPurgeTimes` | 小记不可恢复删除墓碑与时间（默认 180 天窗口依据） |
 | `pendingAssets` | 上轮失败附件的重试账本（§8.5） |
 
 基线 `DeviceBaseline` = `{ epoch, generation, lakeCommit, quickNotesCommit, lake, quickNotes }`：
@@ -763,3 +763,13 @@ state sidecar：桌面 `<storeRoot>/sync-v3/state.json`；移动同表 `sync_v3_
 
 ### 21.5 护栏
 `src/core/firstEncounter.test.ts`（映射/探测/触发）、`src/core/firstEncounterGate.test.ts`（引擎闸门/ask-once/换目标重问）、plan/merge 接线例。
+
+### 21.6 长期未同步（同步安全窗口，261217）
+- `SyncSettings.syncSafetyWindowDays`（默认 180，1..3650）同时是同步墓碑保留窗口：Lake `deleted_notes`、`state.intents`、`quickNotes.purged` / `quickPurges/quickPurgeTimes` 都按它淘汰；只有已有成功同步时间时才按 cutoff 清理本地旧墓碑，从未成功过的不裁。
+- `lastSuccessfulSyncAt` 由调用方传入（桌面 `device_state.last_synced_at`；移动 `syncStatusStore.lastSuccessAt`）。超过窗口且同目标有正常 baseline ⇒ 本轮 `staleRebase`：强制 `cloud-wins`，旧 baseline **只读**用于分类。
+  - 旧 baseline 有、本地有、云端没有 ⇒ 本地副本进回收站 `cloudDeleted`（云端已删除·仅本地）；
+  - 旧 baseline **没有**、本地有、云端没有 ⇒ 新建未上传，保持 active 并在本轮 merge 后正常 upload；
+  - 冲突 ⇒ 云端胜 + 本地历史；云端独有 ⇒ 下载。
+- 同一分类口径也用于 **bootstrap 底稿的 cloud-wins**（旧快照是导出时刻 baseline）。**无旧 baseline 的首次相遇 cloud-wins 仍保持原语义**（无法区分「删了」和「没传上去」——不要硬套，否则会把已删文档复活）；「从云端恢复」清基线后全量重拉同样没有分类底稿。
+- `staleRebase` 轮会清掉旧端 intents / restorePending / quickPurges / quickDeletes 并清本地旧墓碑，避免 loadState 下一轮把旧意图带回来。
+- 相关测试：`src/core/s3v3StaleRebase.test.ts`（plan 分类）、`src/core/s3v3StaleSync.test.ts`（引擎 stale 两轮逻辑 + cutoff）、`src/core/s3v3QuickPurgeWindow.test.ts`（180 窗口）。

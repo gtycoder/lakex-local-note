@@ -8,11 +8,12 @@
  */
 import { useState } from "react";
 import { Cloud, Download, RefreshCw, Terminal, TriangleAlert } from "lucide-react";
-import { Group, Item, Block, Switch, TextField, Field } from "../ui/settingsPrimitives";
+import { Group, Item, Block, Switch, TextField, Field, NumField } from "../ui/settingsPrimitives";
 import { PickerSheet } from "../ui/PickerSheet";
 import { CLOUD_PRIVACY_NOTICE } from "../../core/cloudState";
 import { cloudSyncEnableGate } from "../../core/cloudSyncGate";
 import { SYNC_AUTO_MODE_OPTIONS, SYNC_OPEN_CLOSE_NOTE, syncIntervalOptions } from "../../core/syncModes";
+import { SYNC_SAFETY_WINDOW_DAYS, syncSafetyWindowDaysOf } from "../../core/settingsDefaults";
 import { syncWarningCopy, syncWarningRows, syncWarningSummary, syncWarningSummaryText, syncWarningTitle } from "../../core/syncWarningText";
 import { formatS3v3Diagnostics } from "../../core/s3v3Report";
 import { SyncConflictsEntry } from "./SyncConflictsSheet";
@@ -188,6 +189,9 @@ export function S3SettingsSection({
                           />
                         </Item>
                       )}
+                      <Item itemId="sync-safety-window" name="同步安全窗口（天）" stacked desc="超过该时间未成功同步，按新设备处理：先拉云端、以云端为主；旧 baseline 中已存在的本地独有项才进「云端已删除·仅本地」，旧 baseline 没有的新建项仍会拉完后上传。同一数值也统一淘汰同步墓碑。默认 180。">
+                        <NumField label="同步安全窗口（天）" min={1} max={3650} value={syncSafetyWindowDaysOf(syncCfg)} onSave={(v) => updateSyncSettings({ syncSafetyWindowDays: v })} floor={1} fallback={SYNC_SAFETY_WINDOW_DAYS} />
+                      </Item>
                     </>
                   )}
               </Group>

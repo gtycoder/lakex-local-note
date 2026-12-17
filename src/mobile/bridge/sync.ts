@@ -19,7 +19,8 @@ import { canTouchNetwork, cloudStateHint, cloudStateOf, type CloudState } from "
 import type { S3Settings, SyncSettings } from "../../lib/types";
 import type { QuickNotePushOutcome } from "../../core/quickNoteSyncTypes.js";
 import { mobileSecretStore } from "../native/secretStore.js";
-import { writeSyncStatus } from "../sync/syncStatusStore";
+import { readSyncStatus, writeSyncStatus } from "../sync/syncStatusStore";
+import { syncSafetyWindowDaysOf } from "../../core/settingsDefaults";
 import * as gcRepository from "../data/gcRepository.js";
 import * as diagnosticsRepository from "../data/diagnosticsRepository.js";
 import { DEFAULT_S3_PREFIX, S3_STORAGE_KEY, SYNC_STORAGE_KEY, readSyncSettings, ensureDb, dbPort, assertS3Credentials, createS3Client, runWrite, runMaintenance } from "./context";
@@ -200,7 +201,7 @@ export async function pushSingleQuickNote(id: string, deps: { cfg?: S3Settings }
   const d = await ensureDb();
   // P9：v3 引擎/编排按需加载（首次「保存并同步」才拉 chunk，属预期）。
   const { runMobileV3PushQuickNote, runMobileV3Sync } = await import("../v3/sync.js");
-  const result = await runMobileV3PushQuickNote(d, cfg, id);
+  const result = await runMobileV3PushQuickNote(d, cfg, id, { syncSafetyWindowDays: syncSafetyWindowDaysOf(readSyncSettings()) });
   if (result.status === "not-found") return { status: "not-found" };
   if (result.status === "full-sync") {
     // 只有退化为整轮时才进维护队列，与普通整轮共用首次相遇续传状态。
@@ -484,8 +485,11 @@ export const syncDomain = {
         const cfg = await syncDomain.getS3Settings();
         if (!cfg) return { message: "未配置 S3", quickNotes: null };
         try { assertS3Credentials(cfg); } catch (e) { return { message: (e as Error).message, quickNotes: null }; }
+        const lastSuccess = readSyncStatus()?.lastSuccessAt;
         const v3 = await runMobileV3Sync(resumeDb, cfg, {
           choice,
+          syncSafetyWindowDays: syncSafetyWindowDaysOf(readSyncSettings()),
+          ...(lastSuccess ? { lastSuccessfulSyncAt: lastSuccess } : {}),
           onPhase: (phase, ms) => { progress.push({ phase, ms }); diag.phase(phase, ms); },
           // 进度 store 同时驱动顶部进度条与页面渐进刷新（apply 阶段 = 一批正文/框架已落库）。
           onProgress: (p) => { diag.progress(p); pushSyncProgress(p); },

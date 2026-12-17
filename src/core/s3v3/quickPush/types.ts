@@ -72,6 +72,8 @@ export interface QuickPushDeps {
   onPhase?: (phase: string, ms: number) => void;
   /** 资产上传并发（默认 12，与整轮一致）。 */
   transferConcurrency?: number;
+  /** 统一同步安全窗口（天）：小记 purged 墓碑裁剪同口径；缺省 180。 */
+  tombstoneRetentionDays?: number;
 }
 
 /** 声明类型 re-export 便于适配层/测试构造。 */

@@ -3,6 +3,7 @@ import { sha256Hex } from "../../syncUtils.js";
 import { normalizeFolderSpace, type DiaryFolderSpace } from "../../diary.js";
 import { assertSafeSegment } from "./s3v3Keys.js";
 import { S3V3_HASH_RE } from "./s3v3Types.js";
+import { SYNC_SAFETY_WINDOW_DAYS } from "../../settingsDefaults.js";
 
 /** S3 v3 索引/声明的纯逻辑：规范化序列化（稳定 hash）、校验、解析。 */
 
@@ -11,8 +12,8 @@ export const S3V3_MAX_INDEX_BYTES = 64 * 1024 * 1024;
 export const S3V3_MAX_LAKE_NOTES = 100_000;
 export const S3V3_MAX_FOLDERS = 10_000;
 export const S3V3_MAX_QUICK_NOTES = 20_000;
-/** 小记 `purged` 墓碑保留窗口（天）：与回收站自动过期同口径（90 天，用户 261026 定稿）。 */
-export const S3V3_QUICK_PURGE_RETENTION_DAYS = 90;
+/** 小记 `purged` 墓碑保留窗口（天）：与同步安全窗口同口径（默认 180 天，261217）。 */
+export const S3V3_QUICK_PURGE_RETENTION_DAYS = SYNC_SAFETY_WINDOW_DAYS;
 /** 标签目录硬上限（261105）：tags[] 不允许无界增长（异常端/旧实现都可能把它撑大）。 */
 export const S3V3_MAX_TAGS = 5_000;
 /** 每条文档/小记的标签关系上限（与小记 MAX_QUICK_NOTE_TAGS=20 同口径）。 */

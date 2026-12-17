@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { normalizeSyncSettings } from "./syncSettings.js";
+import { SYNC_SAFETY_WINDOW_DAYS, parseSyncSafetyWindowDays, syncSafetyWindowDaysOf } from "./settingsDefaults.js";
 import type { SyncSettings } from "./sharedTypes.js";
 
 /** 桌面 getSyncSettings 的默认值：enabled 默认 = 是否已配置 S3（这里取 false，模拟未配置）。 */
@@ -19,6 +20,17 @@ describe("normalizeSyncSettings", () => {
       { enabled: true, autoMode: "interval", autoIntervalMinutes: 30 },
       DESKTOP_FALLBACK,
     )).toEqual({ enabled: true, autoMode: "interval", autoIntervalMinutes: 30 });
+  });
+
+  it("syncSafetyWindowDays：合法值保留（向下取整），非法回落；缺省 = 180", () => {
+    expect(normalizeSyncSettings({ syncSafetyWindowDays: 240.9 }, DESKTOP_FALLBACK).syncSafetyWindowDays).toBe(240);
+    for (const bad of [0, -1, 3651, Number.NaN, "180", null]) {
+      expect(parseSyncSafetyWindowDays(bad), String(bad)).toBeUndefined();
+    }
+    expect(parseSyncSafetyWindowDays(1.5)).toBe(1);
+    expect(normalizeSyncSettings({ syncSafetyWindowDays: 0 }, DESKTOP_FALLBACK).syncSafetyWindowDays).toBeUndefined();
+    expect(syncSafetyWindowDaysOf({})).toBe(SYNC_SAFETY_WINDOW_DAYS);
+    expect(SYNC_SAFETY_WINDOW_DAYS).toBe(180);
   });
 
   it("非法 autoMode 回落 fallback（不再各端一套：桌面回落默认 / 移动强制 manual / IPC 抛错）", () => {

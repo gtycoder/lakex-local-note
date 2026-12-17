@@ -45,6 +45,10 @@ export interface MobileV3SyncOptions {
   onProgress?: (progress: import("../../core/s3v3Engine.js").S3v3Progress) => void;
   /** 正文分块渐进落库（261215）：移动端默认由 bridge 打开；单测默认关，保持既有一次性落库语义。 */
   progressive?: boolean;
+  /** 同步安全窗口（天）：墓碑保留与长期未同步新端判定共用。 */
+  syncSafetyWindowDays?: number;
+  /** 最近一次成功同步时间（ISO；读 syncStatusStore.lastSuccessAt）。 */
+  lastSuccessfulSyncAt?: string;
 }
 
 export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts: MobileV3SyncOptions = {}): Promise<S3v3SyncReport> {
@@ -79,6 +83,8 @@ export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts
   const report = await engine.sync({
     ...(mode === "throw" ? {} : { onEmptyCloud: mode }),
     ...(encounterChoice ? { firstEncounter: { mode: encounterChoice.mode } } : {}),
+    ...(opts.syncSafetyWindowDays !== undefined ? { syncSafetyWindowDays: opts.syncSafetyWindowDays } : {}),
+    ...(opts.lastSuccessfulSyncAt ? { lastSuccessfulSyncAt: opts.lastSuccessfulSyncAt } : {}),
     targetKey,
     progressiveApply: opts.progressive === true,
   });
@@ -104,7 +110,7 @@ export async function runMobileV3Sync(db: MobileDb, settings: S3v3Settings, opts
  * 返回 full-sync 时由调用方（bridge.pushSingleQuickNote）执行一次整轮，不静默降级。
  */
 /** 单条推送专用选项（261110）：device 供测试注入以断言"不重建世界"。 */
-export type MobileV3PushOptions = Pick<MobileV3SyncOptions, "remote" | "deviceId"> & { device?: S3v3DeviceStore };
+export type MobileV3PushOptions = Pick<MobileV3SyncOptions, "remote" | "deviceId" | "syncSafetyWindowDays"> & { device?: S3v3DeviceStore };
 
 export async function runMobileV3PushQuickNote(
   db: MobileDb,
@@ -121,6 +127,7 @@ export async function runMobileV3PushQuickNote(
   const phases: Array<{ phase: string; ms: number }> = [];
   const quickPushDeps = {
     remote: counted.remote, device: store, deviceId: opts.deviceId ?? mobileDeviceId(),
+    ...(opts.syncSafetyWindowDays !== undefined ? { tombstoneRetentionDays: opts.syncSafetyWindowDays } : {}),
     onPhase: (phase: string, ms: number) => { if (ms >= 2000) console.warn("[v3][slow] push " + phase + " " + ms + "ms"); phases.push({ phase, ms }); },
   };
   const startedAt = Date.now();

@@ -308,7 +308,7 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     ? (await buildAssets(deps, id, null)).decl
     : null;
   const purgedInBaseline = baseline.quickNotes.purged ?? [];
-  const purgedNow = pruneQuickPurgedIds(purgedInBaseline, light?.quickPurgeTimes ?? {}, now());
+  const purgedNow = pruneQuickPurgedIds(purgedInBaseline, light?.quickPurgeTimes ?? {}, now(), deps.tombstoneRetentionDays);
   const nothingToPrune = purgedNow.length === purgedInBaseline.length;
   const likelyUnchanged = !!baseEntry
     && baseEntry.contentHash === local.contentHash
@@ -419,7 +419,7 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     if (!decl) delete (entry as { assetsHash?: string }).assetsHash;
     const items = [...remoteIndex.items.filter((q) => q.id !== id), entry].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     // SD-09：单条推送也是一次发布，同样按保留窗口裁剪（否则会把旧墓碑重新带回云端）。
-    const purged = pruneQuickPurgedIds(remoteTombs.filter((x) => x !== id), light?.quickPurgeTimes ?? {}, now());
+    const purged = pruneQuickPurgedIds(remoteTombs.filter((x) => x !== id), light?.quickPurgeTimes ?? {}, now(), deps.tombstoneRetentionDays);
     nextIndex = {
       v: 3, space: "quickNotes", items,
       ...(remoteIndex.tags !== undefined ? { tags: remoteIndex.tags } : {}),

@@ -27,6 +27,8 @@ export interface LakeMergeContext {
   folderPurgeIntents: ReadonlySet<string>;
   /** 首次相遇（docs/SYNC-PROTOCOL.md §21）：四选项对缺席/冲突判定的改写层（undefined = 既有语义）。 */
   encounter?: FirstEncounterMode;
+  /** 长期未同步/旧底稿的 cloud-wins：旧 baseline 没记录的本地独有项保留 upload，不扔进仅本地。 */
+  staleRebase?: boolean;
   /** download-to-trash 落回收站用的时间戳（trashedAt）。 */
   trashNow?: string;
 }
@@ -186,7 +188,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
     });
     // 首次相遇改写层（SYNC-PROTOCOL §21）：undefined = 既有语义；四选项对缺席/冲突判定的映射见 firstEncounter.ts。
     const action: ItemAction | "download-to-trash" = ctx.encounter
-      ? applyEncounterAction(ctx.encounter, rawAction, { localPresent: !!l, remotePresent: !!r, basePresent: !!b })
+      ? applyEncounterAction(ctx.encounter, rawAction, { localPresent: !!l, remotePresent: !!r, basePresent: !!b, preserveNewLocal: ctx.staleRebase })
       : rawAction;
     switch (action) {
       case "upload":
@@ -264,7 +266,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
     // 软删 trashedAt 两个显式通道），删除传播不再冒充普通缺席。
     const pushFolder = (rawKind: EncounterFolderAction): void => {
       const kind = ctx.encounter
-        ? applyFolderEncounterAction(ctx.encounter, rawKind, { localPresent: !!l, remotePresent: !!r, basePresent: !!b })
+        ? applyFolderEncounterAction(ctx.encounter, rawKind, { localPresent: !!l, remotePresent: !!r, basePresent: !!b, preserveNewLocal: ctx.staleRebase })
         : rawKind;
       folders.push({
         id,
@@ -313,8 +315,14 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
   // 「以云端为准」（首次相遇）：本地一切变更不上行（内容/元数据/目录）——云端覆盖本地；
   // 恢复（restorePending）是唯一显式例外（AGENTS §3#4）。
   if (ctx.encounter === "cloud-wins") {
-    for (const n of notes) if (!ctx.restorePending.has(n.id)) n.uploadLocal = false;
-    for (const f of normalizedFolders) if (!ctx.restorePending.has(f.id)) f.uploadLocal = false;
+    for (const n of notes) {
+      const staleNew = !!ctx.staleRebase && n.kind === "upload" && !!n.local && !n.remote && !baseNotes.has(n.id);
+      if (!ctx.restorePending.has(n.id) && !staleNew) n.uploadLocal = false;
+    }
+    for (const f of normalizedFolders) {
+      const staleNew = !!ctx.staleRebase && f.kind === "upload" && !!f.local && !f.remote && !baseFolders.has(f.id);
+      if (!ctx.restorePending.has(f.id) && !staleNew) f.uploadLocal = false;
+    }
   }
   return { notes, folders: normalizedFolders };
 }
@@ -356,7 +364,7 @@ export interface QuickNotePlan {
 }
 export interface QuickNotesMergePlan { items: QuickNotePlan[] }
 
-export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNotesIndex, remote: QuickNotesIndex, restorePending: ReadonlySet<string>, purgeIntents: ReadonlySet<string> = new Set(), localDeletes: ReadonlySet<string> = new Set(), purgedIds: ReadonlySet<string> = new Set(), encounter?: FirstEncounterMode, trashNow?: string): QuickNotesMergePlan {
+export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNotesIndex, remote: QuickNotesIndex, restorePending: ReadonlySet<string>, purgeIntents: ReadonlySet<string> = new Set(), localDeletes: ReadonlySet<string> = new Set(), purgedIds: ReadonlySet<string> = new Set(), encounter?: FirstEncounterMode, trashNow?: string, staleRebase = false): QuickNotesMergePlan {
 
   const b = byId(base?.items);
   const l = byId(local.items);
@@ -441,7 +449,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
   // 首次相遇改写层（SYNC-PROTOCOL §21）：远端独有条目可以直接下载到小记回收站。
   if (encounter) {
     for (const it of items) {
-      const mapped = applyQuickEncounterAction(encounter, it.kind as EncounterQuickAction, { localPresent: !!it.local, remotePresent: !!it.remote, basePresent: b.has(it.id) });
+      const mapped = applyQuickEncounterAction(encounter, it.kind as EncounterQuickAction, { localPresent: !!it.local, remotePresent: !!it.remote, basePresent: b.has(it.id), preserveNewLocal: staleRebase });
       if (mapped === it.kind) continue;
       if (mapped === "download-to-trash") {
         it.kind = "download";
@@ -459,7 +467,10 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
   }
   // 「以云端为准」：小记本地变更同样不上行（恢复例外）；软删/回收站语义由上方映射照常。
   if (encounter === "cloud-wins") {
-    for (const it of items) if (!restorePending.has(it.id)) it.uploadLocal = false;
+    for (const it of items) {
+      const staleNew = staleRebase && it.kind === "upload" && !!it.local && !it.remote && !b.has(it.id);
+      if (!restorePending.has(it.id) && !staleNew) it.uploadLocal = false;
+    }
   }
   return { items };
 }

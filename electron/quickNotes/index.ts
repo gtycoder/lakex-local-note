@@ -383,6 +383,12 @@ export class QuickNotesStore {
   }
   archiveLocalToTrash(id: string): string { return archiveLocalToTrash(this.trashDeps, id); }
   purgeOrphanQuickNote(id: string): void { purgeOrphanQuickNote(this.trashDeps, id); }
+
+  /** 同步安全窗口淘汰：早于 cutoff 的已彻底删除小记墓碑从本地账本删除（不删正文/快照——已无）。 */
+  pruneExpiredPurgedQuickNotes(cutoffIso: string): number {
+    const res = this.db.prepare("DELETE FROM quick_note_deleted WHERE purged_at IS NOT NULL AND purged_at < ?").run(cutoffIso) as { changes?: number };
+    return Number(res?.changes ?? 0);
+  }
   rememberDeleted(item: { id: string; createdAt: string; updatedAt: string; deletedAt: string }): void {
     rememberDeleted(this.trashDeps, item);
   }

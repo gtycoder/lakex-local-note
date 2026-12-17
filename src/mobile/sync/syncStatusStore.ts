@@ -20,6 +20,8 @@ export interface MobileSyncStatus {
   /** 本次尝试的时间（ISO）。 */
   at: string;
   ok: boolean;
+  /** 最近一次**成功**同步的时间（ISO）；失败轮不改它，用于长期未同步判定。 */
+  lastSuccessAt?: string;
   /** 成功 = 引擎返回的摘要；失败 = 失败原因（短句，已在 UI 上展示给用户看）。 */
   message: string;
   /** 261028：上传/下载细分（文档/目录/小记/字节），设置页一行展示；失败或旧记录可缺省。 */
@@ -109,8 +111,10 @@ function parse(raw: string | null): MobileSyncStatus | null {
     const supersededNotes = parseSuperseded(value.supersededNotes);
     const warningSummary = parseWarningSummary(value.warningSummary)
       ?? (warnings && warnings.length > 0 ? syncWarningSummary(warnings) : undefined);
+    const lastSuccessAt = typeof value.lastSuccessAt === "string" ? value.lastSuccessAt : (value.ok ? value.at : undefined);
     return {
       at: value.at, ok: value.ok, message: value.message,
+      ...(lastSuccessAt ? { lastSuccessAt } : {}),
       durationMs: num(value.durationMs), autoMerged: num(value.autoMerged),
       uploadedDocuments: num(value.uploadedDocuments), downloadedDocuments: num(value.downloadedDocuments),
       uploadedQuickNotes: num(value.uploadedQuickNotes), downloadedQuickNotes: num(value.downloadedQuickNotes),
@@ -140,7 +144,8 @@ export function readSyncStatus(): MobileSyncStatus | null {
  * 并用完整列表算好总数/分组计数（`warningSummary`）——设置页重启后仍能如实显示「N 项被跳过」。
  */
 export function writeSyncStatus(next: MobileSyncStatus): void {
-  current = normalizeStatus(next);
+  const lastSuccessAt = next.ok ? next.at : next.lastSuccessAt ?? current?.lastSuccessAt;
+  current = normalizeStatus({ ...next, ...(lastSuccessAt ? { lastSuccessAt } : {}) });
   writeLocalStorage(KEY, JSON.stringify(current));
   listeners.forEach((listener) => listener());
 }

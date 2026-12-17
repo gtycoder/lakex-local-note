@@ -7,7 +7,7 @@ import type { RemoteObjectInfo, S3v3Remote } from "./s3v3Ports.js";
 import { S3V3_POINTER_KEY } from "./s3v3/protocol/s3v3Keys.js";
 
 /**
- * SD-09：小记 `purged` 墓碑保留窗口（90 天，与回收站自动过期同口径）。
+ * SD-09：小记 `purged` 墓碑保留窗口（默认 180 天，与同步安全窗口同口径）。
  * 语义约束：窗口只决定「不可恢复删除」跨端传播多久；删除=缺席不变（新设备本来就没有内容），
  * 缺 purgedAt 的 id 保守保留（判不出年龄就不删）。
  */
@@ -89,20 +89,20 @@ describe("SD-09 · 小记 purged 保留窗口（纯函数）", () => {
   it("窗口内保留、超窗移除；缺失/非法时间保守保留；结果去重排序", () => {
     const kept = pruneQuickPurgedIds(
       ["recent", "old", "unknown", "bad", "recent"],
-      { recent: daysAgo(30), old: daysAgo(120), bad: "not-a-date" },
+      { recent: daysAgo(30), old: daysAgo(181), bad: "not-a-date" },
       now,
     );
     expect(kept).toEqual(["bad", "recent", "unknown"]);
   });
 
-  it("边界：正好 90 天算窗口内；retentionDays<=0 关闭裁剪（全保留）", () => {
-    expect(pruneQuickPurgedIds(["edge"], { edge: daysAgo(90) }, now)).toEqual(["edge"]);
+  it("边界：正好 180 天算窗口内；retentionDays<=0 关闭裁剪（全保留）", () => {
+    expect(pruneQuickPurgedIds(["edge"], { edge: daysAgo(180) }, now)).toEqual(["edge"]);
     expect(pruneQuickPurgedIds(["old"], { old: daysAgo(365) }, now, 0)).toEqual(["old"]);
   });
 });
 
 describe("SD-09 · 引擎发布时裁剪 purged", () => {
-  it("本地已知超窗（91 天）的墓碑在下一轮同步被移除，云端索引与 state 一起收敛", async () => {
+  it("本地已知超窗（181 天）的墓碑在下一轮同步被移除，云端索引与 state 一起收敛", async () => {
     const remote = new MemRemote();
     const a = new MemDevice();
     await seedQuick(a, "q1", "keep");
@@ -121,8 +121,8 @@ describe("SD-09 · 引擎发布时裁剪 purged", () => {
     await engine().sync();
     expect((await readRemoteQuick(remote)).purged).toEqual(["qOld"]);
 
-    // 91 天后：窗口外 → 云端索引与本地账本都不再保留该 id（删除=缺席语义不变）。
-    clock += 91 * DAY;
+    // 181 天后：窗口外 → 云端索引与本地账本都不再保留该 id（删除=缺席语义不变）。
+    clock += 181 * DAY;
     await engine().sync();
     const remoteQuick = await readRemoteQuick(remote);
     expect(remoteQuick.purged ?? []).toEqual([]);
@@ -156,8 +156,8 @@ describe("SD-09 · 引擎发布时裁剪 purged", () => {
     expect(b.state!.quickPurgeTimes?.qOld).toBe(new Date(clock).toISOString());
     expect((await readRemoteQuick(remote)).purged).toEqual(["qOld"]);
 
-    // 91 天后由 B 发布：窗口到期即移除，不会把 A 已裁掉的墓碑再写回云端。
-    clock += 91 * DAY;
+    // 181 天后由 B 发布：窗口到期即移除，不会把 A 已裁掉的墓碑再写回云端。
+    clock += 181 * DAY;
     await engineOf(b, "B").sync();
     expect((await readRemoteQuick(remote)).purged ?? []).toEqual([]);
     expect(b.state!.quickPurges ?? []).toEqual([]);
