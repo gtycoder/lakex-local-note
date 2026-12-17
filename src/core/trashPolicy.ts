@@ -79,8 +79,9 @@ export function observeTrashRetention(
   return { confirmed, pending };
 }
 
+/** A connected target without a confirmed/pending policy is unset, not disabled: fall back to the local default (90). */
 export function trashRetentionView(localDays: number, cloud?: SharedTrashRetention): TrashRetentionView {
-  return cloud ? { days: cloud.pending?.policy.days ?? cloud.confirmed?.days ?? 0, shared: true, pending: !!cloud.pending }
+  return cloud ? { days: cloud.pending?.policy.days ?? cloud.confirmed?.days ?? localDays, shared: true, pending: !!cloud.pending }
     : { days: localDays, shared: false, pending: false };
 }
 
@@ -88,7 +89,7 @@ export function localTrashRetention(
   localDays: number, hasMirroredData: boolean, cloud?: SharedTrashRetention,
 ): LocalTrashRetention {
   return {
-    days: cloud ? (cloud.pending ? 0 : cloud.confirmed?.days ?? 0) : hasMirroredData ? 0 : localDays,
+    days: cloud ? (cloud.pending ? 0 : cloud.confirmed?.days ?? localDays) : hasMirroredData ? 0 : localDays,
     cloudDeletedOnly: hasMirroredData || !!cloud,
   };
 }

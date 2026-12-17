@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261217 · 回收站重构 review 修复（默认保留策略）。** 没有 confirmed/pending 共享策略的已配 S3 设备，`trashRetentionView` / `localTrashRetention` 回退本地天数（默认 90）而不是 0；`loadTrashRetentionProposal` 在 shared 为空时也 propose 本地天数（含默认 90），首次同步建立共享策略。新增 `src/core/trashRetentionPolicy.test.ts` 与 `electron/trashRetentionDefaults.test.ts`。
+
 - **261217 · 回收站重构完成。** 桌面与 Android 共用回收站子树投影、确认快照清空、共享保留策略与过期判定；设置提议按策略版本 CAS 结算，后台定时器只清本机 `cloudDeleted` 副本，镜像索引由同步在共同基线与最新删除状态上提交过期。彻底删除后恢复使用独立 `restoreId` / `objectVersion`，正文、附件和声明进入 v5 命名空间，恢复后的新版缺附件会重新下载，陈旧 `quickDeletes` 不会再次软删已恢复小记，目录同步保留日记身份。完整同步的声明、正文、资产统一使用上传/下载并发 12/20。最终验证：双 tsc；全量 Vitest；真实 S3 双实例 94/94、三实例 14/14；Android 模拟器 v16→v17 升级 11/11、桌面与 Android 混合端 46/46；真实 S3 5,000 文档 / 10,000 附件规模 1/1（546 秒），各测试前缀残留 0。最终产物真实 UI 冒烟：桌面 Electron 回收站三分区、恢复、彻底删除确认、小记清空、日记分区 10/10；Android 模拟器同等交互 10/10。
 
 - **261217 · 回收站第一批。** 桌面和 Android 共用按原父链投影的回收站树和过期判定。文档与目录的显式恢复由操作标识传播，首次发布该标识后云端指针升级到 5。彻底删除在同步中先移除索引条目，云端对象由深度清理回收。Android 通过带索引的子树查询处理删除、恢复和搜索更新。续项见 §3。

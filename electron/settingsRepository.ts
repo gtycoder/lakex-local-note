@@ -236,9 +236,9 @@ export class SettingsRepository {
   loadTrashRetentionProposal(target: string): TrashRetentionProposal | undefined {
     const shared = this.getSharedTrashRetention(target);
     if (shared.pending || shared.confirmed) return shared.pending;
-    // Preserve an explicit legacy desktop override when the cloud has yet to establish a policy.
+    // Even the default 90 must become a shared policy on first sync. Returning undefined here
+    // would leave every S3-configured device showing 0 days (disabled) instead of the 90-day default.
     const previous = this.getLocalS3GcSettings().trashAutoPurgeDays;
-    if (previous === TRASH_AUTO_PURGE_DAYS) return undefined;
     const state = proposeTrashRetention(shared, previous);
     this.writeSharedTrashRetention(target, state);
     return state.pending;
