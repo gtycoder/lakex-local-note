@@ -56,4 +56,13 @@ describe("窗口状态恢复（261127 macOS 空白窗口 / 偶发多窗口）", 
     expect(ENTRY).toContain('app.on("second-instance", () => focusOrCreateMainWindow());');
     expect(ENTRY).toContain('app.on("activate", focusOrCreateMainWindow);');
   });
+
+  it("macOS 红叉只隐藏主窗口（后台常驻）；before-quit 才允许销毁；Dock 激活会 show 隐藏窗", () => {
+    expect(MAIN_WINDOW).toContain("let appIsQuitting = false;");
+    expect(MAIN_WINDOW).toContain('app.on("before-quit", markAppQuitting);');
+    expect(MAIN_WINDOW).toContain("if (process.platform === \"darwin\" && !appIsQuitting) {");
+    expect(MAIN_WINDOW).toContain("event.preventDefault();\n      win.hide();");
+    expect(MAIN_WINDOW).toContain("if (!existing.isVisible()) existing.show();");
+    expect(ENTRY).toContain("if (!win.isVisible()) win.show();");
+  });
 });

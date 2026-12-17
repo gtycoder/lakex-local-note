@@ -249,6 +249,7 @@ function focusOrCreateMainWindow(): void {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (win) {
     if (win.isMinimized()) win.restore();
+    if (!win.isVisible()) win.show();
     win.focus();
     return;
   }

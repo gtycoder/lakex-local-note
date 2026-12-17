@@ -39,6 +39,7 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   const existing = deps.getMainWindow();
   if (existing && !existing.isDestroyed()) {
     if (existing.isMinimized()) existing.restore();
+    if (!existing.isVisible()) existing.show();
     existing.focus();
     return;
   }
@@ -104,6 +105,7 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   ipcMain.on("set-title-bar-overlay", onTitleBarOverlayScheme);
   bootFallback = setTimeout(() => revealMainWindow("fallback-timeout"), 8_000);
   win.once("closed", () => {
+    app.removeListener("before-quit", markAppQuitting);
     if (deps.getMainWindow() === win) deps.setMainWindow(null);
     if (bootFallback) { clearTimeout(bootFallback); bootFallback = null; }
     ipcMain.removeListener("renderer-ready", onRendererReady);
@@ -140,7 +142,19 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
       if (fs !== lastFullScreen) { lastFullScreen = fs; sendWindowFullscreen(); }
     });
   }
-  win.on("close", persistWindowState);
+  // 261217 用户反馈：macOS 点红叉后应留在后台（Dock 仍有运行点），不是关窗即退。
+  // 关窗 = hide 主窗口（保留 tab/编辑态）；只有 ⌘Q / 菜单退出（before-quit）才允许销毁窗口真正退出。
+  // Windows/Linux 维持原来的 window-all-closed → app.quit()。
+  let appIsQuitting = false;
+  const markAppQuitting = () => { appIsQuitting = true; };
+  app.on("before-quit", markAppQuitting);
+  win.on("close", (event) => {
+    persistWindowState();
+    if (process.platform === "darwin" && !appIsQuitting) {
+      event.preventDefault();
+      win.hide();
+    }
+  });
   // 窗口状态恢复：maximize 是普通 zoom（workArea），可以安全地在隐藏窗口上做；
   // 原生全屏恢复**只允许留在主窗口**（有真实 contentView、会一直存活到用户关闭）——
   // splash 绝不能进全屏，否则会留下空白过渡窗（261127，见 window/bootSplash.ts 头注释）。
