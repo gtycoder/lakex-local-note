@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261217 · v2.0.3 已发布。** 发布提交 `3c8736b3` 与注解标签 `v2.0.3` 已推 GitHub/Gitee；GitHub Release 于 2026-12-17 18:45 CST 发布 8 个资产（macOS arm64/x64 dmg+zip、Windows exe、Android release APK、latest.json、release-body.md）；已核对 latest.json：version 2.0.3 / versionCode 21003。Actions run `50032698508` 的 macOS、Windows、Android、Publish Release 全部 success。Gitee 的 `GITEE_TOKEN` 未配置，Mirror assets step skipped：Gitee 只有代码与 tag，未同步发行版/APK。
 - **261217 · 同步安全窗口 + 长期未同步按新端 cloud-wins（未发版）。** 新增 `SyncSettings.syncSafetyWindowDays`（默认 180，桌面/移动设置页可改）；统一同步墓碑保留窗口（Lake `deleted_notes` / `state.intents`、小记 `purged` / `quickPurges/quickPurgeTimes`）。调用方传 `lastSuccessfulSyncAt`（桌面 `last_synced_at`；移动新增 `syncStatusStore.lastSuccessAt`）——超窗且同目标旧 baseline 在 ⇒ `staleRebase` 强制 cloud-wins：旧 baseline 只读分类（旧有+云端无 → 仅本地回收站；旧无+新本地 → 保留 active 并本轮上传），旧 intents/恢复/待删队列/墓碑让位；bootstrap 底稿 cloud-wins 同口径。无旧 baseline 的首次相遇 cloud-wins、从云端恢复仍保持原语义（无法分类）。实机：桌面隔离双实例 20/20 PASS（stale 触发、新建保留并上传、冲突云端胜、old→cloudDeleted、lastSyncedAt 刷新、设置页 180 截图）；`src/core/s3v3StaleRebase.test.ts`、`s3v3StaleSync.test.ts`、`s3v3QuickPurgeWindow.test.ts` 覆盖。
 - **261217 · 回收站重构 review 修复（默认保留策略）。** 没有 confirmed/pending 共享策略的已配 S3 设备，`trashRetentionView` / `localTrashRetention` 回退本地天数（默认 90）而不是 0；`loadTrashRetentionProposal` 在 shared 为空时也 propose 本地天数（含默认 90），首次同步建立共享策略。新增 `src/core/trashRetentionPolicy.test.ts` 与 `electron/trashRetentionDefaults.test.ts`。
 
@@ -81,6 +82,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-17 `v2.0.3` 已发布（提交 `3c8736b3`，GitHub Actions run `50032698508` 四个 job 全 success）；根 package.json、锁文件、latest.json 均为 2.0.3，Android versionCode=21003。发布前全量 Vitest 1,209 文件 / 7,929 项通过（35 项跳过），双 tsc、core/bundle/mobileui 门禁通过；桌面 stale 实机 20/20、Android 设置页截图通过。
 - 2026-12-17 回收站重构完成。全量 Vitest 1,205 个文件、7,911 项通过，35 项跳过；双 tsc 通过。真实七牛 S3 上桌面双实例 A/B/C/D/E/F/I/J 94/94、三实例 K 14/14；专用 Android 模拟器 `lake_gate` 旧包 v16 原位升级到 v17 11/11，桌面与 Android 混合端 46/46；5,000 文档 / 10,000 附件真实 S3 规模通过（546 秒），所有隔离前缀清理残留 0。最终产物真实 UI 冒烟桌面 10/10、Android 10/10。Android 验收按用户确认使用模拟器。
 - 2026-12-17 回收站第一批。全量 Vitest 1,203 个文件、7,888 项通过，35 项跳过。桌面与渲染层类型检查、核心边界和移动 UI 护栏通过。内存 S3 复现并锁住恢复与旧清理交错、普通改名复活及悬空子项。Android 隔离模拟器通过三级回收站树、恢复正文与搜索、彻底删除和过时恢复入口。历史快照门禁存在差异，原构建与本批构建的书架和设置两态数据逐行一致。5,000 篇文档与 10,000 条附件记录的合成库覆盖小子树操作。
 - 2026-12-16 上述批次 34 个定向测试文件、223 项通过，渲染层与主进程类型检查通过。隔离 Electron 验证标签即时移除、悬浮目录、历史对话改名和回收站分区清空及日记恢复。Android 16 模拟器验证云图标变色及卡片和编辑页横滑，知识库文档与小记首页快照零差异，调试包已安装到 `lake_mobile`。单条推送与整轮状态收敛使用内存 S3 夹具。
