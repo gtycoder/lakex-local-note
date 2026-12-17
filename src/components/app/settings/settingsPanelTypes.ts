@@ -26,12 +26,11 @@ export function depVersion(deps: Record<string, string> | undefined, name: strin
 // DT-13：异步动作的 busy/提示统一走共用原语（不再逐组手写 setBusy/setMsg/try/catch/finally）
 
 /**
- * 设置分类（261105 用户验收重组，261217 更新中心并入「关于」）：「常规（编辑器/标签页/附件）/ 外观 / 快捷键 /
- * 云端与同步 / 备份与恢复 / 数据与历史 / 数据维护（数据体检、重建数据、回收站、全文搜索、应用日志）/
- * 浏览器端 / AI / 关于（顶部含更新中心）」。备份与恢复是**独立分类**（从云端恢复也放这里：它同样是恢复动作，
- * 只是需要云端配置）。
+ * 设置分类（261217 彻底重组）：通用 / 同步与云端 / 备份与恢复 / 清理与维护 / AI 助手 / 浏览器端 / 关于与更新。
+ * 通用 = 外观 + 编辑器 + 标签页/附件/空间 + 快捷键；备份与恢复 = 备份 + 恢复 + 历史快照 + 迁入迁出；
+ * 清理与维护 = 回收站 + 全文搜索 + 数据体检/重建 + 应用日志。
  */
-export type SettingsCategory = "editor" | "appearance" | "shortcuts" | "history" | "maintenance" | "sync" | "backup" | "ai" | "browser" | "about";
+export type SettingsCategory = "general" | "sync" | "backup" | "maintenance" | "ai" | "browser" | "about";
 
 export interface SettingsPanelProps {
   open: boolean;

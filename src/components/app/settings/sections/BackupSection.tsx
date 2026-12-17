@@ -4,6 +4,7 @@ import { Group, Block, Switch, Item, NumField } from "../../../ui/settingsPrimit
 import { Archive, RotateCcw, Download } from "lucide-react";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import { hostCapabilities } from "../../../../lib/hostCapabilities";
+import { HistorySection } from "./HistorySection";
 
 export function BackupSection({ c }: { c: SettingsPanelContext }) {
   const { backup, backupCfg, backupResult, backupText, backupUsageBusy, backupUsageInfo, cloudOffline, loadBackupUsage, loadPortableStatus, portable, portableProgress, portableProgressText, portableStatusText, revealFolder, runBackup, runBackupNow, runCloudRestore, runPortableExport, runPortableImport, runRestoreFromBackup, runRestoreFromBackupDir, saveBackupCfg } = c;
@@ -81,6 +82,8 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                     <button className="ln-btn ln-btn--outlined ln-btn--danger" onClick={() => void runCloudRestore()} disabled={backup.busy || cloudOffline} title={cloudOffline ? "云同步未启用：不会联网" : undefined}>从云端恢复（换机或数据损坏）…</button>
                   </Item>
                 </Group>
+
+                <HistorySection c={c} />
 
                 <Group title="迁入迁出（便携包）" icon={<Download size={16} />}>
                   {/* 261116 用户验收：说明回位到标题下（descAfter 会把说明甩到最后，中间留空带）。 */}

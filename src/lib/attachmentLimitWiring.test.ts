@@ -9,7 +9,7 @@ const MOBILE_SETTINGS = readFileSync(new URL("../mobile/settings/SettingsDrawer.
 describe("附件超限提示接线", () => {
   it("桌面订阅共享错误总线，并提供打开附件设置的动作", () => {
     expect(DESKTOP).toContain("subscribeAttachmentLimitErrors");
-    expect(DESKTOP).toContain('setSettingsCategory("editor")');
+    expect(DESKTOP).toContain('setSettingsCategory("general")');
     expect(DESKTOP).toContain('label: "打开设置"');
   });
 

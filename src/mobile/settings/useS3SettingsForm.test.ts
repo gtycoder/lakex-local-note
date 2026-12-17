@@ -243,7 +243,7 @@ describe("useS3SettingsForm", () => {
 
   it("接线钉：SettingsDrawer 用页面级 open 水合 S3 表单（open && view === \"s3\"）", () => {
     const src = readFileSync(`${process.cwd()}/src/mobile/settings/SettingsDrawer.tsx`, "utf8");
-    expect(src).toContain('useS3SettingsForm(open && view === "s3")');
+    expect(src).toContain('useS3SettingsForm(open && view === "sync")');
   });
 });
 

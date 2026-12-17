@@ -11,7 +11,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { DialogResizeHandles } from "../ui/DialogResizeHandles";
 import { S3ConfigImportDialog } from "./S3ConfigImportDialog";
 import { useSettingsPanelScope } from "./settings/useSettingsPanelScope";
-import { EditorSection, AppearanceSection, ShortcutsSection, SyncSection, BackupSection, HistorySection, MaintenanceSection, BrowserSection, AiSection, AboutSection } from "./settings/sections";
+import { EditorSection, AppearanceSection, ShortcutsSection, SyncSection, BackupSection, MaintenanceSection, BrowserSection, AiSection, AboutSection } from "./settings/sections";
 import type { SettingsPanelProps } from "./settings/settingsPanelTypes";
 import { isImeConfirming } from "../../core/ime";
 
@@ -57,13 +57,13 @@ export function SettingsPanel(props: SettingsPanelProps) {
           </nav>
           {/* 资源页：内容区交给浏览器自己排版（列表/预览铺满到底、各自滚动），见 feature.css 的 --fill 链 */}
           <div className="settings-content">
-            {category === "editor" && <EditorSection c={s} />}
-
-            {category === "appearance" && <AppearanceSection c={s} />}
-
-            {category === "shortcuts" && <ShortcutsSection c={s} />}
-
-            {category === "history" && <HistorySection c={s} />}
+            {category === "general" && (
+              <>
+                <AppearanceSection c={s} />
+                <EditorSection c={s} />
+                <ShortcutsSection c={s} />
+              </>
+            )}
 
             {category === "sync" && <SyncSection c={s} />}
 

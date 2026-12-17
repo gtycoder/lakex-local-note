@@ -85,7 +85,7 @@ export function useDesktopShell(options: UseDesktopShellOptions) {
   const [historyNoteId, setHistoryNoteId] = useState<string | null>(null);
   const [searchPanelQuery, setSearchPanelQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>("editor");
+  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>("general");
   const [confirmDelete, setConfirmDelete] = useState<TreeNode | null>(null);
 
   // sidebar 模式持久化
@@ -199,7 +199,7 @@ export function useDesktopShell(options: UseDesktopShellOptions) {
         showNoticeWithAction(error.message, {
           label: "打开设置",
           onClick: () => {
-            setSettingsCategory("editor");
+            setSettingsCategory("general");
             setSettingsOpen(true);
             setNotice(null);
           },

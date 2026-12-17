@@ -56,7 +56,7 @@ function overlayProps(overrides: Partial<DesktopOverlaysProps> = {}): DesktopOve
     syncAnchorRect: null,
     onCloseSyncToast: noop,
     settingsOpen: false,
-    settingsCategory: "editor",
+    settingsCategory: "general",
     settings: DEFAULT_SETTINGS,
     onCloseSettings: noop,
     onSettingsChange: noop,

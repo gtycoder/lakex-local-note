@@ -192,6 +192,7 @@ const ASSET_ITEMS = [
 
 const backupCtx = (over: Partial<SettingsPanelContext> = {}) => ({
   backup: { busy: false, message: null, error: null },
+  hist: { busy: false },
   backupCfg: { enabled: true, intervalDays: 1, keepCount: 7, maxTotalBytes: 300 * 1024 * 1024 },
   backupResult: null,
   backupText: null,

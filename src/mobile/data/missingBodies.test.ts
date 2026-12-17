@@ -324,7 +324,7 @@ describe("关键路径静态契约（防退化）", () => {
     expect(drawer).toContain("<MissingBodiesSheet");
     // 同步警告区的「正文缺失」行给恢复入口（点了直接跳资源管理，而不是去点开会失败的文档）
     expect(drawer).toContain("去恢复");
-    expect(drawer).toContain('setView("resources")');
+    expect(drawer).toContain('setView("maintenance")');
     const sheet = read("src/mobile/settings/MissingBodiesSheet.tsx");
     expect(sheet).toContain("confirmMobile");
     expect(sheet).toContain("bridge.restoreMissingNoteBody");

@@ -20,8 +20,8 @@ function readSettingsItemSources(): string {
 
 describe("settings search", () => {
   it("matches labels and semantic keywords", () => {
-    const items = [{ id: "editor" as const, label: "编辑器", keywords: "字号 大纲 工具栏" }, { id: "sync" as const, label: "云端与同步", keywords: "S3 上传" }];
-    expect(filterSettingsNav(items, "字号").map((item) => item.id)).toEqual(["editor"]);
+    const items = [{ id: "general" as const, label: "通用", keywords: "字号 大纲 工具栏" }, { id: "sync" as const, label: "同步与云端", keywords: "S3 上传" }];
+    expect(filterSettingsNav(items, "字号").map((item) => item.id)).toEqual(["general"]);
     expect(filterSettingsNav(items, "s3").map((item) => item.id)).toEqual(["sync"]);
   });
 });
@@ -66,7 +66,7 @@ describe("条目级设置搜索", () => {
   });
 
   it("每条都有分类、标题与定位锚点", () => {
-    const categories = new Set(["editor", "appearance", "shortcuts", "history", "maintenance", "sync", "backup", "ai", "browser", "about"]);
+    const categories = new Set(["general", "maintenance", "sync", "backup", "ai", "browser", "about"]);
     for (const item of SETTING_ITEMS) {
       expect(categories.has(item.category)).toBe(true);
       expect(item.label.length).toBeGreaterThan(0);

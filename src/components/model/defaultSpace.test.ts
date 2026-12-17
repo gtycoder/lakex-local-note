@@ -77,7 +77,7 @@ describe("默认空间（设备本地偏好）", () => {
   it("接线②：settingsSearch 注册表有这一行（护栏 settingsSearch.test 同口径）", () => {
     const entry = SETTING_ITEMS.find((item) => item.id === "editor-default-space");
     expect(entry).toBeTruthy();
-    expect(entry!.category).toBe("editor");
+    expect(entry!.category).toBe("general");
     expect(entry!.label).toBe("默认空间");
   });
 

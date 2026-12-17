@@ -43,10 +43,27 @@ export function HistorySettingsSection({ hist, updateHist }: { hist: HistoryMobi
             </Group>
   );
 }
-export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary, cacheMsg, clearCache }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"]; diag: ReturnType<typeof useSettingsSectionData>["diagnostics"]; onOpenBackup?: () => void; cacheSummary: ReturnType<typeof useSettingsSectionData>["cacheSummary"]; cacheMsg: ReturnType<typeof useSettingsSectionData>["cacheMsg"]; clearCache: ReturnType<typeof useSettingsSectionData>["clearCache"] }) {
+export function AboutSettingsSection({ appInfo }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"] }) {
   return (
             <>
-            {/* 261217 用户定稿：清理缓存 → 更新 → 关于（原来的三个设置项合并为「关于」一页）。 */}
+            <UpdateCenterSection appInfo={appInfo} />
+
+            <Group title="关于" icon={<Info size={16} />}>
+                <div className="mb-set-block">
+                  <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNote"}</div>
+                  <div className="mb-set-item__desc">版本 {appInfo?.version ?? "…"}（构建 {appInfo?.build ?? "…"}）</div>
+                  <div className="mb-set-item__desc">平台：{appInfo?.platform === "web" ? "Web 预览" : "Android"}</div>
+                  <div className="mb-set-item__desc">本地优先：正文、附件等数据均保存在本机，S3 仅用于多端同步。</div>
+                  <div className="mb-set-item__desc">Lake 为语雀闭源组件；本项目与语雀、蚂蚁无关，未取得官方分发授权。详见 NOTICE。</div>
+                  <div className="mb-set-item__desc">字体：MiSans、JetBrains Mono；许可信息见 NOTICE。</div>
+                </div>
+            </Group>
+            </>
+  );
+}
+
+export function CacheCleanupSection({ cacheSummary, cacheMsg, clearCache }: { cacheSummary: ReturnType<typeof useSettingsSectionData>["cacheSummary"]; cacheMsg: ReturnType<typeof useSettingsSectionData>["cacheMsg"]; clearCache: ReturnType<typeof useSettingsSectionData>["clearCache"] }) {
+  return (
             <Group title="清理缓存" icon={<HardDrive size={16} />}>
                 <div className="mb-set-block">
                   <div className="mb-set-item__desc">清理搜索缓存与临时文件；不会删除正文、附件、历史、回收站或未同步修改。</div>
@@ -62,46 +79,12 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary
                   {cacheMsg && <div className="mb-set-item__desc">{cacheMsg}</div>}
                 </div>
             </Group>
+  );
+}
 
-            <UpdateCenterSection appInfo={appInfo} />
-
-            <Group title="关于" icon={<Info size={16} />}>
-                <div className="mb-set-block">
-                  <div className="mb-set-block__name">{appInfo?.name ?? "LakexLocalNote"}</div>
-                  <div className="mb-set-item__desc">版本 {appInfo?.version ?? "…"}（构建 {appInfo?.build ?? "…"}）</div>
-                  <div className="mb-set-item__desc">平台：{appInfo?.platform === "web" ? "Web 预览" : "Android"}</div>
-                  <div className="mb-set-item__desc">本地优先：正文、附件等数据均保存在本机，S3 仅用于多端同步。</div>
-                  <div className="mb-set-item__desc">Lake 为语雀闭源组件；本项目与语雀、蚂蚁无关，未取得官方分发授权。详见 NOTICE。</div>
-                  <div className="mb-set-item__desc">字体：MiSans、JetBrains Mono；许可信息见 NOTICE。</div>
-                </div>
-            </Group>
-
-            {/* 261117 用户点单（卸载保留数据）：说明「卸载会删本机数据」+ 两条出口（保留数据选项 / 先备份）。
-                常驻在「关于」页，不弹窗、不打断；文案不用中点作分隔符（DESIGN）。 */}
-            <Group title="卸载与换机" icon={<Archive size={16} />}>
-                <div className="mb-set-block">
-                  <div className="mb-set-block__name">卸载前请先备份</div>
-                  <div className="mb-set-item__desc">
-                    卸载会删除本机的笔记、附件等数据；未同步的修改也会丢失。换机或重装前，请先导出便携包或确保云同步已完成。
-                  </div>
-                  <div className="mb-set-item__desc">
-                    Android 10 及以上可在系统卸载确认框中勾选「保留应用数据」；重新安装需使用同一应用来源，Android 10 以下不支持保留。
-                  </div>
-                </div>
-                {/* 261122 大统一：导出/导入便携包收进「备份与恢复 → 迁入迁出」（跨端迁移的唯一出入口），
-                    这里只留指引，不再放动作行。 */}
-                <div className="mb-set-block">
-                  <div className="mb-set-block__actions">
-                    <button
-                      type="button"
-                      className="mb-btn mb-btn--outlined"
-                      onClick={() => onOpenBackup?.()}
-                    >去「迁入迁出」导出便携包</button>
-                  </div>
-                </div>
-            </Group>
-
-            {diag && (
+export function DataDiagnosticsSection({ appInfo, diag }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"]; diag: ReturnType<typeof useSettingsSectionData>["diagnostics"] }) {
+  if (!diag) return null;
+  return (
             <Group title="数据诊断" icon={<Info size={16} />}>
                 <div className="mb-set-block mb-set-block--actions-first">
                     <div className="mb-set-stats">
@@ -114,7 +97,6 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary
                       <span><strong>快照</strong> {diag.snapshotCount}</span>
                       <span><strong>库大小</strong> {formatBytes(diag.dbBytes)}</span>
                     </div>
-                    {/* 261105：设置页也能导出诊断（含最近崩溃记录；dev 控制台另有 __lakeCrashLog()）。 */}
                     <div className="mb-set-block__actions">
                       <button
                         type="button"
@@ -131,7 +113,6 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary
                           ];
                           const crashes = formatCrashEntries(readCrashLog(10));
                           lines.push("", "最近崩溃记录：", ...(crashes.length > 0 ? crashes : ["（无）"]));
-                          // 261110 wave2：日记告警（桌面 diaryStore 的 log 通道同义物）随诊断带出；只读本机缓冲，不进 S3。
                           const diaryWarnings = formatDiaryWarnings(readDiaryWarnings(10));
                           lines.push("", "最近日记告警：", ...(diaryWarnings.length > 0 ? diaryWarnings : ["（无）"]));
                           void navigator.clipboard.writeText(lines.join("\n"))
@@ -142,8 +123,30 @@ export function AboutSettingsSection({ appInfo, diag, onOpenBackup, cacheSummary
                     </div>
                   </div>
             </Group>
-            )}
-            {/* 261109：更新中心（检查更新 / 自动检查 / 自动下载 / 仅 Wi-Fi / 更新日志）。 */}
-            </>
+  );
+}
+
+export function UninstallTransferSection({ onOpenBackup }: { onOpenBackup?: () => void }) {
+  return (
+            <Group title="卸载与换机" icon={<Archive size={16} />}>
+                <div className="mb-set-block">
+                  <div className="mb-set-block__name">卸载前请先备份</div>
+                  <div className="mb-set-item__desc">
+                    卸载会删除本机的笔记、附件等数据；未同步的修改也会丢失。换机或重装前，请先导出便携包或确保云同步已完成。
+                  </div>
+                  <div className="mb-set-item__desc">
+                    Android 10 及以上可在系统卸载确认框中勾选「保留应用数据」；重新安装需使用同一应用来源，Android 10 以下不支持保留。
+                  </div>
+                </div>
+                <div className="mb-set-block">
+                  <div className="mb-set-block__actions">
+                    <button
+                      type="button"
+                      className="mb-btn mb-btn--outlined"
+                      onClick={() => onOpenBackup?.()}
+                    >去「迁入迁出」导出便携包</button>
+                  </div>
+                </div>
+            </Group>
   );
 }

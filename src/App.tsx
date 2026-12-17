@@ -929,7 +929,7 @@ export function App() {
       <DesktopActivityRail
         desktopWorkspace={desktopWorkspace}
         onSwitchWorkspace={(workspace) => { void switchDesktopWorkspace(workspace); }}
-        onOpenSettings={() => { setSettingsCategory("editor"); setSettingsOpen(true); }}
+        onOpenSettings={() => { setSettingsCategory("general"); setSettingsOpen(true); }}
         // 261213：文档空间里整条轨 = 目录浮层召唤区（不再有左缘跟手把手）；其它空间不接指针。
         hover={desktopWorkspace === "library" ? {
           onPointerEnter: railReveal.onRailPointerEnter,

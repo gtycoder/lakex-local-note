@@ -17,7 +17,7 @@ import { formatBytes } from "../../../lib/formatBytes";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { hostCapabilities } from "../../../lib/hostCapabilities";
 import { searchSettingItems, filterSettingsNav, type SettingItemEntry } from "../../model/settingsSearch";
-import { Type, Palette, Keyboard, Cloud, Archive, History, HardDrive, Globe, Sparkles, Image as Info } from "lucide-react";
+import { Type, Cloud, Archive, HardDrive, Globe, Sparkles, Image as Info } from "lucide-react";
 import { backupUsageView, backupResultView } from "../settingsBackupObservability";
 import { formatDateTime } from "../../../core/dateFormat";
 import type { SettingsCategory, SettingsPanelProps } from "./settingsPanelTypes";
@@ -27,7 +27,7 @@ import { readS3VerifiedFingerprint, writeS3VerifiedFingerprint } from "../../../
 
 export type SettingsPanelContext = ReturnType<typeof useSettingsPanelScope>;
 
-export function useSettingsPanelScope({ open, settings, onClose, onChange, openCategory = "editor", onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured = false, cloudEnabled = false }: SettingsPanelProps) {
+export function useSettingsPanelScope({ open, settings, onClose, onChange, openCategory = "general", onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured = false, cloudEnabled = false }: SettingsPanelProps) {
   const [category, setCategory] = useState<SettingsCategory>(openCategory);
   const [navQuery, setNavQuery] = useState("");
   const navSearchRef = useRef<HTMLInputElement>(null);
@@ -556,18 +556,15 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     } catch { setSyncDiagMsg("复制失败（剪贴板不可用）"); }
   };
 
-  // 分组顺序按使用频率：常规 → 外观 → 快捷键 → 云端与同步 → 备份与恢复 → 数据与历史 → 数据维护 → 浏览器端 → AI → 关于（顶部含更新中心）
+  // 261217 设置重组：通用 → 同步与云端 → 备份与恢复 → 清理与维护 → AI 助手 → 浏览器端 → 关于与更新。
   const nav = [
-    { id: "editor" as const, label: "常规", keywords: "编辑器 字号 大纲 工具栏 标签页 附件 上限", icon: <Type size={15} /> },
-    { id: "appearance" as const, label: "外观", keywords: "浅色 深色 主题", icon: <Palette size={15} /> },
-    { id: "shortcuts" as const, label: "快捷键", keywords: "快捷键 搜索 专注模式 键盘", icon: <Keyboard size={15} /> },
-    { id: "sync" as const, label: "云端与同步", keywords: "S3 上传 下载 资源 云端 回收 同步策略 诊断", icon: <Cloud size={15} /> },
-    { id: "backup" as const, label: "备份与恢复", keywords: "备份 整库 恢复 云端恢复 自动备份 迁移", icon: <Archive size={15} /> },
-    { id: "history" as const, label: "数据与历史", keywords: "快照 保留 清理 文档历史", icon: <History size={15} /> },
-    { id: "maintenance" as const, label: "数据维护", keywords: "体检 一致性 重建 恢复 回收站 搜索 日志 浏览器 扫描", icon: <HardDrive size={15} /> },
-    { id: "browser" as const, label: "浏览器端", keywords: "浏览器 网页 web 端口 局域网 browser 127.0.0.1", icon: <Globe size={15} /> },
+    { id: "general" as const, label: "通用", keywords: "通用 常规 外观 主题 编辑器 字号 大纲 工具栏 快捷键 标签页 附件 空间 启动", icon: <Type size={15} /> },
+    { id: "sync" as const, label: "同步与云端", keywords: "S3 上传 下载 资源 云端 回收 同步策略 诊断", icon: <Cloud size={15} /> },
+    { id: "backup" as const, label: "备份与恢复", keywords: "备份 整库 恢复 云端恢复 自动备份 迁移 历史 快照", icon: <Archive size={15} /> },
+    { id: "maintenance" as const, label: "清理与维护", keywords: "体检 一致性 重建 恢复 回收站 搜索 日志 扫描 维护 清理", icon: <HardDrive size={15} /> },
     { id: "ai" as const, label: "AI 助手", keywords: "AI 供应商 模型 key api openai deepseek 密钥", icon: <Sparkles size={15} /> },
-    { id: "about" as const, label: "关于", keywords: "版本 更新 升级 检查更新 自动更新 下载 安装 release latest", icon: <Info size={15} /> },
+    { id: "browser" as const, label: "浏览器端", keywords: "浏览器 网页 web 端口 局域网 browser 127.0.0.1", icon: <Globe size={15} /> },
+    { id: "about" as const, label: "关于与更新", keywords: "版本 更新 升级 检查更新 自动更新 下载 安装 release latest 关于", icon: <Info size={15} /> },
   ];
   const filteredNav = filterSettingsNav(nav, navQuery);
   // 跳到命中条目后，当前分类未必匹配查询词 → 分类列表会被过滤空，看不出自己在哪：把当前分类补回导航。

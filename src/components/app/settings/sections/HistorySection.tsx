@@ -10,7 +10,7 @@ export function HistorySection({ c }: { c: SettingsPanelContext }) {
   return (
     <>
               <>
-                <Group title="文档历史" icon={<History size={16} />}>
+                <Group title="历史快照" icon={<History size={16} />}>
                   <Block itemId="history-stats" name="快照占用" desc="历史快照仅保存在本机，不参与同步；恢复前会自动保留当前版本。">
                     <div className="config-stats">
                       <span>快照 <strong>{stats ? stats.snapshotCount : "—"}</strong> 份</span>

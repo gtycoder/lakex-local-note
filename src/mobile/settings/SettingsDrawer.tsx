@@ -6,7 +6,7 @@
  * M-05（261125 纯搬移）：「云端与同步」视图整块 = settings/S3SettingsSection.tsx（与 AiSettingsSection 同形）；
  * 本文件留【视图状态机】+ 各分节编排 + 保存闸。 */
 import { Suspense, lazy, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Archive, ArrowLeft, ChevronRight, Download, List, TriangleAlert, X } from "lucide-react";
+import { Archive, ArrowLeft, ChevronRight, Download, List, Trash, TriangleAlert, X } from "lucide-react";
 import { loadSettings, saveSettings, fontSizeOptions, MAX_ATTACHMENT_MB_OPTIONS_SETTINGS, MAX_OPEN_TAB_OPTIONS, type AppSettings } from "../../lib/settings";
 import { Group, Item, Block, Switch } from "../ui/settingsPrimitives";
 import { bridge } from "../bridge";
@@ -20,7 +20,8 @@ import { formatBytes } from "../../lib/formatBytes";
 import { probePinShortcut, requestPinQuickNoteShortcut } from "../native/pinShortcut";
 import { canTouchNetwork, cloudStateOf } from "../../core/cloudState";
 import { CLOUD_SYNC_ENABLE_NEED_UNCONFIGURED, cloudSyncEnableGate } from "../../core/cloudSyncGate";
-import { AppearanceSettingsSection, HistorySettingsSection, AboutSettingsSection } from "./BasicSettingsSections";
+import { AppearanceSettingsSection, CacheCleanupSection, DataDiagnosticsSection, HistorySettingsSection, AboutSettingsSection, UninstallTransferSection } from "./BasicSettingsSections";
+import { TrashRetentionItem } from "./TrashRetentionField";
 import { useAiSettingsForm } from "./useAiSettingsForm";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { useS3SettingsForm } from "./useS3SettingsForm";
@@ -76,7 +77,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   const [previewKind, setPreviewKind] = useState<"note" | "quick">("note");
   const [listKey, setListKey] = useState(0);
   // 「云端与同步」状态面（M-05 起整块渲染在 S3SettingsSection；表单水合仍在抽屉层 = 页面级一次）。
-  const s3State = useS3SettingsForm(open && view === "s3"); // 页面级水合（261123 E2E：只按抽屉 open 拉一次 ⇒ 进页面不重拉，表单停在空值）
+  const s3State = useS3SettingsForm(open && view === "sync"); // 页面级水合（261123 E2E：只按抽屉 open 拉一次 ⇒ 进页面不重拉，表单停在空值）
   const { settings: s3, settingsLoaded: s3SettingsLoaded, s3Verified } = s3State;
   const {
     history: hist,
@@ -98,10 +99,10 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
     diagnostics: diag,
     assetUsage,
   } = useSettingsSectionData({
-    historyOpen: open && view === "history",
-    resourcesOpen: open && view === "resources",
-    cacheOpen: open && view === "about",
-    aboutOpen: open && view === "about",
+    historyOpen: open && view === "backup",
+    resourcesOpen: open && view === "maintenance",
+    cacheOpen: open && view === "maintenance",
+    aboutOpen: open && (view === "about" || view === "maintenance"),
   });
   /** 云同步开关（与桌面同语义：关闭 = 纯离线本地空间，任何路径都不出网） */
   const {
@@ -121,7 +122,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   /** 「同步记录」列表页（261105 P1 第 4 项）：入口在「上次同步」下方。 */
   const [conflictsOpen, setConflictsOpen] = useState(false);
   // 缺正文/缺小记（261104 B-lite）：进「资源管理」时扫一次，恢复动作后 reload 刷新计数。
-  const missingBodies = useMissingBodies(open && view === "resources");
+  const missingBodies = useMissingBodies(open && view === "maintenance");
   const [missingSheet, setMissingSheet] = useState<MissingBodiesMode | null>(null);
   /** 资源管理里的清理明细（261105）：删除入口只在这里出现，首页不暴露。 */
   const [cleanupSheet, setCleanupSheet] = useState<ResourceCleanupMode | null>(null);
@@ -278,8 +279,10 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
 
       {isSub ? (
         <div className="mobile-settings-content">
-          {view === "editor" && (
-            <Group>
+          {view === "general" && (
+            <>
+              <AppearanceSettingsSection settings={settings} update={update} />
+              <Group>
               <Item itemId="editor-font-size" name="正文字号" desc="调整文档正文字号，不改变内容。" icon={<List size={16} />} tone="#6b5bd6">
                 <PickerSheet
                   label="正文字号"
@@ -332,17 +335,19 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 </Item>
               )}
               {pinMsg && <div className="mb-form__desc">{pinMsg}</div>}
-            </Group>
+              </Group>
+            </>
           )}
-
-          {view === "appearance" && <AppearanceSettingsSection settings={settings} update={update} />}
 
           {view === "ai" && <AiSettingsSection form={aiFormState} />}
 
-          {view === "history" && hist && <HistorySettingsSection hist={hist} updateHist={updateHist} />}
-
-          {view === "resources" && (
-            <Group>
+          {view === "maintenance" && (
+            <>
+            <Group title="回收站" icon={<Trash size={16} />}>
+              <TrashRetentionItem />
+            </Group>
+            <TrashList key={listKey} title="回收站" onChanged={onRefresh} onPreview={(id, kind) => { setPreviewNoteId(id); setPreviewKind(kind); }} />
+            <Group title="资源与清理">
               <Block itemId="resources-usage" name="本地资源占用" desc="正文引用的图片与附件占用的本机空间；不含历史快照。">
                 <span className="mb-row__meta">
                   {assetUsage ? assetUsage.files + " 个文件，" + formatBytes(assetUsage.bytes) : "统计中…"}
@@ -351,10 +356,6 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
               {/* 261105 用户点单：删除入口不再外露在资源管理首页，必须先点「查看」进入明细面板。 */}
               <Block itemId="resources-clean" name="未引用的本地文件" desc="正文已不再引用的本地图片与附件，可安全清理。">
                 <button className="mb-btn mb-btn--outlined" disabled={orphans.length === 0 || orphanBusy} onClick={() => setCleanupSheet("orphans")}>查看（{orphans.length}）</button>
-              </Block>
-              <Block itemId="resources-gc" name="云端未引用文件" desc="清理云端 7 天以上且未被引用的文件。">
-                <button className="mb-btn mb-btn--outlined" disabled={orphanBusy || !canTouchNetwork(cloudState)} onClick={() => setCleanupSheet("cloudGc")}>查看</button>
-                {(gcMsg || cloudBlockReason) && <div className="mb-form__desc">{gcMsg || cloudBlockReason}</div>}
               </Block>
               {missingBodies.docs.length > 0 && (
                 <Block itemId="resources-missing-bodies" name="缺正文" desc="正文缺失的文档；可从云端恢复、查看历史或彻底删除。">
@@ -370,9 +371,12 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 <EmptyState inset>暂无冗余资源</EmptyState>
               )}
             </Group>
+            <CacheCleanupSection cacheSummary={cacheSummary} cacheMsg={cacheMsg} clearCache={clearCache} />
+            <DataDiagnosticsSection appInfo={appInfo} diag={diag} />
+            </>
           )}
 
-          {view === "s3" && (
+          {view === "sync" && (
             <S3SettingsSection
               form={s3State}
               syncCfg={syncCfg}
@@ -391,7 +395,13 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
               setSyncEnableHint={setSyncEnableHint}
               onOpenConflicts={() => setConflictsOpen(true)}
               onOpenNote={onOpenNote}
-              onOpenResourcesRestore={() => { setView("resources"); void missingBodies.reload(); }}
+              onOpenResourcesRestore={() => { setView("maintenance"); void missingBodies.reload(); }}
+              cloudCleanup={(
+                <Block itemId="resources-gc" name="云端未引用文件" desc="清理云端 7 天以上且未被引用的文件。">
+                  <button className="mb-btn mb-btn--outlined" disabled={orphanBusy || !canTouchNetwork(cloudState)} onClick={() => setCleanupSheet("cloudGc")}>查看</button>
+                  {(gcMsg || cloudBlockReason) && <div className="mb-form__desc">{gcMsg || cloudBlockReason}</div>}
+                </Block>
+              )}
             />
           )}
 
@@ -427,8 +437,8 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                     <button
                       type="button"
                       className="mb-btn mb-btn--outlined"
-                      onClick={() => { setView("resources"); void missingBodies.reload(); }}
-                    >去资源管理查看</button>
+                      onClick={() => { setView("maintenance"); void missingBodies.reload(); }}
+                    >去清理与维护查看</button>
                   </div>
                   <div className="mb-set-item__desc">
                     正文缺失时，可从云端恢复、查看历史，或用搜索缓存重建。
@@ -436,20 +446,21 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 </div>
             </Group>
 
+            {hist && <HistorySettingsSection hist={hist} updateHist={updateHist} />}
+
             <Group title="迁入迁出（便携包）" icon={<Download size={16} />}>
                 {/* 261122 大统一：便携包是跨端迁移的**唯一出入口**（迁出 = 导出到「下载」目录 / 迁入 = 覆盖式导入），
                     与桌面「备份与恢复 → 迁入迁出」同构；不再散落在「关于 → 卸载与换机」。 */}
                 <PortableExportBlock />
                 <PortableImportSection onImported={() => void onRefresh()} />
             </Group>
+
+            <UninstallTransferSection />
             </>
           )}
 
-          {view === "about" && <AboutSettingsSection appInfo={appInfo} diag={diag} onOpenBackup={() => setView("backup")} cacheSummary={cacheSummary} cacheMsg={cacheMsg} clearCache={clearCache} />}
+          {view === "about" && <AboutSettingsSection appInfo={appInfo} />}
 
-          {view === "trash" && (
-            <TrashList key={listKey} title="回收站" onChanged={onRefresh} onPreview={(id, kind) => { setPreviewNoteId(id); setPreviewKind(kind); }} />
-          )}
         </div>
       ) : (
         <div className="mobile-settings-list">
@@ -459,7 +470,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 const m = MENU.find((item) => item.key === key);
                 if (!m) return null;
                 const Icon = m.icon;
-                const value = key === "appearance"
+                const value = key === "general"
                   ? (settings.theme === "light" ? "浅色" : settings.theme === "dark" ? "深色" : "暖色")
                   : null;
                 return (
