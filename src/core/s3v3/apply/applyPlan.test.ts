@@ -122,7 +122,7 @@ describe("E2-1 Applier：正文下载", () => {
         { kind: "body", space: "lake", id: "b", hash: H("b") },
         { kind: "body", space: "quickNotes", id: "q", hash: H("q") },
       ],
-    }), ports, { concurrency: 1 });
+    }), ports, { downloadConcurrency: 1 });
     expect(ports.written).toEqual(["quickNotes:q", "lake:a", "lake:b"]);
   });
 
@@ -168,6 +168,29 @@ describe("E2-1 Applier：归档 / 声明 / 删除", () => {
       { space: "quickNotes", id: "q", reason: "cloud-absent" },
     ]);
     expect(r.errors).toEqual([]);
+  });
+
+  it("声明读取使用下载并发，不退化为逐条串行", async () => {
+    class DelayedPorts extends FakePorts {
+      active = 0;
+      peak = 0;
+      override async getRemote(key: string) {
+        this.active += 1;
+        this.peak = Math.max(this.peak, this.active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        this.active -= 1;
+        return super.getRemote(key);
+      }
+    }
+    const ports = new DelayedPorts();
+    const ids = ["a", "b", "c"];
+    const declarations = ids.map((id) => buildAssetDeclaration([{ filename: id + ".png", size: 3, hash: H(id) }]));
+    ids.forEach((id, index) => ports.remote.set(declarationKey("lake", id, declarations[index].declHash), enc(declarations[index].serialized)));
+    const r = await applyPlan(plan({
+      reads: ids.map((id, index) => ({ kind: "declaration" as const, space: "lake" as const, id, declHash: declarations[index].declHash })),
+    }), ports, { downloadConcurrency: 3 });
+    expect(ports.peak).toBeGreaterThan(1);
+    expect(r.declarations.map((item) => item.id)).toEqual(ids);
   });
 
   it("声明读取：合法进 declarations，hash 不符只报警不落库", async () => {

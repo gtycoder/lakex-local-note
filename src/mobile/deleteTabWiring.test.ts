@@ -24,6 +24,7 @@ const SESSION = code(read("src/mobile/notebook/useWorkspaceSession.ts"));
 const CONVERT = code(read("src/mobile/diary/diaryToQuickNote.ts"));
 const REPO = code(read("src/mobile/data/noteRepository.ts"));
 const TRASH = code(read("src/mobile/data/trashRepository.ts"));
+const SUBTREE = code(read("src/mobile/data/trashSubtree.ts"));
 const BRIDGE = code(read("src/mobile/bridge/notes.ts"));
 const BATCH = code(read("src/mobile/bridge/batchNotes.ts"));
 const CLEANUP = code(read("src/mobile/notebook/tabSessionCleanup.ts"));
@@ -93,19 +94,17 @@ describe("删除入口：关闭已打开标签（与桌面 deleteTreeNode 一致
 
   it("G2/G4/G5：恢复支持 note 作父；purge 清 orphan_assets 行 + 只允许回收站行 / kind 由 DB 派生", () => {
     expect(TRASH).toMatch(/SELECT id FROM notes WHERE id=\? AND trashed_at IS NULL/);
-    expect(TRASH).toContain("DELETE FROM orphan_assets WHERE space='lake' AND note_id=?");
-    expect(TRASH).toContain("rootRow.trashed_at == null");
-    expect(TRASH).toMatch(/derivedKind !== kind/);
+    expect(TRASH).toContain("DELETE FROM orphan_assets WHERE space='lake' AND note_id IN");
+    expect(TRASH).toMatch(/rows\.find\(\(row\) => row\.id === id && row\.kind === kind\);\s+if \(!root\?\.trashed_at\) return false/);
   });
 });
 
 describe("数据层：删除返回真实软删 note ids（UI 不依赖前端树）", () => {
   it("noteRepository.trashNote / trashRepository.trashTreeItem 返回整棵子树 note ids", () => {
     expect(REPO).toMatch(/export async function trashNote[\s\S]{0,600}return trashedNoteIds/);
-    expect(TRASH).toContain("return await trashSubtree(d, id, now)");
-    expect(TRASH).toContain("return Array.from(subtree.noteIds)");
-    // folder 分支也要记「删除前父」（同步扁平化后 restore 靠这条边回原父）
-    expect(TRASH).toMatch(/UPDATE folders SET trashed_at=\?[\s\S]{0,200}deleted_from_parent_id/);
+    expect(TRASH).toContain("return await trashSubtree(d, id, new Date().toISOString(), kind)");
+    expect(SUBTREE).toContain("return noteIds");
+    expect(SUBTREE).toContain("deleted_from_parent_id=COALESCE(deleted_from_parent_id,parent_id)");
   });
 
   it("bridge 透传 ids；批量结果扩展 trashedNoteIds（quickNotes 为空）", () => {

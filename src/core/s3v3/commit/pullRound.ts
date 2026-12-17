@@ -56,7 +56,7 @@ export async function readRemoteIndexes(pointer: S3v3Pointer, ports: Pick<RoundP
 
 /** 全量重拉：把本地状态收敛到远端索引（不发布）。 */
 export async function pullRound(
-  input: { state: PullRoundState; remote: { lake: LakeIndex; quickNotes: QuickNotesIndex }; now?: () => string; archiveLocal?: boolean; progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void; onBodiesApplied?: (ctx: { plan: SyncPlan; apply: ApplyResult }) => void | Promise<void> },
+  input: { state: PullRoundState; remote: { lake: LakeIndex; quickNotes: QuickNotesIndex }; now?: () => string; archiveLocal?: boolean; downloadConcurrency?: number; uploadConcurrency?: number; progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void; onBodiesApplied?: (ctx: { plan: SyncPlan; apply: ApplyResult }) => void | Promise<void> },
   ports: RoundPorts,
 ): Promise<PullRoundResult> {
   const now = input.now?.() ?? new Date().toISOString();
@@ -100,9 +100,9 @@ export async function pullRound(
     const needBody = !local || local.contentHash !== n.contentHash;
     if (needBody) {
       if (local && input.archiveLocal !== false) archiveTasks.push({ space: "lake", id: n.id, reason: "remote-wins" });
-      reads.push({ kind: "body", space: "lake", id: n.id, hash: n.contentHash });
+      reads.push({ kind: "body", space: "lake", id: n.id, hash: n.contentHash, ...(n.objectVersion ? { objectVersion: n.objectVersion } : {}) });
     }
-    if (n.assetsHash) reads.push({ kind: "declaration", space: "lake", id: n.id, declHash: n.assetsHash });
+    if (n.assetsHash) reads.push({ kind: "declaration", space: "lake", id: n.id, declHash: n.assetsHash, ...(n.objectVersion ? { objectVersion: n.objectVersion } : {}) });
     writes.push({ kind: "apply-remote", space: "lake", id: n.id, meta: { ...n }, bodyHash: n.contentHash });
   }
   for (const q of remote.quickNotes.items) {
@@ -110,9 +110,9 @@ export async function pullRound(
     const needBody = !local || local.contentHash !== q.contentHash;
     if (needBody) {
       if (local && input.archiveLocal !== false) archiveTasks.push({ space: "quickNotes", id: q.id, reason: "remote-wins" });
-      reads.push({ kind: "body", space: "quickNotes", id: q.id, hash: q.contentHash });
+      reads.push({ kind: "body", space: "quickNotes", id: q.id, hash: q.contentHash, ...(q.objectVersion ? { objectVersion: q.objectVersion } : {}) });
     }
-    if (q.assetsHash) reads.push({ kind: "declaration", space: "quickNotes", id: q.id, declHash: q.assetsHash });
+    if (q.assetsHash) reads.push({ kind: "declaration", space: "quickNotes", id: q.id, declHash: q.assetsHash, ...(q.objectVersion ? { objectVersion: q.objectVersion } : {}) });
     writes.push({ kind: "apply-remote", space: "quickNotes", id: q.id, meta: { ...q }, bodyHash: q.contentHash });
   }
 
@@ -125,10 +125,14 @@ export async function pullRound(
     archived += 1;
   }
   const apply = await applyPlan(plan, ports, {
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
     ...(input.onBodiesApplied ? { onBodiesBatch: (partial) => input.onBodiesApplied!({ plan, apply: partial }) } : {}),
   });
   const assets = await applyAssets(plan, { declarations: apply.declarations }, ports, {
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
   warnings.push(...apply.warnings, ...assets.warnings);

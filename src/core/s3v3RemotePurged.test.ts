@@ -164,7 +164,7 @@ describe("v3 · 云端已彻底删除 · 仅本地（remotePurged）", () => {
 
     // B 从回收站恢复（适配器负责清 trashedAt + 置 restorePending + bump updatedAt，语义见协议 §4.3）
     const state = b.state!;
-    state.lake.notes = state.lake.notes.map((n) => n.id === "n2" ? { ...n, parentId: null, trashedAt: null, deletedFromParentId: null, updatedAt: "2026-10-26T05:00:00.000Z" } : n);
+    state.lake.notes = state.lake.notes.map((n) => n.id === "n2" ? { ...n, parentId: null, trashedAt: null, deletedFromParentId: null, updatedAt: "2026-10-26T05:00:00.000Z", restoreId: H("restore-n2") } : n);
     state.restorePending = ["n2"];
     await b.saveState(state);
 

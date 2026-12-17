@@ -120,12 +120,12 @@ describe("planLakeMerge", () => {
     expect(p2.kind).toBe("none");
     expect(p2.uploadLocal).toBe(true); // 本端加锁 → 上传元数据
   });
-  it("目录恢复传播（D4）：远端缺席但本地在本轮恢复/编辑过 → 按 upload 重新发布", () => {
+  it("目录远端缺席时，只有本地显式恢复会重新发布", () => {
     const f = (id: string, updatedAt: string, parentId: string | null = null, trashedAt: string | null = null): LakeIndex["folders"][number] => ({ id, title: id, parentId, sortOrder: 0, nodeType: "notebook", icon: null, updatedAt, ...(trashedAt ? { trashedAt } : {}) });
     const baseIdx = lake([], [f("f1", "2026-10-25T00:00:00.000Z")]);
-    const localRestored = lake([], [f("f1", "2026-10-26T00:00:00.000Z")]);
+    const localRestored = lake([], [{ ...f("f1", "2026-10-26T00:00:00.000Z"), restoreId: H("f1-restore") }]);
     const remoteGone = lake([], []);
-    const p = planLakeMerge(baseIdx, localRestored, remoteGone, emptyCtx);
+    const p = planLakeMerge(baseIdx, localRestored, remoteGone, { ...emptyCtx, restorePending: new Set(["f1"]) });
     expect(p.folders.find((x) => x.id === "f1")?.kind).toBe("upload");
     // 仍在回收站（trashedAt 非空）= 跟随远端删除语义，不得复活
     const localStillTrashed = lake([], [f("f1", "2026-10-26T00:00:00.000Z", null, "2026-10-26T00:00:00.000Z")]);

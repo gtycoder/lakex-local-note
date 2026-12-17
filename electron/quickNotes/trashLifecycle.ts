@@ -140,7 +140,7 @@ export function restoreQuickNote(deps: QuickNoteTrashDeps, id: string): QuickNot
   const tx = deps.db.transaction(() => {
     // 261214：asset_mimes 同事务写（列表投影，替代已删除的 quick_note_assets）。
     deps.db.prepare("INSERT OR REPLACE INTO quick_notes(id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,cloud_deleted,asset_mimes) VALUES(?,?,?,?,?,?, 1, 0, ?, 0, ?)")
-      .run(id, tomb.created_at, restoredAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, restoredAt, JSON.stringify([...new Set(content.images.map((image) => image.mimeType))]));
+      .run(id, tomb.created_at, restoredAt, previewQuickNote(content.text, content.images.length), content.images.length, contentHash, globalThis.crypto.randomUUID(), JSON.stringify([...new Set(content.images.map((image) => image.mimeType))]));
     deps.db.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(id);
   });
   tx();

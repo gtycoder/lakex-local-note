@@ -14,11 +14,13 @@ export function MaintenanceSection({ c }: { c: SettingsPanelContext }) {
               <>
               <Group title="回收站" icon={<Trash size={16} />}>
                 {gcCfg && (
-                  <Item itemId="trash-auto-purge-days" name="回收站自动过期（天）" desc="到期后自动彻底删除（含云端），不可恢复；0 = 关闭。">
-                    <NumField label="回收站自动过期（天）" min={0} max={365} value={gcCfg.trashAutoPurgeDays} onSave={(v) => saveGcCfg({ trashAutoPurgeDays: v })}  floor={0} fallback={0} />
+                  <Item itemId="trash-auto-purge-days" name="回收站自动过期（天）" desc={gcCfg.trashRetention?.pending ? "等待下一次同步确认。0 天关闭自动过期。"
+                    : gcCfg.trashRetention?.shared ? "文档和日记在同步时按共享保留天数清理。0 天关闭。"
+                    : "文档和日记到期后自动清理本机副本。0 天关闭。"}>
+                    <NumField label="回收站自动过期（天）" min={0} max={3650} value={gcCfg.trashAutoPurgeDays} onSave={(v) => saveGcCfg({ trashAutoPurgeDays: v })}  floor={0} fallback={0} />
                   </Item>
                 )}
-                <Block desc="回收站与云端同步；彻底删除会同时删除云端数据，不可恢复。" />
+                <Block desc="彻底删除会移除本机副本。同步会移除云端条目，深度清理随后回收文件。" />
               </Group>
 
               <Group title="全文搜索" icon={<Search size={16} />}>

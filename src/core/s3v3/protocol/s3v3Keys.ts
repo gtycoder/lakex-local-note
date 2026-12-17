@@ -2,6 +2,8 @@
  * S3 v3 对象布局（key 单一来源，无 node 依赖）。
  * 设计：docs/SYNC-PROTOCOL.md §3.1（历史 S3-REDESIGN §2 已删，git 可查）。
  */
+import { sha256Hex } from "../../syncUtils.js";
+import type { S3v3Pointer } from "./s3v3Types.js";
 import { isSafePathSegment } from "../../storeUtils.js";
 
 export type S3v3Space = "lake" | "quickNotes";
@@ -56,25 +58,34 @@ export function indexKey(space: S3v3Space, commit: string): string {
   return key;
 }
 
-export function declarationKey(space: S3v3Space, id: string, declHash: string): string {
+export function declarationKey(space: S3v3Space, id: string, declHash: string, objectVersion?: string): string {
   assertSafeSegment(id);
   assertSafeSegment(declHash);
-  const key = space === "lake" ? `meta/assets/${id}/${declHash}.json` : `quick-notes/meta/assets/${id}/${declHash}.json`;
+  if (objectVersion) assertSafeSegment(objectVersion);
+  const prefix = space === "lake" ? "meta/" : "quick-notes/meta/";
+  const path = objectVersion ? `assets-v5/${id}/${objectVersion}` : `assets/${id}`;
+  const key = prefix + path + "/" + declHash + ".json";
   assertSafeS3Key(key);
   return key;
 }
 
-export function lakeBodyKey(noteId: string, contentHash: string): string {
+export function lakeBodyKey(noteId: string, contentHash: string, objectVersion?: string): string {
   assertSafeSegment(noteId);
-  const key = `objects/${noteId}-${contentHash}.lake`;
+  if (objectVersion) assertSafeSegment(objectVersion);
+  const key = objectVersion
+    ? `objects-v5/${noteId}/${objectVersion}/${contentHash}.lake`
+    : `objects/${noteId}-${contentHash}.lake`;
   assertSafeS3Key(key);
   return key;
 }
 
-export function assetKey(noteId: string, filename: string): string {
+export function assetKey(noteId: string, filename: string, objectVersion?: string): string {
   assertSafeSegment(noteId);
   assertSafeSegment(filename);
-  const key = `assets/${noteId}/${filename}`;
+  if (objectVersion) assertSafeSegment(objectVersion);
+  const key = objectVersion
+    ? `assets-v5/${noteId}/${objectVersion}/${filename}`
+    : `assets/${noteId}/${filename}`;
   assertSafeS3Key(key);
   return key;
 }
@@ -86,13 +97,46 @@ export function quickNoteBodyKey(contentHash: string): string {
   return key;
 }
 
-export function quickNoteAssetKey(quickNoteId: string, filename: string): string {
+export function quickNoteAssetKey(quickNoteId: string, filename: string, objectVersion?: string): string {
   assertSafeSegment(quickNoteId);
   assertSafeSegment(filename);
-  const key = `quick-notes/assets/${quickNoteId}/${filename}`;
+  if (objectVersion) assertSafeSegment(objectVersion);
+  const key = objectVersion
+    ? `quick-notes/assets-v5/${quickNoteId}/${objectVersion}/${filename}`
+    : `quick-notes/assets/${quickNoteId}/${filename}`;
   assertSafeS3Key(key);
   return key;
 }
+
+export function observedCloudVersion(pointer: S3v3Pointer): string {
+  return [pointer.epoch, pointer.generation, pointer.lake.commit, pointer.quickNotes.commit].join("/");
+}
+
+/** A pending restore replayed against a newer pointer needs a different namespace. */
+export function restoredObjectVersion(id: string, restoreId: string, observed?: string): string {
+  return sha256Hex(new TextEncoder().encode(JSON.stringify([id, restoreId, observed ?? "initial"])));
+}
+
+/** Versioned bodies are scoped by logical entry and restoration, including small notes. */
+export function bodyKey(space: S3v3Space, id: string, hash: string, objectVersion?: string): string {
+  if (space === "lake") return lakeBodyKey(id, hash, objectVersion);
+  if (!objectVersion) return quickNoteBodyKey(hash);
+  assertSafeSegment(id);
+  assertSafeSegment(objectVersion);
+  const key = `quick-notes/objects-v5/${id}/${objectVersion}/${hash}.qnote`;
+  assertSafeS3Key(key);
+  return key;
+}
+
+export function entryAssetKey(space: S3v3Space, id: string, filename: string, objectVersion?: string): string {
+  return space === "lake" ? assetKey(id, filename, objectVersion) : quickNoteAssetKey(id, filename, objectVersion);
+}
+
+export const SYNC_OBJECT_PREFIXES = [
+  "objects/", "assets/", "meta/index/", "meta/assets/",
+  "quick-notes/objects/", "quick-notes/assets/", "quick-notes/meta/",
+  "objects-v5/", "assets-v5/", "meta/assets-v5/", "quick-notes/objects-v5/", "quick-notes/assets-v5/",
+] as const;
 
 /** 彻底删除某篇 Lake 文档时需要删除的前缀。 */
 export function lakePurgePrefixes(noteId: string): string[] {

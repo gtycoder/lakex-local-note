@@ -15,7 +15,7 @@
  * 约束：core 不 import electron/node；只依赖 core 类型、`FileDriver`、`PlatformDataPort`。
  */
 import type { DeviceBaseline, DeviceState, QuickPushState, S3v3DeviceStore } from "../../s3v3DeviceStore.js";
-import type { LakeFolderEntry, LakeNoteEntry, QuickNoteEntry, QuickNoteTagEntry } from "../protocol/s3v3Index.js";
+import type { LakeFolderEntry, LakeIndex, LakeNoteEntry, QuickNoteEntry, QuickNotesIndex, QuickNoteTagEntry } from "../protocol/s3v3Index.js";
 import { TRASH_NOTEBOOK_ID } from "../../syncDecisions.js";
 import { normalizeNoteKind, type NoteKind } from "../../noteKind.js";
 import type { PlanWarning } from "../plan/types.js";
@@ -27,6 +27,7 @@ import { ledgerOf, migratePersisted, mergeSyncMarkers, toPersistedState } from "
 
 /** 信封标记合并的唯一实现（intentLogState.ts）；这里 re-export 保持既有导入点（适配器/测试）。 */
 export { mergeSyncMarkers };
+import { hasExplicitRestoreSince } from "../../trashPolicy.js";
 import { settleCloudDeleted } from "./cloudDeleted.js";
 import { normalizeFolderSpace } from "../../diary.js";
 import type { PlatformDataPort, QuickNoteSyncRow, QuickTagRow, SyncFolderRow, SyncNoteMetaRow } from "./platformPort.js";
@@ -171,6 +172,7 @@ export interface DeviceStoreMetaDeps {
 }
 
 export interface DeviceStoreMeta {
+  settlePublishedRestoreOperations(lake: LakeIndex, quickNotes: QuickNotesIndex): Promise<void>;
   loadState(): Promise<DeviceState>;
   saveState(state: DeviceState, previous?: DeviceState): Promise<void>;
   /** 单条小记推送的轻量状态（261110）：见 `S3v3DeviceStore.loadQuickPushState`。 */
@@ -182,7 +184,7 @@ function quickEntryOf(q: QuickNoteSyncRow, assetsQuick: Record<string, string>):
   return {
     id: q.id, createdAt: q.createdAt, updatedAt: q.updatedAt, contentHash: q.contentHash,
     ...(q.isConflict ? { isConflict: true } : {}),
-    ...(q.deletedAt ? { trashedAt: q.deletedAt } : {}),
+    ...(q.deletedAt ? { trashedAt: q.deletedAt } : q.restoreOperation ? { restoreId: sha256Hex(new TextEncoder().encode(q.restoreOperation)) } : {}),
     ...(assetsQuick[q.id] ?? q.assetsHash ? { assetsHash: assetsQuick[q.id] ?? q.assetsHash } : {}),
     // 标签关系按集合同步：**排序后的 ID 列表**（顺序是设备本地视图，不能传播）。
     ...(q.tagIds.length ? { tagIds: [...q.tagIds].toSorted() } : {}),
@@ -255,6 +257,10 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     kind: normalizeNoteKind(n.kind),
   });
 
+  function restoreIdOf(operation: string): string {
+    return sha256Hex(new TextEncoder().encode(operation));
+  }
+
   async function loadState(): Promise<DeviceState> {
     const rawPersisted = await deps.state.read();
     // 投影走 ledgerOf（不再从原始 JSON 二次 migrate）；非 v3 形态按空账本处理（旧迁移已删，261125 裁决）。
@@ -273,12 +279,18 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     const purged = new Set(ledger?.remotePurged ?? []);
     let hasDbProjection = false;
 
+    const restoreOperations = (await p.listLakeRestoreOperations?.()) ?? new Map<string, string>();
     const folderRows = await p.listFoldersForSync();
     for (const f of folderRows) {
       if (f.trashedAt && f.cloudDeleted) { hasDbProjection = true; purged.add(f.id); }
       else if (!f.trashedAt) purged.delete(f.id);
     }
-    const folders: LakeFolderEntry[] = folderRows.map(toFolderEntry);
+    const folders: LakeFolderEntry[] = folderRows.map((folder) => {
+      const entry = toFolderEntry(folder);
+      const operation = restoreOperations.get(folder.id);
+      if (operation && !entry.trashedAt) entry.restoreId = restoreIdOf(operation);
+      return entry;
+    });
 
     const notes: LakeNoteEntry[] = [];
     for (const n of await p.listNotesSyncMeta()) {
@@ -303,6 +315,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
         }
       }
       if (!contentHash) continue;
+      const operation = restoreOperations.get(n.id);
       notes.push({
         id: n.id, title: n.title, parentId: n.parentId, sortOrder: n.sortOrder, updatedAt: n.updatedAt, contentHash,
         ...(n.kind && n.kind !== "doc" ? { kind: normalizeNoteKind(n.kind) } : {}),
@@ -313,6 +326,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
         icon: n.icon ?? null,
         isLocked: !!n.isEditLocked, lockedAt: n.editLockedAt ?? null, isConflict: !!n.isConflict,
         ...(n.trashedAt ? { trashedAt: n.trashedAt } : {}),
+        ...(operation && !n.trashedAt ? { restoreId: restoreIdOf(operation) } : {}),
         ...(n.deletedFromParentId !== null && n.deletedFromParentId !== undefined ? { deletedFromParentId: n.deletedFromParentId } : {}),
         ...(assetsLake[n.id] ?? n.assetsHash ? { assetsHash: assetsLake[n.id] ?? n.assetsHash } : {}),
         // 文档标签关系（261105 P1）：本机顺序原样带入 state；发布时由 plan 排序成集合。
@@ -364,7 +378,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     //（缺了它 ⇒ 用户已恢复的副本会被当成「本地缺失」，永远不重新上传）。
     const restorePending = [...new Set([
       ...(ledger?.restorePending ?? []),
-      ...(await p.listRestorePendingNoteIds()),
+      ...(p.listLakeRestoreOperations ? restoreOperations.keys() : await p.listRestorePendingNoteIds()),
       ...(await p.listRestorePendingQuickNoteIds()),
     ])].sort();
 
@@ -519,7 +533,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     const restoring = new Set(state.restorePending ?? []);
     // 「曾经同步过」判据下沉 core（C-3 第 4 处漂移）：baseline.quickNotes 是云端侧已发布的集合。
     const baseline = await deps.baseline.load();
-    const baselineQuickIds = new Set((baseline?.quickNotes.items ?? []).map((q) => q.id));
+    const baselineQuick = new Map((baseline?.quickNotes.items ?? []).map((q) => [q.id, q]));
     // 正文文件已丢失的行：按墓碑语义收尸（避免"行在、文件没了"永久卡住同步）。
     try {
       for (const id of await p.listMissingQuickNoteIds()) {
@@ -533,11 +547,12 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
       const cur = current.get(item.id);
       // 轮内被删（软删或 purge）：以本地新动作为准，本轮不重建、不清墓碑（显式恢复 / 远端复活除外）。
       const purgedAtQuick = quickPurgedNow.get(item.id);
-      const purgedDuringRound = purgedAtQuick !== undefined && !restoring.has(item.id) && (item.updatedAt ?? "") <= purgedAtQuick;
+      const restoredRemotely = hasExplicitRestoreSince(item, baselineQuick.get(item.id));
+      const purgedDuringRound = purgedAtQuick !== undefined && !restoring.has(item.id) && !restoredRemotely;
       // 软删墓碑同理按时间比较：墓碑 ≥ 远端条目 ⇒ 本地新删除优先（不复活）；
       // 远端条目更新 ⇒ 他端恢复赢，正常导入。时间戳缺失时按旧行为（墓碑优先，保守）。
       const deletedAtQuick = quickDeletedNow.get(item.id);
-      const tombstoneWinsOverRemote = deletedAtQuick === undefined ? false : (deletedAtQuick === "" || deletedAtQuick >= (item.updatedAt ?? ""));
+      const tombstoneWinsOverRemote = deletedAtQuick !== undefined && !restoredRemotely;
       const softDeletedDuringRound = deletedAtQuick !== undefined && purgedAtQuick === undefined && !restoring.has(item.id) && tombstoneWinsOverRemote;
       if (!cur && (purgedDuringRound || (softDeletedDuringRound && (!item.trashedAt || deletedAtQuick! > item.trashedAt)))) continue;
       const before = snapshot.get(item.id);
@@ -612,7 +627,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
       // 用户手删/既有回收站行的时间戳不被重打（软删时刻参与「他端恢复」判定）。
       if ((state.quickDeletes ?? []).includes(cur.id)) {
         await p.deleteQuickNote(cur.id);
-        if (cur.cloudDeleted === true || baselineQuickIds.has(cur.id)) remoteDeletedQuickIds.push(cur.id);
+        if (cur.cloudDeleted === true || baselineQuick.has(cur.id)) remoteDeletedQuickIds.push(cur.id);
         continue;
       }
       if (wanted.has(cur.id)) continue;
@@ -685,6 +700,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     // P0 判据来源：必须看**云端基线**（上次成功发布的集合）。本轮的 previous/state 已包含本地刚做的删除，
     // 拿它当基线会把「用户刚删」误判成「基线本来就是回收站」⇒ 远端 active 时隐式恢复。
     const deviceBaseline = await deps.baseline.load();
+    const previousEntries = new Map((deviceBaseline?.lake.notes ?? []).map((note) => [note.id, note]));
     const baselineTrashedIds = new Set(
       (deviceBaseline?.lake.notes ?? []).filter((entry) => !!entry.trashedAt).map((entry) => entry.id),
     );
@@ -720,7 +736,8 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
         if (!cur) {
           // 轮内被 purge：以本地新动作为准（墓碑优先，不重建）；显式恢复/远端复活是例外。
           const purgedAt = purgedNow.get(n.id);
-          if (purgedAt !== undefined && !restoringNow.has(n.id) && (n.updatedAt ?? "") <= purgedAt) continue;
+          if (purgedAt !== undefined && !restoringNow.has(n.id)
+            && !hasExplicitRestoreSince(n, previousEntries.get(n.id))) continue;
           // P0-2 分块应用：正文还没下到的条目先不建行（否则会先落一个空正文），等它的分块/下一轮。
           // 移动端 staged 正文在文件里（content=null，staged=true）⇒ 允许建行，正文由钩子搬。
           if (!staged) continue;
@@ -782,7 +799,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
             // P0：只有「基线 trashed → 远端 active」或显式 restore_pending 才恢复（见 keepLocalTrash）；
             // 其余情况保留本地回收站：远端内容仍会按上面的正文/元数据路径应用。
             if (!keepLocalTrash) {
-              await p.restoreTrashItem(n.id);
+              await p.restoreTrashItem(n.id, resolvedParentId, n.updatedAt);
               // 261113（真实桶 R5）：恢复端口是**用户入口**，它会把 updated_at 写成「本机 now」
               // （恢复传播要 bump，否则他端墓碑压回）。但同步镜像这条路上，本机 now 往往**晚于**
               // 云端发布值 ⇒ 下一轮三方合并把本地 stale 正文误判成「本地更新」⇒ 他端旧副本上传覆盖
@@ -905,6 +922,7 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     const baselineTrashedFolderIds = new Set((deviceBaseline?.lake.folders ?? []).filter((f) => !!f.trashedAt).map((f) => f.id));
     await saveFolders(state.folders, true, parentScope, { restoringIds: restoringNow, baselineTrashedFolderIds });
 
+
     // 引擎持久化的 remotePurged → 本地展示位 cloud_deleted；只保留「本地仍有行」的 id
     //（本地主动 purge 后行已物理删除，必须从信封清掉，否则永远打标、引擎每轮空转）。
     const remotePurged: string[] = [];
@@ -972,6 +990,31 @@ export function createDeviceStoreMeta(deps: DeviceStoreMetaDeps): DeviceStoreMet
     };
   }
 
-  return { loadState, saveState, loadQuickPushState };
+  async function settlePublishedRestoreOperations(lake: LakeIndex, quickNotes: QuickNotesIndex): Promise<void> {
+    if (p.listQuickRestoreOperations && p.clearQuickRestoreOperation) {
+      const quick = await p.listQuickRestoreOperations();
+      if (quick.size > 0) {
+        for (const item of quickNotes.items) {
+          const operation = quick.get(item.id);
+          if (operation && !item.trashedAt && item.restoreId === restoreIdOf(operation)) {
+            await p.clearQuickRestoreOperation(item.id, operation, item.contentHash);
+          }
+        }
+      }
+    }
+    if (!p.listLakeRestoreOperations || !p.clearLakeRestoreOperation) return;
+    const operations = await p.listLakeRestoreOperations();
+    if (!operations.size) return;
+    for (const [kind, entries] of [["note", lake.notes], ["folder", lake.folders]] as const) {
+      for (const entry of entries) {
+        const operation = operations.get(entry.id);
+        if (operation && !entry.trashedAt && entry.restoreId === restoreIdOf(operation)) {
+          await p.clearLakeRestoreOperation(kind, entry.id, operation);
+        }
+      }
+    }
+  }
+
+  return { loadState, saveState, loadQuickPushState, settlePublishedRestoreOperations };
 }
 

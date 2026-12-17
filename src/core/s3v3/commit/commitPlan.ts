@@ -12,7 +12,7 @@
  *
  * 本函数**不重试**：返回 retry 结果，由编排层（引擎/E3）做退避重试，避免两层各退一次。
  */
-import { S3V3_POINTER_KEY, S3V3_POINTER_VERSION, QUICK_TRASH_POINTER_VERSION, indexHashOf, indexKey, serializeLakeIndex, serializeQuickNotesIndex, validatePointer, type LakeIndex, type QuickNotesIndex, type S3v3Pointer } from "../protocol/index.js";
+import { S3V3_POINTER_KEY, S3V3_POINTER_VERSION, QUICK_TRASH_POINTER_VERSION, LIFECYCLE_POINTER_VERSION, indexHashOf, indexKey, serializeLakeIndex, serializeQuickNotesIndex, validatePointer, type LakeIndex, type QuickNotesIndex, type S3v3Pointer } from "../protocol/index.js";
 import type { SyncPlan } from "../plan/types.js";
 
 export const COMMIT_LOCK_KEY = "meta/lock.json";
@@ -137,9 +137,15 @@ export async function commitPlan(input: CommitInput, ports: CommitPorts, opts: C
     // 指针写入前复核锁归属（静置后可能被抢走）。
     if (await owner() !== deviceId) return { status: "retry", reason: "lock-lost" };
     const generation = base === null ? 1 : base.generation + 1;
+    const hasRestoreIdentity = !!next.lake.trashRetention || next.lake.notes.some((note) => note.restoreId || note.objectVersion)
+      || next.lake.folders.some((folder) => folder.restoreId)
+      || next.quickNotes.items.some((note) => note.restoreId || note.objectVersion);
+    const version = base?.v === LIFECYCLE_POINTER_VERSION || hasRestoreIdentity
+      ? LIFECYCLE_POINTER_VERSION
+      : base?.v === QUICK_TRASH_POINTER_VERSION || next.quickNotes.items.some((q) => q.trashedAt)
+        ? QUICK_TRASH_POINTER_VERSION : S3V3_POINTER_VERSION;
     const pointer: S3v3Pointer = {
-      v: base?.v === QUICK_TRASH_POINTER_VERSION || next.quickNotes.items.some((q) => q.trashedAt)
-        ? QUICK_TRASH_POINTER_VERSION : S3V3_POINTER_VERSION,
+      v: version,
       epoch: base?.epoch ?? (globalThis.crypto.randomUUID()), generation,
       lake: { commit: lakeCommit }, quickNotes: { commit: quickCommit },
       createdAt: opts.createdAt ?? new Date(now()).toISOString(), deviceId,

@@ -5,6 +5,7 @@
  * 不引入「pointer 可空」的类型到增量路径（避免把可空语义污染整条链路）。
  * 语义与旧 initial publish 对齐：先对象后索引、再 pointer；被抢先 ⇒ retry。
  */
+import type { TrashRetentionProposal } from "../../trashPolicy.js";
 import type { LakeIndex, QuickNotesIndex, S3v3Pointer } from "../protocol/index.js";
 import { planSync, type PlanState, type PlanWorld } from "../plan/plan.js";
 import type { SyncPlan } from "../plan/types.js";
@@ -36,6 +37,9 @@ export async function initialRound(
     /** 261113（P2 #11）：本地意图（purge / 恢复 / 小记 purged 墓碑）。首传也必须按它们裁剪索引，
      *  旧实现固定传空 PlanState ⇒ 首传索引不带本地 purged、下一轮才补发（白多一次 generation）。 */
     state?: PlanState;
+    trashRetentionProposal?: TrashRetentionProposal;
+    downloadConcurrency?: number;
+    uploadConcurrency?: number;
     progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void;
   },
   ports: RoundPorts,
@@ -45,12 +49,18 @@ export async function initialRound(
     local: input.local,
     base: null,
     remote: { lake: EMPTY_WORLD.lake as LakeIndex, quickNotes: EMPTY_WORLD.quickNotes as QuickNotesIndex, folders: [] },
+    trashRetentionProposal: input.trashRetentionProposal,
     state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] },
   });
   const apply = await applyPlan(plan, ports, {
+    deferUserPurgeDeletes: true,
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
   const assets = await applyAssets(plan, { declarations: apply.declarations }, ports, {
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
   // 首传没有「远端旧版本」可回退：失败条目直接不进索引（空世界 ⇒ 被移除）。

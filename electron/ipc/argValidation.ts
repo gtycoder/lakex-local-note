@@ -85,6 +85,14 @@ function stringArrayArg(args: unknown[], index: number, label: string): void {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) fail(label + "格式无效");
 }
 
+function idArrayArg(args: unknown[], index: number, label: string, maxItems = 150_000): void {
+  const value = args[index];
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxItems
+    || value.some((item) => typeof item !== "string" || !item.trim() || item.length > MAX_ID_LENGTH)) {
+    fail(label + "格式无效");
+  }
+}
+
 function idOnly(label = "文档 id"): Validator {
   return (args) => { stringArg(args, 0, label); };
 }
@@ -99,7 +107,8 @@ const RULES: Record<string, Validator> = {
   get_note_info: idOnly(),
   delete_note: idOnly(),
   empty_trash: (args) => {
-    if (args[0] !== "docs" && args[0] !== "quick") fail("无效的回收站分区");
+    if (args[0] !== "docs" && args[0] !== "quick" && args[0] !== "diary") fail("无效的回收站分区");
+    idArrayArg(args, 1, "回收站条目列表");
   },
   list_note_history: idOnly(),
   read_quick_note: idOnly("小记 id"),

@@ -3,7 +3,7 @@ import { normalizeQuickNoteContent, serializeQuickNoteContent, validateQuickNote
 import { sha256Hex } from "../../syncUtils.js";
 import type { PlanWorld } from "../plan/plan.js";
 import type { Space, SyncPlan } from "../plan/types.js";
-import { lakeBodyKey, quickNoteBodyKey } from "../protocol/index.js";
+import { bodyKey } from "../protocol/index.js";
 import type { RoundPorts } from "./runSyncRound.js";
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -79,10 +79,6 @@ export function syncEntryKey(space: Space, id: string): string {
   return space + ":" + id;
 }
 
-function bodyKey(space: Space, id: string, hash: string): string {
-  return space === "lake" ? lakeBodyKey(id, hash) : quickNoteBodyKey(hash);
-}
-
 export async function prepareTextBodyMerges(
   plan: SyncPlan, base: PlanWorld | null, local: PlanWorld, remote: PlanWorld, ports: RoundPorts,
 ): Promise<Map<string, MergedBody>> {
@@ -98,12 +94,13 @@ export async function prepareTextBodyMerges(
     const id = conflict.id!;
     const [b, l, r] = indexes.map((index) => index[space].get(id));
     if (!b || !l || !r || new Set([b.contentHash, l.contentHash, r.contentHash]).size !== 3) continue;
+    if (b.objectVersion !== r.objectVersion) continue;
     if ([b, l, r].some((item) => item.trashedAt || item.assetsHash || ("kind" in item && item.kind && item.kind !== "doc"))) continue;
     try {
       const [before, here, cloud] = await Promise.all([
-        ports.getRemote(bodyKey(space, id, b.contentHash)),
+        ports.getRemote(bodyKey(space, id, b.contentHash, b.objectVersion)),
         ports.readLocalBody(space, id),
-        ports.getRemote(bodyKey(space, id, r.contentHash)),
+        ports.getRemote(bodyKey(space, id, r.contentHash, r.objectVersion)),
       ]);
       if (!before || !here || !cloud) continue;
       if (sha256Hex(before) !== b.contentHash || sha256Hex(here) !== l.contentHash || sha256Hex(cloud) !== r.contentHash) continue;
@@ -126,10 +123,10 @@ export function useMergedTextBodies(plan: SyncPlan, merged: ReadonlyMap<string, 
   plan.warnings = plan.warnings.filter((entry) => entry.code !== "conflict_kept_history" || !matches(entry));
   for (const entry of merged.values()) {
     const { space, id, hash } = entry;
-    plan.transfers.push({ op: "put", space, id, hash, key: bodyKey(space, id, hash), size: entry.bytes.length, kind: "body" });
     const target = space === "lake" ? plan.publish.lake.notes : plan.publish.quickNotes.items;
     const item = target.find((candidate) => candidate.id === id);
     if (!item) throw new Error("合并条目未进入发布计划");
+    plan.transfers.push({ op: "put", space, id, hash, key: bodyKey(space, id, hash, item.objectVersion), size: entry.bytes.length, kind: "body" });
     item.contentHash = hash;
     if (!plan.publishes[space].includes(id)) plan.publishes[space].push(id);
   }

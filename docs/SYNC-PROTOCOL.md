@@ -2,7 +2,7 @@
 
 > 日期：2026-10-28 ｜ 协议版本：`S3V3_POINTER_VERSION = 3` ｜ 代码基线：`src/core/s3v3*.ts`（纯逻辑）+ `electron/s3v3/*`（桌面）+ `src/mobile/v3/*`（移动）
 >
-> **版本口径（261029 澄清）**：文件标题里的「v3」是 **wire/pointer 协议版本**（pointer 的 `v=3`、索引/声明/对象布局）；**同步内核是 v4**（四相 `plan → apply → commit → finalize`；编排层现状见 `docs/ARCHITECTURE.md` §3，本文 §13–§15 是它消费的协议面）。v4 的定义就是「**协议不变、只重写编排层**」，因此两者不冲突：不存在「S3 协议 v4」这回事，设备间仍按 v3 wire format 互通。
+> 云端指针识别版本 3、4、5，索引格式版本仍为 3。同步引擎沿用 plan → apply → commit → finalize 编排。
 >
 > **本文是同步协议的唯一现行口径**（替代已失效的 Manifest V2 全文）。设计理由与审计处置原在过程文档（`S3-REDESIGN` / `S3-GC-DESIGN` / `S3-MANIFEST-SCALE-RESEARCH` / `S3-V3-*`），**已按 SD-11（Del-9）物理删除**——需要历史时用 git 查，**不要再据此改代码**。
 >
@@ -76,11 +76,13 @@
 | 小记附件 | `quick-notes/assets/{quickNoteId}/{filename}` | 覆盖写 | 同上 |
 | 发布锁 | `meta/lock.json` | 短暂可变 | 见 `s3v3Engine · LOCK_KEY`（本常量在引擎内，不在 keys 模块） |
 
-**删除 = 对象缺席**：彻底删除某篇时会按前缀清 `objects/{id}-`、`assets/{id}/`、`meta/assets/{id}/`（`lakePurgePrefixes`）；
+**彻底删除**：同步提交索引缺席，深度清理按当前索引可达性回收正文、附件和声明；
 小记再额外按正文 hash 删对象、按 `quickNotePurgePrefixes` 清图片目录。没有墓碑对象。
 
 **旧 manifest 对象**（`manifests/latest.json`、`quick-notes/manifests/latest.json`、commit 链）属于 V2 遗留孤儿：
 v3 **不读、不迁移、不删除**。深度清理会把它们当普通不可达对象按保留窗口回收（§14）。
+
+彻底删除后重新发布的文档或小记保留逻辑 ID，并带 `objectVersion`。正文、附件和资产声明分别写入 `objects-v5/`、`assets-v5/`、`meta/assets-v5/`，小记在对应前缀前增加 `quick-notes/`。版本由逻辑 ID、恢复操作和所见云端指针生成。同一恢复操作在更晚的删除之后重放时会获得新版本。常规软删与恢复复用已存在的对象版本。深度清理只回收当前索引和保留窗口都无法到达的对象。
 
 ### 3.1 key 安全与 gzip 规则（`s3v3Keys.ts`）
 
@@ -95,7 +97,7 @@ v3 **不读、不迁移、不删除**。深度清理会把它们当普通不可�
 
 ```ts
 interface S3v3Pointer {
-  v: 3 | 4;                               // 4 对应可恢复的小记回收站
+  v: 3 | 4 | 5;                           // 4 为可恢复小记，5 为文档和目录的显式恢复标识
   epoch: string;                          // UUID（换桶/重置时重开纪元）
   generation: number;                     // 单调递增发布流水号；每次发布 +1
   lake: { commit: string };               // sha256 hex（64）
@@ -106,6 +108,7 @@ interface S3v3Pointer {
 ```
 
 - 云端出现首条可恢复的小记后发布 `v: 4` 并保持该版本，索引格式仍为 `v: 3`。旧客户端会在读指针时停止同步，避免把回收站记录当活动小记应用。共同使用同一 S3 目标的设备须更新客户端。
+- 发布首个文档、目录或小记的显式恢复标识后，指针提升到 5 并保持。标识来自本机恢复操作，普通更新沿用远端上一次恢复标识。删除意图只有看到较基线新增的恢复标识或对象版本时才会提前让位。指针 5 也承载共享回收站保留策略。
 - 校验：`validatePointer(raw)` 检查 v/epoch(UUID)/generation(安全非负整数)/两个 commit(sha256 hex)/createdAt；不合法 → `pointer-corrupt`。
 - 读：`readPointer`（JSON 解析失败也归 `pointer-corrupt`）；**每轮同步第一件事**。
 - 云端分类（`classifyCloudState`，判定顺序固定）：
@@ -262,7 +265,7 @@ retryPendingAssets（上轮失败附件先补）
 - 结构化 warning kinds（定义 `src/core/sharedTypes.ts`，`src/lib/types.ts` re-export）：`remote_incomplete`、`asset_missing`、`local_body_missing`、`local_body_restored`、`asset_kept_remote`、`body_suspicious_external_change`、`asset_invalid_name`。
 - `onPhase(phase, ms)` 阶段名（实测发出）：`load-state`、`read-index`、`merge`、`bodies`、`declarations`、`assets`、`apply`、`downloads`、`uploads`、`publish-save-state`、`publish-lock`、`publish-index`、`publish-pointer`、`publish-finalize`、`pending`、`total`（pullAll / initialUpload 另有 `save`、`upload`、`publish`）。
 - `onProgress`：阶段 + done/total + bytesDone/bytesTotal（`metadata/bodies/declarations/assets/apply/uploads/finalize`）。
-- 并发：上传 `DEFAULT_TRANSFER_CONCURRENCY = 12`（可配，clamp 1..32）、下载 `DEFAULT_DOWNLOAD_CONCURRENCY = 20`（clamp 1..32）；清理/声明并发 ≤8。
+- 并发：上传 `DEFAULT_TRANSFER_CONCURRENCY = 12`（可配，clamp 1..32）、下载 `DEFAULT_DOWNLOAD_CONCURRENCY = 20`（clamp 1..32）；声明、正文与资产共用对应方向的并发，深度清理并发 ≤8。
 - 内存：正文缓存只服务当轮（512 条 / `MAX_DOC_BODY_BYTES` = 32MiB 上限，FIFO；批末/应用后/轮末释放）。
 - Android 附件线程池归 Activity。应用内切换页面时继续运行，Activity 销毁时撤销排队工作、断开在途连接并结束旧线程。已完成的原子文件仍可由下一次同步核验并复用；未完成的单个原生对象从头重试，渐进落库的正文和同步续传记录仍可继续使用。
 - 大对象：桌面无原生流式 ⇒ `getRange` 按 `largeAssetChunkBytes`（默认 8MB，2–8 片）并发下载后拼接校验；移动端优先原生 `getToFile`。
@@ -434,7 +437,7 @@ retryPendingAssets（上轮失败附件先补）
 
 - 写**持久删除意图** `intents`（`DeletionIntent`：targetEpoch/targetGeneration/purgedAt?），清本地索引条目/正文/附件。
 - 意图清除条件唯一（`shouldClearDeletionIntent`）：显式恢复；或看到**更高 generation** 且该 id 明确不在索引里。发布成功本身不清除（`bumpIntentsAfterPublish` 只把 generation 钉到本轮），防迟到覆盖。
-- 删除意图未发布前，本端发布索引时该 id 缺席；旧对象不可达后由 §14 `deepCleanup` 列举差集兜底清理（v4 起不再生成新的待删计划，见 §13）。
+- 删除意图未发布前，本端发布索引时该 id 缺席；旧对象不可达后由 §14 `deepCleanup` 列举差集兜底清理（同步会退役历史待删记录，物理回收见 §14）。
 
 ### 10.2 他端判定缺席（I3）
 
@@ -448,19 +451,25 @@ retryPendingAssets（上轮失败附件先补）
 - **`trashedAt` 是唯一权威标记**：`parentId` 在 trashed 条目上**不承载树父语义**（可能是本地容器 id，也可能是原父）。消费方必须按 `trashedAt` 判回收站、恢复位置只看 `deletedFromParentId`；**不得**依据 trashed 条目的 `parentId` 做树遍历/父校验/恢复。
 - **本地容器 id `notebook-trash`**（单一来源 `src/core/syncDecisions.ts`）：**不进 wire 的 `folders[]`**（两端发布都排除），也不作为对外 parent 语义。**wire 上 trashed 条目的 `parentId` 恒为 `null`**（261112 task-61 归一：`positionMerge.positionOf` 投影；位置只由 `trashedAt` 表达，原始父在 `deletedFromParentId`；收件端仍按 `trashedAt` 落本地回收站容器）。两端**本地**表示仍可不同：桌面 `notes.parent_id` 历史实现指向该容器（原父记在 `deleted_from_parent_id`）；移动端不写该 id（保留原父 + `trashed_at` + `deleted_from_parent_id`）——**这只影响本机存储，不影响 wire**。**新代码不得依赖该 id 的 parent 语义**（只允许作为本地容器判据：目录排除/回收站列表等）。
 - **收件端（261112 P0）**：本地已在回收站 + 远端 active 编辑 ⇒ 应用内容/标题/图标等字段，**保留本地回收站、不隐式恢复**；唯二恢复例外 = 云端基线本身是 trashed 条目（他端显式恢复已传播）或本机 `restorePending`（§11）。丢弃「远端 active 就恢复」的旧实现。
-- **purge = 缺席**：彻底删除 = 索引条目消失 + 前缀清理（`objects/{id}-`、`assets/{id}/`、`meta/assets/{id}/`）；Lake 没有墓碑对象可传播（小记另有 `purged[]`，§10.4）。
+- **purge = 缺席**：彻底删除先提交索引缺席，深度清理再按可达性和保留窗口回收云端文件；Lake 没有墓碑对象可传播（小记另有 `purged[]`，§10.5）。
 - 回收站自动过期（`trashAutoPurgeDays`，默认 90 天）到点 purge；`cloud_deleted`（仅本地）副本**不豁免**。被动收到的删除（他端）≠ 本端主动删除：副本只读、可恢复、不参与 S3，唯一例外是显式恢复。
 
 **目录 purge（261112 task-77 / F-01b）**：目录（notebook/group）没有正文，purge 语义与文档共用「设备本地意图、无 wire 墓碑」：
 
 - **意图存储 = 设备本地 `state.intents`**（桌面持久化 `deleted_notes.node_type='folder'`，`loadState` 投影进 intents；`planStateOf` 必须映射为 `folderPurgeIntents`——**不得硬编码成空**，否则云端 `folders[]` 永久残留）。wire 无目录墓碑/无 deleted 标记：目录**缺席即删除**（发布时直接不写该 folder）。
 - **发布排除**：`local-purge` / `local-delete` / `remote-purged-trash` 三类目录都不进发布 `folders[]`（文档 notes 同口径：排除 `local-purge` / `remote-purged-trash`）；否则对端会把「已 purge 目录的本地回收站副本」publish 回去 ⇒ 云端永久残留 + 两端互刷。
-- **回收站副本永不 upload（含无基线）**：本地带 `trashedAt` 的目录副本即使「无基线」（基线被纯拉取轮推进到不含它）也**不得**当新建上传，一律按 `remote-purged-trash` 处理。文档同理：`local-purge` / `remote-purged-trash` 即使字段 diff 触发 `fieldChanged` 也**不强制上传正文**（避免已验证缺席的正文对象被重新 PUT ⇒ 孤儿复活）。
-- **显式恢复让位**：他端显式恢复 = 远端同 id 条目 `updatedAt > intent.purgedAt` ⇒ 丢弃本地删除意图（**目录与文档同一判据**，`s3v3Engine` 事件驱动、只读索引、读失败下一轮再判）；目录本地恢复后按 D4「`updatedAt` 晚于基线且不在回收站」重新发布（§11 第 5 条）。
+- 本机带 `remotePurged` 的副本即使基线已推进也不参与发布。本地新建且从未同步过的软删除目录参与普通上传。
+- **显式恢复让位**：目录、文档依靠 `restoreId` 和共同基线确认对端的显式恢复。元数据更新时间独立。
 - **意图清除唯一**（§10.1）：显式恢复；或更高 generation 且索引明确不含该 id；发布成功本身不清除。
 - 回归：`electron/s3v3/folderPurgeCloud.test.ts`（4 处叠加根因：意图未映射 / `remote-purged-trash` 未排除 / 无基线 trashed 当 upload / fieldChanged 强制上传；断言首轮云端无残留、对端不重建不回传、多轮 pointer 不动）+ `electron/s3v3/deviceConformance.ts`【场景 7b】。
 
-### 10.4 小记 `purged` 的差异
+### 10.4 共享保留策略
+
+Lake 索引可以带 `trashRetention`，包含保留天数和策略版本。桌面与 Android 保存设置时都写入带 `expectedRevision` 的 `TrashRetentionProposal`，同步发布成功后按确认版本结算 pending；竞争失败时丢弃过时提议并展示云端确认值。同步计划只在共同基线、当前云端索引与本机仍见同一个删除状态时提交已到期的整棵子树，同轮变更策略时暂缓过期处理，发布仍受指针版本约束，若另一端在此间恢复则重新规划。
+
+配置了镜像目标时，设备本地定时任务只清理已到期且标为 `cloudDeleted` 的本机副本；普通回收站条目的镜像过期由同步在共同基线与最新删除状态上提交。这样离线后台任务不会依据过时策略删除云端索引。
+
+### 10.5 小记 `purged` 的差异
 
 - 小记是唯一带「墓碑式标记」的空间：`QuickNotesIndex.purged` 传播不可恢复删除；Lake 文档没有对应结构。
 - 保留窗口 90 天（§5.2）：超窗从云端索引与 `state.quickPurges/quickPurgeTimes` 一起移除，**这是有意的有界化**；

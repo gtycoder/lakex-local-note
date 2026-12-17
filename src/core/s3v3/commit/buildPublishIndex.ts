@@ -26,6 +26,18 @@ export interface PublishWorld {
   quickNotes: QuickNotesIndex;
 }
 
+function retireRestoredQuickTombstones(index: QuickNotesIndex): QuickNotesIndex {
+  if (!index.purged?.length) return index;
+  const restored = new Set(index.items
+    .filter((item) => item.restoreId && (!item.trashedAt || item.objectVersion))
+    .map((item) => item.id));
+  const purged = index.purged.filter((id) => !restored.has(id));
+  if (purged.length === index.purged.length) return index;
+  const next: QuickNotesIndex = { ...index, purged };
+  if (purged.length === 0) delete next.purged;
+  return next;
+}
+
 /** 组装最终索引；null = 本轮不提交。纯函数，零 IO。 */
 export function buildPublishIndex(plan: SyncPlan, remote: PublishWorld, over: PublishOverrides): PublishWorld | null {
   if (!plan.publish) return null;
@@ -33,7 +45,7 @@ export function buildPublishIndex(plan: SyncPlan, remote: PublishWorld, over: Pu
   // 不做任何逐条遍历/查表（大库时省一次全量扫描）。
   if (over.failedUploads.length === 0 && over.assetsHashes.length === 0) {
     // 浅拷贝顶层（不返回调用方对象引用），条目数组直接复用：O(1)，不做逐条处理。
-    return { lake: plan.publish.lake, quickNotes: plan.publish.quickNotes };
+    return { lake: plan.publish.lake, quickNotes: retireRestoredQuickTombstones(plan.publish.quickNotes) };
   }
   const failed = new Set(over.failedUploads.map((f) => f.space + ":" + f.id));
   const assets = new Map(over.assetsHashes.map((a) => [a.space + ":" + a.id, a.assetsHash]));
@@ -72,6 +84,6 @@ export function buildPublishIndex(plan: SyncPlan, remote: PublishWorld, over: Pu
 
   return {
     lake: { ...plan.publish.lake, notes, folders: plan.publish.lake.folders.map((f) => ({ ...f })) },
-    quickNotes: { ...plan.publish.quickNotes, items, tags: (plan.publish.quickNotes.tags ?? []).map((t) => ({ ...t })) },
+    quickNotes: retireRestoredQuickTombstones({ ...plan.publish.quickNotes, items, tags: (plan.publish.quickNotes.tags ?? []).map((t) => ({ ...t })) }),
   };
 }

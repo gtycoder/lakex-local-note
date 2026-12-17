@@ -31,7 +31,21 @@ describe("mobile schema", () => {
     }
     // 261110 日记排序：notes.created_at ⇒ 版本 13（改表必须 +1，见 schema.ts 头注释）。
     // 261214：orphan_assets 加 space（小记孤儿并入同一账本）⇒ 版本 15。
-    expect(MOBILE_SCHEMA_VERSION).toBe(16);
+    expect(MOBILE_SCHEMA_VERSION).toBe(17);
+  });
+
+  it("upgrades an installed v16 database and preserves trashed folders", async () => {
+    const raw = await SqlJsDb.open();
+    const db = new SqlJsAsyncDb(raw);
+    try {
+      await applyMobileSchema(db);
+      raw.exec("DROP INDEX IF EXISTS idx_folders_restore_pending; ALTER TABLE folders DROP COLUMN restore_pending_at;");
+      raw.exec("INSERT INTO folders(id,title,parent_id,sort_order,node_type,updated_at,trashed_at) VALUES('old-trash','旧目录',NULL,0,'group','2026-12-16T01:00:00Z','2026-12-16T01:00:00Z'); PRAGMA user_version=16;");
+      await applyMobileSchema(db);
+      expect(await readMobileSchemaVersion(db)).toBe(17);
+      expect(await db.prepare("SELECT title,trashed_at,restore_pending_at FROM folders WHERE id='old-trash'").get())
+        .toEqual({ title: "旧目录", trashed_at: "2026-12-16T01:00:00Z", restore_pending_at: null });
+    } finally { await db.close(); }
   });
 
   it("261110 v13：旧库（user_version=12、notes 无 created_at）升级补列、**不回填**（261125 裁决：不为历史数据写迁移）", async () => {

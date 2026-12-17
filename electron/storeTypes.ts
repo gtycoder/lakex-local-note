@@ -47,5 +47,6 @@ export interface S3GcSettings {
   gcIntervalHours: number;
   /** 回收站自动清空提醒天数（默认 0=关闭；仅提醒，不自动删） */
   trashAutoPurgeDays: number;
+  trashRetention?: import("../src/core/trashPolicy.js").TrashRetentionView;
 }
 

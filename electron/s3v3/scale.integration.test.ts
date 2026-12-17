@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it as test } from "vitest";
 import { sha256Hex } from "../../src/core/syncUtils.js";
+import { planTrashClear, trashTreeOf } from "../../src/core/trashPolicy.js";
 import { S3v3SyncEngine } from "./syncEngine.js";
 import { S3v3S3Remote } from "./s3Remote.js";
 import { FileDeviceStore, type DeviceState } from "./fileDeviceStore.js";
@@ -16,7 +17,7 @@ const emptyState = (): DeviceState => ({ lake: { v: 3, space: "lake", notes: [],
 async function device(name: string) { const root = await fs.mkdtemp(path.join(os.tmpdir(), "s3v3-scale-" + name + "-")); const store = new FileDeviceStore(root); await store.init(); return { root, store }; }
 
 describeIt("真实 S3 大规模（可配置，默认 200 文档 × 10 附件）", () => {
-  test("初始化上传 + 对端全量拉取 + 增量 + 彻底删除", async () => {
+  test("初始化上传 + 对端全量拉取 + 增量 + 回收站软删恢复 + 彻底删除", async () => {
     const settings = {
       endpoint: process.env.S3V3_ENDPOINT!, region: process.env.S3V3_REGION || "cn-north-1", bucket: process.env.S3V3_BUCKET!,
       accessKeyId: process.env.S3V3_AK!, secretAccessKey: process.env.S3V3_SK!,
@@ -65,6 +66,66 @@ describeIt("真实 S3 大规模（可配置，默认 200 文档 × 10 附件）"
       await new S3v3SyncEngine({ remote, device: b.store, deviceId: "B" }).sync();
       expect(new TextDecoder().decode((await b.store.readBody("n00001"))!)).toContain("edited-");
 
+      // 软删除一批文档并传播：回收站只改生命周期，不重复上传正文/附件。
+      const trashCount = Math.min(100, DOCS);
+      const trashIds = new Set(Array.from({ length: trashCount }, (_, i) => "n" + String(i + 100).padStart(5, "0")));
+      const trashedAt = new Date(Date.now() + 1000).toISOString();
+      const saTrash = (await a.store.loadState())!;
+      for (const note of saTrash.lake.notes) {
+        if (!trashIds.has(note.id)) continue;
+        note.trashedAt = trashedAt;
+        note.deletedFromParentId = note.parentId;
+        note.parentId = null;
+        note.updatedAt = trashedAt;
+      }
+      await a.store.saveState(saTrash);
+
+      const tTrashPlan = Date.now();
+      const visibleRows = saTrash.lake.notes.filter((note) => note.trashedAt).map((note) => ({ ...note, fromDiary: false }));
+      const visibleTree = trashTreeOf(visibleRows);
+      const clearPlan = planTrashClear(visibleRows, "docs", trashIds);
+      const trashPlanMs = Date.now() - tTrashPlan;
+      expect(visibleTree).toHaveLength(trashCount);
+      expect(clearPlan.roots).toHaveLength(trashCount);
+
+      const tTrashPush = Date.now();
+      const trashPublish = await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" }).sync();
+      const trashPushMs = Date.now() - tTrashPush;
+      expect(trashPublish.published).toBe(true);
+
+      const tTrashPull = Date.now();
+      await new S3v3SyncEngine({ remote, device: b.store, deviceId: "B" }).sync();
+      const trashPullMs = Date.now() - tTrashPull;
+      const sbTrash = (await b.store.loadState())!;
+      expect(sbTrash.lake.notes.filter((note) => trashIds.has(note.id) && note.trashedAt === trashedAt)).toHaveLength(trashCount);
+      const restoredId = [...trashIds][0];
+      expect(await b.store.readBody(restoredId)).not.toBeNull();
+      expect(await b.store.readAsset(restoredId, "f0.png")).not.toBeNull();
+
+      // 显式恢复一篇：回收站状态传回另一端，原正文与附件保持可用。
+      const sbRestore = (await b.store.loadState())!;
+      const restoredEntry = sbRestore.lake.notes.find((note) => note.id === restoredId)!;
+      delete restoredEntry.trashedAt;
+      delete restoredEntry.deletedFromParentId;
+      restoredEntry.parentId = null;
+      restoredEntry.updatedAt = new Date(Date.now() + 2000).toISOString();
+      restoredEntry.restoreId = sha256Hex(new TextEncoder().encode("scale-restore-" + restoredId));
+      sbRestore.restorePending = [restoredId];
+      await b.store.saveState(sbRestore);
+
+      const tRestorePush = Date.now();
+      const restorePublish = await new S3v3SyncEngine({ remote, device: b.store, deviceId: "B" }).sync();
+      const restorePushMs = Date.now() - tRestorePush;
+      expect(restorePublish.published).toBe(true);
+      const tRestorePull = Date.now();
+      await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" }).sync();
+      const restorePullMs = Date.now() - tRestorePull;
+      const restoredOnA = (await a.store.loadState())!.lake.notes.find((note) => note.id === restoredId)!;
+      expect(restoredOnA.trashedAt ?? null).toBeNull();
+      expect(restoredOnA.restoreId).toBe(restoredEntry.restoreId);
+      expect(await a.store.readBody(restoredId)).not.toBeNull();
+      expect(await a.store.readAsset(restoredId, "f0.png")).not.toBeNull();
+
       // 彻底删除一篇（含附件）
       const sa2 = (await a.store.loadState())!;
       const pointer = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!)) as { epoch: string; generation: number };
@@ -75,14 +136,15 @@ describeIt("真实 S3 大规模（可配置，默认 200 文档 × 10 附件）"
       const tPurge = Date.now();
       await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" }).sync();
       const purgeMs = Date.now() - tPurge;
-      expect(await remote.list("objects/n00002-")).toHaveLength(0);
-      expect(await remote.list("assets/n00002/")).toHaveLength(0);
+      expect(await remote.list("objects/n00002-")).toHaveLength(1);
+      expect(await remote.list("assets/n00002/")).toHaveLength(ASSETS);
 
       const objects = await remote.list("");
-      console.log(JSON.stringify({ docs: DOCS, assetsPerDoc: ASSETS, payloadBytes: bytes, objects: objects.length, initMs, pullMs, incMs, purgeMs, elapsedMs: Date.now() - t0 }));
+      console.log(JSON.stringify({ docs: DOCS, assets: DOCS * ASSETS, payloadBytes: bytes, objects: objects.length, initMs, pullMs, incMs, trashPlanMs, trashPushMs, trashPullMs, restorePushMs, restorePullMs, purgeMs, elapsedMs: Date.now() - t0 }));
       expect(objects.length).toBeGreaterThan(DOCS * ASSETS);
     } finally {
       await remote.deleteByPrefix("");
+      await Promise.all([fs.rm(a.root, { recursive: true, force: true }), fs.rm(b.root, { recursive: true, force: true })]);
     }
-  }, 900_000);
+  }, 1_800_000);
 });

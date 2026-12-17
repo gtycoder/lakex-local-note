@@ -22,6 +22,7 @@ import { DIARY_FOLDER_SPACE, normalizeFolderSpace } from "../src/core/diary.js";
 import { isSafePathSegment } from "../src/core/storeUtils.js";
 import { sqlParameterBatches } from "../src/core/sqlParameterBatch.js";
 import type { LoggerScopes } from "../src/core/logger.js";
+import { isInTrashTreeScope, planTrashClear, selectExpiredTrashRoots, trashRootsOf, type TrashTreeScope } from "../src/core/trashPolicy.js";
 import { TrashRepository } from "./trashRepository.js";
 import type { TreeNode } from "./noteQueries.js";
 
@@ -165,7 +166,7 @@ export class TrashLifecycle {
         ).run(this.ctx.trashNotebookId, now, node.parentId, now, node.noteFileId);
       }
       this.ctx.db.prepare(
-        "UPDATE tree_nodes SET parent_id=?,trashed_at=?,deleted_from_parent_id=?,updated_at=?,is_dirty=1 WHERE id=? AND deleted_at IS NULL AND trashed_at IS NULL"
+        "UPDATE tree_nodes SET parent_id=?,trashed_at=?,deleted_from_parent_id=?,updated_at=?,is_dirty=1,restore_pending_at=NULL WHERE id=? AND deleted_at IS NULL AND trashed_at IS NULL"
       ).run(this.ctx.trashNotebookId, now, node.parentId, now, id);
       // 级联：子树所有节点（嵌套分组 + 笔记/文档下的多级子文档）跟随根进回收站——trashed_at 必须标上，
       // 否则同步发布时子树按"正常"传播，其他端不跟随删除（内容"没删掉"、根恢复/删除语义不一致）。
@@ -181,7 +182,7 @@ export class TrashLifecycle {
           this.ctx.db.prepare(
             // 261124 B6（审计④F3）：已 trashed 的后代**不动**（缺这把守卫会覆写删除时刻/updatedAt ——
             // 90 天过期钟被重置，updatedAt 推新还可能压掉他端并发恢复的 LWW 判据）。
-            `UPDATE tree_nodes SET trashed_at=?,updated_at=?,is_dirty=1,deleted_from_parent_id=COALESCE(deleted_from_parent_id,parent_id) WHERE id IN (${ph}) AND deleted_at IS NULL AND trashed_at IS NULL`,
+            `UPDATE tree_nodes SET trashed_at=?,updated_at=?,is_dirty=1,restore_pending_at=NULL,deleted_from_parent_id=COALESCE(deleted_from_parent_id,parent_id) WHERE id IN (${ph}) AND deleted_at IS NULL AND trashed_at IS NULL`,
           ).run(now, now, ...batch);
           subNotes.push(...this.ctx.db.prepare(`SELECT note_file_id FROM tree_nodes WHERE id IN (${ph}) AND note_file_id IS NOT NULL AND deleted_at IS NULL`).all(...batch) as Array<{ note_file_id: string }>);
         }
@@ -199,29 +200,21 @@ export class TrashLifecycle {
     tx();
   }
 
-  /** 回收站自动过期（TRASH-NOTEBOOK）：trashed_at 超过 N 天的 trash 顶级条目自动 purge。
-   *  返回区分「实际删除」与「跳过」（日记本不可删除；skipped 不并入 purged，避免 UI 计数夸大）。 */
-  autoPurgeExpiredTrash(days: number): { purged: number; skipped: number } {
+  /** Automatic disk cleanup leaves cloud deletion to a synchronized, version-checked round. */
+  autoPurgeExpiredTrash(days: number, cloudDeletedOnly = false): { purged: number; skipped: number } {
     if (!Number.isFinite(days) || days <= 0) return { purged: 0, skipped: 0 };
-    const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
-    const rows = this.ctx.db.prepare(
-      "SELECT id FROM tree_nodes WHERE parent_id=? AND deleted_at IS NULL AND trashed_at IS NOT NULL AND trashed_at < ? ORDER BY trashed_at"
-    ).all(this.ctx.trashNotebookId, cutoff) as Array<{ id: string }>;
+    const expired = selectExpiredTrashRoots(new TrashRepository(this.ctx.db, this.ctx.trashNotebookId).list(), { now: Date.now(), days });
     let purged = 0;
     let skipped = 0;
-    for (const r of rows) {
-      // 日记本不可删除（261112 §3#25）：历史脏数据让它进了回收站也不得被过期清理 purge（后台任务不得抛错）。
-      const row = this.ctx.db.prepare("SELECT node_type, space FROM tree_nodes WHERE id=?").get(r.id) as
-        { node_type: string; space: string | null } | undefined;
-      if (row && row.node_type === "notebook" && normalizeFolderSpace(row.space) === DIARY_FOLDER_SPACE) {
-        this.ctx.logScopes.store.warn("[trash] 跳过日记本的过期清理（不可删除）:", r.id);
+    for (const { root } of expired) {
+      if (cloudDeletedOnly && !root.cloudDeleted) continue;
+      try {
+        this.purgeTrashItem(root.id, { localOnly: cloudDeletedOnly, cloudDeletedOnly });
+        purged += 1;
+      } catch (error) {
+        if (!(error instanceof AppError && (error.kind === "NotFound" || error.kind === "InvalidInput"))) throw error;
         skipped += 1;
-        continue;
       }
-      try { this.purgeTrashItem(r.id); purged += 1; }
-      // F-01 复核（task-62）：候选列表是事务外读的；前一个根 purge 时按 deleted_from_parent_id 可能已把
-      // 同组的其他「回收站根」一起删掉（同步扁平化后常见）⇒ NotFound 幂等跳过，后台任务不得半途抛错。
-      catch (error) { if (!(error instanceof AppError && error.kind === "NotFound")) throw error; }
     }
     return { purged, skipped };
   }
@@ -229,7 +222,7 @@ export class TrashLifecycle {
   /** 恢复回收站节点：移回原位置（deleted_from_parent_id）；原父不存在/已被删/在回收站 → 默认笔记本。
    * 无墓碑可压（回收站条目是普通条目），恢复 = 移出 + 标 local 待上传（LWW 由 updatedAt 承担）。 */
   restoreTrashItem(id: string): { parentId: string | null; parentTitle: string; fellBack: boolean } {
-    const node = this.ctx.db.prepare("SELECT * FROM tree_nodes WHERE id=? AND parent_id=? AND deleted_at IS NULL").get(id, this.ctx.trashNotebookId) as
+    const node = this.ctx.db.prepare("SELECT * FROM tree_nodes WHERE id=? AND trashed_at IS NOT NULL AND deleted_at IS NULL").get(id) as
       { note_file_id: string | null; node_type: string; deleted_from_parent_id: string | null } | undefined;
     if (!node) throw new AppError("NotFound", `回收站节点不存在: ${id}`);
     // 笔记本只能回根层（parentId=null）；note/group 回原位置，原父缺失/被删/在回收站 → 默认笔记本
@@ -241,12 +234,13 @@ export class TrashLifecycle {
     let diaryRestore: { notebookId: string; title: string } | null = null;
     if (parentId === null || parentId === this.ctx.trashNotebookId) {
       parentId = isNotebook ? null : this.ctx.resolveParentNotebook();
+      fellBack = !isNotebook;
     } else {
       // 原父必须存在、未被删、且不在回收站内，否则回退默认笔记本。
       // 注意：根级笔记本 parent_id 为 NULL，`parent_id != ?` 会因 SQL 三值逻辑得 NULL 而漏判，
       // 导致恢复到根级笔记本时误回退到默认笔记本（恢复位置错误）——必须显式允许 NULL。
       const parent = this.ctx.db.prepare(
-        "SELECT id FROM tree_nodes WHERE id=? AND deleted_at IS NULL AND (parent_id IS NULL OR parent_id != ?)"
+        "SELECT id FROM tree_nodes WHERE id=? AND deleted_at IS NULL AND trashed_at IS NULL AND is_purged=0 AND (parent_id IS NULL OR parent_id != ?)"
       ).get(parentId, this.ctx.trashNotebookId) as { id: string } | undefined;
       if (!parent) {
         // 261110：原父已删/也在回收站时，**先看来源是不是日记本**（只认原始父链，不看标题）。
@@ -268,6 +262,7 @@ export class TrashLifecycle {
       }
     }
     const now = nowIso();
+    const restoreOperation = globalThis.crypto.randomUUID();
     const tx = this.ctx.db.transaction(() => {
       // 261110：日记条目的 年/月 分组在**事务内**补建（已存在则复用；标题非日期时回日记本根）。
       if (diaryRestore) {
@@ -278,14 +273,14 @@ export class TrashLifecycle {
         // 清「云端已删除（仅本地）」标（与 quick 侧恢复同语义，否则 settleCloudDeleted 永不失效）。
         this.ctx.db.prepare(
           "UPDATE notes SET parent_id=?,trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,is_purged=0,restore_pending_at=?,cloud_deleted=0 WHERE id=?"
-        ).run(parentId, now, now, node.note_file_id);
+        ).run(parentId, now, restoreOperation, node.note_file_id);
         const titleRow = this.ctx.db.prepare("SELECT title FROM notes WHERE id=?").get(node.note_file_id) as { title: string } | undefined;
         const caches = this.ctx.readNoteCaches(node.note_file_id);
         this.ctx.upsertSearch(node.note_file_id, titleRow?.title ?? "", caches.plain ?? null);
       }
       this.ctx.db.prepare(
-        "UPDATE tree_nodes SET parent_id=?,trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,is_purged=0,cloud_deleted=0 WHERE id=?"
-      ).run(parentId, now, id);
+        "UPDATE tree_nodes SET parent_id=?,trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,is_purged=0,cloud_deleted=0,restore_pending_at=CASE WHEN node_type='note' THEN NULL ELSE ? END WHERE id=?"
+      ).run(parentId, now, restoreOperation, id);
       // 级联：子树（跟随根进回收站的嵌套分组/笔记）随根恢复。
       // F-01 复核（task-62）：子树集合与 purge 同口径（parent 链 ∪ 被同步扁平化的 trashed 后代的 dfp 链）；
       // 扁平化子节点的 parent 已被归一到回收站容器，恢复时必须回到 deleted_from_parent_id（原始的组内父），
@@ -297,8 +292,8 @@ export class TrashLifecycle {
         for (const batch of sqlParameterBatches(subtreeIds)) {
           const ph = batch.map(() => "?").join(",");
           this.ctx.db.prepare(
-            `UPDATE tree_nodes SET parent_id=COALESCE(deleted_from_parent_id,parent_id),trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,cloud_deleted=0 WHERE id IN (${ph}) AND deleted_at IS NULL`,
-          ).run(now, ...batch);
+            `UPDATE tree_nodes SET parent_id=COALESCE(deleted_from_parent_id,parent_id),trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,cloud_deleted=0,restore_pending_at=CASE WHEN node_type='note' THEN NULL ELSE ? END WHERE id IN (${ph}) AND deleted_at IS NULL AND trashed_at IS NOT NULL`,
+          ).run(now, restoreOperation, ...batch);
           subNotes.push(...this.ctx.db.prepare(`SELECT note_file_id FROM tree_nodes WHERE id IN (${ph}) AND note_file_id IS NOT NULL AND deleted_at IS NULL`).all(...batch) as Array<{ note_file_id: string }>);
         }
         subNoteIds.push(...subNotes.map((s) => s.note_file_id).filter((nid): nid is string => !!nid));
@@ -309,7 +304,7 @@ export class TrashLifecycle {
           // 旧实现只给根写 ⇒ 远端缺席（基线有）时下一轮把子文档移回回收站，恢复被静默回滚。
           this.ctx.db.prepare(
             `UPDATE notes SET parent_id=COALESCE(deleted_from_parent_id,parent_id),trashed_at=NULL,deleted_from_parent_id=NULL,updated_at=?,is_dirty=1,restore_pending_at=?,cloud_deleted=0 WHERE id IN (${nph}) AND deleted_at IS NULL`,
-          ).run(now, now, ...batch);
+          ).run(now, restoreOperation, ...batch);
         }
         // 261124 B7（审计④F4）：恢复后子树文档**全部**回填搜索（删除是整树移出 FTS，恢复不能只回填根 ——
         // 旧实现子树文档恢复后搜不到，与移动 reconcileIndex 口径不一致）。
@@ -346,7 +341,12 @@ export class TrashLifecycle {
   /** 彻底删除回收站节点（不可恢复）：物理删子树 + 写 purge 墓碑（deleted_notes，带 purged_at）。
    * 墓碑上云（deleted:true）防其他端被动复活；其他端收到后保留本地副本并标 purged（可恢复）。
    * M4 前缀删除由同步侧按 listPurgedNotesForSync 执行。 */
-  purgeTrashItem(id: string): void {
+  purgeTrashItem(id: string, options: {
+    localOnly?: boolean;
+    cloudDeletedOnly?: boolean;
+    allowedIds?: ReadonlySet<string>;
+    allowedScopeIds?: ReadonlySet<string>;
+  } = {}): void {
     const t0 = Date.now();
     // 回收站树内任意节点可 purge（含嵌套分组/文档子树；根或子树节点均可）。
     // 校验：节点必须在回收站笔记本子树内（根 = parent_id=trash，子树 = 祖先链含 trash）。
@@ -356,12 +356,18 @@ export class TrashLifecycle {
          SELECT t.parent_id FROM tree_nodes t JOIN trash_ancestors ta ON t.id=ta.id
        )
        SELECT t.id,t.note_file_id FROM tree_nodes t
-       WHERE t.id=? AND t.deleted_at IS NULL AND (SELECT COUNT(*) FROM trash_ancestors WHERE id=?)>0`
+       WHERE t.id=? AND t.deleted_at IS NULL AND t.trashed_at IS NOT NULL AND (SELECT COUNT(*) FROM trash_ancestors WHERE id=?)>0`
     ).get(id, id, this.ctx.trashNotebookId) as { id: string; note_file_id: string | null } | undefined;
     if (!node) throw new AppError("NotFound", `回收站节点不存在: ${id}`);
     this.assertNotDiaryNotebook(id, "彻底删除");
     // F-01：子树必须覆盖「被同步扁平化成回收站容器的子文档」（按 deleted_from_parent_id 原始父链）。
     const ids = this.flattenedSubtreeIds(id);
+    const invalid = this.ctx.db.prepare("SELECT 1 FROM tree_nodes WHERE id=? AND (trashed_at IS NULL OR (node_type='notebook' AND space=?) OR (? AND cloud_deleted=0))");
+    if (ids.some((nodeId) => (options.allowedIds && !options.allowedIds.has(nodeId))
+      || (options.allowedScopeIds && !options.allowedScopeIds.has(nodeId))
+      || invalid.get(nodeId, DIARY_FOLDER_SPACE, options.cloudDeletedOnly ? 1 : 0))) {
+      throw new AppError("InvalidInput", "回收站子树已变化，请刷新后重试");
+    }
     const filesToRemove: Array<{ path: string; recursive: boolean }> = [];
     const now = nowIso();
     const tx = this.ctx.db.transaction(() => {
@@ -394,7 +400,7 @@ export class TrashLifecycle {
           const fallback = meta ?? this.ctx.db.prepare(
             "SELECT ? AS id, title, parent_id, sort_order, updated_at FROM tree_nodes WHERE id=?"
           ).get(n.note_file_id, nid) as { id: string; title: string; parent_id: string | null; sort_order: number; updated_at: string } | undefined;
-          if (fallback) tombstone.run(fallback.id, fallback.title, fallback.parent_id, fallback.sort_order, fallback.updated_at, now, now, "note");
+          if (!options.localOnly && fallback) tombstone.run(fallback.id, fallback.title, fallback.parent_id, fallback.sort_order, fallback.updated_at, now, now, "note");
           delHistory.run(n.note_file_id);
           delOrphans.run(n.note_file_id);
           this.ctx.removeSearch([n.note_file_id]);
@@ -404,7 +410,7 @@ export class TrashLifecycle {
           // 否则物理删除后无任何持久"已删"记录，同步下载阶段会把远端 manifest.folders 里
           // 仍存在的该笔记本重新导入（删除/清空回收站后同步 → 被删的又回来）。
           const f = this.ctx.db.prepare("SELECT title,parent_id,sort_order,updated_at FROM tree_nodes WHERE id=?").get(nid) as { title: string; parent_id: string | null; sort_order: number; updated_at: string } | undefined;
-          if (f) tombstone.run(nid, f.title, f.parent_id, f.sort_order, f.updated_at, now, now, "folder");
+          if (!options.localOnly && f) tombstone.run(nid, f.title, f.parent_id, f.sort_order, f.updated_at, now, now, "folder");
         }
         delNode.run(nid);
       }
@@ -417,43 +423,32 @@ export class TrashLifecycle {
     this.ctx.logScopes.store.info(`[perf] purge ${id} ${Date.now() - t0}ms (files=${filesToRemove.length})`);
   }
 
-  /** 清空指定分区。无分区参数的内部调用仍清理文档树的全部根节点。 */
-  emptyTrash(scope?: "docs"): { purged: number; skipped: number } {
-    let allowed: Set<string> | undefined;
-    let items: { id: string }[];
-    if (scope) {
-      const rows = new TrashRepository(this.ctx.db, this.ctx.trashNotebookId).list()
-        .filter((row) => !row.fromDiary);
-      allowed = new Set(rows.map((row) => row.id));
-      const allowedIds = allowed;
-      items = rows.filter((row) => !row.parentId || !allowedIds.has(row.parentId));
+  /** Clear only roots confirmed by the UI; every current subtree row must still be confirmed and in scope. */
+  emptyTrash(scope?: TrashTreeScope, confirmedIds?: readonly string[]): { purged: number; skipped: number } {
+    const rows = new TrashRepository(this.ctx.db, this.ctx.trashNotebookId).list();
+    let roots: typeof rows;
+    let allowedIds: ReadonlySet<string> | undefined;
+    let allowedScopeIds: ReadonlySet<string> | undefined;
+    if (scope && confirmedIds) {
+      const plan = planTrashClear(rows, scope, confirmedIds);
+      roots = plan.roots;
+      allowedIds = new Set(confirmedIds);
+      allowedScopeIds = plan.scopeIds;
     } else {
-      items = this.ctx.db.prepare(
-        "SELECT id FROM tree_nodes WHERE parent_id=? AND deleted_at IS NULL"
-      ).all(this.ctx.trashNotebookId) as Array<{ id: string }>;
+      const selected = scope ? rows.filter((row) => isInTrashTreeScope(row, scope)) : rows;
+      roots = trashRootsOf(selected);
+      allowedIds = scope ? new Set(selected.map((row) => row.id)) : undefined;
     }
     let purged = 0;
     let skipped = 0;
-    for (const item of items) {
-      // 日记本不允许被删除：历史脏数据（旧包取消过标记/手工塞进回收站）可能让它出现在回收站里。
-      // 单个条目按理进不了回收站（deleteTreeNode 已拒）；这里跳过而不是让整个「清空回收站」失败。
-      const row = this.ctx.db.prepare("SELECT node_type, space FROM tree_nodes WHERE id=?").get(item.id) as
-        { node_type: string; space: string | null } | undefined;
-      if (row && row.node_type === "notebook" && normalizeFolderSpace(row.space) === DIARY_FOLDER_SPACE) {
-        this.ctx.logScopes.store.warn("[trash] 跳过日记本（不可删除）:", item.id);
+    for (const item of roots) {
+      try {
+        this.purgeTrashItem(item.id, { allowedIds, allowedScopeIds });
+        purged += 1;
+      } catch (error) {
+        if (!(error instanceof AppError && (error.kind === "NotFound" || error.kind === "InvalidInput"))) throw error;
         skipped += 1;
-        continue;
       }
-      // 旧数据若混入另一分区，逐棵确认两路子树都在本页签内再执行彻底删除。
-      const scopeIds = allowed;
-      if (scopeIds && this.flattenedSubtreeIds(item.id).some((id) => !scopeIds.has(id))) {
-        skipped += 1;
-        continue;
-      }
-      try { this.purgeTrashItem(item.id); purged += 1; }
-      // 同 autoPurgeExpiredTrash：扁平化回收站子树里「组 + 组内子文档」都是根，前一个根的 purge 会连带
-      // 删除其余（deleted_from_parent_id 链），后续根已不存在 ⇒ 幂等跳过，用户点「清空回收站」不得报错。
-      catch (error) { if (!(error instanceof AppError && error.kind === "NotFound")) throw error; }
     }
     return { purged, skipped };
   }

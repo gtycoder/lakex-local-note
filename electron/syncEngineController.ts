@@ -232,7 +232,7 @@ export async function restoreMissingBodyFromCloud(
   try { entry = parseLakeIndexBytes(indexBytes).index.notes.find((n) => n.id === noteId); }
   catch { return { ok: false, reason: "not-in-cloud" }; }
   if (!entry) return { ok: false, reason: "not-in-cloud" };
-  const bytes = await remote.get(lakeBodyKey(noteId, entry.contentHash));
+  const bytes = await remote.get(lakeBodyKey(noteId, entry.contentHash, entry.objectVersion));
   if (!bytes) return { ok: false, reason: "object-missing" };
   if (sha256Hex(bytes) !== entry.contentHash) return { ok: false, reason: "hash-mismatch" };
   store.missingBody.writeRestoredBody(noteId, new TextDecoder().decode(bytes));

@@ -43,10 +43,8 @@ describe("恢复标记持久化（无发布轮 + 单条推送路径）", () => {
     await new S3v3SyncEngine({ remote, device: a.device, deviceId: "A" }).sync({ firstEncounter: { mode: "smart" } });
     await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
     expect(idsOf(await readSide(b.sidecar), "cloud-deleted")).toContain("n1");
-    // B 显式恢复（v3：替换 restore records）
-    const s = await readSide(b.sidecar);
-    s.records = [...s.records.filter((r) => r.kind !== "restore"), { kind: "restore", noteId: "n1" }];
-    await fs.writeFile(b.sidecar, JSON.stringify(s));
+    // Exercise the repository restore, including its local operation identity.
+    b.store.trashLifecycle.restoreTrashItem("n1");
     const restoreRound = await new S3v3SyncEngine({ remote, device: b.device, deviceId: "B" }).sync({ firstEncounter: { mode: "smart" } });
     expect(restoreRound.uploadedNotes).toBeGreaterThanOrEqual(1);
     expect(idsOf(await readSide(b.sidecar), "cloud-deleted")).toEqual([]);

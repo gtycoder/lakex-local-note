@@ -198,10 +198,10 @@ export class QuickNotesStore {
    */
   getQuickNoteSyncRow(id: string): {
     id: string; createdAt: string; updatedAt: string; contentHash: string; isConflict: boolean;
-    tagIds: string[]; tagsUpdatedAt: string | null; cloudDeleted?: boolean; deletedAt?: string;
+    tagIds: string[]; tagsUpdatedAt: string | null; cloudDeleted?: boolean; deletedAt?: string; restoreOperation?: string;
   } | null {
-    const row = this.db.prepare("SELECT id,created_at,updated_at,content_hash,is_conflict,cloud_deleted,deleted_at FROM quick_notes WHERE id=?").get(id) as
-      { id: string; created_at: string; updated_at: string; content_hash: string; is_conflict: number; cloud_deleted?: number; deleted_at?: string | null } | undefined;
+    const row = this.db.prepare("SELECT id,created_at,updated_at,content_hash,is_conflict,cloud_deleted,deleted_at,restore_pending_at FROM quick_notes WHERE id=?").get(id) as
+      { id: string; created_at: string; updated_at: string; content_hash: string; is_conflict: number; cloud_deleted?: number; deleted_at?: string | null; restore_pending_at?: string | null } | undefined;
     if (!row) return null;
     return {
       id: row.id, createdAt: row.created_at, updatedAt: row.updated_at, contentHash: row.content_hash,
@@ -210,6 +210,7 @@ export class QuickNotesStore {
       tagsUpdatedAt: this.links.tagsUpdatedAt(row.id),
       ...(Number(row.cloud_deleted) === 1 ? { cloudDeleted: true } : {}),
       ...(row.deleted_at ? { deletedAt: row.deleted_at } : {}),
+      ...(row.restore_pending_at ? { restoreOperation: row.restore_pending_at } : {}),
     };
   }
 
@@ -351,20 +352,34 @@ export class QuickNotesStore {
   readTrashQuickNote(id: string): QuickNoteDocument { return readTrashQuickNote(this.trashDeps, id); }
   markQuickNoteTrashCloudDeleted(ids: readonly string[]): void { markQuickNoteTrashCloudDeleted(this.trashDeps, ids); }
   listCloudDeletedQuickNoteIds(): string[] { return listCloudDeletedQuickNoteIds(this.trashDeps); }
+  listQuickRestoreOperations(): Map<string, string> {
+    const rows = this.db.prepare("SELECT id,restore_pending_at FROM quick_notes WHERE restore_pending_at IS NOT NULL").all() as Array<{ id: string; restore_pending_at: string }>;
+    return new Map(rows.map((row) => [row.id, row.restore_pending_at]));
+  }
+  clearQuickRestoreOperation(id: string, operation: string, contentHash: string): void {
+    this.db.prepare("UPDATE quick_notes SET restore_pending_at=NULL,is_dirty=CASE WHEN content_hash=? THEN 0 ELSE is_dirty END WHERE id=? AND restore_pending_at=?").run(contentHash, id, operation);
+  }
   listRestorePendingQuickNoteIds(): string[] { return listRestorePendingQuickNoteIds(this.trashDeps); }
   restoreQuickNote(id: string): QuickNoteDocument { return restoreQuickNote(this.trashDeps, id); }
   revokeLocalDeletion(id: string): void { revokeLocalDeletion(this.trashDeps, id); }
   purgeQuickNote(id: string): void { purgeQuickNote(this.trashDeps, id); }
 
-  emptyTrash(): { purged: number; skipped: number } {
+  emptyTrash(confirmedIds?: readonly string[]): { purged: number; skipped: number } {
     // 只清理可恢复的回收站条目，转换记录与已发布墓碑仍给同步引擎使用。
-    const items = this.listQuickNoteTrash();
+    const confirmed = confirmedIds ? new Set(confirmedIds) : null;
     let purged = 0;
-    for (const item of items) {
-      this.purgeQuickNote(item.id);
-      purged += 1;
+    let skipped = 0;
+    for (const item of this.listQuickNoteTrash()) {
+      if (confirmed && !confirmed.has(item.id)) continue;
+      try {
+        this.purgeQuickNote(item.id);
+        purged += 1;
+      } catch (error) {
+        console.warn("[quick-notes] 清空小记回收站跳过条目:", item.id, error);
+        skipped += 1;
+      }
     }
-    return { purged, skipped: 0 };
+    return { purged, skipped };
   }
   archiveLocalToTrash(id: string): string { return archiveLocalToTrash(this.trashDeps, id); }
   purgeOrphanQuickNote(id: string): void { purgeOrphanQuickNote(this.trashDeps, id); }
@@ -544,11 +559,12 @@ export class QuickNotesStore {
    * （= 同步期间未被编辑）才标 synced；否则保持 local，下轮重传。
    * 对齐 Lake 侧的 markSyncedIfUnchanged 与移动端同名实现。
    */
-  markSyncedIfUnchanged(id: string, expectedContentHash: string): void {
+  markSyncedIfUnchanged(id: string, expectedContentHash: string, clearRestorePending = true): void {
     const row = this.db.prepare("SELECT content_hash FROM quick_notes WHERE id=?").get(id) as { content_hash: string } | undefined;
     if (!row) return;
     if (row.content_hash !== expectedContentHash) return;
-    this.markSynced(id);
+    if (clearRestorePending) this.markSynced(id);
+    else this.db.prepare("UPDATE quick_notes SET is_dirty=0 WHERE id=? AND content_hash=? AND restore_pending_at IS NULL").run(id, expectedContentHash);
   }
 
   /** 是否处于"小记回收站恢复后待同步"状态（显式恢复标记）。 */

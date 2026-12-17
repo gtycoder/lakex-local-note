@@ -54,7 +54,7 @@ async function seeded(base: PlanWorld) {
 }
 
 describe("E2-3 runSyncRound（四相编排）", () => {
-  it("P2 #10：user-purge 的对象删除在**发布成功之后**执行（先发布后清理）", async () => {
+  it("publish purge without deleting any object a concurrent restore can reuse", async () => {
     const base = world([doc("a", "v1")]);
     const { ports, pointer } = await seeded(base);
     const ops: string[] = [];
@@ -68,20 +68,12 @@ describe("E2-3 runSyncRound（四相编排）", () => {
       state: { restorePending: [], purgeIntents: ["a"], folderPurgeIntents: [] },
     }, ports);
     expect(out.commit.status).toBe("published");
-    expect(out.deleted).toBeGreaterThan(0);
-    // 对象确实被删；且删除发生在「写索引 / 写 pointer」之后（旧实现是 commit 前删）
-    const firstDelete = ops.findIndex((o) => o.startsWith("del:"));
-    const indexPut = ops.findIndex((o) => o.startsWith("put:meta/index/"));
-    const pointerPut = ops.findIndex((o) => o === "put:meta/pointer.json");
-    expect(firstDelete).toBeGreaterThan(-1);
-    expect(indexPut).toBeGreaterThan(-1);
-    expect(firstDelete).toBeGreaterThan(indexPut);
-    expect(firstDelete).toBeGreaterThan(pointerPut);
+    expect(out.deleted).toBe(0);
+    expect(ops.some((op) => op.startsWith("del:"))).toBe(false);
+    expect(ports.remote.has(lakeBodyKey("a", H("v1")))).toBe(true);
   });
 
-  it("P3-10：unchanged 轮也要执行 plan.deletes（索引已无条目 ⇒ 对象清理不能无限推迟）", async () => {
-    // 261124 审计③发现 10：首轮发布成功但对象删除失败后，后续重试轮的发布内容与 base 逐字节
-    // 相同 ⇒ unchanged ⇒ 旧实现只在 published 轮执行 deletes ⇒ 对象永久残留、意图还被结算掉。
+  it("unchanged round does not delete objects from an earlier purge", async () => {
     const base = world([]); // 索引里 a 已缺席（上轮发布已排除、对象删除失败的重试轮）
     const remote = world([doc("a", "v1")]); // 远端索引仍有 a（他端晚写回/重发形态）⇒ local-purge-wins
     const { ports, pointer } = await seeded(base);
@@ -92,8 +84,8 @@ describe("E2-3 runSyncRound（四相编排）", () => {
       state: { restorePending: [], purgeIntents: ["a"], folderPurgeIntents: [] },
     }, ports);
     expect(out.commit.status).toBe("unchanged");
-    expect(out.deleted).toBeGreaterThan(0); // 旧实现：published 之外不执行 ⇒ 永久残留
-    expect(ports.remote.has(lakeBodyKey("a", H("v1")))).toBe(false);
+    expect(out.deleted).toBe(0);
+    expect(ports.remote.has(lakeBodyKey("a", H("v1")))).toBe(true);
   });
 
   it("本地更新 ⇒ 发布新一代：正文上传、索引更新、意图与待删队列保持干净", async () => {
@@ -134,7 +126,7 @@ describe("E2-3 runSyncRound（四相编排）", () => {
     expect(decl.assets.map((a) => a.filename)).toEqual(["ok.png"]);
   });
 
-  it("本地彻底删除（带意图）⇒ 发布已删索引 + 对象被清理，意图被钉到新代", async () => {
+  it("本地彻底删除⇒发布已删索引，意图被钉到新代", async () => {
     const base = world([doc("a", "v1")]);
     const { ports, pointer } = await seeded(base);
     // 真实链路里意图来自持久账本（state.intents），plan 的 purgeIntents 由它派生。
@@ -146,7 +138,7 @@ describe("E2-3 runSyncRound（四相编排）", () => {
     expect(out.commit.status).toBe("published");
     const publishedIndex = JSON.parse(dec(ports.remote.get(indexKey("lake", out.nextPointer.lake.commit))!)) as { notes: Array<{ id: string }> };
     expect(publishedIndex.notes.map((n) => n.id)).toEqual([]); // 索引里已经没有该文档
-    expect(ports.remote.has(lakeBodyKey("a", H("v1")))).toBe(false);
+    expect(ports.remote.has(lakeBodyKey("a", H("v1")))).toBe(true);
     expect(out.intents.intents.map((i) => i.noteId)).toEqual(["a"]);
     expect(out.intents.intents[0].targetGeneration).toBe(2); // 发布后钉到新代（防迟到覆盖）
   });

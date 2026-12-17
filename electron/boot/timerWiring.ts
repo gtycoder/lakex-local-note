@@ -111,13 +111,13 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
   let trashTimer: NodeJS.Timeout | null = null;
   const startTrashTimer = () => {
     if (trashTimer) { clearInterval(trashTimer); trashTimer = null; }
-    const cfg = deps.store.settingsRepository.getS3GcSettings();
-    if (cfg.trashAutoPurgeDays <= 0) return;
     const run = () => {
       try {
-        const { purged, skipped } = deps.store.trashLifecycle.autoPurgeExpiredTrash(cfg.trashAutoPurgeDays);
+        const { days, cloudDeletedOnly } = deps.store.automaticTrashRetention();
+        if (days <= 0) return;
+        const { purged, skipped } = deps.store.trashLifecycle.autoPurgeExpiredTrash(days, cloudDeletedOnly);
         if (purged > 0 || skipped > 0) {
-          log.trash.info(`[trash] 自动过期 purge ${purged} 项（>${cfg.trashAutoPurgeDays} 天）` + (skipped > 0 ? `，跳过 ${skipped} 项（日记本不可删除）` : ""));
+          log.trash.info(`[trash] 自动过期 purge ${purged} 项（>${days} 天）` + (skipped > 0 ? `，跳过 ${skipped} 项（日记本不可删除）` : ""));
         }
       } catch (error) { console.warn("[trash] 自动过期失败:", error); }
     };

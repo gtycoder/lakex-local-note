@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../../syncUtils.js";
-import { assetKey, buildAssetDeclaration, declarationKey, type AssetDeclEntry } from "../protocol/index.js";
+import { assetKey, buildAssetDeclaration, declarationKey, quickNoteAssetKey, type AssetDeclEntry } from "../protocol/index.js";
 import type { SyncPlan } from "../plan/types.js";
 import { applyAssets, type AssetPorts } from "./applyAssets.js";
 
@@ -249,6 +249,24 @@ describe("E2-1b 资产段：下载差集", () => {
       ports,
     );
     expect(r.assetsHashes).toEqual([{ space: "lake", id: "a", assetsHash: decl.declHash }]);
+  });
+
+  it("恢复后的新 objectVersion 会重新下载已结算过的缺失附件", async () => {
+    const ports = new FakeAssets();
+    ports.settledFiles["quickNotes:q1"] = ["p.png"];
+    const decl = buildAssetDeclaration([asset("p.png", "PPP")]);
+    ports.remote.set(quickNoteAssetKey("q1", "p.png", "v2"), enc("PPP"));
+    const r = await applyAssets(
+      plan({ writes: [{ kind: "apply-remote", space: "quickNotes", id: "q1", meta: { id: "q1", assetsHash: decl.declHash, objectVersion: "v2" }, bodyHash: H("x") }] }),
+      {
+        declarations: [{ space: "quickNotes", id: "q1", declHash: decl.declHash, assets: decl.declaration.assets, objectVersion: "v2" }],
+        baseAssetVersions: { lake: {}, quickNotes: { q1: "v1" } },
+      },
+      ports,
+    );
+    expect(ports.written).toEqual(["p.png"]);
+    expect(r.downloaded.files).toBe(1);
+    expect(r.failedDownloads).toEqual([]);
   });
 
   it("261214：未完整落地过（新设备首拉失败）⇒ 仍守空目录护栏并保留远端声明", async () => {

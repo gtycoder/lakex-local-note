@@ -12,9 +12,9 @@
  *  - 下载侧按「filename + size/hash 都相同」跳过；坏字节不落盘（sha256 校验）；
  *  - 幂等：同一 plan 重复应用不产生新的 PUT（已存在且一致的资产跳过）。
  */
-import { assetKey, buildAssetDeclaration, declarationHashOf, declarationKey, isValidSafeSegment, quickNoteAssetKey, type AssetDeclEntry } from "../protocol/index.js";
+import { entryAssetKey, buildAssetDeclaration, declarationHashOf, declarationKey, isValidSafeSegment, type AssetDeclEntry } from "../protocol/index.js";
 import { sha256Hex } from "../../syncUtils.js";
-import { runTransferPipeline } from "../../s3v3Transfer.js";
+import { clampTransferConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_UPLOAD_CONCURRENCY, runTransferPipeline } from "../../s3v3Transfer.js";
 import type { PlanWarning, Space, SyncPlan } from "../plan/types.js";
 
 /** 资产段需要的最小 IO 面（adapter 侧负责「文件名→本地字节」）。 */
@@ -48,13 +48,15 @@ export interface AssetPorts {
 
 export interface AssetContext {
   /** applyPlan 返回的声明（= 远端在用的资产集）。 */
-  declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[] }>;
+  declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[]; objectVersion?: string }>;
   /** 上次同步时的声明 hash（来自设备基线，261214）：用于判「云端已删」——base 有、当前云端没有。 */
   baseAssetsHash?: { lake?: Record<string, string>; quickNotes?: Record<string, string> };
+  baseAssetVersions?: { lake: Record<string, string>; quickNotes: Record<string, string> };
 }
 
 export interface ApplyAssetsOptions {
-  concurrency?: number;
+  downloadConcurrency?: number;
+  uploadConcurrency?: number;
   onProgress?: (p: { phase: "asset-put" | "asset-get"; done: number; total: number; bytes: number }) => void;
 }
 
@@ -71,10 +73,8 @@ export interface ApplyAssetsResult {
   warnings: PlanWarning[];
   errors: Array<{ op: string; detail?: string; error: unknown }>;
   /** 下载失败/缺失的资产（引擎据此落 pendingAssets 账本，下一轮开头重试）。 */
-  failedDownloads: Array<{ space: Space; id: string; filename: string; size: number; hash: string }>;
+  failedDownloads: Array<{ space: Space; id: string; filename: string; size: number; hash: string; objectVersion?: string; declHash?: string }>;
 }
-
-const DEFAULT_CONCURRENCY = 8;
 
 const byFilename = (a: AssetDeclEntry, b: AssetDeclEntry) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0);
 
@@ -115,8 +115,8 @@ export async function applyAssets(
     uploaded: { files: 0, bytes: 0 }, downloaded: { files: 0, bytes: 0 },
     assetsHashes: [], warnings: [], errors: [], failedDownloads: [], failedUploads: [],
   };
-  const rawConcurrency = opts.concurrency ?? DEFAULT_CONCURRENCY;
-  const concurrency = Number.isSafeInteger(rawConcurrency) && rawConcurrency >= 1 ? rawConcurrency : DEFAULT_CONCURRENCY;
+  const uploadConcurrency = clampTransferConcurrency(opts.uploadConcurrency, DEFAULT_UPLOAD_CONCURRENCY);
+  const downloadConcurrency = clampTransferConcurrency(opts.downloadConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY);
   const warn = (w: PlanWarning) => result.warnings.push(w);
   /** 非法资产文件名的统一告警（P1-7）：结构化 code + 文件名 + 原因，UI/日志可直接定位。 */
   const warnInvalidAssetName = (space: Space, id: string | undefined, filename: string, detail: string) => {
@@ -141,9 +141,15 @@ export async function applyAssets(
   const failedUploadItems = new Set<string>();
 
   // ---- 上传侧：plan.publishes（含 metadata-only 轮次，正文没变也要走声明） ----
-  const putTasks: Array<{ space: Space; id: string; asset: AssetDeclEntry }> = [];
+  const putTasks: Array<{ space: Space; id: string; asset: AssetDeclEntry; objectVersion?: string }> = [];
   const declPuts: Array<{ space: Space; id: string; key: string; bytes: Uint8Array; declHash: string }> = [];
-  const getTasks: Array<{ space: Space; id: string; asset: AssetDeclEntry }> = [];
+  const getTasks: Array<{ space: Space; id: string; asset: AssetDeclEntry; objectVersion?: string; declHash?: string }> = [];
+  const versions = new Map<string, string>();
+  if (plan.publish && (plan.publishes.lake.length > 0 || plan.publishes.quickNotes.length > 0)) {
+    for (const [space, entries] of [["lake", plan.publish.lake.notes], ["quickNotes", plan.publish.quickNotes.items]] as const) {
+      for (const entry of entries) if (entry.objectVersion) versions.set(space + ":" + entry.id, entry.objectVersion);
+    }
+  }
   /** 规划阶段已读过的字节（新增文件算 hash 时读一次），上传阶段复用，避免同文件读两次。 */
   const plannedBytes = new Map<string, Uint8Array>();
 
@@ -153,6 +159,7 @@ export async function applyAssets(
         const key = space + ":" + id;
         if (unavailable.has(key)) throw new Error("远端声明未能读回或校验");
         const remote = declarations.get(key);
+        const objectVersion = versions.get(key);
         // 快路径（与旧 uploadAssets 同口径）：只列文件名，声明里已有的同名资产直接复用远端 size/hash，
         // 只有**新增**文件才读字节算 hash ⇒ 改正文/元数据时 readAsset 0 次。
         // stats 端口在「不支持原生清单」的平台会抛错 ⇒ 退化为文件名/读字节路径（不影响正确性）。
@@ -204,9 +211,9 @@ export async function applyAssets(
         // 读不到就**不判、不标记**（宁可晚一点，也不能凭猜删/漏传）。
         const cloudDeleted = new Set<string>(await ports.listCloudDeletedAssets?.(space, id) ?? []);
         const baseHash = ctx.baseAssetsHash?.[space]?.[id];
-        if (remote && baseHash && baseHash !== remote.declHash) {
+        if (remote && baseHash && baseHash !== remote.declHash && ctx.baseAssetVersions?.[space]?.[id] === remote.objectVersion) {
           try {
-            const raw = await ports.getRemote(declarationKey(space, id, baseHash));
+            const raw = await ports.getRemote(declarationKey(space, id, baseHash, remote.objectVersion));
             if (raw) {
               const baseDecl = JSON.parse(new TextDecoder().decode(raw)) as { assets?: Array<{ filename?: string }> };
               const remoteNames = new Set(remote.assets.map((a) => a.filename));
@@ -233,7 +240,11 @@ export async function applyAssets(
         }
         const remoteRemaining = (remote?.assets ?? []).filter((a) => !cloudDeleted.has(a.filename));
         // 已清空（远端剩下的文件都曾在本机落地过）⇒ 视为用户删光/清理，允许发布空声明。
-        const clearedByUser = local.length === 0 && remoteRemaining.length > 0
+        // A new objectVersion is a new lifecycle (e.g. purge + restore); missing files there are
+        // downloads to recover, never evidence that the user cleared the restored attachments.
+        const sameAssetVersion = !remote?.objectVersion
+          || ctx.baseAssetVersions?.[space]?.[id] === remote.objectVersion;
+        const clearedByUser = sameAssetVersion && local.length === 0 && remoteRemaining.length > 0
           && remoteRemaining.every((a) => settledFiles.has(a.filename));
         if (local.length === 0 && remoteRemaining.length > 0 && !clearedByUser) {
           // 261026 真机事故护栏：空目录 ≠ 用户删光了附件。保留云端声明 + 自愈下载。
@@ -244,7 +255,7 @@ export async function applyAssets(
             if (isUsableAssetFilename(asset.filename)) remoteUsable.push(asset);
             else warnInvalidAssetName(space, id, asset.filename, "远端声明含非法文件名，无法构造对象键，已跳过该附件（声明保持远端版本）");
           }
-          if (remoteUsable.length > 0) getTasks.push(...remoteUsable.map((asset) => ({ space, id, asset })));
+          if (remoteUsable.length > 0) getTasks.push(...remoteUsable.map((asset) => ({ space, id, asset, objectVersion: remote?.objectVersion, declHash: remote?.declHash })));
           // 声明**保持远端版本**（必须回填给 Commit，否则新索引会丢掉 assetsHash）。
           (result.keptRemote ??= []).push({ space, id });
           result.assetsHashes.push({ space, id, assetsHash: remote?.declHash });
@@ -259,10 +270,10 @@ export async function applyAssets(
         // local 已剔除非法文件名 ⇒ 新声明只引用真实可上传的对象（P1-7 契约：跳过但不引用）。
         const built = buildAssetDeclaration(local);
         for (const asset of missingOnRemote(local, remote?.assets)) {
-          putTasks.push({ space, id, asset });
+          putTasks.push({ space, id, asset, objectVersion });
           plannedByItem.set(space + ":" + id, (plannedByItem.get(space + ":" + id) ?? 0) + 1);
         }
-        declPuts.push({ space, id, key: declarationKey(space, id, built.declHash), bytes: new TextEncoder().encode(built.serialized), declHash: built.declHash });
+        declPuts.push({ space, id, key: declarationKey(space, id, built.declHash, objectVersion), bytes: new TextEncoder().encode(built.serialized), declHash: built.declHash });
       } catch (error) {
         result.errors.push({ op: "asset-plan-put", detail: space + ":" + id, error });
         result.failedUploads.push({ space, id });
@@ -293,17 +304,17 @@ export async function applyAssets(
       });
       if (usable.length === 0) continue;
       // 快路径：只列文件名 → 同名文件视为已持有（内容寻址，同名同内容），不读字节。
-      const names = ports.listLocalAssetNames ? await ports.listLocalAssetNames(space, decl.id) : null;
+      const names = !decl.objectVersion && ports.listLocalAssetNames ? await ports.listLocalAssetNames(space, decl.id) : null;
       const missing = names
         ? usable.filter((a) => !names.includes(a.filename))
         : missingLocally(await ports.listLocalAssets(space, decl.id), usable);
-      for (const asset of missing) getTasks.push({ space, id: decl.id, asset });
+      for (const asset of missing) getTasks.push({ space, id: decl.id, asset, objectVersion: decl.objectVersion, declHash: decl.declHash });
     } catch (error) { result.errors.push({ op: "asset-plan-get", detail: space + ":" + decl.id, error }); }
   }
 
   // ---- 执行：资产 PUT → 声明 PUT（先对象后声明，v3 同序） ----
-  const putRun = await runTransferPipeline(putTasks, concurrency, async (t) => {
-    const key = t.space === "lake" ? assetKey(t.id, t.asset.filename) : quickNoteAssetKey(t.id, t.asset.filename);
+  const putRun = await runTransferPipeline(putTasks, uploadConcurrency, async (t) => {
+    const key = entryAssetKey(t.space, t.id, t.asset.filename, t.objectVersion);
     // 原生流式上传优先（字节不进 JS）：声明里的 size/hash 来自原生清单，对端仍按内容寻址校验。
     const nativePath = ports.assetNativePath ? await ports.assetNativePath(t.space, t.id, t.asset.filename) : null;
     if (nativePath && ports.putRemoteFromFile) {
@@ -371,8 +382,8 @@ export async function applyAssets(
     getTasks.sort((a, b) => (a.space === "quickNotes" ? 0 : 1) - (b.space === "quickNotes" ? 0 : 1));
   }
   if (getTasks.length > 0) {
-    const getRun = await runTransferPipeline(getTasks, concurrency, async (t) => {
-      const key = t.space === "lake" ? assetKey(t.id, t.asset.filename) : quickNoteAssetKey(t.id, t.asset.filename);
+    const getRun = await runTransferPipeline(getTasks, downloadConcurrency, async (t) => {
+      const key = entryAssetKey(t.space, t.id, t.asset.filename, t.objectVersion);
       // 原生流式下载优先：字节不进 JS、校验在原生侧做。
       const nativePath = ports.assetNativePath ? await ports.assetNativePath(t.space, t.id, t.asset.filename) : null;
       if (nativePath && ports.getRemoteToFile) {
@@ -385,16 +396,16 @@ export async function applyAssets(
           }
           if (status === "missing" || status === "corrupt") {
             warn({ code: "asset_missing", space: t.space, id: t.id, filename: t.asset.filename, detail: "原生资产下载失败: " + status });
-            result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash });
+            result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash, ...(t.objectVersion ? { objectVersion: t.objectVersion } : {}), ...(t.declHash ? { declHash: t.declHash } : {}) });
             return 0;
           }
         } catch { /* unsupported/异常 ⇒ 回退字节路径 */ }
       }
       const bytes = ports.readRemoteAsset ? await ports.readRemoteAsset(key, t.asset.size, t.asset.hash) : await ports.getRemote(key);
-      if (!bytes) { warn({ code: "asset_missing", space: t.space, id: t.id, filename: t.asset.filename, detail: "云端资产缺失: " + t.asset.filename }); result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash }); return 0; }
+      if (!bytes) { warn({ code: "asset_missing", space: t.space, id: t.id, filename: t.asset.filename, detail: "云端资产缺失: " + t.asset.filename }); result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash, ...(t.objectVersion ? { objectVersion: t.objectVersion } : {}), ...(t.declHash ? { declHash: t.declHash } : {}) }); return 0; }
       if (t.asset.hash && sha256Hex(bytes) !== t.asset.hash) {
         warn({ code: "hash_mismatch", space: t.space, id: t.id, filename: t.asset.filename, detail: "下载资产 sha256 与声明不符: " + t.asset.filename });
-        result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash });
+        result.failedDownloads.push({ space: t.space, id: t.id, filename: t.asset.filename, size: t.asset.size, hash: t.asset.hash, ...(t.objectVersion ? { objectVersion: t.objectVersion } : {}), ...(t.declHash ? { declHash: t.declHash } : {}) });
         return 0;
       }
       await ports.writeLocalAsset(t.space, t.id, t.asset.filename, bytes);
@@ -407,7 +418,7 @@ export async function applyAssets(
       // 单对象 GET 抛错同样要留结构化警告 + 落账（下一轮开头重试）；只进 errors 会让 UI/诊断看不到缺附件。
       if (item) {
         warn({ code: "asset_missing", space: item.space, id: item.id, filename: item.asset.filename, detail: "附件下载失败: " + (e.error instanceof Error ? e.error.message : String(e.error)) });
-        result.failedDownloads.push({ space: item.space, id: item.id, filename: item.asset.filename, size: item.asset.size, hash: item.asset.hash });
+        result.failedDownloads.push({ space: item.space, id: item.id, filename: item.asset.filename, size: item.asset.size, hash: item.asset.hash, ...(item.objectVersion ? { objectVersion: item.objectVersion } : {}), ...(item.declHash ? { declHash: item.declHash } : {}) });
       }
       result.errors.push({ op: "asset-get", detail: item ? item.space + ":" + item.id + "/" + item.asset.filename : undefined, error: e.error });
     }

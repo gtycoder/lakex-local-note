@@ -60,6 +60,7 @@ export interface SyncNoteMetaRow {
 
 /** 小记同步行（标签关系一并带出，避免 core 逐条回查）。 */
 export interface QuickNoteSyncRow {
+  restoreOperation?: string;
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -145,7 +146,11 @@ export interface PlatformDataPort {
   /** 本地 purge 墓碑（文档/目录）。 */
   listPurgedTombstones(): Promise<PurgedTombstoneRow[]>;
   listRestorePendingNoteIds(): Promise<string[]>;
+  listLakeRestoreOperations?(): Promise<Map<string, string>>;
+  clearLakeRestoreOperation?(kind: "note" | "folder", id: string, operation: string): Promise<void>;
   listRestorePendingQuickNoteIds(): Promise<string[]>;
+  listQuickRestoreOperations?(): Promise<Map<string, string>>;
+  clearQuickRestoreOperation?(id: string, operation: string, contentHash: string): Promise<void>;
   /** 「云端已删除·仅本地」DB 投影 id（可选，261110 单条推送提速）：只读标记列/表，不扫全库世界。
    *  【缺失退化】core 回退 listFoldersForSync + listNotesSyncMeta + listQuickNotesForSync 逐行取 cloudDeleted。 */
   listCloudDeletedIds?(): Promise<{ folders: string[]; notes: string[]; quickNotes: string[] }>;
@@ -218,7 +223,7 @@ export interface PlatformDataPort {
   /** 本地「state 中缺失」的收敛删除：移动 = 写 deleted_notes 墓碑（purged_at）+ 删行/正文（删除传播）；
    *  桌面不实现 ⇒ core 回落 deleteNote（软删进回收站 = 迁移前桌面 I0 语义，行为不变）。 */
   purgeLocalNote?(noteId: string): Promise<void>;
-  restoreTrashItem(noteId: string): Promise<void>;
+  restoreTrashItem(noteId: string, parentId?: string | null, updatedAt?: string): Promise<void>;
   applyNotesCloudDeleted(noteIds: string[]): Promise<void>;
   /** 「云端已删除·仅本地」DB 投影（移动：单事务全清再置位 + 400 分批）；不实现 = core 用 applyNotesCloudDeleted。 */
   applyCloudDeletedProjection?(noteIds: readonly string[]): Promise<void>;

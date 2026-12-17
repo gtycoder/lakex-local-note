@@ -667,7 +667,7 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
       } finally { await a.close(); await b.close(); }
     }, 180_000);
 
-    it("【场景 7】purge：发起端删对象、对端保留回收站副本与正文，且不回传", async () => {
+    it("【场景 7】purge 提交索引缺席，对端保留回收站副本且不回传", async () => {
       const remote = new MemoryRemote();
       const a = await newDevice(make, remote);
       const b = await newDevice(make, remote);
@@ -679,12 +679,13 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
         await b.sync();
         expect(await b.readAsset("n1", "a.png")).not.toBeNull();
 
-        // 发起端彻底删除：索引条目 + 正文/附件/声明对象一起按前缀清掉（删除 = 缺席，无墓碑）。
+        // 同步移除索引条目，维护流程再回收云端对象。
         await a.purgeNote("n1");
         await a.sync();
-        expect(keysUnder(remote, "objects/n1-")).toHaveLength(0);
-        expect(keysUnder(remote, "assets/n1/")).toHaveLength(0);
-        expect(keysUnder(remote, "meta/assets/n1/")).toHaveLength(0);
+        expect((await readCloudLakeIndex(remote)).index.notes.some((note) => note.id === "n1")).toBe(false);
+        expect(keysUnder(remote, "objects/n1-")).toHaveLength(1);
+        expect(keysUnder(remote, "assets/n1/")).toHaveLength(1);
+        expect(keysUnder(remote, "meta/assets/n1/")).toHaveLength(1);
         expect(await a.listTrashIds()).not.toContain("n1"); // 发起端是物理删，不在回收站
 
         // 对端：保留回收站副本/正文/附件 + 打「云端已删除」标；连续两轮都不得把副本传回云端。
@@ -698,8 +699,8 @@ export function defineDeviceContract(name: string, make: ContractHarnessFactory)
         await b.sync();
         await b.sync();
         expect(remote.puts).toBe(0);
-        expect(keysUnder(remote, "objects/n1-")).toHaveLength(0);
-        expect(keysUnder(remote, "assets/n1/")).toHaveLength(0);
+        expect(keysUnder(remote, "objects/n1-")).toHaveLength(1);
+        expect(keysUnder(remote, "assets/n1/")).toHaveLength(1);
       } finally { await a.close(); await b.close(); }
     }, 180_000);
 

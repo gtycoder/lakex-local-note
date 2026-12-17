@@ -43,7 +43,8 @@ import {
  *
  * ⚠️ 只用于"建表/加列/建索引"这类幂等 DDL；**数据迁移仍然每次都按判据检查**（如旧库识别）。
  */
-export const MOBILE_SCHEMA_VERSION = 16; // 261216：一次性清除旧 AI 对话索引。 // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
+export const MOBILE_SCHEMA_VERSION = 17; // 回收站显式恢复列与子树索引。
+// Previous changes: // 261216：一次性清除旧 AI 对话索引。 // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
 // 13 = 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）；12 = folders 加 space 列。 // 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）。 // v12：folders 加 space 列（日记本标记；wire 镜像 lake 索引 folders[].space）
 
 /**
@@ -297,6 +298,7 @@ export async function collectSchemaStatements(db: MobileDb): Promise<SchemaState
   if (!folderColumns.includes("is_purged")) push("ALTER TABLE folders ADD COLUMN is_purged INTEGER NOT NULL DEFAULT 0");
   // 261109 日记 v1（docs/DIARY.md）：space = 空间标记，只有 nodeType === "notebook" 时有意义；
   // 取值只有 "diary" / NULL（未知值读取时按非日记处理，见 core/diary.normalizeFolderSpace）。
+  if (!folderColumns.includes("restore_pending_at")) push("ALTER TABLE folders ADD COLUMN restore_pending_at TEXT");
   if (!folderColumns.includes("space")) push("ALTER TABLE folders ADD COLUMN space TEXT");
   const noteColumns2 = (
     (await db.prepare("PRAGMA table_info(notes)").all()) as Array<{ name: string }>
@@ -365,6 +367,11 @@ export async function collectSchemaStatements(db: MobileDb): Promise<SchemaState
     if (!tombstoneColumns.includes("purged_at")) push("ALTER TABLE quick_note_deleted ADD COLUMN purged_at TEXT");
   }
   // 列表/树/小记时间线的最小索引集合（261022 代码 review P1-3）；列必须在上面的 ALTER 之后建索引。
+  for (const table of ["notes", "folders"] as const) {
+    push(`CREATE INDEX IF NOT EXISTS idx_${table}_parent ON ${table}(parent_id)`);
+    push(`CREATE INDEX IF NOT EXISTS idx_${table}_trash_original_parent ON ${table}(deleted_from_parent_id) WHERE trashed_at IS NOT NULL`);
+    push(`CREATE INDEX IF NOT EXISTS idx_${table}_restore_pending ON ${table}(id) WHERE trashed_at IS NULL AND restore_pending_at IS NOT NULL`);
+  }
   push("CREATE INDEX IF NOT EXISTS idx_notes_active_parent_sort ON notes(parent_id, sort_order) WHERE trashed_at IS NULL");
   push("CREATE INDEX IF NOT EXISTS idx_notes_active_updated ON notes(updated_at DESC) WHERE trashed_at IS NULL");
   push("CREATE INDEX IF NOT EXISTS idx_folders_active_parent_sort ON folders(parent_id, sort_order) WHERE trashed_at IS NULL");

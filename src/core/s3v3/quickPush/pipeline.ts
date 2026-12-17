@@ -37,10 +37,10 @@ import {
   type QuickNoteEntry,
   type QuickNotesIndex,
 } from "../protocol/s3v3Index.js";
-import { declarationKey, indexKey, quickNoteAssetKey, quickNoteBodyKey, S3V3_POINTER_KEY } from "../protocol/s3v3Keys.js";
+import { declarationKey, indexKey, observedCloudVersion, quickNoteAssetKey, bodyKey, restoredObjectVersion, S3V3_POINTER_KEY } from "../protocol/s3v3Keys.js";
 import { LOCK_DEADLINE_MS, LOCK_KEY, LOCK_SETTLE_MS, LOCK_TTL_MS } from "../protocol/publishLock.js";
 import { S3v3SyncError } from "../protocol/syncErrors.js";
-import { validatePointer, type S3v3Pointer } from "../protocol/s3v3Types.js";
+import { LIFECYCLE_POINTER_VERSION, validatePointer, type S3v3Pointer } from "../protocol/s3v3Types.js";
 import type { QuickPushDeps, QuickPushDevice, QuickPushResult, QuickPushState } from "./types.js";
 import { isValidSafeSegment } from "../protocol/s3v3Keys.js";
 
@@ -176,6 +176,7 @@ async function buildAssets(
   id: string,
   remoteDecl: AssetDeclaration | null,
   prepared?: { filenames: string[]; stats: Map<string, { size: number; hash: string }> | null },
+  objectVersion?: string,
 ): Promise<{ decl: BuiltDeclaration | null; ops: UploadOp[] }> {
   const { filenames, stats } = prepared ?? await listLocalAssets(deps.device, id);
   if (filenames.length === 0) return { decl: null, ops: [] };
@@ -205,7 +206,7 @@ async function buildAssets(
     const hash = stat && stat.hash ? stat.hash : sha256Hex(bytes!);
     const entry = { filename, size, hash };
     entries.push(entry);
-    const key = quickNoteAssetKey(id, filename);
+    const key = quickNoteAssetKey(id, filename, objectVersion);
     if (nativePath) ops.push({ key, fromFile: nativePath, size });
     else ops.push({ key, bytes: bytes!, size });
   }
@@ -213,8 +214,8 @@ async function buildAssets(
 }
 
 /** 远端声明（内容寻址不可变；单条快路径用一次就丢，不做跨轮缓存）。 */
-async function getRemoteDeclaration(deps: QuickPushDeps, id: string, declHash: string): Promise<AssetDeclaration | null> {
-  const bytes = await deps.remote.get(declarationKey("quickNotes", id, declHash));
+async function getRemoteDeclaration(deps: QuickPushDeps, id: string, declHash: string, objectVersion?: string): Promise<AssetDeclaration | null> {
+  const bytes = await deps.remote.get(declarationKey("quickNotes", id, declHash, objectVersion));
   if (!bytes) return null;
   const decl = validateAssetDeclaration(JSON.parse(new TextDecoder().decode(bytes)));
   if (declarationHashOf(decl) !== declHash) throw new S3v3SyncError("declaration-hash-mismatch", "声明 hash 不符: " + id);
@@ -301,6 +302,7 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
 
   // ---- 重复点快探测：本地相对 baseline 完全没变 + 云端仍停在 baseline 那一代 ⇒ 不取锁、不读索引、零上传。
   const baseEntry = baseline.quickNotes.items.find((q) => q.id === id) ?? null;
+  const restoreId = restore.has(id) ? local.restoreId : undefined;
   // 只有「本地正文和 baseline 一样」时才需要清点资产来判断是否真的没变（常见文本小记 = 零资产、零读字节）。
   const localDecl = baseEntry && baseEntry.contentHash === local.contentHash
     ? (await buildAssets(deps, id, null)).decl
@@ -352,6 +354,9 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
       || baseline.lakeCommit !== pointer.lake.commit || baseline.quickNotesCommit !== pointer.quickNotes.commit) {
       return { status: "full-sync", reason: "cloud-changed" };
     }
+    // The baseline and pointer were verified to describe the same index.
+    const objectVersion = baseEntry ? baseEntry.objectVersion : restoreId
+      ? restoredObjectVersion(id, restoreId, observedCloudVersion(pointer)) : undefined;
     phase("push-pointer");
 
     const body = await deps.device.readQuickBody(id);
@@ -362,7 +367,7 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     // 与「读远端 quick 索引」并行：把本条正文 PUT 放进同一个 RTT 窗口（内容寻址，重复 PUT 幂等）。
     const likelyBodyUpload = (baseEntry?.contentHash ?? null) !== contentHash;
     const bodyPut = likelyBodyUpload
-      ? deps.remote.put(quickNoteBodyKey(contentHash), body)
+      ? deps.remote.put(bodyKey("quickNotes", id, contentHash, objectVersion), body)
       : Promise.resolve();
     const indexBytes = await deps.remote.get(indexKey("quickNotes", pointer.quickNotes.commit));
     await bodyPut;
@@ -378,19 +383,19 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     if ((remoteTombs.includes(id) || remoteEntry?.trashedAt) && !restore.has(id)) return { status: "full-sync", reason: "remote-deleted" };
     // 保守兜底：baseline 认为内容没变但远端实际不是这个 hash（别端在本地变更后抢先发布过）⇒ 补一次 PUT。
     if (remoteEntry?.contentHash !== contentHash && !likelyBodyUpload) {
-      await deps.remote.put(quickNoteBodyKey(contentHash), body);
+      await deps.remote.put(bodyKey("quickNotes", id, contentHash, objectVersion), body);
     }
 
     // 资产：本地 0 资产不读远端声明；远端已有同 declHash 声明不重复 PUT。本地只清点一次。
     const preparedAssets = await listLocalAssets(deps.device, id);
     const remoteDecl = preparedAssets.filenames.length > 0 && remoteEntry?.assetsHash
-      ? await getRemoteDeclaration(deps, id, remoteEntry.assetsHash)
+      ? await getRemoteDeclaration(deps, id, remoteEntry.assetsHash, objectVersion)
       : null;
-    const { decl, ops } = await buildAssets(deps, id, remoteDecl, preparedAssets);
+    const { decl, ops } = await buildAssets(deps, id, remoteDecl, preparedAssets, objectVersion);
     const declOps: UploadOp[] = [];
     if (decl && decl.declHash !== remoteEntry?.assetsHash) {
       declOps.push({
-        key: declarationKey("quickNotes", id, decl.declHash),
+        key: declarationKey("quickNotes", id, decl.declHash, objectVersion),
         bytes: new TextEncoder().encode(serializeDeclaration(decl.declaration)),
         size: 0,
         gzip: true,
@@ -405,6 +410,8 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     // 同一集合因顺序不同会算出不同 commit ⇒ 云端索引抖动、他端把顺序写回本地。这里与整轮同口径。
     const entry: QuickNoteEntry = {
       ...local,
+      restoreId: restoreId ?? remoteEntry?.restoreId,
+      objectVersion,
       contentHash,
       ...(decl ? { assetsHash: decl.declHash } : {}),
       ...(local.tagIds?.length ? { tagIds: [...local.tagIds].toSorted() } : {}),
@@ -427,14 +434,14 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
       await deps.remote.put(indexKey("quickNotes", commit), new TextEncoder().encode(serialized), { gzip: true });
       generation = pointer.generation + 1;
       const nextPointer: S3v3Pointer = {
-        v: pointer.v, epoch: pointer.epoch, generation,
+        v: restoreId ? LIFECYCLE_POINTER_VERSION : pointer.v, epoch: pointer.epoch, generation,
         lake: { commit: pointer.lake.commit }, quickNotes: { commit },
         createdAt: iso(), deviceId: deps.deviceId,
       };
       await assertLockOwned(deps);
       await deps.remote.put(S3V3_POINTER_KEY, new TextEncoder().encode(JSON.stringify(nextPointer)));
       const check = await readPointer(deps);
-      if (!check || check.generation !== generation || check.quickNotes.commit !== commit || check.lake.commit !== pointer.lake.commit) {
+      if (!check || check.v !== nextPointer.v || check.generation !== generation || check.quickNotes.commit !== commit || check.lake.commit !== pointer.lake.commit) {
         throw new QuickPushRetry();
       }
     }

@@ -103,7 +103,7 @@ async function activate(el: Element | null) {
   });
 }
 
-it("日记分区独立，清空文档和小记分别传各自页签", async () => {
+it("日记分区独立，三类清空均传各自页签和确认时快照", async () => {
   const diary = trashItem({ id: "diary", noteFileId: "diary", title: "2026-12-16", fromDiary: true });
   const doc = trashItem({ title: "2026-12-15" });
   const quick = { id: "q1", deletedAt: "2026-12-16T10:00:00Z" };
@@ -125,15 +125,22 @@ it("日记分区独立，清空文档和小记分别传各自页签", async () =
   expect(nativeMock.emptyTrash).not.toHaveBeenCalled();
   nativeMock.listTrash.mockResolvedValue([diary]);
   await activate(confirmClear());
-  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("docs");
+  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("docs", ["n1"]);
   expect(tab("日记")?.querySelector(".ln-tabs__count")?.textContent).toBe("1");
 
   await activate(tab("小记"));
   await activate(container.querySelector('button[aria-label="清空小记回收站"]'));
   nativeMock.listQuickNoteTrash.mockResolvedValue([]);
   await activate(confirmClear());
-  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("quick");
+  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("quick", ["q1"]);
   expect(tab("日记")?.querySelector(".ln-tabs__count")?.textContent).toBe("1");
+
+  await activate(tab("日记"));
+  await activate(container.querySelector('button[aria-label="清空日记回收站"]'));
+  nativeMock.listTrash.mockResolvedValue([]);
+  await activate(confirmClear());
+  expect(nativeMock.emptyTrash).toHaveBeenLastCalledWith("diary", ["diary"]);
+  expect(tab("日记")?.querySelector(".ln-tabs__count")?.textContent).toBe("0");
 });
 
 describe("回收站预览（task-89）：整行可点 + 缺正文提示 + 标题兜底", () => {

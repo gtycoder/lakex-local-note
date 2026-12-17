@@ -3,7 +3,7 @@
 import { useState, useRef, useMemo, useEffect } from "react";
 import { useFloatingDialog } from "../../hooks/useFloatingDialog";
 import { useConfirm } from "../../../hooks/useConfirm";
-import type { DataHealthReport, S3Settings, SyncSettings, BackupSettingsShape, BackupStateShape, BackupUsageShape } from "../../../lib/types";
+import type { DataHealthReport, S3GcSettings, S3Settings, SyncSettings, BackupSettingsShape, BackupStateShape, BackupUsageShape } from "../../../lib/types";
 import { s3ConfigFingerprint, effectiveS3Settings } from "../../../lib/s3FormState";
 import { AI_PROVIDERS, type AiSettingsView, type AiReasoningEffort, type AiThinkingMode, type AiSettingsPatch } from "../../../core/aiProviders";
 import { loadAiEnabled } from "../../../lib/aiEnabled";
@@ -185,7 +185,7 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     await saveAi({ providers: [aiPendingPatch()] });
     resetAiDraft(); setAiForceSave(false); aiRun.setMessage("已保存（未通过连通测试）");
   };
-  const [gcCfg, setGcCfg] = useState<{ gcRetentionDays: number; gcIntervalHours: number; trashAutoPurgeDays: number } | null>(null);
+  const [gcCfg, setGcCfg] = useState<S3GcSettings | null>(null);
   const [gcLog, setGcLog] = useState<Array<{ id: number; ts: string; action: string; key: string; reason: string; ok: boolean }>>([]);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [webStatus, setWebStatus] = useState<{ enabled: boolean; port: number; url: string } | null>(null);
@@ -714,10 +714,10 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     if (!gcCfg) return;
     const next = { ...gcCfg, ...patch };
     setGcCfg(next);
-    void native.saveS3GcSettings(next).catch((reason) => {
-      setSyncMsg("回收设置保存失败：" + getNativeErrorMessage(reason));
-      void native.getS3GcSettings().then(setGcCfg).catch((error) => reportNativeActionError("重读回收设置", error));
-    });
+    void native.saveS3GcSettings(next)
+      .catch((reason) => setSyncMsg("回收设置保存失败：" + getNativeErrorMessage(reason)))
+      .then(() => native.getS3GcSettings()).then(setGcCfg)
+      .catch((error) => reportNativeActionError("重读回收设置", error));
   };
   const runGcAction = async (dryRun: boolean) => {
     if (!dryRun) {

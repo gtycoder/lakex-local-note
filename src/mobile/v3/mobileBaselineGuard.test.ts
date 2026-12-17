@@ -7,6 +7,7 @@ import { applyMobileSchema } from "../data/schema.js";
 import { createNotebook } from "../data/treeRepository.js";
 import { createNote } from "../data/noteRepository.js";
 import { MobileDeviceStore } from "./mobileDeviceStore.js";
+import { sha256Hex } from "../../core/syncUtils.js";
 import type { DeviceBaseline } from "../../core/s3v3DeviceStore.js";
 
 async function setup() {
@@ -21,10 +22,10 @@ async function noteRow(db: SqlJsAsyncDb) {
   return await db.prepare("SELECT updated_at, is_dirty, restore_pending_at FROM notes WHERE id=?").get("n1") as { updated_at: string; is_dirty: number; restore_pending_at: string | null };
 }
 
-function baselineWith(updatedAt: string): DeviceBaseline {
+function baselineWith(updatedAt: string, restoreId?: string): DeviceBaseline {
   return {
     epoch: "e1", generation: 1, lakeCommit: "c1", quickNotesCommit: "q1",
-    lake: { v: 3, space: "lake", notes: [{ id: "n1", title: "Doc", parentId: null, sortOrder: 0, updatedAt, contentHash: "h" }], folders: [] },
+    lake: { v: 3, space: "lake", notes: [{ id: "n1", title: "Doc", parentId: null, sortOrder: 0, updatedAt, contentHash: "h", ...(restoreId ? { restoreId } : {}) }], folders: [] },
     quickNotes: { v: 3, space: "quickNotes", items: [] },
   };
 }
@@ -47,15 +48,16 @@ describe("移动端 saveBaseline 守卫式归位（261107 数据安全）", () =
     expect(row.updated_at).toBe(later);
   });
 
-  it("is_dirty=0 但 restore_pending_at 非空 ⇒ 仍被归位清除（261113 D1 新过滤条件不漏）", async () => {
+  it("仅已发布的恢复操作才能清除待恢复标记", async () => {
     const db = await setup();
     const store = new MobileDeviceStore(db);
     await store.init();
     const before = (await noteRow(db)).updated_at;
-    // 只标「待恢复」（dirty 已清）：旧实现靠「全表 IN 扫描 + updated_at 相等」才会清 restore_pending，
-    // 新实现先按 (is_dirty=1 OR restore_pending_at IS NOT NULL) 捞行 ⇒ 必须仍在候选里。
-    await db.prepare("UPDATE notes SET is_dirty=0, restore_pending_at=? WHERE id=?").run(before, "n1");
+    const operation = "local-restore-operation";
+    await db.prepare("UPDATE notes SET is_dirty=0, restore_pending_at=? WHERE id=?").run(operation, "n1");
     await store.saveBaseline(baselineWith(before));
+    expect((await noteRow(db)).restore_pending_at).toBe(operation);
+    await store.saveBaseline(baselineWith(before, sha256Hex(new TextEncoder().encode(operation))));
     const row = await noteRow(db);
     expect(row.restore_pending_at).toBeNull();
     expect(row.is_dirty).toBe(0);

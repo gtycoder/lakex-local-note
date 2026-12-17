@@ -188,7 +188,7 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     store.settingsRepository.saveS3GcSettings({
       gcRetentionDays: clampNum(s.gcRetentionDays, 7, 0, 3650),
       gcIntervalHours: clampNum(s.gcIntervalHours, 24, 0, 720),
-      trashAutoPurgeDays: clampNum(s.trashAutoPurgeDays, 0, 0, 3650),
+      trashAutoPurgeDays: Math.round(clampNum(s.trashAutoPurgeDays, 0, 0, 3650)),
     });
     restartGcTimers();
   });

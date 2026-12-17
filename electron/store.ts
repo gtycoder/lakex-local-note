@@ -1,3 +1,4 @@
+import { localTrashRetention } from "../src/core/trashPolicy.js";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
@@ -248,6 +249,13 @@ export class Store {
   private readonly diaryStore: DiaryStore;
 
   /** 数据根目录（v3 适配器/诊断用；只读）。 */
+  automaticTrashRetention() {
+    const target = this.settingsRepository.trashRetentionTarget();
+    const local = this.settingsRepository.getLocalS3GcSettings().trashAutoPurgeDays;
+    const synced = fs.existsSync(path.join(this.root, "sync-v3", "state.json")) || fs.existsSync(path.join(this.root, "sync-v3", "baseline.json.gz"));
+    return localTrashRetention(local, synced, target ? this.settingsRepository.getSharedTrashRetention(target) : undefined);
+  }
+
   get rootPath(): string { return this.root; }
   /** 主库绝对路径。 */
   get databasePath(): string { return path.join(this.root, "metadata.sqlite3"); }
@@ -1345,12 +1353,15 @@ export class Store {
     // 261113（#8 用户裁决）：兜底「未分类」**认 id 不认名字** —— 新建一律用固定 id（跨端同一本）；
     // 用户自己建的「未分类」（哪怕标题一模一样、哪怕本地只有这一本）**一律不动**：
     // 笔记本名称允许重复，判据只认 id。旧版随机 id 的兜底不迁移（多一本同名本无害，不碰用户数据）。
-    const fixed = this.db.prepare("SELECT id FROM tree_nodes WHERE id=? AND deleted_at IS NULL").get(FALLBACK_NOTEBOOK_ID) as { id: string } | undefined;
+    const fixed = this.db.prepare("SELECT id FROM tree_nodes WHERE id=? AND deleted_at IS NULL AND trashed_at IS NULL AND is_purged=0").get(FALLBACK_NOTEBOOK_ID) as { id: string } | undefined;
     if (fixed) return fixed.id;
     const candidates = this.db.prepare(
-      "SELECT id,title FROM tree_nodes WHERE node_type='notebook' AND deleted_at IS NULL AND id != ? AND (parent_id IS NULL OR parent_id != ?) AND (space IS NULL OR space != ?) ORDER BY sort_order"
+      "SELECT id,title FROM tree_nodes WHERE node_type='notebook' AND deleted_at IS NULL AND trashed_at IS NULL AND is_purged=0 AND id != ? AND (parent_id IS NULL OR parent_id != ?) AND (space IS NULL OR space != ?) ORDER BY sort_order"
     ).all(TRASH_NOTEBOOK_ID, TRASH_NOTEBOOK_ID, DIARY_FOLDER_SPACE) as Array<{ id: string; title: string }>;
     if (candidates.length > 0) return candidates[0].id;
+    if (this.db.prepare("SELECT 1 FROM tree_nodes WHERE id=?").get(FALLBACK_NOTEBOOK_ID)) {
+      throw new AppError("InvalidInput", "请先恢复「未分类」笔记本，或新建一个普通笔记本");
+    }
     const created = this.createNotebook(FALLBACK_NOTEBOOK_TITLE, null, FALLBACK_NOTEBOOK_ID);
     try { this.setNodeIcon(created.id, "X"); } catch { /* 图标设置失败不影响兜底 */ }
     return created.id;

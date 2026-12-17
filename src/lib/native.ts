@@ -327,7 +327,7 @@ export interface LakeNative {
   ensureTrashNoteAssets(id: string): Promise<{ warnings: string[]; skipped: "unconfigured" | "offline" | null }>;
   purgeTrash(id: string): Promise<void>;
   /** 只清空指定页签，返回实际删除和跳过的条目数。 */
-  emptyTrash(scope: TrashClearScope): Promise<{ purged: number; skipped: number }>;
+  emptyTrash(scope: TrashClearScope, confirmedIds: string[]): Promise<{ purged: number; skipped: number }>;
   createHistorySnapshot(noteId: string, content?: string, force?: boolean): Promise<number | null>;
   listNoteHistory(noteId: string): Promise<NoteHistoryEntry[]>;
   restoreHistory(historyId: number): Promise<void>;
@@ -636,7 +636,7 @@ export const native = {
   restoreTrash: (id: string) => api().restoreTrash(id),
   ensureTrashNoteAssets: (id: string) => api().ensureTrashNoteAssets(id),
   purgeTrash: (id: string) => api().purgeTrash(id),
-  emptyTrash: (scope: TrashClearScope) => api().emptyTrash(scope),
+  emptyTrash: (scope: TrashClearScope, confirmedIds: string[]) => api().emptyTrash(scope, confirmedIds),
   createHistorySnapshot: (noteId: string, content?: string, force?: boolean) => api().createHistorySnapshot(noteId, content, force),
   listNoteHistory: (noteId: string) => api().listNoteHistory(noteId),
   restoreHistory: (historyId: number) => api().restoreHistory(historyId),

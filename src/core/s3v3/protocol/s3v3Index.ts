@@ -1,3 +1,4 @@
+import type { TrashRetentionPolicy } from "../../trashPolicy.js";
 import { sha256Hex } from "../../syncUtils.js";
 import { normalizeFolderSpace, type DiaryFolderSpace } from "../../diary.js";
 import { assertSafeSegment } from "./s3v3Keys.js";
@@ -44,6 +45,9 @@ export interface LakeNoteEntry {
   isConflict?: boolean;
   trashedAt?: string | null;
   deletedFromParentId?: string | null;
+  /** Opaque identity of the last explicit restoration. */
+  restoreId?: string;
+  objectVersion?: string;
   /** 资产声明版本 hash；缺省 = 无资产。 */
   assetsHash?: string;
   /**
@@ -72,6 +76,7 @@ export interface LakeFolderEntry {
   space?: DiaryFolderSpace | null;
   trashedAt?: string | null;
   deletedFromParentId?: string | null;
+  restoreId?: string;
 }
 
 export interface LakeIndex {
@@ -79,6 +84,7 @@ export interface LakeIndex {
   space: "lake";
   notes: LakeNoteEntry[];
   folders: LakeFolderEntry[];
+  trashRetention?: TrashRetentionPolicy;
 }
 
 /**
@@ -100,6 +106,8 @@ export interface QuickNoteEntry {
   isConflict?: boolean;
   /** Recoverable deletion. The body and asset declaration stay reachable. */
   trashedAt?: string;
+  restoreId?: string;
+  objectVersion?: string;
   assetsHash?: string;
   tagIds?: string[];
   tagsUpdatedAt?: string;
@@ -200,7 +208,7 @@ export function sha256Text(text: string): string {
 export function serializeLakeIndex(index: LakeIndex): string {
   const notes = [...index.notes].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const folders = [...index.folders].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return canonicalJson({ v: index.v, space: index.space, notes, folders });
+  return canonicalJson({ v: index.v, space: index.space, notes, folders, trashRetention: index.trashRetention });
 }
 export function serializeQuickNotesIndex(index: QuickNotesIndex): string {
   const items = [...index.items].toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -288,6 +296,8 @@ export function validateLakeIndex(raw: unknown): LakeIndex {
   for (const n of idx.notes) {
     if (!isSafeId(n.id) || ids.has(n.id)) throw new Error("索引条目 id 非法/重复: " + String(n.id));
     ids.add(n.id);
+    if (n.objectVersion !== undefined && !isHash(n.objectVersion)) throw new Error("文档对象版本非法: " + n.id);
+    if (n.restoreId !== undefined && !isHash(n.restoreId)) throw new Error("文档恢复标记非法: " + n.id);
     if (typeof n.title !== "string" || typeof n.updatedAt !== "string") throw new Error("索引条目 title/updatedAt 非法");
     if (!isHash(n.contentHash)) throw new Error("索引条目 contentHash 非法: " + n.id);
     if (n.parentId !== null && typeof n.parentId !== "string") throw new Error("索引条目 parentId 非法");
@@ -315,6 +325,7 @@ export function validateLakeIndex(raw: unknown): LakeIndex {
     // 下游 Map-by-id 静默去重 ⇒ 索引条目无声丢失。补 ids.add 收口。
     if (!isSafeId(f.id) || ids.has(f.id)) throw new Error("目录 id 非法/重复: " + String(f.id));
     ids.add(f.id);
+    if (f.restoreId !== undefined && !isHash(f.restoreId)) throw new Error("目录恢复标记非法: " + f.id);
     if (typeof f.title !== "string" || typeof f.updatedAt !== "string") throw new Error("目录 title/updatedAt 非法");
     if (f.nodeType !== "notebook" && f.nodeType !== "group") throw new Error("目录 nodeType 非法");
   }
@@ -326,7 +337,12 @@ export function validateLakeIndex(raw: unknown): LakeIndex {
     ...f,
     space: f.nodeType === "notebook" ? normalizeFolderSpace(f.space) : null,
   }));
-  return { v: S3V3_INDEX_VERSION, space: "lake", notes: idx.notes as LakeNoteEntry[], folders };
+  const policy = idx.trashRetention;
+  if (policy !== undefined && (!policy || !Number.isInteger(policy.days) || policy.days < 0 || policy.days > 3650 || !isHash(policy.revision))) {
+    throw new Error("回收站保留策略非法");
+  }
+  return { v: S3V3_INDEX_VERSION, space: "lake", notes: idx.notes as LakeNoteEntry[], folders,
+    ...(policy ? { trashRetention: { days: policy.days, revision: policy.revision } } : {}) };
 }
 
 export function validateQuickNotesIndex(raw: unknown): QuickNotesIndex {
@@ -341,6 +357,8 @@ export function validateQuickNotesIndex(raw: unknown): QuickNotesIndex {
     ids.add(it.id);
     if (!isHash(it.contentHash) || typeof it.createdAt !== "string" || typeof it.updatedAt !== "string") throw new Error("小记条目字段非法: " + it.id);
     if (it.assetsHash !== undefined && !isHash(it.assetsHash)) throw new Error("小记 assetsHash 非法: " + it.id);
+    if (it.restoreId !== undefined && !isHash(it.restoreId)) throw new Error("小记恢复标记非法: " + it.id);
+    if (it.objectVersion !== undefined && !isHash(it.objectVersion)) throw new Error("小记对象版本非法: " + it.id);
     if (it.trashedAt !== undefined && (typeof it.trashedAt !== "string" || !Number.isFinite(Date.parse(it.trashedAt)))) throw new Error("小记 trashedAt 非法: " + it.id);
     if (it.tagIds !== undefined && (!Array.isArray(it.tagIds) || it.tagIds.some((t) => typeof t !== "string"))) throw new Error("小记 tagIds 非法");
     // 261124 P3-5（审计③发现 5）：quick 硬化对齐 lake —— 去重 + 每篇上限 + tagsUpdatedAt 必须可解析

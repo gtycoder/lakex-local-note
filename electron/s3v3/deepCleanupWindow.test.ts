@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { assetKey, declarationKey, lakeBodyKey } from "../../src/core/s3v3/protocol/index.js";
+import { LOCK_KEY } from "../../src/core/s3v3/protocol/publishLock.js";
 import { sha256Hex } from "../../src/core/syncUtils.js";
 import { S3v3SyncEngine } from "./syncEngine.js";
 import { FileDeviceStore, type DeviceState } from "./fileDeviceStore.js";
@@ -111,4 +113,118 @@ describe("v3 深度清理保护（parity F3/F4）", () => {
     expect(remote.objects.has("assets/n1/history-only.png")).toBe(true);
     expect(remote.objects.has("assets/orphan-fresh/f.png")).toBe(true);
   });
+  it("halts object reclamation when a newer pointer appears during the scan", async () => {
+    const remote = new MtimeRemote();
+    const a = await device("moving-pointer");
+    const sync = engine(remote, a, "A");
+    await addDoc(a, "live", "body");
+    await sync.sync({ onEmptyCloud: "upload" });
+    const key = "objects/old-" + "b".repeat(64) + ".lake";
+    remote.add(key, "old", Date.now() - 10 * DAY);
+    const list = remote.list.bind(remote);
+    remote.list = async (prefix) => {
+      const rows = await list(prefix);
+      if (prefix === "objects/") {
+        const pointer = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!));
+        await remote.put("meta/pointer.json", enc(JSON.stringify({ ...pointer, generation: pointer.generation + 1 })));
+      }
+      return rows;
+    };
+    await expect(sync.deepCleanup()).rejects.toThrow("云端索引已更新");
+    expect(await remote.get(key)).toEqual(enc("old"));
+  });
+
+  it("reclaims a retired restoration version while preserving every object of its replacement", async () => {
+    const remote = new MtimeRemote();
+    const owner = await device("version-owner"), copy = await device("version-copy");
+    const a = engine(remote, owner, "A"), b = engine(remote, copy, "B");
+    const id = "repeated-restore";
+    await addDoc(owner, id, "same body", { "note.png": "same image" });
+    await a.sync({ onEmptyCloud: "upload" });
+    await b.sync();
+    const purgeOnA = async () => {
+      const state = (await owner.loadState())!;
+      const baseline = (await owner.loadBaseline())!;
+      state.lake.notes = state.lake.notes.filter((entry) => entry.id !== id);
+      state.intents = [{ noteId: id, targetEpoch: baseline.epoch, targetGeneration: baseline.generation }];
+      await owner.saveState(state);
+      await owner.deleteBody(id);
+      await a.sync();
+    };
+    const replayRestoreOnB = async () => {
+      const state = (await copy.loadState())!;
+      const entry = state.lake.notes.find((row) => row.id === id)!;
+      expect(entry.trashedAt).toBeTruthy();
+      delete entry.trashedAt;
+      state.restorePending = [id];
+      // Model replay after a crash before settling the same local operation.
+      entry.restoreId = sha256Hex(enc("same restore operation"));
+      await copy.saveState(state);
+      await b.sync();
+      return (await copy.loadBaseline())!.lake.notes.find((row) => row.id === id)!;
+    };
+    await purgeOnA();
+    await b.sync();
+    const retired = await replayRestoreOnB();
+    await a.sync();
+    await purgeOnA();
+    await b.sync();
+    const live = await replayRestoreOnB();
+    expect(live.restoreId).toBe(retired.restoreId);
+    expect(live.objectVersion).not.toBe(retired.objectVersion);
+    const keysOf = (entry: typeof live) => [
+      lakeBodyKey(id, entry.contentHash, entry.objectVersion),
+      assetKey(id, "note.png", entry.objectVersion),
+      declarationKey("lake", id, entry.assetsHash!, entry.objectVersion),
+    ];
+    const cleanup = await a.deepCleanup({ retentionDays: 0, now: () => new Date(Date.now() + 180_000) });
+    expect(cleanup.deleted).toEqual(expect.arrayContaining(keysOf(retired)));
+    for (const key of keysOf(live)) expect(await remote.get(key)).not.toBeNull();
+    const fresh = await device("version-fresh");
+    await engine(remote, fresh, "C").sync();
+    expect(await fresh.readBody(id)).toEqual(enc("same body"));
+    expect(await fresh.readAsset(id, "note.png")).toEqual(enc("same image"));
+  });
+
+  it("replans automatic cloud expiry when another device restores during publication", async () => {
+    const remote = new MtimeRemote(), owner = await device("expiry-owner"), copy = await device("expiry-copy");
+    const a = engine(remote, owner, "A"), b = engine(remote, copy, "B");
+    await addDoc(owner, "expiry-race", "recoverable");
+    await a.sync({
+      onEmptyCloud: "upload",
+      trashRetentionProposal: { expectedRevision: null, policy: { days: 90, revision: "a".repeat(64) } },
+    });
+    await b.sync();
+
+    const deleting = (await owner.loadState())!;
+    const old = new Date(Date.now() - DAY * 150).toISOString();
+    deleting.lake.notes[0].trashedAt = old;
+    await owner.saveState(deleting);
+    await a.sync();
+    await b.sync();
+    expect((await owner.loadBaseline())?.lake.notes[0].trashedAt).toBe(old);
+
+    const get = remote.get.bind(remote);
+    let restored = false;
+    remote.get = async (key) => {
+      if (!restored && key === LOCK_KEY) {
+        restored = true;
+        const writing = (await copy.loadState())!;
+        const note = writing.lake.notes[0];
+        delete note.trashedAt;
+        note.restoreId = "c".repeat(64);
+        writing.restorePending = [note.id];
+        await copy.saveState(writing);
+        expect((await b.sync()).published).toBe(true);
+      }
+      return get(key);
+    };
+    await a.sync({ expireMirroredTrash: true });
+    expect(restored).toBe(true);
+    const final = (await owner.loadBaseline())!.lake.notes.find((item) => item.id === "expiry-race");
+    expect(final?.trashedAt ?? null).toBeNull();
+    expect(final?.restoreId).toBe("c".repeat(64));
+    expect(await owner.readBody("expiry-race")).toEqual(enc("recoverable"));
+  });
+
 });

@@ -1,3 +1,6 @@
+import { withWriteLock } from "../sync/maintenanceLocks.js";
+import { loadTrashRetentionProposal, settleTrashRetention } from "../data/trashRetentionRepository.js";
+import type { TrashRetentionPolicy, TrashRetentionProposal } from "../../core/trashPolicy.js";
 import { assetFileExists } from "../native/assetFs";
 import { readDirtyAssets, confirmDirtyAssets, recoverOrphanRemovals } from "../data/assetDirtyStore";
 import type { AssetChange, AssetSpace } from "../../core/assetDirty";
@@ -207,7 +210,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     this.portCtx.remoteTrashedAt.clear();
     for (const n of state.lake.notes) if (n.trashedAt) this.portCtx.remoteTrashedAt.set(n.id, n.trashedAt);
     this.portCtx.newlyCloudDeletedQuick.clear();
-    await this.meta.saveState(state, previous);
+    await withWriteLock(() => this.meta.saveState(state, previous));
   }
 
   async loadBaseline(targetKey?: string): Promise<DeviceBaseline | null> {
@@ -221,6 +224,14 @@ export class MobileDeviceStore implements S3v3DeviceStore {
       throw error;
     }
   }
+  async loadTrashRetentionProposal(targetKey: string): Promise<TrashRetentionProposal | undefined> {
+    return loadTrashRetentionProposal(this.db, targetKey);
+  }
+
+  async observeTrashRetention(targetKey: string, policy: TrashRetentionPolicy | undefined, attempted?: TrashRetentionProposal): Promise<void> {
+    await settleTrashRetention(this.db, targetKey, policy, attempted);
+  }
+
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     // 261113（D1-C）：baseline 落文件（gzip + BodyStore 原子写），sync_v3_state 行不再内嵌基线。
     // 先写文件、再守卫式归位：写失败 ⇒ 不标 synced（旧文件仍在，下一轮重试）；成功 ⇒ 过桥只剩压缩字节。
@@ -253,10 +264,11 @@ export class MobileDeviceStore implements S3v3DeviceStore {
       }
     };
     await this.db.transaction(async () => {
-      await markUnchanged("notes", baseline.lake.notes.map((n) => ({ id: n.id, updatedAt: n.updatedAt })), true);
+      await markUnchanged("notes", baseline.lake.notes.map((n) => ({ id: n.id, updatedAt: n.updatedAt })), false);
+      await this.meta.settlePublishedRestoreOperations(baseline.lake, baseline.quickNotes);
       await markUnchanged("folders", baseline.lake.folders.map((f) => ({ id: f.id, updatedAt: f.updatedAt })), false);
       // quick_notes 没有 is_purged 列（墓碑用 purged_at/deleted_at）；沿用旧实现不过滤。
-      await markUnchanged("quick_notes", baseline.quickNotes.items.map((q) => ({ id: q.id, updatedAt: q.updatedAt })), true, false);
+      await markUnchanged("quick_notes", baseline.quickNotes.items.map((q) => ({ id: q.id, updatedAt: q.updatedAt })), false, false);
     });
     // 行里已不再内嵌基线 ⇒ 这里不再读/写信封行（信封由 saveState 的 savePersistedV3State 写）。
   }
@@ -488,7 +500,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
 
   /** 单条推送记账（I2）：内容 hash 未变才清 dirty，同时清显式恢复标记。 */
   async markQuickNoteSynced(id: string, expectedContentHash: string): Promise<void> {
-    await this.db.prepare("UPDATE quick_notes SET is_dirty=0, restore_pending_at=NULL WHERE id=? AND content_hash=?").run(id, expectedContentHash);
+    await this.db.prepare("UPDATE quick_notes SET is_dirty=0 WHERE id=? AND content_hash=? AND restore_pending_at IS NULL").run(id, expectedContentHash);
   }
 
   /** P0-4：原生流式资产的 localKey（相对 note-assets 根，如 `<id>/<file>`）；非原生平台返回 null。 */

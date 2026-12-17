@@ -15,15 +15,17 @@
  * 删除 = 缺席（§10）、恢复唯一显式例外（AGENTS §3#4）；传输并发 12 上限（AGENTS §3#13）；深清窗口（§14）。
  */
 
+import { hasExplicitRestoreSince, type TrashRetentionProposal } from "./trashPolicy.js";
 import { sha256Hex } from "./syncUtils.js";
 import {
   S3V3_POINTER_KEY,
-  assetKey,
+  bodyKey,
   declarationKey,
+  entryAssetKey,
   indexKey,
+  isValidSafeSegment,
   lakeBodyKey,
-  quickNoteAssetKey,
-  quickNoteBodyKey } from "./s3v3/protocol/s3v3Keys.js";
+  SYNC_OBJECT_PREFIXES } from "./s3v3/protocol/s3v3Keys.js";
 import {
   declarationHashOf,
   parseLakeIndexBytes,
@@ -39,7 +41,7 @@ import { validatePointer } from "./s3v3/protocol/s3v3Types.js";
 import { runSyncRound, type RoundResult } from "./s3v3/commit/runSyncRound.js";
 import type { ApplyResult } from "./s3v3/apply/applyPlan.js";
 import type { ApplyAssetsResult } from "./s3v3/apply/applyAssets.js";
-import type { SyncPlan } from "./s3v3/plan/types.js";
+import type { ReadOp, SyncPlan } from "./s3v3/plan/types.js";
 import type { AssetChange, AssetSpace } from "./assetDirty.js";
 import { initialRound, type InitialRoundResult } from "./s3v3/commit/initialRound.js";
 import { pullRound, readRemoteIndexes } from "./s3v3/commit/pullRound.js";
@@ -55,10 +57,7 @@ import { sameSyncTargetKey } from "./firstEncounter.js";
 import { WELCOME_NOTE_ID, WELCOME_QUICK_NOTE_ID } from "./lakeDocForm.js";
 import { runQuickPush } from "./s3v3/quickPush/pipeline.js";
 import type { QuickPushResult } from "./s3v3/quickPush/types.js";
-import { runTransferPipeline } from "./s3v3Transfer.js";
-
-const DEFAULT_TRANSFER_CONCURRENCY = 12; // 上传并发（用户批准：8 → 12）
-/** 下载流水线并发（正文/声明/资产统一调度；用户批准 16–24，实测七牛/真机带宽在此区间打满）。 */
+import { clampTransferConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_UPLOAD_CONCURRENCY, runTransferPipeline } from "./s3v3Transfer.js";
 
 const MAX_PUBLISH_RETRIES = 6;
 /** 「首轮并发首传」竞态重试上限（261027）：两端同时空桶首传时，后到者可能先读到 pointer=null、
@@ -88,6 +87,8 @@ import { LOCK_DEADLINE_MS, LOCK_KEY, LOCK_TTL_MS } from "./s3v3/protocol/publish
 class PublishRetry extends Error {}
 
 export interface S3v3SyncOptions {
+  trashRetentionProposal?: TrashRetentionProposal;
+  expireMirroredTrash?: boolean;
   /** 云端为空且本地有数据时的选择；未给则抛 empty-cloud，交给 UI 询问。 */
   onEmptyCloud?: "upload" | "stay";
   /** 按需资产（P0-4，261026）：首拉只拉 pointer/索引/正文，媒体字节延后到打开/预览时补拉。
@@ -210,6 +211,7 @@ export class S3v3SyncEngine {
   private readonly onPhase?: (phase: string, ms: number) => void;
   private readonly onProgress?: (progress: S3v3Progress) => void;
   private readonly transferConcurrency: number;
+  private readonly downloadConcurrency: number;
   /** 大对象分片阈值（261027）：超过则按 Range 并发下载；0 = 关闭。 */
   private readonly largeAssetChunkBytes: number;
   private progressiveApply = false;
@@ -246,7 +248,8 @@ export class S3v3SyncEngine {
     this.publishLockWaitMs = Math.max(0, Math.floor(opts.publishLockWaitMs ?? PUBLISH_LOCK_WAIT_MS));
     this.onPhase = opts.onPhase;
     this.onProgress = opts.onProgress;
-    this.transferConcurrency = Math.max(1, Math.min(32, opts.transferConcurrency ?? DEFAULT_TRANSFER_CONCURRENCY));
+    this.transferConcurrency = clampTransferConcurrency(opts.transferConcurrency, DEFAULT_UPLOAD_CONCURRENCY);
+    this.downloadConcurrency = clampTransferConcurrency(opts.downloadConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY);
     this.largeAssetChunkBytes = Math.max(0, Math.floor(opts.largeAssetChunkBytes ?? 8 * 1024 * 1024));
   }
 
@@ -295,6 +298,13 @@ export class S3v3SyncEngine {
       }
       // 没有正文下载的轮次（纯增量/纯上传）不做额外落库：渐进展示只服务「拉」。
       if (total === 0) return false;
+      // Quick-note import is atomic with its images (importRemoteQuickNote verifies every image).
+      // A progressive body-only pass cannot materialize such a note before applyAssets has fetched
+      // the new-version declaration and files; let the normal post-assets save handle this round.
+      const quickNeedsAssets = new Set(plan.reads
+        .filter((r): r is Extract<ReadOp, { kind: "declaration" }> => r.kind === "declaration" && r.space === "quickNotes")
+        .map((r) => r.id));
+      if (plan.reads.some((r) => r.kind === "body" && r.space === "quickNotes" && quickNeedsAssets.has(r.id))) return false;
       // 重要（261215）：正文批已落库、附件尚未下载 —— partial 状态绝不能把远端 assetsHash 写进索引，
       // 否则本机会被当成「声明已持有」，续拉时连声明都不读，缺失附件永远补不回来。
       const assets: ApplyAssetsResult = {
@@ -423,8 +433,8 @@ export class S3v3SyncEngine {
     return parsed.index;
   }
 
-  private async getDeclaration(space: "lake" | "quickNotes", id: string, declHash: string): Promise<AssetDeclaration | null> {
-    const cacheKey = space + "/" + id + "/" + declHash;
+  private async getDeclaration(space: "lake" | "quickNotes", id: string, declHash: string, objectVersion?: string): Promise<AssetDeclaration | null> {
+    const cacheKey = declarationKey(space, id, declHash, objectVersion);
     const cached = DECL_CACHE.get(cacheKey);
     if (cached) {
       // LRU：命中刷新到队尾，避免热点声明被新条目挤掉。
@@ -432,7 +442,7 @@ export class S3v3SyncEngine {
       DECL_CACHE.set(cacheKey, cached);
       return cached;
     }
-    const bytes = await this.remote.get(declarationKey(space, id, declHash));
+    const bytes = await this.remote.get(cacheKey);
     if (!bytes) return null;
     const decl = validateAssetDeclaration(JSON.parse(new TextDecoder().decode(bytes)));
     if (declarationHashOf(decl) !== declHash) throw new S3v3SyncError("declaration-hash-mismatch", "声明 hash 不符: " + id);
@@ -453,19 +463,31 @@ export class S3v3SyncEngine {
   }
 
   private async syncOnce(opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
-    this.targetKey = opts.targetKey;
-    const out = await this.syncOnceInner(opts);
-    // targetKey 盖章（SYNC-PROTOCOL §21）：基线属于具体云端目标；换目标 = 新的首次相遇。
-    // 只在缺失/变化时写一次（老基线无 targetKey ⇒ 首轮补盖；此后稳定不重写）。
-    await this.stampTargetKey();
+    const target = opts.targetKey;
+    this.targetKey = target;
+    const proposal = opts.trashRetentionProposal ?? (target ? await this.device.loadTrashRetentionProposal?.(target) : undefined);
+    const out = await this.syncOnceInner({
+      ...opts,
+      trashRetentionProposal: proposal,
+      expireMirroredTrash: opts.expireMirroredTrash ?? !!(target && this.device.observeTrashRetention),
+    });
+    if (out.generation !== null) {
+      const baseline = await this.stampTargetKey();
+      if (target && baseline && out.generation === baseline.generation) {
+        await this.device.observeTrashRetention?.(target, baseline.lake.trashRetention, proposal);
+      }
+    }
     return out;
   }
 
-  /** targetKey 盖章：基线记录它属于哪个云端目标（endpoint/region/bucket/prefix 身份）。 */
-  private async stampTargetKey(): Promise<void> {
-    if (!this.targetKey) return;
-    const b = await this.device.loadBaseline();
-    if (b && b.targetKey !== this.targetKey) await this.device.saveBaseline({ ...b, targetKey: this.targetKey });
+  /** Bind the baseline to the cloud target without rewriting it on an unchanged round. */
+  private async stampTargetKey(): Promise<DeviceBaseline | null> {
+    if (!this.targetKey) return null;
+    const baseline = await this.device.loadBaseline(this.targetKey);
+    if (!baseline || baseline.targetKey === this.targetKey) return baseline;
+    const stamped = { ...baseline, targetKey: this.targetKey };
+    await this.device.saveBaseline(stamped);
+    return stamped;
   }
 
   private async syncOnceInner(opts: S3v3SyncOptions): Promise<S3v3SyncReport> {
@@ -592,41 +614,30 @@ export class S3v3SyncEngine {
       }
     }
     if (!baseline) throw new S3v3SyncError("no-baseline", "四相内核需要设备基线（首拉/换机请走既有路径）");
-    // 他端显式恢复让位（事件驱动，极低频）：本地有 purge 墓碑且「远端同 id 条目的 updatedAt 晚于本地 purgedAt」
-    // ⇒ 判定为对端恢复，删除意图放弃（否则本端下一轮会把它再删一次）。只有存在墓碑且远端已变化时才多读一次索引。
-    if (state.intents.some((i) => !!i.purgedAt) && (baseline.bootstrap === true || pointer.lake.commit !== baseline.lakeCommit || pointer.quickNotes.commit !== baseline.quickNotesCommit)) {
-      try {
-        const remoteNow = (await this.readIndex("lake", pointer.lake.commit)) as LakeIndex;
-        const byId = new Map(remoteNow.notes.map((n) => [n.id, n] as const));
-        // F-01b（task-77）：**目录也走同一「显式恢复让位」判据**——目录 purge 墓碑与文档墓碑共用
-        // state.intents；若远端同 id 目录的 updatedAt 晚于本地 purgedAt，说明对端显式恢复了目录
-        //（restoreTrashItem 会 bump updatedAt），此时目录删除意图必须让位，否则 plan 会把它当
-        // local-purge 再删一次（两端永久不一致）。
-        const folderById = new Map(remoteNow.folders.map((f) => [f.id, f] as const));
-        state.intents = state.intents.filter((i) => {
-          if (!i.purgedAt) return true;
-          const n = byId.get(i.noteId);
-          if (n) return !(n.updatedAt > i.purgedAt);
-          const f = folderById.get(i.noteId);
-          if (f) return !(f.updatedAt > i.purgedAt);
-          return true;
-        });
-      } catch { /* 读失败保持原状，下一轮再判 */ }
-    }
-    // 待补资产重试（事件驱动）：账本只有下载失败时才非空；正常轮这里是空数组、零成本。
-    if ((state.pendingAssets ?? []).length > 0) {
-      const keep: NonNullable<DeviceState["pendingAssets"]> = [];
-      for (const e of state.pendingAssets ?? []) {
-        const key = e.space === "lake" ? assetKey(e.id, e.filename) : quickNoteAssetKey(e.id, e.filename);
+    // Retry only the declaration and object version still reachable in the current index.
+    const pendingAssets = state.pendingAssets ?? [];
+    if (pendingAssets.length > 0) {
+      const keep: typeof pendingAssets = [];
+      const indexBySpace = new Map<AssetSpace, Map<string, { objectVersion?: string; assetsHash?: string }>>();
+      for (const space of new Set(pendingAssets.map((item) => item.space))) {
+        const commit = pointer[space].commit;
+        const current = space === "lake"
+          ? (commit === baseline.lakeCommit && !baseline.bootstrap ? baseline.lake : await this.readIndex("lake", commit) as LakeIndex).notes
+          : (commit === baseline.quickNotesCommit && !baseline.bootstrap ? baseline.quickNotes : await this.readIndex("quickNotes", commit) as QuickNotesIndex).items;
+        indexBySpace.set(space, new Map(current.map((entry) => [entry.id, entry])));
+      }
+      for (const entry of pendingAssets) {
+        const current = indexBySpace.get(entry.space)?.get(entry.id);
+        if (!current?.assetsHash || current.objectVersion !== entry.objectVersion || (entry.declHash && entry.declHash !== current.assetsHash)) continue;
         try {
-          const bytes = await this.remote.get(key);
-          if (bytes && sha256Hex(bytes) === e.hash) {
-            if (e.space === "lake") await this.device.writeAsset(e.id, e.filename, bytes);
-            else await this.device.writeQuickAsset(e.id, e.filename, bytes);
+          const bytes = await this.remote.get(entryAssetKey(entry.space, entry.id, entry.filename, entry.objectVersion));
+          if (bytes && sha256Hex(bytes) === entry.hash) {
+            if (entry.space === "lake") await this.device.writeAsset(entry.id, entry.filename, bytes);
+            else await this.device.writeQuickAsset(entry.id, entry.filename, bytes);
             continue;
           }
-        } catch { /* 下一轮再试 */ }
-        if (e.attempts + 1 < 3) keep.push({ ...e, attempts: e.attempts + 1 });
+        } catch { /* Retried on the next round. */ }
+        if (entry.attempts + 1 < 3) keep.push({ ...entry, attempts: entry.attempts + 1 });
       }
       state.pendingAssets = keep;
     }
@@ -643,7 +654,7 @@ export class S3v3SyncEngine {
         if (!entry) { keepPending.push(id); this.warn("缺正文且云端索引已无该条目: " + id, { kind: "local_body_missing", noteId: id }); continue; }
         let healed = false;
         try {
-          const bytes = await this.remote.get(lakeBodyKey(id, entry.contentHash));
+          const bytes = await this.remote.get(lakeBodyKey(id, entry.contentHash, entry.objectVersion));
           if (!bytes || sha256Hex(bytes) !== entry.contentHash) { healed = false; }
           else { await this.device.writeBody(id, bytes); healed = true; this.warn("本地缺正文，已从云端拉回: " + id, { kind: "local_body_restored", noteId: id, title: entry.title }); }
         } catch { /* 自愈失败：保持现状，下一轮再试 */ }
@@ -662,6 +673,11 @@ export class S3v3SyncEngine {
     let lastRemoteLake: LakeIndex | null = null;
     let lastRemoteQuick: QuickNotesIndex | null = null;
     // 锁忙预算：只在真的遇到锁忙/发布冲突时消耗；零变更/正常增量轮一分钱不花。
+    const pendingLakeIntents = state.intents;
+    const knownRestores = new Map<string, LakeIndex["notes"][number] | LakeIndex["folders"][number]>();
+    if (pendingLakeIntents.length > 0) {
+      for (const entry of [...baseline.lake.notes, ...baseline.lake.folders]) knownRestores.set(entry.id, entry);
+    }
     const lockBusyDeadline = Date.now() + PUBLISH_LOCK_BUSY_BUDGET_MS;
     for (let attempt = 0; attempt < 3; attempt++) {
       const currentPointer = attempt === 0 ? pointer : await this.readPointer();
@@ -671,6 +687,13 @@ export class S3v3SyncEngine {
       const sameAsBaseline = baseline.bootstrap !== true && currentPointer.lake.commit === baseline.lakeCommit && currentPointer.quickNotes.commit === baseline.quickNotesCommit;
       const remoteLake = (sameAsBaseline ? baseline.lake : await this.readIndex("lake", currentPointer.lake.commit)) as LakeIndex;
       const remoteQuick = (sameAsBaseline ? baseline.quickNotes : await this.readIndex("quickNotes", currentPointer.quickNotes.commit)) as QuickNotesIndex;
+      // Recheck the current index on every retry. An ordinary edit never supersedes a purge.
+      if (pendingLakeIntents.length > 0) {
+        const remoteRestores = new Set([...remoteLake.notes, ...remoteLake.folders]
+          .filter((entry) => hasExplicitRestoreSince(entry, knownRestores.get(entry.id)))
+          .map((entry) => entry.id));
+        state.intents = pendingLakeIntents.filter((intent) => !remoteRestores.has(intent.noteId));
+      }
       // 他端墓碑（不可恢复删除）：本端不留副本（小记不备份语义），只记 purged 墓碑继续传播。
       if ((remoteQuick.purged ?? []).length > 0) {
         const have = new Set(state.quickPurges ?? []);
@@ -683,15 +706,17 @@ export class S3v3SyncEngine {
         }
         if (changed) { state.quickPurges = [...have]; state.quickPurgeTimes = times; forcePublish = true; }
       }
-      // 他端显式恢复小记（远端重新出现该 id）⇒ 本地 purged 墓碑/软删标记让位，跟随远端拉回。
-      // 只有「远端条目比墓碑更新」才算他端显式恢复（条目早于 purge 时间出现 ⇒ 是旧副本，不是恢复）。
-      const purgeTimes = state.quickPurgeTimes ?? {};
-      if ((state.quickPurges ?? []).some((id) => remoteQuick.items.some((q) => q.id === id && !q.trashedAt && q.updatedAt > (purgeTimes[id] ?? "9999-12-31")))) {
-        const revived = new Set(remoteQuick.items.filter((q) => !q.trashedAt && q.updatedAt > (purgeTimes[q.id] ?? "9999-12-31")).map((q) => q.id));
-        state.quickPurges = (state.quickPurges ?? []).filter((id) => !revived.has(id));
-        if (state.quickPurgeTimes) for (const id of [...Object.keys(state.quickPurgeTimes)]) if (revived.has(id)) delete state.quickPurgeTimes[id];
-        state.quickDeletes = (state.quickDeletes ?? []).filter((id) => !revived.has(id));
-        forcePublish = true;
+      if ((state.quickPurges ?? []).length > 0) {
+        const known = new Map(baseline.quickNotes.items.map((item) => [item.id, item]));
+        const restored = new Set(remoteQuick.items
+          .filter((item) => hasExplicitRestoreSince(item, known.get(item.id)))
+          .map((item) => item.id));
+        const previous = state.quickPurges ?? [];
+        state.quickPurges = previous.filter((id) => !restored.has(id));
+        if (state.quickPurges.length !== previous.length) {
+          if (state.quickPurgeTimes) for (const id of restored) delete state.quickPurgeTimes[id];
+          state.quickDeletes = (state.quickDeletes ?? []).filter((id) => !restored.has(id));
+        }
       }
       lastRemoteLake = remoteLake;
       lastRemoteQuick = remoteQuick;
@@ -725,9 +750,9 @@ export class S3v3SyncEngine {
     if (round.assets.failedDownloads.length > 0) {
       const ledger = state.pendingAssets ?? (state.pendingAssets = []);
       for (const f of round.assets.failedDownloads) {
-        const found = ledger.find((e) => e.space === f.space && e.id === f.id && e.filename === f.filename);
+        const found = ledger.find((e) => e.space === f.space && e.id === f.id && e.filename === f.filename && e.objectVersion === f.objectVersion && e.declHash === f.declHash);
         if (found) found.attempts += 1;
-        else ledger.push({ space: f.space, id: f.id, filename: f.filename, size: f.size, hash: f.hash, attempts: 1 });
+        else ledger.push({ ...f, attempts: 1 });
       }
     }
     this.phase("round-apply");
@@ -747,6 +772,22 @@ export class S3v3SyncEngine {
     let nextState = effectiveLake && effectiveQuick
       ? finalizeRemotePurged(merged, { remoteIds: [...effectiveLake.notes.map((n) => n.id), ...effectiveQuick.items.map((q) => q.id), ...effectiveLake.folders.map((f) => f.id)], restorePending: state.restorePending ?? [] })
       : merged;
+    if (effectiveQuick && nextState.quickPurges?.length) {
+      const stillPurged = new Set(effectiveQuick.purged);
+      const restored = new Set(effectiveQuick.items
+        .filter((item) => item.restoreId && !stillPurged.has(item.id))
+        .map((item) => item.id));
+      if (restored.size) {
+        const quickPurgeTimes = { ...nextState.quickPurgeTimes };
+        for (const id of restored) delete quickPurgeTimes[id];
+        nextState = {
+          ...nextState,
+          quickPurges: nextState.quickPurges.filter((id) => !restored.has(id)),
+          quickDeletes: nextState.quickDeletes?.filter((id) => !restored.has(id)),
+          quickPurgeTimes,
+        };
+      }
+    }
     // 本地把「仅本地」副本也彻底删掉（有删除意图、副本已不在索引里）⇒ 标记没有对象可指，一并作废。
     const intentIds = new Set(state.intents.map((i) => i.noteId));
     if ((nextState.remotePurged ?? []).some((id) => intentIds.has(id))) {
@@ -767,34 +808,7 @@ export class S3v3SyncEngine {
         quickNotes: round.publish.quickNotes });
       report.published = true;
       report.generation = round.commit.generation;
-      // 旧正文对象清理（与旧引擎同语义）：已发布的新索引不再引用旧 hash ⇒ 删除旧对象；
-      // 失败只降级为 warning（发布已成功，清理失败由 deepCleanup 兜底）。
-      if (lastRemoteLake && lastRemoteQuick) {
-        try {
-          const nextLakeById = new Map(round.publish.lake.notes.map((n) => [n.id, n] as const));
-          const nextQuickById = new Map(round.publish.quickNotes.items.map((q) => [q.id, q] as const));
-          const stale: string[] = [];
-          for (const n of lastRemoteLake.notes) {
-            const nx = nextLakeById.get(n.id);
-            // Keep common ancestors for text merges. Explicit purge still clears the note prefix.
-            if (!nx || (nx.contentHash !== n.contentHash && (n.assetsHash || n.trashedAt || (n.kind && n.kind !== "doc")))) {
-              stale.push(lakeBodyKey(n.id, n.contentHash));
-            }
-          }
-          // 261113（P1）：小记正文对象按 contentHash 寻址、可被多条共用 ⇒ 只能删「已发布索引里
-          // 无人引用」的 hash（旧实现按「这条没了/变了」就删对象 ⇒ 删一条毁另一条云端正文）。
-          const liveQuickHashes = new Set(round.publish.quickNotes.items.map((q) => q.contentHash));
-          for (const q of lastRemoteQuick.items) {
-            const nx = nextQuickById.get(q.id);
-            if ((!nx || (nx.contentHash !== q.contentHash && (q.assetsHash || q.trashedAt))) && !liveQuickHashes.has(q.contentHash)) {
-              stale.push(quickNoteBodyKey(q.contentHash));
-            }
-          }
-          if (stale.length > 0) await this.remote.deleteMany(stale);
-        } catch (e) {
-          this.warn("旧正文对象清理失败（已发布，下一轮重试）: " + (e instanceof Error ? e.message : String(e)), { kind: "remote_incomplete" });
-        }
-      }
+
     }
     // 纯拉取轮也要把基线推进到云端 pointer（否则下一轮拿旧基线判三方冲突/重复发布）。
     // bootstrap 底稿（261123）：无论 pointer 是否动过，本轮结束都必须推进成真基线——否则下一轮仍拿
@@ -896,6 +910,8 @@ export class S3v3SyncEngine {
       remote,
       now: () => this.iso(),
       archiveLocal: true,
+      downloadConcurrency: this.downloadConcurrency,
+      uploadConcurrency: this.transferConcurrency,
       progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => this.emitApplyProgress(p),
       ...(this.progressiveApply ? {
         onBodiesApplied: async ({ plan, apply }: { plan: SyncPlan; apply: ApplyResult }) => {
@@ -919,8 +935,8 @@ export class S3v3SyncEngine {
     if (out.assets.failedDownloads.length > 0) {
       const ledger = nextState.pendingAssets ?? (nextState.pendingAssets = []);
       for (const f of out.assets.failedDownloads) {
-        const found = ledger.find((e) => e.space === f.space && e.id === f.id && e.filename === f.filename);
-        if (found) found.attempts += 1; else ledger.push({ space: f.space, id: f.id, filename: f.filename, size: f.size, hash: f.hash, attempts: 1 });
+        const found = ledger.find((e) => e.space === f.space && e.id === f.id && e.filename === f.filename && e.objectVersion === f.objectVersion && e.declHash === f.declHash);
+        if (found) found.attempts += 1; else ledger.push({ ...f, attempts: 1 });
       }
     }
     // 全量重拉的「仅本地」标记结算：远端仍有该 id ⇒ 副本跟随（标记失效）；显式恢复 ⇒ 标记失效。
@@ -932,6 +948,7 @@ export class S3v3SyncEngine {
       epoch: pointer.epoch, generation: pointer.generation,
       lakeCommit: pointer.lake.commit, quickNotesCommit: pointer.quickNotes.commit,
       lake: remote.lake, quickNotes: remote.quickNotes });
+    report.generation = pointer.generation;
     report.downloadedDocuments = out.apply.downloaded.documents;
     report.downloadedQuickNotes = out.apply.downloaded.quickNotes;
     report.downloadedBytes = out.apply.downloaded.bytes + out.assets.downloaded.bytes;
@@ -993,8 +1010,11 @@ export class S3v3SyncEngine {
     const assetChanges = await this.snapshotAssetChanges();
     const round = await initialRound({
       local: planWorldOf(state), deviceId: this.deviceId,
+      trashRetentionProposal: opts.trashRetentionProposal,
       // 261113（P2 #11）：首传也带本地意图（purge/恢复/小记 purged 墓碑），索引当轮就裁剪干净。
       state: planStateOf(state),
+      downloadConcurrency: this.downloadConcurrency,
+      uploadConcurrency: this.transferConcurrency,
       progress: (p: { phase: string; done: number; total: number; bytesDone: number }) => this.emitApplyProgress(p),
     }, ports, { lockWaitMs: this.publishLockWaitMs });
     for (const w of [...round.apply.warnings, ...round.assets.warnings]) {
@@ -1054,6 +1074,10 @@ export class S3v3SyncEngine {
       base: { lake: baseline.lake, quickNotes: baseline.quickNotes, folders: baseline.lake.folders },
       remote: { lake: remoteLake, quickNotes: remoteQuick, folders: remoteLake.folders },
       basePointer: pointer,
+      trashRetentionProposal: opts.trashRetentionProposal,
+      expireMirroredTrash: opts.expireMirroredTrash,
+      downloadConcurrency: this.downloadConcurrency,
+      uploadConcurrency: this.transferConcurrency,
       deviceId: this.deviceId,
       state: {
         ...planStateOf(state),
@@ -1177,32 +1201,42 @@ export class S3v3SyncEngine {
     keep.add(indexKey("lake", pointer.lake.commit));
     keep.add(indexKey("quickNotes", pointer.quickNotes.commit));
     // 声明并发取（261026）：深度清理要遍历全库声明，逐条串行在大库上很慢；keep 集写入是同步的，安全。
-    const cleanupDeclTasks: Array<{ space: "lake" | "quickNotes"; id: string; declHash: string }> = [];
+    const cleanupDeclTasks: Array<{ space: "lake" | "quickNotes"; id: string; declHash: string; objectVersion?: string }> = [];
     for (const n of lake.notes) {
-      keep.add(lakeBodyKey(n.id, n.contentHash));
+      keep.add(lakeBodyKey(n.id, n.contentHash, n.objectVersion));
       if (!n.assetsHash) continue;
-      keep.add(declarationKey("lake", n.id, n.assetsHash));
-      cleanupDeclTasks.push({ space: "lake", id: n.id, declHash: n.assetsHash });
+      keep.add(declarationKey("lake", n.id, n.assetsHash, n.objectVersion));
+      cleanupDeclTasks.push({ space: "lake", id: n.id, declHash: n.assetsHash, objectVersion: n.objectVersion });
     }
     for (const q of quick.items) {
-      keep.add(quickNoteBodyKey(q.contentHash));
+      keep.add(bodyKey("quickNotes", q.id, q.contentHash, q.objectVersion));
       if (!q.assetsHash) continue;
-      keep.add(declarationKey("quickNotes", q.id, q.assetsHash));
-      cleanupDeclTasks.push({ space: "quickNotes", id: q.id, declHash: q.assetsHash });
+      keep.add(declarationKey("quickNotes", q.id, q.assetsHash, q.objectVersion));
+      cleanupDeclTasks.push({ space: "quickNotes", id: q.id, declHash: q.assetsHash, objectVersion: q.objectVersion });
     }
     if (cleanupDeclTasks.length > 0) {
       await runTransferPipeline(cleanupDeclTasks, Math.min(8, this.transferConcurrency), async (t) => {
-        const d = await this.getDeclaration(t.space, t.id, t.declHash);
-        for (const a of d?.assets ?? []) keep.add(t.space === "lake" ? assetKey(t.id, a.filename) : quickNoteAssetKey(t.id, a.filename));
+        const d = await this.getDeclaration(t.space, t.id, t.declHash, t.objectVersion);
+        if (!d) throw new Error("无法确认当前索引的资源声明，已暂停云端清理：" + t.id);
+        for (const a of d.assets) keep.add(entryAssetKey(t.space, t.id, a.filename, t.objectVersion));
         return 0;
       });
     }
     // 本机历史快照引用（平台注入；调用方负责只读收集，引擎不碰设备 API）。
-    for (const k of opts.extraKeep ?? []) keep.add(k);
+    const extraKeep = opts.extraKeep;
+    if (extraKeep) {
+      const versions = new Map(lake.notes.filter((entry) => entry.objectVersion).map((entry) => [entry.id, entry.objectVersion]));
+      for (const key of extraKeep) {
+        keep.add(key);
+        const [prefix, id, filename, extra] = key.split("/");
+        if (prefix !== "assets" || extra !== undefined || !id || !filename) continue;
+        const version = versions.get(id);
+        if (version && isValidSafeSegment(filename)) keep.add(entryAssetKey("lake", id, filename, version));
+      }
+    }
 
-    const prefixes = ["objects/", "assets/", "meta/index/", "meta/assets/", "quick-notes/objects/", "quick-notes/assets/", "quick-notes/meta/"];
     const all = new Map<string, { key: string; lastModified?: number }>();
-    for (const prefix of prefixes) for (const item of await this.remote.list(prefix)) all.set(item.key, item);
+    for (const prefix of SYNC_OBJECT_PREFIXES) for (const item of await this.remote.list(prefix)) all.set(item.key, item);
 
     // 上一版索引保护：每空间保留最近一个未引用的 index（当前 pointer 的索引已在 keep 里）。
     const previousIndexes: string[] = [];
@@ -1236,7 +1270,14 @@ export class S3v3SyncEngine {
     toDelete.sort();
     if (!opts.dryRun && toDelete.length > 0) {
       const CHUNK = 1000;
-      for (let i = 0; i < toDelete.length; i += CHUNK) await this.remote.deleteMany(toDelete.slice(i, i + CHUNK));
+      for (let i = 0; i < toDelete.length; i += CHUNK) {
+        const current = await this.readPointer();
+        if (!current || current.epoch !== pointer.epoch || current.generation !== pointer.generation
+          || current.lake.commit !== pointer.lake.commit || current.quickNotes.commit !== pointer.quickNotes.commit) {
+          throw new Error("云端索引已更新，请重新运行深度清理");
+        }
+        await this.remote.deleteMany(toDelete.slice(i, i + CHUNK));
+      }
       const deletedSet = new Set(toDelete);
       const state = await this.device.loadState();
       if (state) {
@@ -1260,7 +1301,10 @@ export class S3v3SyncEngine {
     const out = await this.syncPullAllRound(pointer, { ...state, pending: [] }, report, {});
     // 261124 P3-8（审计③发现 8）：全量重拉的 saveBaseline 同样要补 targetKey 盖章（整轮内盖章点
     // 只覆盖 syncOnceInner，resetFromCloud 直走 syncPullAllRound 会丢章）。
-    await this.stampTargetKey();
+    const baseline = await this.stampTargetKey();
+    if (this.targetKey && baseline && out.generation === baseline.generation) {
+      await this.device.observeTrashRetention?.(this.targetKey, baseline.lake.trashRetention);
+    }
     return out;
   }
 }

@@ -238,7 +238,7 @@ describe("cloudDeleted：端到端（v3 引擎 remotePurged → 桌面标 → �
     await deviceB.saveState(stB);
     await deviceB.deleteBody("p1");
     await engineB.sync();
-    expect(await remote.list("objects/p1-")).toHaveLength(0);
+    expect(await remote.list("objects/p1-")).toHaveLength(1);
 
     // A 跟随：保留回收站副本 + 「云端已删除 · 仅本地」标记（不是物理删除）
     await engineA.sync();

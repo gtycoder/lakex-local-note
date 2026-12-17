@@ -13,6 +13,8 @@ vi.mock("../ui/ConfirmDialog", () => ({ confirmMobile: async () => true }));
 vi.mock("../bridge", () => ({
   bridge: {
     listTrashTree: () => listTrashTree(),
+    getTrashRetention: async () => ({ days: 60, shared: true, pending: false }),
+    saveTrashRetention: async (days: number) => ({ days, shared: true, pending: true }),
     listQuickNoteTrash: () => listQuickNoteTrash(),
     restoreTreeItem: (id: string, kind: string) => restoreTreeItem(id, kind),
     restoreQuickNote: (id: string) => restoreQuickNote(id),
@@ -137,7 +139,7 @@ it("展示知识库、分组和文档的完整树，只清空当前标签页", a
   await click(collapse);
   expect(rows()).toHaveLength(1);
   await click(button("清空"));
-  expect(emptyTrash).toHaveBeenLastCalledWith("docs", ["nb"]);
+  expect(emptyTrash).toHaveBeenLastCalledWith("docs", ["n", "nb", "g"]);
   await click(button("小记"));
   await click(button("清空"));
   expect(emptyTrash).toHaveBeenLastCalledWith("quick", ["q"]);

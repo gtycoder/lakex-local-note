@@ -362,9 +362,10 @@ export function registerNotesIpc(
     return { warnings, skipped: skipped ?? null };
   });
   ipc.handle("purge_trash", (id: string) => store.trashLifecycle.purgeTrashItem(id));
-  ipc.handle("empty_trash", (scope: unknown) => {
-    if (scope === "quick") return quickNotes.emptyTrash();
-    if (scope === "docs") return store.trashLifecycle.emptyTrash(scope);
+  ipc.handle("empty_trash", (scope: unknown, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new Error("无效的回收站条目列表");
+    if (scope === "quick") return quickNotes.emptyTrash(ids);
+    if (scope === "docs" || scope === "diary") return store.trashLifecycle.emptyTrash(scope, ids);
     throw new Error("无效的回收站分区");
   });
   ipc.handle("upload_resource", (input: ResourceUploadInput, noteId: string) => {

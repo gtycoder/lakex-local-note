@@ -89,8 +89,8 @@ describe("task-77 F-01b：purge 目录后云端 folders[] 不残留（桌面 A �
     const afterPurge = await cloudLake(remote);
     expect(afterPurge.index.folders.map((f) => f.id)).not.toContain(g.id);
     expect(afterPurge.index.notes.map((n) => n.id)).not.toContain("f01b-n1");
-    // 彻底删除 = 零痕迹：正文对象在首轮同步就清了
-    expect(await remote.list("objects/f01b-n1-")).toHaveLength(0);
+    // 索引立即移除，维护流程按可达性回收正文对象。
+    expect(await remote.list("objects/f01b-n1-")).toHaveLength(1);
 
     // 缺口①的现场证据：目录 purge 墓碑在 → loadState 投影成意图（folderPurgeIntents 的来源）
     expect(a.store.syncState.listPurgedTombstones().map((t) => t.id)).toContain(g.id);
@@ -105,7 +105,7 @@ describe("task-77 F-01b：purge 目录后云端 folders[] 不残留（桌面 A �
       expect(rb.published).toBe(false);
       expect(rb.uploadedNotes).toBe(0);
       expect((await cloudLake(remote)).index.folders.map((f) => f.id)).not.toContain(g.id);
-      expect(await remote.list("objects/f01b-n1-")).toHaveLength(0);
+      expect(await remote.list("objects/f01b-n1-")).toHaveLength(1);
       const ra = await a.engine.sync({ firstEncounter: { mode: "smart" } });
       expect(ra.published).toBe(false);
       expect(ra.uploadedNotes).toBe(0);
@@ -113,7 +113,7 @@ describe("task-77 F-01b：purge 目录后云端 folders[] 不残留（桌面 A �
       expect(stable.generation).toBe(gen);
       expect(stable.index.folders.map((f) => f.id)).not.toContain(g.id);
       expect(stable.index.notes.map((n) => n.id)).not.toContain("f01b-n1");
-      expect(await remote.list("objects/f01b-n1-")).toHaveLength(0);
+      expect(await remote.list("objects/f01b-n1-")).toHaveLength(1);
     }
 
     // 对端：目录不在活跃树（本地只留回收站副本，不参与 S3）；子文档只留在回收站（删除权威）。

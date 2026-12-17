@@ -9,10 +9,12 @@
  *    但契约已占位；dry-run 对拍（E1-3）先比合并决策与读写集合。
  */
 import type { LakeIndex, QuickNotesIndex } from "../protocol/index.js";
-import { lakeBodyKey, quickNoteBodyKey, quickNotePurgePrefixes } from "../protocol/index.js";
+import { bodyKey, quickNoteBodyKey, quickNotePurgePrefixes, restoredObjectVersion } from "../protocol/index.js";
 import { planLakeMerge, planQuickNotesMerge } from "../../s3v3Merge.js";
 import { lockStateOf, mergeNoteLock, mergeNotePosition, positionFields, positionOf } from "./positionMerge.js";
 import { compareQuickNoteTagVersion, mergeQuickNoteTags } from "../../quickNoteTags.js";
+import type { TrashRetentionProposal } from "../../trashPolicy.js";
+import { expiredMirroredIds, selectTrashRetention } from "./trashExpiry.js";
 import { folderSpaceForWire } from "../../diary.js";
 import type {
   DeleteOp, Intent, PlanWarning, ReadOp, Space, SyncPlan, TransferOp, WriteOp,
@@ -66,9 +68,38 @@ export interface PlanInput {
   encounter?: import("../../firstEncounter.js").FirstEncounterMode;
   /** 首次相遇落回收站用时间戳（trashedAt）。 */
   now?: string;
+  observedCloudVersion?: string;
+  trashRetentionProposal?: TrashRetentionProposal;
+  expireMirroredTrash?: boolean;
 }
 
 export interface PlanResult extends SyncPlan {}
+
+type LakePlacement = { id: string; parentId: string | null; trashedAt?: string | null; deletedFromParentId?: string | null };
+
+/** Apply the same tree placement to the published index and the device that consumes it. */
+function keepChildrenOfDeletedParentsInTrash(entries: LakePlacement[], removed: Set<string>, now: string): void {
+  const children = new Map<string, LakePlacement[]>();
+  const roots = new Map<string, string>([...removed].map((id) => [id, now]));
+  for (const entry of entries) {
+    if (entry.trashedAt) {
+      roots.set(entry.id, entry.trashedAt);
+    } else if (entry.parentId) {
+      const siblings = children.get(entry.parentId);
+      if (siblings) siblings.push(entry);
+      else children.set(entry.parentId, [entry]);
+    }
+  }
+  for (const [id, trashedAt] of roots) {
+    for (const child of children.get(id) ?? []) {
+      if (roots.has(child.id)) continue;
+      child.deletedFromParentId = child.parentId;
+      child.parentId = null;
+      child.trashedAt = trashedAt;
+      roots.set(child.id, trashedAt);
+    }
+  }
+}
 
 /** 位置字段投影进索引条目/写操作（null 显式写，便于两端比较；wire 字段沿用既有 parentId/trashedAt/deletedFromParentId）。
  * 261112 发版复核 F-01：**必须显式写 null**（不能只在真值时展开）——位置赢家=本地（例如本地已从回收站恢复）
@@ -86,9 +117,25 @@ function withPosition<T extends { parentId?: string | null; trashedAt?: string |
   };
 }
 
-function addRead(reads: ReadOp[], space: Space, id: string, remoteAssetsHash: string | undefined, needBody: boolean, bodyHash: string | null): void {
-  if (needBody && bodyHash) reads.push({ kind: "body", space, id, hash: bodyHash });
-  if (remoteAssetsHash) reads.push({ kind: "declaration", space, id, declHash: remoteAssetsHash });
+type ContentEntry = { id: string; contentHash: string; assetsHash?: string; trashedAt?: string | null; restoreId?: string; objectVersion?: string };
+
+function addRead(reads: ReadOp[], space: Space, remote: ContentEntry | undefined, needAssets: boolean, needBody: boolean): void {
+  if (!remote) return;
+  const { id, contentHash, assetsHash, objectVersion } = remote;
+  const version = objectVersion ? { objectVersion } : {};
+  if (needBody) reads.push({ kind: "body", space, id, hash: contentHash, ...version });
+  if (needAssets && assetsHash) reads.push({ kind: "declaration", space, id, declHash: assetsHash, ...version });
+}
+
+/** A restored entry that disappeared from the cloud must never reuse its former object keys. */
+function contentIdentity(local: ContentEntry | undefined, remote: ContentEntry | undefined, restoring: boolean, observedCloudVersion?: string) {
+  const explicit = restoring && !local?.trashedAt ? local?.restoreId : undefined;
+  const restoreId = explicit ?? remote?.restoreId;
+  // A client may crash after publishing a restore. A later restore against a newer pointer
+  // needs a fresh namespace even if its persisted operation ID has not yet been settled.
+  const objectVersion = remote ? remote.objectVersion : explicit
+    ? restoredObjectVersion(local!.id, explicit, observedCloudVersion) : undefined;
+  return { restoreId, objectVersion };
 }
 
 /** 纯函数：本轮所有决定（不含 IO）。 */
@@ -115,10 +162,22 @@ export function planSync(input: PlanInput): SyncPlan {
   const transfers: TransferOp[] = [];
   const deletes: DeleteOp[] = [];
   const warnings: PlanWarning[] = [];
-  const { local, remote, base } = input;
+  const { remote, base } = input;
+  const trashRetention = selectTrashRetention(remote.lake.trashRetention, input.trashRetentionProposal);
+  const retentionChanged = trashRetention !== remote.lake.trashRetention;
+  const expired = input.expireMirroredTrash && !input.encounter && !retentionChanged
+    ? expiredMirroredIds(base?.lake, input.local.lake, remote.lake, Date.parse(input.now ?? "")) : new Set<string>();
+  const local = expired.size ? {
+    ...input.local,
+    lake: {
+      ...input.local.lake,
+      notes: input.local.lake.notes.filter((item) => !expired.has(item.id)),
+      folders: input.local.lake.folders.filter((item) => !expired.has(item.id)),
+    },
+  } : input.local;
   const restore = new Set(input.state.restorePending);
-  const purgeIntents = new Set(input.state.purgeIntents);
-  const folderPurgeIntents = new Set(input.state.folderPurgeIntents);
+  const purgeIntents = new Set([...input.state.purgeIntents, ...expired]);
+  const folderPurgeIntents = new Set([...input.state.folderPurgeIntents, ...expired]);
   const fieldChanged = new Set([...(input.state.fieldChangedIds ?? []), ...(input.state.assetDirtyIds ?? [])]);
   const quickAssetDirty = new Set(input.state.quickAssetDirtyIds ?? []);
 
@@ -144,7 +203,7 @@ export function planSync(input: PlanInput): SyncPlan {
   );
 
   // 远端索引变化标记（用于 publish=null 零变更短路）。
-  let indexChanged = input.state.forcePublish === true;
+  let indexChanged = input.state.forcePublish === true || retentionChanged;
   // 小记墓碑列表也是索引的一部分：与基线不同就必须发布（否则墓碑裁不掉/传不出去）。
   const purgedIds = [...(input.state.purgedQuickIds ?? [])].sort();
   const basePurged = [...(base?.quickNotes.purged ?? [])].sort();
@@ -218,8 +277,7 @@ export function planSync(input: PlanInput): SyncPlan {
     const purgedCopy = p.kind === "remote-purged-trash" || p.kind === "local-purge";
     const forcedUpload = fieldChanged.has(p.id) && !purgedCopy;
     const willUpload = !!(l && (p.uploadLocal || forcedUpload));
-    const lakeDecl = r?.assetsHash && (willApply || willUpload) ? r.assetsHash : undefined;
-    addRead(reads, "lake", p.id, lakeDecl, needBody, r?.contentHash ?? null);
+    addRead(reads, "lake", r, willApply || willUpload, needBody);
     // P1-4：可疑篇不上传（远端更新仍走下面的 apply-remote 修复本地）。
     if (!suspiciousBody && (p.uploadLocal || forcedUpload) && l) {
       const bodyChanged = !r || r.contentHash !== l.contentHash;
@@ -229,7 +287,7 @@ export function planSync(input: PlanInput): SyncPlan {
       // 纯移动轮 published=false）。元数据仍由下面的 indexChanged/publish 发布。
       const contentWinsRemote = p.kind === "download" || p.kind === "remote-wins-history";
       if (bodyChanged && !contentWinsRemote) {
-        transfers.push({ op: "put", space: "lake", id: p.id, key: lakeBodyKey(p.id, l.contentHash), hash: l.contentHash, size: 0, kind: "body" });
+        transfers.push({ op: "put", space: "lake", id: p.id, key: bodyKey("lake", p.id, l.contentHash, contentIdentity(l, r, restore.has(p.id), input.observedCloudVersion).objectVersion), hash: l.contentHash, size: 0, kind: "body" });
       }
       // 只有「本地要发布」才改索引：纯拉取轮（applyRemote）不重发索引（与 v3 一致）。
       indexChanged = true;
@@ -280,7 +338,10 @@ export function planSync(input: PlanInput): SyncPlan {
     if (p.kind === "remote-purged-trash") {
       writes.push({ kind: "set-lifecycle", space: "lake", id: p.id, lifecycle: "cloud-deleted" });
     }
-    if (p.kind === "local-purge") {
+    if (p.kind === "local-purge" && expired.has(p.id)) {
+      writes.push({ kind: "set-lifecycle", space: "lake", id: p.id, lifecycle: "cloud-deleted" });
+      indexChanged = true;
+    } else if (p.kind === "local-purge") {
       deletes.push({ space: "lake", id: p.id, reason: "user-purge", prefixes: [`objects/${p.id}-`, `assets/${p.id}/`, `meta/assets/${p.id}/`] });
       indexChanged = true;
     }
@@ -322,6 +383,8 @@ export function planSync(input: PlanInput): SyncPlan {
   // additive/local-wins 的目录改写已在 s3v3Merge 落地（只增不删/冲突本机胜），此处只管 cloud-wins 的发布抑制。
   const folderCloudWins = input.encounter === "cloud-wins";
   for (const f of lakePlan.folders) {
+    if (restore.has(f.id) && f.uploadLocal) indexChanged = true;
+    if (expired.has(f.id)) writes.push({ kind: "remove-folder", id: f.id });
     if (!folderCloudWins && (f.uploadLocal || f.kind === "local-delete" || f.kind === "local-purge")) indexChanged = true;
     // 261113（P2 #4 真实桶实测）：目录的**位置三件套同样独立三方合并**（与文档同口径）。
     // 他端改名会把 updatedAt 抬高，若只按 updatedAt 判，本地「移入/移出回收站」这一动作永远不会
@@ -375,12 +438,11 @@ export function planSync(input: PlanInput): SyncPlan {
     const needBody = p.applyRemote && !!r && (!l || l.contentHash !== r.contentHash);
     const willApply = !!(p.applyRemote && r);
     const willUpload = !!(l && (p.uploadLocal || fieldChanged.has(p.id)));
-    const quickDecl = r?.assetsHash && (willApply || willUpload) ? r.assetsHash : undefined;
-    addRead(reads, "quickNotes", p.id, quickDecl, needBody, r?.contentHash ?? null);
+    addRead(reads, "quickNotes", r, willApply || willUpload, needBody);
     if ((p.uploadLocal || fieldChanged.has(p.id)) && l) {
       const bodyChanged = !r || r.contentHash !== l.contentHash;
       if (bodyChanged) {
-        transfers.push({ op: "put", space: "quickNotes", id: p.id, key: quickNoteBodyKey(l.contentHash), hash: l.contentHash, size: 0, kind: "body" });
+        transfers.push({ op: "put", space: "quickNotes", id: p.id, key: bodyKey("quickNotes", p.id, l.contentHash, contentIdentity(l, r, restore.has(p.id), input.observedCloudVersion).objectVersion), hash: l.contentHash, size: 0, kind: "body" });
       }
       indexChanged = true;
       publishes.quickNotes.push(p.id);
@@ -542,6 +604,12 @@ export function planSync(input: PlanInput): SyncPlan {
         if (tagIds !== undefined && publishedTagIds.size > 0) tagIds = tagIds.filter((id) => publishedTagIds.has(id));
         // task-61：**wire 不携带本地回收站容器 id**（`notebook-trash` 不在云端 folders[]，带出去就是悬空父）。
         // trashed 条目的位置只由 trashedAt 表达，原始父在 deletedFromParentId；收件端按 trashedAt 落本地回收站容器。
+        if (restore.has(p.id) && p.local && !p.local.trashedAt) {
+          picked = { ...picked, parentId: p.local.parentId };
+          delete picked.trashedAt;
+          delete picked.deletedFromParentId;
+        }
+        picked = { ...picked, ...contentIdentity(p.local, p.remote, restore.has(p.id), input.observedCloudVersion) };
         if (p.trashOverride) picked = { ...picked, parentId: null, trashedAt: p.trashOverride.trashedAt, deletedFromParentId: picked.deletedFromParentId ?? picked.parentId ?? null } as typeof picked;
         if (picked.trashedAt) picked = { ...picked, parentId: null } as typeof picked;
         return {
@@ -581,6 +649,7 @@ export function planSync(input: PlanInput): SyncPlan {
         if (tagIds !== undefined && publishedTagIds.size > 0) tagIds = tagIds.filter((id) => publishedTagIds.has(id));
         return {
           ...baseItem,
+          ...contentIdentity(l, r, restore.has(p.id), input.observedCloudVersion),
           trashedAt: quickTrash.get(p.id),
           // 发布时标签关系一律排序成集合（顺序不跨端传播）。
           // 261124 B2（审计①P1-3）：**空集合也显式写 []**（对齐文档侧 261105 P0 修复「空集合也写 []」）——
@@ -607,16 +676,28 @@ export function planSync(input: PlanInput): SyncPlan {
           localUpdatedAt: f.local?.updatedAt ?? "",
           remoteUpdatedAt: f.remote?.updatedAt ?? "",
         });
-        if (fPos.winner === "local" && fPos.position) return withPosition(baseItem, positionFields(fPos.position));
-        if (fPos.winner === "remote" && fPos.position) return withPosition(baseItem, positionFields(fPos.position));
-        return baseItem;
+        const explicitRestore = restore.has(f.id) && f.local && !f.local.trashedAt;
+        const position = fPos.winner !== "same" ? fPos.position : null;
+        const placed = explicitRestore ? { ...baseItem, parentId: f.local!.parentId }
+          : position ? withPosition(baseItem, positionFields(position)) : baseItem;
+        if (explicitRestore) {
+          delete placed.trashedAt;
+          delete placed.deletedFromParentId;
+        }
+        const restoreId = (explicitRestore ? f.local?.restoreId : undefined) ?? f.remote?.restoreId;
+        return restoreId ? { ...placed, restoreId } : placed;
       })
       .filter((f): f is NonNullable<typeof f> => !!f)
       // 日记标记（261109）：发布时**必须显式写** space —— 非日记写 null（不是省略字段），
       // 否则「日记本 ↔ 普通笔记本」的归属变更在 wire 上不可见、两端会互刷（docs/DIARY.md 硬规则 1）。
       .map((f) => ({ ...f, space: folderSpaceForWire(f.space) }));
+    const removedParents = new Set([
+      ...lakePlan.notes.filter((note) => note.kind === "local-purge" || note.kind === "remote-purged-trash").map((note) => note.id),
+      ...lakePlan.folders.filter((folder) => folder.kind === "local-purge" || folder.kind === "remote-purged-trash").map((folder) => folder.id),
+    ]);
+    keepChildrenOfDeletedParentsInTrash([...folders, ...lakeNotes], removedParents, input.now ?? new Date().toISOString());
     publish = {
-      lake: { v: 3, space: "lake", notes: lakeNotes, folders },
+      lake: { v: 3, space: "lake", notes: lakeNotes, folders, ...(trashRetention ? { trashRetention } : {}) },
       quickNotes: {
         // 发布只带已知字段：旧索引可能残留 pinned/sortOrder/deletedAt（已废弃），不能借发布继续传播。
         v: 3, space: "quickNotes", items: quickItems,

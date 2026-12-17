@@ -132,7 +132,7 @@ export async function ensureAssetsNative(
   const skipped = noteIds.length - ids.length;
   if (ids.length === 0) return { downloaded: 0, failed: 0, skipped };
   // P9：v3 设备存储/传输管线/协议常量按需加载（本函数只在真正补拉时走）。
-  const [{ createMobileS3v3Remote }, { MobileDeviceStore }, { runTransferPipeline }, { declarationKey, assetKey, quickNoteAssetKey }, { validateAssetDeclaration }] = await Promise.all([
+  const [{ createMobileS3v3Remote }, { MobileDeviceStore }, { runTransferPipeline }, { declarationKey, entryAssetKey }, { validateAssetDeclaration }] = await Promise.all([
     import("../v3/s3v3Remote.js"),
     import("../v3/mobileDeviceStore.js"),
     import("../../core/s3v3Transfer.js"),
@@ -143,10 +143,13 @@ export async function ensureAssetsNative(
   const store = new MobileDeviceStore(d);
   await store.init();
 
+  const baseline = side.baseline;
+  const versionById = new Map((space === "lake" ? baseline?.lake.notes ?? [] : baseline?.quickNotes.items ?? [])
+    .filter((entry) => entry.objectVersion).map((entry) => [entry.id, entry.objectVersion]));
   // 1) 声明并发取（小对象；8 并发足够）。
   const decls = new Map<string, AssetDeclaration>();
   await runTransferPipeline(ids.map((id) => ({ id, hash: side.assetsHash[id] })), 8, async (t) => {
-    const bytes = await remote.get(declarationKey(space, t.id, t.hash));
+    const bytes = await remote.get(declarationKey(space, t.id, t.hash, versionById.get(t.id)));
     if (bytes) decls.set(t.id, validateAssetDeclaration(JSON.parse(new TextDecoder().decode(bytes))));
     return 0;
   });
@@ -163,7 +166,7 @@ export async function ensureAssetsNative(
 
   // 3) 原生流式下载 + 全局 20 并发（失败只影响该对象）。
   const pipeline = await runTransferPipeline(tasks, opts.concurrency ?? 20, async (t) => {
-    const objectKey = space === "lake" ? assetKey(t.noteId, t.filename) : quickNoteAssetKey(t.noteId, t.filename);
+    const objectKey = entryAssetKey(space, t.noteId, t.filename, versionById.get(t.noteId));
     if (remote.getToFile) {
       try {
         const dest = store.assetNativePathFor

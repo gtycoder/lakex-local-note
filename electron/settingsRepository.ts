@@ -10,6 +10,11 @@ import {
   type AutoBackupState,
 } from "./autoBackup.js";
 import { defaultAiSettings, normalizeAiSettings, type AiSettings } from "../src/core/aiProviders.js";
+import { targetKeyOf } from "../src/core/firstEncounter.js";
+import {
+  observeTrashRetention, parseTrashRetentionDays, proposeTrashRetention, readSharedTrashRetention, trashRetentionKey, trashRetentionView,
+  type SharedTrashRetention, type TrashRetentionPolicy, type TrashRetentionProposal,
+} from "../src/core/trashPolicy.js";
 import { normalizeSyncSettings } from "../src/core/syncSettings.js";
 import { HISTORY_SETTINGS_DEFAULTS, TRASH_AUTO_PURGE_DAYS } from "../src/core/settingsDefaults.js";
 import { normalizeUpdateSettings, UPDATE_SETTINGS_DEFAULTS, type UpdateSettings } from "../src/core/update/updateTypes.js";
@@ -197,7 +202,7 @@ export class SettingsRepository {
       .run(JSON.stringify(normalized));
   }
 
-  getS3GcSettings(): S3GcSettings {
+  getLocalS3GcSettings(): S3GcSettings {
     const row = this.db.prepare("SELECT value FROM settings WHERE key='s3_gc_settings'").get() as { value: string } | undefined;
     const def: S3GcSettings = { gcRetentionDays: 7, gcIntervalHours: 24, trashAutoPurgeDays: TRASH_AUTO_PURGE_DAYS };
     if (!row) return def;
@@ -213,9 +218,66 @@ export class SettingsRepository {
     }
   }
 
+  trashRetentionTarget(): string | undefined {
+    try { return targetKeyOf(JSON.parse(this.exportS3SettingsRow() ?? "null")); }
+    catch { return undefined; }
+  }
+
+  getSharedTrashRetention(target: string): SharedTrashRetention {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key=?").get(trashRetentionKey(target)) as { value: string } | undefined;
+    return readSharedTrashRetention(row?.value);
+  }
+
+  private writeSharedTrashRetention(target: string, state: SharedTrashRetention): void {
+    this.db.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+      .run(trashRetentionKey(target), JSON.stringify(state));
+  }
+
+  loadTrashRetentionProposal(target: string): TrashRetentionProposal | undefined {
+    const shared = this.getSharedTrashRetention(target);
+    if (shared.pending || shared.confirmed) return shared.pending;
+    // Preserve an explicit legacy desktop override when the cloud has yet to establish a policy.
+    const previous = this.getLocalS3GcSettings().trashAutoPurgeDays;
+    if (previous === TRASH_AUTO_PURGE_DAYS) return undefined;
+    const state = proposeTrashRetention(shared, previous);
+    this.writeSharedTrashRetention(target, state);
+    return state.pending;
+  }
+
+  observeTrashRetention(target: string, policy: TrashRetentionPolicy | undefined, attempted?: TrashRetentionProposal): void {
+    const shared = this.getSharedTrashRetention(target);
+    const next = observeTrashRetention(shared, policy, attempted);
+    if (JSON.stringify(next) !== JSON.stringify(shared)) this.writeSharedTrashRetention(target, next);
+  }
+
+  getS3GcSettings(): S3GcSettings {
+    const local = this.getLocalS3GcSettings();
+    const target = this.trashRetentionTarget();
+    if (!target) return local;
+    const trashRetention = trashRetentionView(local.trashAutoPurgeDays, this.getSharedTrashRetention(target));
+    return { ...local, trashAutoPurgeDays: trashRetention.days, trashRetention };
+  }
+
   saveS3GcSettings(settings: S3GcSettings): void {
-    this.db.prepare("INSERT INTO settings(key,value) VALUES('s3_gc_settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-      .run(JSON.stringify(settings));
+    const tx = this.db.transaction(() => {
+      const local = this.getLocalS3GcSettings();
+      const target = this.trashRetentionTarget();
+      const days = parseTrashRetentionDays(settings.trashAutoPurgeDays);
+      if (days === undefined) throw new Error("回收站保留天数必须是 0 到 3650 的整数");
+      if (target) {
+        const shared = this.getSharedTrashRetention(target);
+        if (days !== trashRetentionView(local.trashAutoPurgeDays, shared).days) {
+          this.writeSharedTrashRetention(target, proposeTrashRetention(shared, days));
+        }
+      }
+      const saved = {
+        gcRetentionDays: settings.gcRetentionDays, gcIntervalHours: settings.gcIntervalHours,
+        trashAutoPurgeDays: target ? local.trashAutoPurgeDays : days,
+      };
+      this.db.prepare("INSERT INTO settings(key,value) VALUES('s3_gc_settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .run(JSON.stringify(saved));
+    });
+    tx();
   }
 
   /** 更新中心设置（261109；settings key = update_settings；本机、不进 S3/正文）。 */

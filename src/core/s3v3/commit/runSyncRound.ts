@@ -8,17 +8,18 @@
  * 本函数**不做**：读 pointer/索引、写基线、选区/UI 进度、换机全量重拉（这些留在引擎/适配层）。
  * 失败语义：apply/commit 的 warning 全量透出；commit 返回 retry 时**不**执行清理（下一轮重来）。
  */
-import type { LakeIndex, QuickNotesIndex, S3v3Pointer } from "../protocol/index.js";
-import type { CurrentWorld, PendingDelete } from "../../s3v3Gate.js";
+import { observedCloudVersion, type LakeIndex, type QuickNotesIndex, type S3v3Pointer } from "../protocol/index.js";
+import type { PendingDelete } from "../../s3v3Gate.js";
 import { planSync, type PlanState, type PlanWorld } from "../plan/plan.js";
 import type { PlanWarning, SyncPlan } from "../plan/types.js";
 import { applyPlan, type ApplyPorts, type ApplyResult } from "../apply/applyPlan.js";
 import { applyAssets, type ApplyAssetsResult, type AssetContext, type AssetPorts } from "../apply/applyAssets.js";
 import { sha256Hex } from "../../syncUtils.js";
+import type { TrashRetentionProposal } from "../../trashPolicy.js";
 import { prepareTextBodyMerges, syncEntryKey, useMergedTextBodies } from "./mergeTextBodies.js";
 import { buildPublishIndex, type PublishWorld } from "./buildPublishIndex.js";
 import { commitPlan, type CommitOptions, type CommitOutcome, type CommitPorts } from "./commitPlan.js";
-import { executePendingDeletes, type PendingDeletePorts } from "./executePending.js";
+import type { PendingDeletePorts } from "./executePending.js";
 import { settlePublished, settleUnpublished, type IntentLogState } from "./intentLog.js";
 
 export interface RoundPorts extends Omit<ApplyPorts, "putRemote">, Omit<CommitPorts, "putRemote">, AssetPorts, PendingDeletePorts {
@@ -43,6 +44,10 @@ export interface RoundInput {
   encounter?: import("../../firstEncounter.js").FirstEncounterMode;
   /** 首次相遇落回收站用时间戳（trashedAt）。 */
   now?: string;
+  trashRetentionProposal?: TrashRetentionProposal;
+  expireMirroredTrash?: boolean;
+  downloadConcurrency?: number;
+  uploadConcurrency?: number;
   /** 进度上报（引擎桥到 UI；纯可选，缺省不报）。 */
   progress?: (p: { phase: "archives" | "reads" | "uploads" | "deletes" | "asset-put" | "asset-get"; done: number; total: number; bytesDone: number }) => void;
   /** 261215：每批正文下完后的渐进落库钩子（引擎提供；仅移动端开启）。 */
@@ -69,6 +74,8 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
   if (!input.basePointer) throw new Error("runSyncRound 需要 basePointer（无基线请先走首拉路径）");
   const basePointer = input.basePointer;
   const planInput = { local: input.local, base: input.base, remote: input.remote,
+    observedCloudVersion: observedCloudVersion(basePointer),
+    trashRetentionProposal: input.trashRetentionProposal, expireMirroredTrash: input.expireMirroredTrash,
     state: input.state ?? { restorePending: [], purgeIntents: [], folderPurgeIntents: [] }, encounter: input.encounter, now: input.now };
   let plan = planSync(planInput);
   const mergedBodies = await prepareTextBodyMerges(plan, input.encounter ? null : input.base, input.local, input.remote, ports);
@@ -91,16 +98,25 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
   const apply = await applyPlan(plan, applyPorts, {
     // 261113（P2 #10）：user-purge 的对象删除推迟到发布成功之后（先发布后清理）。
     deferUserPurgeDeletes: true,
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
     ...(input.onBodiesApplied ? { onBodiesBatch: (partial) => input.onBodiesApplied!({ plan, apply: partial }) } : {}),
   });
   // 261214 规则 2：把「上次同步的声明 hash」按 note/小记整理给资产段，用于判「云端已删（仅本地）」。
   // 基线就是上次成功同步的索引，不需要额外存储；只有本轮要发布的条目才会去取 base 声明。
-  const baseAssetsHash: NonNullable<AssetContext["baseAssetsHash"]> = { lake: {}, quickNotes: {} };
-  for (const n of input.base?.lake.notes ?? []) if (n.assetsHash) baseAssetsHash.lake![n.id] = n.assetsHash;
-  for (const q of input.base?.quickNotes.items ?? []) if (q.assetsHash) baseAssetsHash.quickNotes![q.id] = q.assetsHash;
-  const assetCtx: AssetContext = { declarations: apply.declarations, baseAssetsHash };
+  const baseAssetsHash = { lake: {} as Record<string, string>, quickNotes: {} as Record<string, string> };
+  const baseAssetVersions = { lake: {} as Record<string, string>, quickNotes: {} as Record<string, string> };
+  for (const [space, entries] of [["lake", input.base?.lake.notes ?? []], ["quickNotes", input.base?.quickNotes.items ?? []]] as const) {
+    for (const entry of entries) {
+      if (entry.assetsHash) baseAssetsHash[space][entry.id] = entry.assetsHash;
+      if (entry.objectVersion) baseAssetVersions[space][entry.id] = entry.objectVersion;
+    }
+  }
+  const assetCtx: AssetContext = { declarations: apply.declarations, baseAssetsHash, baseAssetVersions };
   const assets = await applyAssets(plan, assetCtx, ports, {
+    downloadConcurrency: input.downloadConcurrency,
+    uploadConcurrency: input.uploadConcurrency,
     ...(input.progress ? { onProgress: (p) => input.progress!({ phase: p.phase, done: p.done, total: p.total, bytesDone: p.bytes }) } : {}),
   });
 
@@ -129,60 +145,36 @@ export async function runSyncRound(input: RoundInput, ports: RoundPorts): Promis
   // 清理：只有本轮真的发布了新 pointer 才清（unchanged/skipped 不产生新的孤儿）。
   const nextLake: LakeIndex = publish?.lake ?? input.remote.lake;
   const nextQuick: QuickNotesIndex = publish?.quickNotes ?? input.remote.quickNotes;
-  const world: CurrentWorld = {
-    lakeCommit: commit.status === "published" ? commit.lakeCommit : basePointer.lake.commit,
-    quickNotesCommit: commit.status === "published" ? commit.quickNotesCommit : basePointer.quickNotes.commit,
-    notes: nextLake.notes,
-    quickNotes: nextQuick.items,
-    declarations: {},
-    quickDeclarations: {},
-  };
-  for (const d of apply.declarations) {
-    if (d.space === "lake") world.declarations[d.id] = { declHash: d.declHash, filenames: d.assets.map((a) => a.filename) };
-    else world.quickDeclarations[d.id] = { declHash: d.declHash, filenames: d.assets.map((a) => a.filename) };
-  }
-  // 261113（P2 #10）：**发布成功后**才执行 user-purge 对象删除（applyPlan 已按 apply 选项跳过这一段）。
-  // 发布失败/重试时对象与索引保持一致，不会出现「索引仍引用已删对象」；删除失败降级为 warning，下轮由
-  // 删除意图重试（intent 仍在）。retry 分支在上面已提前返回，这里只处理 published/unchanged/skipped。
-  // 261124 P3-10（审计③发现 10）：**unchanged/skipped 轮也要执行** —— purge 条目早已被索引排除时，
-  // 发布内容与 base 逐字节相同 ⇒ unchanged ⇒ 旧实现只认 published ⇒ 对象清理无限推迟（且意图随后被
-  // settleUnpublished 结算，连重试计划都不再生成）。unchanged 即索引已是终态，先发布后清理不冲突。
-  let purgeDeleted = 0;
-  if (plan.deletes.length > 0) {
-    try {
-      for (const d of plan.deletes) {
-        for (const prefix of d.prefixes ?? []) purgeDeleted += await ports.deleteRemotePrefix(prefix);
-        if (d.keys && d.keys.length > 0) {
-          await ports.deleteRemoteKeys(d.keys);
-          purgeDeleted += d.keys.length;
-        }
-      }
-    } catch (error) {
-      warnings.push({ code: "remote_incomplete", space: "lake", detail: "删除云端对象失败（下轮按删除意图重试）: " + (error instanceof Error ? error.message : String(error)) });
-    }
-    for (const d of plan.deletes) {
-      // The quick note repository carries out the explicit local purge. A later restore must
-      // never have its new file removed by an older sync plan.
-      if (d.space === "quickNotes") continue;
-      try { await ports.deleteLocalBody(d.space, d.id); } catch { /* 本地正文删除失败不影响发布会话；资源页可再清 */ }
-    }
-  }
-
+  // A logical ID and its storage keys can be reused by a concurrent restore.
+  // Sync only publishes the deletion. Reclaim unreachable objects through deepCleanup,
+  // which computes reachability from the current pointer and protects recent uploads.
+  // Local files have already been handled by the repository's purge transaction.
   const pending = await ports.loadPending();
-  const cleanup = await executePendingDeletes(pending, world, ports);
-  warnings.push(...cleanup.warnings);
-  if (commit.status === "published") await ports.savePending(cleanup.remaining);
+  const remainingPending: PendingDelete[] = [];
+  if (pending.length > 0) await ports.savePending(remainingPending);
 
   // 意图结算：发布成功 ⇒ bump；未发布 ⇒ 按更高代 + 索引缺席清。
   const log = await ports.loadIntentLog();
   const failedRestoreIds = new Set([...apply.failedUploads, ...assets.failedUploads].map(item => item.id));
-  const restoredIds = log.restorePending.filter(id => !failedRestoreIds.has(id) &&
-    (plan.publishes.lake.includes(id) || plan.publishes.quickNotes.includes(id)));
+  const restoredIds: string[] = [];
+  if (log.restorePending.length > 0) {
+    const restoreIds = new Map([...input.local.lake.notes, ...input.local.lake.folders, ...input.local.quickNotes.items]
+      .filter((entry) => entry.restoreId).map((entry) => [entry.id, entry.restoreId]));
+    const publishedRestores = new Set([...nextLake.notes, ...nextLake.folders, ...nextQuick.items]
+      .filter((entry) => entry.restoreId && !entry.trashedAt && restoreIds.get(entry.id) === entry.restoreId)
+      .map((entry) => entry.id));
+    const legacyPublished = new Set([...plan.publishes.lake, ...plan.publishes.quickNotes]);
+    for (const id of log.restorePending) {
+      if (!failedRestoreIds.has(id) && (restoreIds.has(id) ? publishedRestores.has(id) : legacyPublished.has(id))) {
+        restoredIds.push(id);
+      }
+    }
+  }
   const nextPointer = commit.status === "published" ? commit.pointer : basePointer;
   const intents = commit.status === "published"
     ? settlePublished(log, { epoch: nextPointer.epoch, generation: nextPointer.generation, publishedIds: plan.deletes.map((d) => d.id), restoredIds })
-    : settleUnpublished(log, { epoch: nextPointer.epoch, generation: nextPointer.generation, indexIds: [...nextLake.notes.map((n) => n.id), ...nextQuick.items.map((q) => q.id)], restoredIds });
+    : settleUnpublished(log, { epoch: nextPointer.epoch, generation: nextPointer.generation, indexIds: [...nextLake.notes.map((n) => n.id), ...nextLake.folders.map((f) => f.id), ...nextQuick.items.map((q) => q.id)], restoredIds });
   await ports.saveIntentLog(intents);
 
-  return { plan, apply, assets, publish, commit, deleted: cleanup.deletedObjects + purgeDeleted, remainingPending: cleanup.remaining, intents, nextPointer, warnings, autoMerged: mergedBodies.size };
+  return { plan, apply, assets, publish, commit, deleted: 0, remainingPending, intents, nextPointer, warnings, autoMerged: mergedBodies.size };
 }

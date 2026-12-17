@@ -84,7 +84,7 @@ async function rowsOf(db: SqlJsAsyncDb, sql: string, ...values: unknown[]): Prom
 function runPurge(db: SqlJsAsyncDb, overrides: Partial<ScheduledTrashPurgeDeps<MobileTrashTreeItem>> = {}) {
   return runScheduledTrashPurge({
     listTrash: () => listTrashTree(db),
-    purge: async (root, expiredBefore) => (await purgeTreeItem(db, root.id, root.kind, { expiredBefore })).purged,
+    purge: async (root, expiredBefore) => (await purgeTreeItem(db, root.id, root.kind, { expiredBefore, expectedDeletedAt: root.deletedAt })).purged,
     now: () => NOW,
     yieldToUi: async () => {},
     ...overrides,
@@ -274,6 +274,17 @@ describe("回收站自动过期：与 DB 集成（桌面同口径）", () => {
     } finally { await db.close(); }
   });
 
+  it("候选读取后删除版本已变化，即使新的删除时间也早于截止点仍跳过", async () => {
+    const db = await freshDb();
+    try {
+      await insertNote(db, { id: "n1", trashedAt: daysAgo(100) });
+      const original = await listTrashTree(db);
+      await db.prepare("UPDATE notes SET trashed_at=? WHERE id=?").run(daysAgo(96), "n1");
+      await expect(runPurge(db, { listTrash: async () => original })).resolves.toEqual({ purged: 0, failed: 0, skipped: false });
+      expect(await rowsOf(db, "SELECT trashed_at FROM notes WHERE id='n1'")).toEqual([{ trashed_at: daysAgo(96) }]);
+    } finally { await db.close(); }
+  });
+
   it("恢复后又重新删除到近期 ⇒ 未到期，守卫同样跳过（按最新 trashed_at 判）", async () => {
     const db = await freshDb();
     try {
@@ -294,7 +305,7 @@ describe("回收站自动过期：接线（就绪 / 回前台各一次，不设�
   it("复用既有的 openHandler/foreground handler（就绪那一次也走它）", () => {
     expect(AUTO).toContain("runTrashPurgeOnce();");
     expect(AUTO).toContain("bridge.listTrashTree()");
-    expect(AUTO).toContain("bridge.purgeTreeItem(root.id, root.kind, { expiredBefore })");
+    expect(AUTO).toContain("bridge.purgeTreeItem(root.id, root.kind, { expiredBefore, expectedDeletedAt: root.deletedAt })");
     // 放在「续传提前返回」之前：上次同步没跑完不该把回收站清理无限期跳过
     expect(AUTO.indexOf("runTrashPurgeOnce();")).toBeLessThan(AUTO.indexOf("hasInterruptedSync("));
   });

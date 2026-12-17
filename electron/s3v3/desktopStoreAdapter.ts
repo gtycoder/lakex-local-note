@@ -1,3 +1,4 @@
+import type { TrashRetentionPolicy, TrashRetentionProposal } from "../../src/core/trashPolicy.js";
 import type { AssetChange, AssetSpace } from "../../src/core/assetDirty.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -174,11 +175,20 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   async clearPartialPull(): Promise<void> {
     try { await fs.rm(this.partialPullFile, { force: true }); } catch { /* ignore */ }
   }
+  async loadTrashRetentionProposal(targetKey: string): Promise<TrashRetentionProposal | undefined> {
+    return this.store.settingsRepository.loadTrashRetentionProposal(targetKey);
+  }
+
+  async observeTrashRetention(targetKey: string, policy: TrashRetentionPolicy | undefined, attempted?: TrashRetentionProposal): Promise<void> {
+    this.store.settingsRepository.observeTrashRetention(targetKey, policy, attempted);
+  }
+
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     await this.writeAtomic(this.baselineFile, gzipSync(Buffer.from(JSON.stringify(baseline)), { level: 1 }));
     // baseline 只在发布成功后写 ⇒ 这里清 UI dirty；但必须守卫：只清本地 updated_at 仍等于基线快照的行，
     // 同步窗口内改名/移动/恢复的行保持 dirty，避免「标已同步后编辑永远不传」（261107 数据安全）。
-    this.store.syncState.markNotesSyncedIfUnchanged(baseline.lake.notes.map((n) => ({ id: n.id, updatedAt: n.updatedAt })));
+    this.store.syncState.markNotesSyncedIfUnchanged(baseline.lake.notes.map((n) => ({ id: n.id, updatedAt: n.updatedAt })), false);
+    await this.meta.settlePublishedRestoreOperations(baseline.lake, baseline.quickNotes);
   }
 
   /**
@@ -260,7 +270,7 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
   /** 单条推送记账：markSynced 同时清 restore_pending_at；按内容 hash 未变才标（I2 守卫）。 */
   async markQuickNoteSynced(id: string, expectedContentHash: string): Promise<void> {
     if (!this.quickNotes) return;
-    this.quickNotes.markSyncedIfUnchanged(id, expectedContentHash);
+    this.quickNotes.markSyncedIfUnchanged(id, expectedContentHash, false);
   }
 
   /** 小记冲突副本：本地版本归档为小记回收站里的**新 id**（纯本地，不向云端发布删除/新增）。 */

@@ -148,12 +148,12 @@ describe("DesktopStoreDevice（真实 Store）", () => {
     await b.store.saveState(st);
     await b.store.deleteBody("p1");
     await engineB.sync({ firstEncounter: { mode: "smart" } });
-    expect(await remote.list("objects/p1-")).toHaveLength(0);
+    expect(await remote.list("objects/p1-")).toHaveLength(1);
     await engineA.sync({ firstEncounter: { mode: "smart" } });
     // 远端 purge → 本机按设计保留回收站副本（remotePurged），不是本地硬删
     const trashed = store.listNotesForSync().find((x) => x.id === "p1");
     expect(trashed?.trashedAt).toBeTruthy();
-    expect(await remote.list("objects/p1-")).toHaveLength(0);
+    expect(await remote.list("objects/p1-")).toHaveLength(1);
   }, 60_000);
 
 
@@ -187,7 +187,7 @@ describe("DesktopStoreDevice（真实 Store）", () => {
   }, 60_000);
 
 
-  it("本地 purge 墓碑 → v3 删除意图：远端条目与对象被删除，不被重新拉回", async () => {
+  it("本地 purge 墓碑 → v3 删除意图：远端条目被移除，不被重新拉回", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "s3v3-purge-"));
     const store = new Store(root);
     store.bootstrap();
@@ -203,7 +203,7 @@ describe("DesktopStoreDevice（真实 Store）", () => {
     store.deleteNote("p1");
     store.trashLifecycle.purgeTrashItem("p1");
     await engine.sync({ firstEncounter: { mode: "smart" } });
-    expect(await remote.list("objects/p1-")).toHaveLength(0);
+    expect(await remote.list("objects/p1-")).toHaveLength(1);
     const idx = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!)) as { lake: { commit: string } };
     const lake = JSON.parse(new TextDecoder().decode((await remote.get("meta/index/" + idx.lake.commit + ".json"))!)) as { notes: Array<{ id: string }> };
     expect(lake.notes.some((n) => n.id === "p1")).toBe(false);

@@ -181,7 +181,7 @@ export function assertOpClass(op: string, expected: "write" | "maintenance" | "p
 // 草稿、派生配置及诊断写入不影响 S3 的发布内容。
 const LOCAL_ONLY_WRITES = new Set<WriteOp>([
   "saveQuickNoteDraft", "clearQuickNoteDraft", "reorderQuickNoteTags",
-  "deleteHistory", "saveHistorySettings", "snapshotNote", "cleanupHistory",
+  "deleteHistory", "saveHistorySettings", "saveTrashRetention", "snapshotNote", "cleanupHistory",
   "addS3GcPending", "removeS3GcPending", "recordS3GcLog", "ackSyncConflicts",
 ]);
 

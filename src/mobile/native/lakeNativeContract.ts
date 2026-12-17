@@ -26,7 +26,7 @@ export const LAKE_NATIVE_BRIDGE_METHODS = [
   "createQuickNote", "deleteQuickNote", "saveQuickNote", "saveQuickNoteWithImages",
   "getQuickNoteImage", "listQuickNoteTrash", "restoreQuickNote", "purgeQuickNote", "syncQuickNote",
   "getCloudState", "getSyncSettings", "saveSyncSettings",
-  "listTrashTree", "getS3Settings", "saveS3Settings",
+  "listTrashTree", "getTrashRetention", "saveTrashRetention", "getS3Settings", "saveS3Settings",
   "createNote", "createBitable", "readNote", "saveNote", "trashNote", "restoreNote", "listTrashed",
   "listMissingBodies", "restoreMissingNoteBody", "restoreMissingQuickNoteFromCloud", "recoverMissingQuickNoteFromText", // 261104 缺正文/缺小记恢复
   "restoreTreeItem", "purgeTreeItem",

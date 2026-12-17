@@ -6,6 +6,7 @@
  *  - apply 只消费 plan；commit 只消费 publish；finalize 只写基线/意图。
  *  - 本文件先落类型与不变量注释，逐步把引擎的决策/调度搬进来（E1-2/E2）。
  */
+import type { DiaryFolderSpace } from "../../diary.js";
 import type { LakeIndex, QuickNoteTagEntry, QuickNotesIndex } from "../protocol/index.js";
 
 export type Space = "lake" | "quickNotes";
@@ -33,17 +34,21 @@ export interface EntryMeta {
   isConflict?: boolean;
   trashedAt?: string | null;
   deletedFromParentId?: string | null;
+  restoreId?: string;
+  objectVersion?: string;
   kind?: string;
   /** 目录节点类型（LakeFolderEntry 的字段；目录计划 meta = 原样远端条目 ⇒ 合并层必须读它判断 group/notebook）。 */
   nodeType?: "notebook" | "group";
+  /** 日记笔记本身份（仅 notebook 有效；合并写回必须保留，不能当作普通目录丢失）。 */
+  space?: DiaryFolderSpace | null;
 }
 
 /** 只读远端对象（正文/声明/索引片段）：plan 只携带引用，不携带字节。 */
 export type ReadOp =
   | { kind: "pointer" }
   | { kind: "index"; space: Space; commit: string }
-  | { kind: "body"; space: Space; id: string; hash: string }
-  | { kind: "declaration"; space: Space; id: string; declHash: string };
+  | { kind: "body"; space: Space; id: string; hash: string; objectVersion?: string }
+  | { kind: "declaration"; space: Space; id: string; declHash: string; objectVersion?: string };
 
 /** 本地写入（applyRemote / 历史快照 / 归档 / 生命周期）。 */
 export type WriteOp =

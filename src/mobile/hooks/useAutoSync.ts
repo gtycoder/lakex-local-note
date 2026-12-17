@@ -29,6 +29,7 @@ import { hasInterruptedSync } from "../sync/syncResumeMarker";
 // 以前静态 import 会把它们的实现（≈6KB gz）打进入口 chunk。改成任务真正要跑时再动态 import
 // —— 语义不变（仍在本就绪/回前台时机触发），只是那次 import 的几百字节换成后续 chunk 加载。
 import { ensureDb } from "../bridge/context";
+import { readSyncStatus, subscribeSyncStatus } from "../sync/syncStatusStore";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
 
 /**
@@ -105,28 +106,21 @@ export function useAutoSync(ready = true): void {
         .finally(() => { historyCleanupRunning = false; });
     };
 
-    /**
-     * 回收站自动过期（桌面同口径：启动即查一次 + 每天一次；移动端没有可靠常驻定时器 ⇒
-     * 「就绪」「回前台」各跑一次，不设 setInterval）。纯本地维护、不出网，**独立于同步档位与
-     * 续传判定**（放在续传提前返回之前），失败静默 + 日志，绝不打扰正在编辑的用户。
-     * 阈值固定 90 天（移动端无设置项，理由见 sync/trashAutoPurge.ts 文件头）。
-     * capture 会话（长按小记的「假单独模块」）同样不跑：那次会话不替用户做任何后台事，
-     * 下次正常启动/回前台会补上（回收站条目不会因此提前/延后到期，只是晚一次扫描）。
-     */
     const runTrashPurgeOnce = () => {
-      void import("../sync/trashAutoPurge")
-        .then(({ runScheduledTrashPurge, TRASH_AUTO_PURGE_DAYS }) => runScheduledTrashPurge({
-          listTrash: () => bridge.listTrashTree(),
-          // 自动过期/远端删除后的彻底删除也可能让「仍开着的回收站标签」失效 ⇒ 按返回的 ids 收掉（G3）。
-          purge: async (root, expiredBefore) => {
-            const result = await bridge.purgeTreeItem(root.id, root.kind, { expiredBefore });
-            dismissNoteTabs(result.noteIds);
-            return result.purged;
-          },
-        }).then((result) => {
-          if (result.purged > 0) console.info(`[trash] 自动过期 purge ${result.purged} 项（>${TRASH_AUTO_PURGE_DAYS} 天）`);
-          if (result.failed > 0) console.warn(`[trash] 自动过期有 ${result.failed} 项失败（下次回前台再试）`);
-        }))
+      void Promise.all([import("../sync/trashAutoPurge"), bridge.getLocalTrashRetention()])
+        .then(async ([{ runScheduledTrashPurge }, retention]) => {
+          const result = await runScheduledTrashPurge({
+            ...retention,
+            listTrash: () => bridge.listTrashTree(),
+            purge: async (root, expiredBefore) => {
+              const result = await bridge.purgeTreeItem(root.id, root.kind, { expiredBefore, expectedDeletedAt: root.deletedAt });
+              dismissNoteTabs(result.noteIds);
+              return result.purged;
+            },
+          });
+          if (result.purged > 0) console.info(`[trash] 本机回收站清理 ${result.purged} 项`);
+          if (result.failed > 0) console.warn(`[trash] 本机回收站清理失败 ${result.failed} 项`);
+        })
         .catch((error) => console.warn("[trash] 自动过期失败（下次回前台再试）", error));
     };
 
@@ -166,6 +160,13 @@ export function useAutoSync(ready = true): void {
     openHandlerRef.current = foregroundHandler;
 
     const unsubscribe = subscribeSyncSettings(arm);
+    let lastSyncAt = readSyncStatus()?.at;
+    const unsubscribeTrash = subscribeSyncStatus(() => {
+      const status = readSyncStatus();
+      if (!status?.ok || status.at === lastSyncAt) return;
+      lastSyncAt = status.at;
+      void isCaptureSession().then((capture) => { if (!capture && !disposed) runTrashPurgeOnce(); });
+    });
     let removeAppListener: (() => void) | null = null;
     void (async () => {
       try {
@@ -182,6 +183,7 @@ export function useAutoSync(ready = true): void {
       disposed = true;
       if (timer != null) window.clearInterval(timer);
       unsubscribe();
+      unsubscribeTrash();
       if (removeAppListener) removeAppListener();
       openHandlerRef.current = null;
     };

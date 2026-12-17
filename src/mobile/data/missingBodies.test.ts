@@ -306,10 +306,10 @@ describe("关键路径静态契约（防退化）", () => {
     expect(src).not.toContain("clearV3State");
   });
 
-  it("小记云端拉回 = quick-notes 索引 + quickNoteBodyKey + sha256；小记没有历史路径", () => {
+  it("小记云端拉回 = quick-notes 索引 + 对象版本 + sha256；小记没有历史路径", () => {
     const src = read("src/mobile/bridge/quickNotes.ts");
     expect(src).toContain('runPriority("restoreMissingQuickNoteFromCloud"');
-    expect(src).toContain("quickNoteBodyKey");
+    expect(src).toContain('bodyKey("quickNotes", id, entry.contentHash, entry.objectVersion)');
     expect(src).toContain("sha256Hex");
     expect(src).toContain("validateQuickNoteContent");
     expect(src).not.toContain("historyRepository");

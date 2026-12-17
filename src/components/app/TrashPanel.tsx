@@ -23,20 +23,13 @@ import { DialogResizeHandles } from "../ui/DialogResizeHandles";
 import { SplitPane } from "../ui/SplitPane";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { reportNativeActionError } from "../../lib/nativeErrors";
-import { trashDaysUntilPurge, type TrashItem, type TrashScope } from "../../core/trashPolicy";
+import { trashDaysUntilPurge, trashTreeOf, type TrashBranch, type TrashItem, type TrashScope } from "../../core/trashPolicy";
 import { quickNoteSummary } from "../../core/quickNoteModel";
 import { formatDateTime } from "../../core/dateFormat";
 import { cloudStateHint } from "../../core/cloudState";
 import { HistorySnapshotPreview } from "./HistorySnapshotPreview";
 import { NoteDocPreview } from "./NoteDocPreview";
 import type { NoteKind } from "../../core/noteKind";
-
-/** 组树：根 = parentId 为回收站笔记本或父不在列表内（旧数据/孤儿兜底）。 */
-function buildTrashTree(items: TrashItem[]): TrashItem[] {
-  const byId = new Map(items.map((it) => [it.id, it]));
-  const isRoot = (it: TrashItem) => !it.parentId || !byId.has(it.parentId);
-  return items.filter(isRoot);
-}
 
 /** 行的类型名（标题/时间兜底共用，单一来源）。 */
 function trashItemKindLabel(item: TrashItem): string {
@@ -85,20 +78,19 @@ function trashPreviewHint(item: TrashItem): string | null {
   return null;
 }
 
-function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, trashAutoPurgeDays }: {
-  item: TrashItem;
-  items: TrashItem[];
+function TrashTreeRow({ branch, isRoot, selectedId, onSelect, onRestore, onPurge, trashAutoPurgeDays }: {
+  branch: TrashBranch<TrashItem>;
+  isRoot: boolean;
   selectedId: string | null;
   onSelect: (item: TrashItem) => void;
   onRestore: (id: string) => void;
   onPurge: (id: string) => void;
   trashAutoPurgeDays: number | null;
 }) {
-  const children = useMemo(() => items.filter((it) => it.parentId === item.id), [items, item.id]);
-  const isRoot = !item.parentId || !items.some((it) => it.id === item.parentId);
+  const { row: item, children } = branch;
   const [open, setOpen] = useState(false);
   const fileMissing = item.nodeType === "note" && !(item.noteFileId && item.hasFile);
-  const days = item.deletedAt ? trashDaysUntilPurge(item.deletedAt, trashAutoPurgeDays ?? 0) : null;
+  const days = isRoot && item.deletedAt ? trashDaysUntilPurge(item.deletedAt, trashAutoPurgeDays ?? 0) : null;
   const title = trashItemTitle(item);
   const meta = trashItemMeta(item);
 
@@ -164,7 +156,7 @@ function TrashTreeRow({ item, items, selectedId, onSelect, onRestore, onPurge, t
       {open && children.length > 0 && (
         <div className="trash-tree-children">
           {children.map((child) => (
-            <TrashTreeRow key={child.id} item={child} items={items} selectedId={selectedId}
+            <TrashTreeRow key={child.row.id} branch={child} isRoot={false} selectedId={selectedId}
               trashAutoPurgeDays={trashAutoPurgeDays}
               onSelect={onSelect} onRestore={onRestore} onPurge={onPurge} />
           ))}
@@ -237,7 +229,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     if (open) {
       void refresh();
       void refreshQuick();
-      void native.getS3GcSettings().then((s) => setTrashAutoPurgeDays(s.trashAutoPurgeDays)).catch(() => setTrashAutoPurgeDays(null));
+      void native.getS3GcSettings().then((s) => setTrashAutoPurgeDays(s.trashRetention?.pending ? null : s.trashAutoPurgeDays)).catch(() => setTrashAutoPurgeDays(null));
     }
     return () => {
       docsVersionRef.current.invalidate();
@@ -321,7 +313,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   const purgeQuick = async (id: string) => {
     if (!(await confirm({
       title: "彻底删除这条小记？",
-      body: "本机与云端的正文会立即删除且无法恢复（小记不备份）；其他设备保留的可恢复副本会在它们下次处理时一并清除。",
+      body: "本机正文会立即删除。下次同步移除云端条目，云端文件由定期清理回收。其他设备可能仍有可恢复的本机副本。",
       confirmText: "彻底删除",
       danger: true,
     }))) return;
@@ -375,7 +367,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     const hint = isRoot ? `「${label}」及其全部内容` : `「${label}」及其子项`;
     if (!(await confirm({
       title: `彻底删除${hint}？`,
-      body: "彻底删除后无法恢复：本机与云端的正文、资源会立即删除，文档历史快照也会一并清除。其他设备保留的可恢复副本会在它们下次处理时清除。",
+      body: "本机正文、资源和历史快照会立即删除。下次同步移除云端条目，云端文件由定期清理回收。其他设备可能仍有可恢复的本机副本。",
       confirmText: "彻底删除",
       danger: true,
     }))) return;
@@ -391,12 +383,13 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
 
   const treeItems = useMemo(() => items.filter((item) => Boolean(item.fromDiary) === (tab === "diary")), [items, tab]);
   const diaryCount = useMemo(() => items.filter((item) => item.fromDiary).length, [items]);
-  const roots = useMemo(() => buildTrashTree(treeItems), [treeItems]);
+  const roots = useMemo(() => trashTreeOf(treeItems), [treeItems]);
   const emptyLabels = { docs: "文档", quick: "小记", diary: "日记" };
   const tabLabel = emptyLabels[tab];
   const itemCount = tab === "quick" ? quickItems.length : treeItems.length;
   const empty = async () => {
-    if (tab === "diary" || !itemCount || clearing) return;
+    if (!itemCount || clearing) return;
+    const confirmedIds = tab === "quick" ? quickItems.map((item) => item.id) : treeItems.map((item) => item.id);
     const label = "清空" + tabLabel + "回收站";
     if (!(await confirm({
       title: label + "？",
@@ -408,7 +401,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     setClearing(true);
     let failure: string | null = null;
     try {
-      const result = await native.emptyTrash(tab);
+      const result = await native.emptyTrash(tab, confirmedIds);
       if (result.skipped) failure = `已删除 ${result.purged} 项，跳过 ${result.skipped} 项。`;
     } catch (error) {
       failure = getNativeErrorMessage(error);
@@ -449,12 +442,10 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
           <h2>回收站</h2>
         </div>
         <div className="panel-actions">
-          {tab !== "diary" && (
-            <button type="button" className="ln-btn ln-btn--secondary ln-btn--danger-text"
+          <button type="button" className="ln-btn ln-btn--secondary ln-btn--danger-text"
               disabled={!itemCount || clearing} aria-label={"清空" + tabLabel + "回收站"} onClick={() => void empty()}>
-              <Trash size={14} /> {clearing ? "清空中…" : "清空"}
-            </button>
-          )}
+            <Trash size={14} /> {clearing ? "清空中…" : "清空"}
+          </button>
           {!embed && (
             <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
           )}
@@ -496,8 +487,8 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
             <>
               {loading && <div className="ln-empty">加载中…</div>}
               {!loading && treeItems.length === 0 && <div className="ln-empty">回收站是空的</div>}
-              {!loading && roots.map((item) => (
-                <TrashTreeRow key={item.id} item={item} items={treeItems} selectedId={selected?.id ?? null}
+              {!loading && roots.map((branch) => (
+                <TrashTreeRow key={branch.row.id} branch={branch} isRoot selectedId={selected?.id ?? null}
                   trashAutoPurgeDays={trashAutoPurgeDays}
                   onSelect={(it) => void preview(it)} onRestore={(id) => void restore(id)} onPurge={(id) => void purge(id)} />
               ))}

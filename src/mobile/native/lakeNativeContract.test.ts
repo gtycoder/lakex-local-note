@@ -71,9 +71,9 @@ describe("lakeNative 调试契约", () => {
 
   it("清单无重复，且计数固定（改契约必须显式改这里）", () => {
     expect(new Set(LAKE_NATIVE_METHODS).size).toBe(LAKE_NATIVE_METHODS.length);
-    expect(LAKE_NATIVE_BRIDGE_METHODS.length).toBe(68); // 261214 去掉按需资产占位补拉（-ensureNoteAssets -ensureQuickNoteAssets）
+    expect(LAKE_NATIVE_BRIDGE_METHODS.length).toBe(70); // 回收站保留设置读取与保存
     expect(LAKE_NATIVE_EXTRA_METHODS.length).toBe(1);
-    expect(LAKE_NATIVE_METHODS.length).toBe(69);
+    expect(LAKE_NATIVE_METHODS.length).toBe(71);
   });
 
   it("派生结果 = 声明清单，且缺失即抛（不静默少一个方法）", () => {

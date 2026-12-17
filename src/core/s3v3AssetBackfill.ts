@@ -1,5 +1,5 @@
 import { sha256Hex } from "./syncUtils.js";
-import { S3V3_POINTER_KEY, assetKey, declarationKey, indexKey, quickNoteAssetKey } from "./s3v3/protocol/s3v3Keys.js";
+import { S3V3_POINTER_KEY, declarationKey, entryAssetKey, indexKey } from "./s3v3/protocol/s3v3Keys.js";
 import { declarationHashOf, parseLakeIndexBytes, parseQuickNotesIndexBytes, validateAssetDeclaration, type AssetDeclaration } from "./s3v3/protocol/s3v3Index.js";
 import { validatePointer } from "./s3v3/protocol/s3v3Types.js";
 import type { S3v3Remote } from "./s3v3Ports.js";
@@ -44,7 +44,7 @@ export interface AssetBackfillResult {
 const DEFAULT_BACKFILL_CONCURRENCY = 4;
 
 /** 读 pointer → 索引 → 该条 assetsHash；返回 null 表示「没有可补拉的声明」（不抛）。 */
-async function resolveAssetsHash(remote: S3v3Remote, space: AssetBackfillSpace, id: string, warnings: string[]): Promise<{ assetsHash: string | null; found: boolean }> {
+async function resolveAssetsHash(remote: S3v3Remote, space: AssetBackfillSpace, id: string, warnings: string[]): Promise<{ assetsHash: string | null; found: boolean; objectVersion?: string }> {
   const pointerBytes = await remote.get(S3V3_POINTER_KEY);
   if (!pointerBytes) { warnings.push("云端没有 v3 pointer（未初始化），跳过资产补拉"); return { assetsHash: null, found: false }; }
   let pointer: { lake: { commit: string }; quickNotes: { commit: string } };
@@ -60,11 +60,11 @@ async function resolveAssetsHash(remote: S3v3Remote, space: AssetBackfillSpace, 
     if (space === "lake") {
       const idx = parseLakeIndexBytes(indexBytes).index;
       const note = idx.notes.find((n) => n.id === id);
-      return { assetsHash: note?.assetsHash ?? null, found: !!note };
+      return { assetsHash: note?.assetsHash ?? null, found: !!note, objectVersion: note?.objectVersion };
     }
     const idx = parseQuickNotesIndexBytes(indexBytes).index;
     const q = idx.items.find((n) => n.id === id);
-    return { assetsHash: q?.assetsHash ?? null, found: !!q };
+    return { assetsHash: q?.assetsHash ?? null, found: !!q, objectVersion: q?.objectVersion };
   } catch (e) {
     warnings.push("索引解析失败: " + (e as Error).message);
     return { assetsHash: null, found: false };
@@ -72,8 +72,8 @@ async function resolveAssetsHash(remote: S3v3Remote, space: AssetBackfillSpace, 
 }
 
 /** 读取并校验声明对象（内容寻址：declHash 必须与重新序列化的 hash 一致）。 */
-async function readDeclaration(remote: S3v3Remote, space: AssetBackfillSpace, id: string, declHash: string, warnings: string[]): Promise<AssetDeclaration | null> {
-  const bytes = await remote.get(declarationKey(space, id, declHash));
+async function readDeclaration(remote: S3v3Remote, space: AssetBackfillSpace, id: string, declHash: string, warnings: string[], objectVersion?: string): Promise<AssetDeclaration | null> {
+  const bytes = await remote.get(declarationKey(space, id, declHash, objectVersion));
   if (!bytes) { warnings.push("缺资产声明: " + id); return null; }
   try {
     const decl = validateAssetDeclaration(JSON.parse(new TextDecoder().decode(bytes)));
@@ -99,17 +99,19 @@ export async function backfillV3Assets(
   const result: AssetBackfillResult = { found: false, downloaded: 0, skipped: 0, warnings: [], missing: [], failed: [] };
   let declHash: string | null = null;
   let foundEntry = false;
+  let objectVersion: string | undefined;
   try {
     const resolved = await resolveAssetsHash(remote, space, id, result.warnings);
     declHash = resolved.assetsHash;
     foundEntry = resolved.found;
+    objectVersion = resolved.objectVersion;
   } catch (e) {
     result.warnings.push("读取 v3 索引失败: " + (e as Error).message);
     return result;
   }
   if (!foundEntry || !declHash) return result; // 无声明 = 无需补拉（新条目/无资产/云端已彻底删除）
   result.found = true;
-  const decl = await readDeclaration(remote, space, id, declHash, result.warnings);
+  const decl = await readDeclaration(remote, space, id, declHash, result.warnings, objectVersion);
   if (!decl) return result;
 
   let localNames: Set<string>;
@@ -125,7 +127,7 @@ export async function backfillV3Assets(
   }
   const limit = Math.max(1, Math.min(8, opts.concurrency ?? DEFAULT_BACKFILL_CONCURRENCY));
   const { errors } = await runPoolSettled(need, limit, async (a) => {
-    const key = space === "lake" ? assetKey(id, a.filename) : quickNoteAssetKey(id, a.filename);
+    const key = entryAssetKey(space, id, a.filename, objectVersion);
     const bytes = await remote.get(key);
     if (!bytes) { result.missing.push(a.filename); result.warnings.push("缺附件: " + id + "/" + a.filename); return; }
     if (bytes.length !== a.size || sha256Hex(bytes) !== a.hash) { result.failed.push(a.filename); result.warnings.push("附件校验失败: " + id + "/" + a.filename); return; }

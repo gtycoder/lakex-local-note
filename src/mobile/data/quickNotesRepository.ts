@@ -381,7 +381,7 @@ export async function restoreQuickNote(d: MobileDb, id: string): Promise<void> {
   const now = new Date().toISOString();
   // 恢复 = 本地重新拥有这条小记：若关系还在，把关系版本推进到当前，标签才会随清单同步出去。
   const tagsUpdatedAt = (await listQuickNoteTagIds(d, id)).length > 0 ? now : "";
-  await d.prepare("UPDATE quick_notes SET deleted_at=NULL, restore_pending_at=?, is_dirty=1, updated_at=? WHERE id=?").run(now, now, id);
+  await d.prepare("UPDATE quick_notes SET deleted_at=NULL, restore_pending_at=?, is_dirty=1, updated_at=? WHERE id=?").run(globalThis.crypto.randomUUID(), now, id);
   if (tagsUpdatedAt) await setQuickNoteTagVersion(d, id, tagsUpdatedAt);
 }
 

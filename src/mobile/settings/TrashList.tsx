@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, Feather, Folder, File, RotateCcw, Trash } from "lucide-react";
-import type { TrashScope } from "../../core/trashPolicy";
+import { isInTrashTreeScope, trashTreeOf, type TrashBranch, type TrashRetentionView, type TrashScope } from "../../core/trashPolicy";
 import { bridge } from "../bridge";
 import type { MobileTrashTreeItem } from "../data/trashRepository";
+import { Group, Item, NumField } from "../ui/settingsPrimitives";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { showToast } from "../ui/toastBus";
 import { toastActionError } from "../lib/actionError";
@@ -12,7 +13,6 @@ import { subscribeSyncStatus } from "../sync/syncStatusStore";
 type TrashRow = Pick<MobileTrashTreeItem, "id" | "title" | "parentId" | "deletedAt" | "cloudDeleted" | "fromDiary" | "nodeType"> & {
   kind: "note" | "folder" | "quick";
 };
-interface TrashBranch { row: TrashRow; children: TrashBranch[] }
 
 const tabs: ReadonlyArray<{ id: TrashScope; label: string }> = [
   { id: "docs", label: "文档" },
@@ -26,26 +26,9 @@ export interface TrashListProps {
   onPreview: (id: string, kind: "note" | "quick") => void;
 }
 
-function makeTree(rows: TrashRow[]): TrashBranch[] {
-  const branches = new Map(rows.map((row) => [row.id, { row, children: [] } as TrashBranch]));
-  const roots = [];
-  for (const branch of branches.values()) {
-    const parent = branch.row.parentId ? branches.get(branch.row.parentId) : undefined;
-    const seen = new Set([branch.row.id]);
-    let candidate = parent;
-    while (candidate && !seen.has(candidate.row.id)) {
-      seen.add(candidate.row.id);
-      candidate = candidate.row.parentId ? branches.get(candidate.row.parentId) : undefined;
-    }
-    if (parent && !candidate) parent.children.push(branch);
-    else roots.push(branch);
-  }
-  return roots;
-}
-
 type RowActions = { busy: boolean; onPreview: TrashListProps["onPreview"]; onRestore(row: TrashRow): void; onPurge(row: TrashRow): void };
 
-function TrashTreeRow({ branch, root, actions }: { branch: TrashBranch; root: boolean; actions: RowActions }) {
+function TrashTreeRow({ branch, root, actions }: { branch: TrashBranch<TrashRow>; root: boolean; actions: RowActions }) {
   const [expanded, setExpanded] = useState(true);
   const { row, children } = branch;
   const Icon = row.nodeType === "notebook" ? BookOpen : row.kind === "folder" ? Folder : row.kind === "quick" ? Feather : File;
@@ -85,6 +68,7 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
   const [tab, setTab] = useState<TrashScope>("docs");
   const [rows, setRows] = useState<TrashRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [retention, setRetention] = useState<TrashRetentionView | null>(null);
   const load = useCallback(async () => {
     const [tree, quick] = await Promise.all([bridge.listTrashTree(), bridge.listQuickNoteTrash()]);
     setRows([
@@ -95,14 +79,28 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
   }, []);
 
   useEffect(() => {
-    const refresh = () => { void load().catch((error) => toastActionError("读取回收站", error)); };
+    let version = 0;
+    const refresh = () => {
+      const request = ++version;
+      void load().catch((error) => toastActionError("读取回收站", error));
+      void bridge.getTrashRetention().then((value) => {
+        if (request === version) setRetention(value);
+      }).catch((error) => toastActionError("读取保留天数", error));
+    };
     refresh();
-    return subscribeSyncStatus(refresh);
+    const unsubscribe = subscribeSyncStatus(refresh);
+    return () => { version += 1; unsubscribe(); };
   }, [load]);
 
+  const saveRetention = async (days: number) => {
+    try { setRetention(await bridge.saveTrashRetention(Math.round(days))); }
+    catch (error) { toastActionError("保存回收站设置", error); }
+  };
+
   const label = tabs.find((entry) => entry.id === tab)!.label;
-  const tree = useMemo(() => makeTree(rows.filter((row) => tab === "quick" ? row.kind === "quick"
-    : row.kind !== "quick" && Boolean(row.fromDiary) === (tab === "diary"))), [rows, tab]);
+  const tabRows = useMemo(() => rows.filter((row) => tab === "quick" ? row.kind === "quick"
+    : row.kind !== "quick" && isInTrashTreeScope(row, tab)), [rows, tab]);
+  const tree = useMemo(() => trashTreeOf(tabRows), [tabRows]);
 
   const restore = async (row: TrashRow) => {
     setBusy(true);
@@ -172,8 +170,19 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
           ))}
         </div>
         <button type="button" className="mb-btn mb-btn--danger" disabled={busy || !tree.length}
-          onClick={() => void remove(tree.map((branch) => branch.row), true)}>清空</button>
+          onClick={() => void remove(tabRows, true)}>清空</button>
       </div>
+      {retention && tab !== "quick" && (
+        <Group>
+          <Item itemId="trash-retention-days" name="保留天数"
+            desc={retention.pending ? "等待下一次同步确认。0 天关闭自动过期。"
+              : retention.shared ? "文档和日记在同步时按共享保留天数清理。0 天关闭。"
+              : "文档和日记到期后自动清理本机副本。0 天关闭。"}>
+            <NumField label="回收站保留天数" value={retention.days} min={0} max={3650} floor={0} fallback={0}
+              onSave={(days) => void saveRetention(days)} />
+          </Item>
+        </Group>
+      )}
       <div role="tabpanel" aria-label={label}>
         {tree.length === 0 ? <div className="mobile-trash-empty">{label}回收站为空</div>
           : <ul className="mobile-trash-tree">

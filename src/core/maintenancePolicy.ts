@@ -66,7 +66,7 @@ export const WRITE_OPS = [
   // S3 GC 账本（本地表）
   "addS3GcPending", "removeS3GcPending", "recordS3GcLog",
   // 回收站（软删 / 恢复 / 彻底删除）
-  "trashNote", "trashTreeItem", "restoreTreeItem", "purgeTreeItem", "emptyTrash",
+  "trashNote", "trashTreeItem", "restoreTreeItem", "purgeTreeItem", "emptyTrash", "saveTrashRetention",
   // 同步记录及小记冲突副本的恢复均为本地写入。
   "ackSyncConflicts", "restoreSyncConflict",
   // 261106 批量操作（A 方案）：一份 IPC 里改多条本地行（move/trash/tag-*），纯本地写、不出网。
@@ -139,7 +139,7 @@ export const NONE_OPS = [
   "listTrashed", "listTrashTree", "listDeletedNotesForSync", "readDeletedContent",
   // 261104 缺正文清单（资源管理）：只 stat 正文文件 + 读元数据/派生缓存，不写库、不出网。
   "listMissingBodies",
-  "getSyncSettings", "getS3Settings", "getDiagnostics", "isFolderPurged",
+  "getTrashRetention", "getLocalTrashRetention", "getSyncSettings", "getS3Settings", "getDiagnostics", "isFolderPurged",
   // SD-13（261028）：只读最近 3 轮同步诊断（device_state / localStorage），不写库、不出网
   "getSyncDiagnostics",
   // 只读：UI 用它给「保存并同步」置灰（关云同步时）

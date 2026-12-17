@@ -1,5 +1,6 @@
 /** C3-5 第③步：quickNotes 域（从 bridge.ts 抽取，行为保持）。 */
 import { assertS3Credentials, assets, ensureDb, runPriority, runWrite } from "./context";
+import { withWriteLock } from "../sync/maintenanceLocks.js";
 
 import { saveAssetBytesFs, loadAssetBytesFs, removeQuickNoteAssetsDirFs, listQuickNoteAssetKeysFs } from "../native/assetFs";
 import { reconcileQuickOrphans } from "../data/quickOrphanLedger";
@@ -244,17 +245,22 @@ export const quickNotesDomain = {
       } catch { return { ok: false as const, reason: "not-in-cloud" as const }; }
       const indexBytes = await remote.get(keys.indexKey("quickNotes", pointer.quickNotes.commit));
       if (!indexBytes) return { ok: false as const, reason: "not-in-cloud" as const };
-      let entry: { contentHash: string; updatedAt: string } | undefined;
+      let entry: { contentHash: string; updatedAt: string; objectVersion?: string } | undefined;
       try { entry = indexMod.parseQuickNotesIndexBytes(indexBytes).index.items.find((item) => item.id === id); }
       catch { return { ok: false as const, reason: "not-in-cloud" as const }; }
       if (!entry) return { ok: false as const, reason: "not-in-cloud" as const };
-      const bytes = await remote.get(keys.quickNoteBodyKey(entry.contentHash));
+      const bytes = await remote.get(keys.bodyKey("quickNotes", id, entry.contentHash, entry.objectVersion));
       if (!bytes) return { ok: false as const, reason: "object-missing" as const };
       if (sha256Hex(bytes) !== entry.contentHash) return { ok: false as const, reason: "hash-mismatch" as const };
       let content: StoredQuickNoteContent;
       try { content = validateQuickNoteContent(JSON.parse(new TextDecoder().decode(bytes))); }
       catch { return { ok: false as const, reason: "invalid-content" as const }; }
-      await applyRestoredQuickNote(d, id, content, { synced: true, updatedAt: entry.updatedAt });
+      const applied = await withWriteLock(async () => {
+        if (!await d.prepare("SELECT 1 FROM quick_notes WHERE id=?").get(id)) return false;
+        await applyRestoredQuickNote(d, id, content, { synced: true, updatedAt: entry.updatedAt });
+        return true;
+      });
+      if (!applied) return { ok: false as const, reason: "not-found" as const };
       try { await ensureAssetsNative([id], { space: "quickNotes" }); } catch (error) { console.warn("[missing-body] 小记正文已恢复，图片补拉失败（可点占位图重试）", error); }
       return { ok: true as const };
     });

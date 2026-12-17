@@ -160,6 +160,7 @@ export interface S3GcSettings {
   gcRetentionDays: number;
   gcIntervalHours: number;
   trashAutoPurgeDays: number;
+  trashRetention?: import("../core/trashPolicy").TrashRetentionView;
 }
 export interface S3GcLogItem {
   id: number;

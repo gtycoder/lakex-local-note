@@ -181,7 +181,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
       localHash: l?.contentHash ?? null,
       remotePresent: !!r,
       remoteHash: r?.contentHash ?? null,
-      restorePending: ctx.restorePending.has(id),
+      restorePending: !!l && !l.trashedAt && ctx.restorePending.has(id),
       localPurgeIntent: ctx.purgeIntents.has(id),
     });
     // 首次相遇改写层（SYNC-PROTOCOL §21）：undefined = 既有语义；四选项对缺席/冲突判定的映射见 firstEncounter.ts。
@@ -235,7 +235,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
           const metaDrift = localMetaNewer || remoteMetaNewer || localLockNewer || remoteLockNewer;
           // 261215：中断的渐进首拉会留下「本地索引没有 assetsHash、远端有」的状态；正文相同也要走
           // apply-remote 去读声明并补下缺失资产（否则本地永远缺附件、同步却报无变更）。
-          const assetsNeedRestore = !!r?.assetsHash && !l?.assetsHash;
+          const assetsNeedRestore = !!r?.assetsHash && (!l?.assetsHash || r.objectVersion !== b?.objectVersion);
           notes.push({
           id,
           kind: "none",
@@ -257,6 +257,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
     const l = localFolders.get(id) ?? null;
     const r = safeRemote(remoteFolders.get(id) ?? null);
     const purge = ctx.folderPurgeIntents.has(id);
+    const restoring = !!l?.restoreId && !l.trashedAt && ctx.restorePending.has(id);
     // 261124 P0-B1：目录决策同样过**首次相遇改写层**（旧实现裸用原始判定 ⇒ 「只增不删」轮也把本地目录
     // 判 remote-purged-trash → remove-folder → deleteTreeNode 级联收整棵子树）。同时对齐 decideItem：
     // 「基线在场」不是删除意图 —— 本地缺席 + 远端有一律 download 补回（真删除走 folderPurgeIntents /
@@ -274,22 +275,15 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
         remote: r ?? undefined,
       });
     };
+    if (restoring) {
+      folders.push({ id, kind: "upload", applyRemote: false, uploadLocal: true, local: l, remote: r ?? undefined });
+      continue;
+    }
     if (purge && !l && r) { pushFolder("local-purge"); continue; }
     if (l && !r) {
-      // 本地有、远端无：
-      // - 无基线 = 本地新建 → upload；
-      // - 基线存在且本地在本轮被恢复/编辑过（updatedAt 晚于基线、且已不在回收站）→ 显式恢复传播：
-      //   远端「缺席」让位，按 upload 重新发布（D4：否则恢复下一轮又被判 remote-purged-trash 打回）；
-      // - 其余 = 远端已彻底删除 → 本地跟随进回收站（删除权威）。
-      // F-01b（task-77）：**本地是回收站副本（trashed）且无基线 ⇒ 不是本地新建**。对端 purge 目录后，
-      // 基线会被纯拉取轮推进到「不含该目录」的远端索引，上一版会在这里退化成 upload ⇒ 对端每轮把
-      // 已 purge 的目录重新发布回云端 folders[]。回收站副本永远不参与上传（删除权威）。
-      // 261217 用户实测（测试本子）：本地新建的笔记本 + 文档在**首次同步前**就被整棵删除（无基线、无远端）
-      // ⇒ 必须先上传一次 trashed 条目，否则云端永远没有这本、另一端也拿不到目录层级（只剩孤儿文档）。
-      // 只有「基线曾存在、远端已缺席」的回收站副本才走 remote-purged-trash。原 F-01b 的「无基线 = 对端
-      // 已 purge 的副本」由 state.remotePurged 在 planWorldOf 过滤覆盖（纯拉取轮已记 purged），不再靠这里一刀切。
+      // 无基线的新条目，包括首次同步前已经软删的目录，正常发布。
+      // 已知仅本地副本由 planWorldOf 过滤。基线存在时，云端缺席优先于普通编辑。
       if (!b) pushFolder("upload");
-      else if (!l.trashedAt && l.updatedAt > b.updatedAt) pushFolder("upload");
       else pushFolder("remote-purged-trash");
       continue;
     }
@@ -320,7 +314,7 @@ export function planLakeMerge(base: LakeIndex | null, local: LakeIndex, remote: 
   // 恢复（restorePending）是唯一显式例外（AGENTS §3#4）。
   if (ctx.encounter === "cloud-wins") {
     for (const n of notes) if (!ctx.restorePending.has(n.id)) n.uploadLocal = false;
-    for (const f of normalizedFolders) f.uploadLocal = false;
+    for (const f of normalizedFolders) if (!ctx.restorePending.has(f.id)) f.uploadLocal = false;
   }
   return { notes, folders: normalizedFolders };
 }
@@ -379,7 +373,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     }
     // 显式恢复优先于 purge 墓碑：用户从「云端已删除 · 仅本地」副本恢复时，必须重新上传，
     // 不能被远端/本地的 purged 墓碑再次判成 local-purge 弹回回收站。
-    if (restorePending.has(id) && ll) {
+    if (restorePending.has(id) && ll && !ll.trashedAt) {
       items.push({ id, kind: "upload", applyRemote: false, uploadLocal: true, archiveLocal: false, local: ll, remote: rr ?? undefined });
       continue;
     }
@@ -387,7 +381,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
       if (ll || rr) items.push({ id, kind: "local-purge", applyRemote: false, uploadLocal: false, archiveLocal: false, local: ll ?? undefined, remote: rr ?? undefined });
       continue;
     }
-    if (ll && !rr && (!bb || (ll.trashedAt && !bb.trashedAt))) {
+    if (ll && !rr && !bb) {
       items.push({ id, kind: "upload", applyRemote: false, uploadLocal: true, archiveLocal: false, local: ll, remote: undefined });
       continue;
     }
@@ -395,7 +389,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
       // 261113（C1 真实桶实测）：删除压编辑只压「基线那一版」。远端条目比基线新 ⇒ 他端显式恢复
       // （恢复会 bump updatedAt）⇒ 必须让远端赢；否则本地旧墓碑会永久压过恢复、并把缺席反复
       // 发布回云端（删除回弹、恢复永远不生效）。同型 Lake 文档早就按 updatedAt/trashedAt 判，小记漏了。
-      if ((rr.updatedAt ?? "") > (bb.updatedAt ?? "")) {
+      if (rr.restoreId && rr.restoreId !== bb.restoreId) {
         items.push({ id, kind: "download", applyRemote: true, uploadLocal: false, archiveLocal: false, local: undefined, remote: rr });
         continue;
       }
@@ -417,7 +411,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     if (!bb) {
       if (ll.contentHash === rr.contentHash) {
         const remoteMetaNewer0 = rr.updatedAt > ll.updatedAt;
-        const assetsNeedRestore0 = !!rr.assetsHash && !ll.assetsHash;
+        const assetsNeedRestore0 = !!rr.assetsHash && (!ll.assetsHash || !!rr.objectVersion);
         items.push({ id, kind: "none", applyRemote: remoteMetaNewer0 || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || assetsNeedRestore0, uploadLocal: encounter !== "cloud-wins" && !remoteMetaNewer0 && ll.updatedAt > rr.updatedAt, archiveLocal: false, local: ll, remote: rr });
       } else {
         items.push({ id, kind: "remote-wins-history", applyRemote: true, uploadLocal: false, archiveLocal: true, local: ll, remote: rr });
@@ -427,7 +421,7 @@ export function planQuickNotesMerge(base: QuickNotesIndex | null, local: QuickNo
     // Identical edits have already converged, regardless of their common base.
     if (ll.contentHash === rr.contentHash) {
       const remoteNewer = rr.updatedAt > ll.updatedAt;
-      items.push({ id, kind: "none", applyRemote: remoteNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || (!!rr.assetsHash && !ll.assetsHash),
+      items.push({ id, kind: "none", applyRemote: remoteNewer || (encounter === "cloud-wins" && ll.updatedAt !== rr.updatedAt) || (!!rr.assetsHash && (!ll.assetsHash || rr.objectVersion !== bb?.objectVersion)),
         uploadLocal: encounter !== "cloud-wins" && !remoteNewer && ll.updatedAt > rr.updatedAt,
         archiveLocal: false, local: ll, remote: rr });
       continue;

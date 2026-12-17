@@ -484,6 +484,15 @@ describe("小记回收站（M6）", () => {
     expect(trash.map((i) => i.id)).toContain(localId);
   });
 
+  it("清空小记回收站只处理确认快照，确认后新软删的小记保留", () => {
+    const confirmed = quickNotes.createQuickNote({ text: "确认清空", draftId: crypto.randomUUID(), stagedImageIds: [] }).id;
+    const late = quickNotes.createQuickNote({ text: "确认后新到", draftId: crypto.randomUUID(), stagedImageIds: [] }).id;
+    quickNotes.deleteQuickNote(confirmed);
+    quickNotes.deleteQuickNote(late);
+    expect(quickNotes.emptyTrash([confirmed])).toEqual({ purged: 1, skipped: 0 });
+    expect(quickNotes.listQuickNoteTrash().map((item) => item.id)).toEqual([late]);
+  });
+
   it("软删保留内容、可恢复；purge 后无法恢复且墓碑 purged_at 标记", () => {
     const id = quickNotes.createQuickNote({ text: "可恢复的小记", draftId: crypto.randomUUID(), stagedImageIds: [] }).id;
     quickNotes.deleteQuickNote(id);

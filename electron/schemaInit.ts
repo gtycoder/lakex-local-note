@@ -201,6 +201,7 @@ export class SchemaInit {
       ["tree_nodes", "cloud_deleted", "ALTER TABLE tree_nodes ADD COLUMN cloud_deleted INTEGER NOT NULL DEFAULT 0"],
       // 日记本标记（261109）：列默认 NULL = 非日记，旧库不需要回填（AGENTS §3#7 不做数据迁移）。
       ["tree_nodes", "space", "ALTER TABLE tree_nodes ADD COLUMN space TEXT"],
+      ["tree_nodes", "restore_pending_at", "ALTER TABLE tree_nodes ADD COLUMN restore_pending_at TEXT"],
       // AI 写作消息的图片附件引用（261116 Phase 1）：旧库补列，NULL = 该条没有附件。
       ["ai_writing_conversations", "archive_source", "ALTER TABLE ai_writing_conversations ADD COLUMN archive_source TEXT"],
       ["ai_writing_messages", "attach_refs", "ALTER TABLE ai_writing_messages ADD COLUMN attach_refs TEXT"],
@@ -211,6 +212,12 @@ export class SchemaInit {
       const cols = this.ctx.db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>;
       if (!cols.some((c) => c.name === column)) this.ctx.db.exec(ddl);
     }
+    this.ctx.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_tree_trash_parent ON tree_nodes(parent_id) WHERE deleted_at IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_tree_original_parent ON tree_nodes(deleted_from_parent_id) WHERE deleted_at IS NULL AND trashed_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_notes_restore_pending ON notes(id) WHERE deleted_at IS NULL AND trashed_at IS NULL AND restore_pending_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_tree_restore_pending ON tree_nodes(id) WHERE deleted_at IS NULL AND trashed_at IS NULL AND restore_pending_at IS NOT NULL;
+    `);
     this.ctx.db.transaction(() => {
       const marker = this.ctx.db.prepare("INSERT OR IGNORE INTO device_state(key,value) VALUES('ai_history_reset_v1','1')").run();
       if (marker.changes === 0) return;

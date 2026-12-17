@@ -16,6 +16,9 @@ vi.mock("../../src/mobile/native/assetFs", () => ({
   saveAssetBytesFs: async (key: string, bytes: Uint8Array) => { assetState.current.set(key, new Uint8Array(bytes)); },
   loadAssetBytesFs: async (key: string) => assetState.current.get(key) ?? null,
   removeAssetBytesFs: async (key: string) => { assetState.current.delete(key); },
+  removeNoteAssetsDirFs: async (id: string) => {
+    for (const key of assetState.current.keys()) if (key.startsWith(id + "/")) assetState.current.delete(key);
+  },
   listNoteAssetKeysFs: async (noteId: string) => [...assetState.current.keys()].filter((k) => k.startsWith(noteId + "/")),
   listQuickNoteAssetKeysFs: async (id: string) => [...assetState.current.keys()].filter((k) => k.startsWith("quick-notes/" + id + "/")),
   listAssetKeysFs: async () => [...assetState.current.keys()],
@@ -26,19 +29,23 @@ import { MemoryRemote } from "./deviceConformance.js";
 import { Store } from "../store.js";
 import { QuickNotesStore } from "../quickNotes.js";
 import { lakeTextParagraph } from "../../src/core/lakeDocForm.js";
-import { S3V3_POINTER_KEY } from "../../src/core/s3v3/protocol/index.js";
+import { assetKey, bodyKey, declarationKey, indexKey, lakeBodyKey, LIFECYCLE_POINTER_VERSION, S3V3_POINTER_KEY, type LakeIndex, type QuickNotesIndex } from "../../src/core/s3v3/protocol/index.js";
 import { deleteQuickNote, listQuickNoteTrash, purgeQuickNote, restoreQuickNote, saveQuickNote } from "../../src/mobile/data/quickNotesRepository.js";
 import { DesktopStoreDevice } from "./desktopStoreAdapter.js";
-import { S3v3SyncEngine } from "../../src/core/s3v3Engine.js";
+import { S3v3SyncEngine, type S3v3SyncOptions } from "../../src/core/s3v3Engine.js";
 import { SqlJsAsyncDb, SqlJsDb } from "../../src/mobile/data/sqliteDbWeb.js";
-import { listTrashTree } from "../../src/mobile/data/trashRepository.js";
+import { listTrashTree, purgeTreeItem, restoreTreeItem, trashTreeItem } from "../../src/mobile/data/trashRepository.js";
+import { targetKeyOf } from "../../src/core/firstEncounter.js";
+import { getLocalTrashRetention, getTrashRetention, setTrashRetention } from "../../src/mobile/data/trashRetentionRepository.js";
+import { selectExpiredTrashRoots } from "../../src/core/trashPolicy.js";
+import { renameTreeNode } from "../../src/mobile/data/treeRepository.js";
 import { applyMobileSchema } from "../../src/mobile/data/schema.js";
 import { createNote, readNote, saveNote } from "../../src/mobile/data/noteRepository.js";
 import { setBodyStoreBackendForTest, type BodyStoreBackend } from "../../src/mobile/native/bodyStore.js";
 import { MobileDeviceStore } from "../../src/mobile/v3/mobileDeviceStore.js";
 
 interface MixedDevice {
-  sync(opts?: { onEmptyCloud?: "upload" | "stay" }): Promise<Awaited<ReturnType<S3v3SyncEngine["sync"]>>>;
+  sync(opts?: S3v3SyncOptions): Promise<Awaited<ReturnType<S3v3SyncEngine["sync"]>>>;
   seedNote(id: string, title: string, body: string): Promise<void>;
   editNote(id: string, title: string, body: string): Promise<void>;
   readBody(id: string): Promise<string | null>;
@@ -178,7 +185,7 @@ describe("桌面 × 移动混合端 conformance（同一 MemoryRemote）", () =>
       await mobile.restoreQuick(d);
       expect((await mobile.pushQuick(d)).status).toBe("pushed");
       const pointer = JSON.parse(new TextDecoder().decode((await remote.get(S3V3_POINTER_KEY))!));
-      expect(pointer.v).toBe(4);
+      expect(pointer.v).toBe(LIFECYCLE_POINTER_VERSION);
       await desktop.sync();
       expect((await desktop.quickTrash()).some((row) => row.id === d)).toBe(false);
       expect(await desktop.readQuickText(d)).toBe("桌面先删");
@@ -188,6 +195,65 @@ describe("桌面 × 移动混合端 conformance（同一 MemoryRemote）", () =>
       await desktop.sync();
       expect((await desktop.quickTrash()).find((row) => row.id === m)).toMatchObject({ cloudDeleted: true });
       expect(await desktop.readQuickText(m)).toBe("手机先删");
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("first-encounter additive keeps a locally created-and-trashed quick note restorable through full sync", async () => {
+    const remote = new MemoryRemote();
+    const targetKey = targetKeyOf({ endpoint: "memory://additive", region: "r", bucket: "b", prefix: "p" })!;
+    const mobile = await mobileDevice(remote);
+    let desktop: Awaited<ReturnType<typeof desktopDevice>> | null = null;
+    try {
+      const restoredQuick = await mobile.createQuick("云端已恢复小记");
+      await mobile.deleteQuick(restoredQuick);
+      await mobile.sync({ onEmptyCloud: "upload", targetKey });
+      await mobile.restoreQuick(restoredQuick);
+      await mobile.sync({ targetKey });
+      desktop = await desktopDevice(remote);
+      const id = await desktop.createQuick("首次相遇前本地删除的小记");
+      await desktop.deleteQuick(id);
+      await desktop.sync({ targetKey, firstEncounter: { mode: "additive" } });
+      await mobile.sync({ targetKey });
+      // 再跑一轮让移动端把远端软删行投影进本地待删账本，复现自动同步后用户恢复的路径。
+      await mobile.sync({ targetKey });
+      expect((await mobile.quickTrash()).find((row) => row.id === id)).toBeTruthy();
+
+      await mobile.restoreQuick(id);
+      expect((await mobile.sync({ targetKey })).published).toBe(true);
+      await desktop.sync({ targetKey });
+      expect(await desktop.readQuickText(id)).toBe("首次相遇前本地删除的小记");
+
+      await desktop.seedNote("later-doc", "后续文档", "<p>x</p>");
+      await desktop.sync({ targetKey });
+      await mobile.sync({ targetKey });
+      expect((await mobile.quickTrash()).some((row) => row.id === id)).toBe(false);
+      expect(await desktop.readQuickText(id)).toBe("首次相遇前本地删除的小记");
+    } finally { await desktop?.close(); await mobile.close(); }
+  });
+
+  it("restores an offline-created trashed quick note via full sync and keeps it after later publishes", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      const id = await desktop.createQuick("离线创建后删除的小记");
+      await desktop.deleteQuick(id);
+      await desktop.sync();
+      await mobile.sync();
+      expect((await mobile.quickTrash()).find((row) => row.id === id)).toBeTruthy();
+
+      await mobile.restoreQuick(id);
+      expect((await mobile.sync()).published).toBe(true);
+      await desktop.sync();
+      expect(await desktop.readQuickText(id)).toBe("离线创建后删除的小记");
+
+      await desktop.createQuick("后续发布触发新一轮");
+      await desktop.sync();
+      await mobile.sync();
+      expect((await mobile.quickTrash()).some((row) => row.id === id)).toBe(false);
+      expect(await desktop.readQuickText(id)).toBe("离线创建后删除的小记");
     } finally { await desktop.close(); await mobile.close(); }
   });
 
@@ -375,4 +441,256 @@ describe("桌面 × 移动混合端 conformance（同一 MemoryRemote）", () =>
       expect(["<p>desktop-same</p>", "<p>mobile-same</p>"]).toContain(bodyA);
     } finally { await desktop.close(); await mobile.close(); }
   }, 240_000);
+});
+
+describe("shared recoverable trash lifecycle", () => {
+  async function cloudLake(remote: MemoryRemote) {
+    const decoder = new TextDecoder();
+    const pointer = JSON.parse(decoder.decode((await remote.get(S3V3_POINTER_KEY))!));
+    const lake = JSON.parse(decoder.decode((await remote.get(indexKey("lake", pointer.lake.commit)))!)) as LakeIndex;
+    return { pointer, lake };
+  }
+
+  const s3 = { endpoint: "https://sync.test", region: "test", bucket: "fixture", prefix: "retention",
+    accessKeyId: "fixture", secretAccessKey: "fixture", forcePathStyle: true };
+  const targetKey = targetKeyOf(s3)!;
+
+  it("propagates closing expiry from desktop and rejects an Android edit based on the old policy", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    const actualTime = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(actualTime);
+      desktop.store.settingsRepository.saveS3Settings(s3);
+      const settings = desktop.store.settingsRepository;
+      settings.saveS3GcSettings({ ...settings.getS3GcSettings(), trashAutoPurgeDays: 90 });
+      await desktop.seedNote("retention-race", "保留", "<p>保留正文</p>");
+      desktop.store.deleteTreeNode("retention-race");
+      await desktop.sync({ onEmptyCloud: "upload", targetKey });
+      await mobile.sync({ targetKey });
+      expect(await getTrashRetention(mobile.db, targetKey)).toEqual({ days: 90, shared: true, pending: false });
+
+      vi.setSystemTime(actualTime + 91 * 86_400_000);
+      const stale = await getLocalTrashRetention(mobile.db, targetKey);
+      expect(stale).toEqual({ days: 90, cloudDeletedOnly: true });
+      const cleanup = await purgeTreeItem(mobile.db, "retention-race", "note", {
+        localOnly: true, cloudDeletedOnly: stale.cloudDeletedOnly,
+        expiredBefore: new Date(Date.now() - stale.days * 86_400_000).toISOString(),
+      });
+      expect(cleanup.purged).toBe(false);
+      await setTrashRetention(mobile.db, 365, targetKey);
+      settings.saveS3GcSettings({ ...settings.getS3GcSettings(), trashAutoPurgeDays: 0 });
+      await desktop.sync({ targetKey });
+      await mobile.sync({ targetKey });
+      expect(await getTrashRetention(mobile.db, targetKey)).toEqual({ days: 0, shared: true, pending: false });
+      expect(settings.getS3GcSettings().trashRetention).toEqual({ days: 0, shared: true, pending: false });
+      expect((await cloudLake(remote)).lake.notes.some((item) => item.id === "retention-race")).toBe(true);
+      expect(await mobile.readBody("retention-race")).toBe("<p>保留正文</p>");
+    } finally { vi.useRealTimers(); await desktop.close(); await mobile.close(); }
+  });
+
+  it("expires observed mirror data and removes the disk copy without producing a second cloud deletion", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    const actualTime = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(actualTime);
+      await setTrashRetention(mobile.db, 1, targetKey);
+      await mobile.seedNote("expire-confirmed", "确认到期", "<p>正文</p>");
+      await trashTreeItem(mobile.db, "expire-confirmed", "note");
+      await mobile.sync({ onEmptyCloud: "upload", targetKey });
+      await desktop.sync({ targetKey, firstEncounter: { mode: "smart" } });
+      vi.setSystemTime(actualTime + 2 * 86_400_000);
+      await mobile.sync({ targetKey });
+      expect((await cloudLake(remote)).lake.notes.some((item) => item.id === "expire-confirmed")).toBe(false);
+
+      const trash = (await mobile.folderTrash()).find((item) => item.id === "expire-confirmed")!;
+      expect(trash.cloudDeleted).toBe(true);
+      expect(await mobile.readBody("expire-confirmed")).toBe("<p>正文</p>");
+      const retention = await getLocalTrashRetention(mobile.db, targetKey);
+      expect((await purgeTreeItem(mobile.db, trash.id, trash.kind, {
+        localOnly: true, expectedDeletedAt: trash.deletedAt, cloudDeletedOnly: retention.cloudDeletedOnly,
+        expiredBefore: new Date(Date.now() - retention.days * 86_400_000).toISOString(),
+      })).purged).toBe(true);
+      expect(await mobile.db.prepare("SELECT id FROM deleted_notes WHERE id=?").get(trash.id)).toBeUndefined();
+      expect((await mobile.sync({ targetKey })).published).toBe(false);
+    } finally { vi.useRealTimers(); await desktop.close(); await mobile.close(); }
+  });
+
+  it("an offline rename cannot restore a purged notebook", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("删除前");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      desktop.store.deleteTreeNode(notebook.id);
+      desktop.store.trashLifecycle.purgeTrashItem(notebook.id);
+      await desktop.sync();
+      await renameTreeNode(mobile.db, notebook.id, "离线改名");
+      await mobile.sync();
+      const { lake } = await cloudLake(remote);
+      expect(lake.folders.some((row) => row.id === notebook.id)).toBe(false);
+      expect((await mobile.folderTrash()).find((row) => row.id === notebook.id)).toMatchObject({ cloudDeleted: true, title: "离线改名" });
+      expect(desktop.store.listFoldersForSync().some((row) => row.id === notebook.id)).toBe(false);
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("an explicit restore returns purged documents and folders to the purging device", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("恢复目标");
+      const group = desktop.store.createGroup(notebook.id, "分组");
+      const body = "<p>保留正文</p>";
+      desktop.store.createNoteInAtTopWithContent(group.id, "正文", body, [], "restore-race");
+      const attachment = new Uint8Array([1, 3, 5, 7]);
+      const assetDir = desktop.store.getNotePaths("restore-race").assetsDir;
+      await fs.mkdir(assetDir, { recursive: true });
+      await fs.writeFile(path.join(assetDir, "restore.bin"), attachment);
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      desktop.store.deleteTreeNode(notebook.id);
+      await desktop.sync();
+      await mobile.sync();
+      let restored = false;
+      let intercept = true;
+      const deleteMany = remote.deleteMany.bind(remote);
+      remote.deleteMany = async (keys) => {
+        await deleteMany(keys);
+        if (!intercept || !keys.includes("meta/lock.json")) return;
+        intercept = false;
+        await mobile.sync();
+        await restoreTreeItem(mobile.db, notebook.id, "folder", async () => {});
+        restored = (await mobile.sync()).published;
+      };
+      desktop.store.trashLifecycle.purgeTrashItem(notebook.id);
+      const purge = await desktop.sync();
+      expect(purge.published).toBe(true);
+      expect(restored).toBe(true);
+      const { pointer, lake } = await cloudLake(remote);
+      const note = lake.notes.find((entry) => entry.id === "restore-race")!;
+      expect(note.parentId).toBe(group.id);
+      expect(note.trashedAt ?? null).toBeNull();
+      expect(note.restoreId).toMatch(/^[a-f0-9]{64}$/);
+      expect(pointer.v).toBe(LIFECYCLE_POINTER_VERSION);
+      expect(note.objectVersion).toMatch(/^[a-f0-9]{64}$/);
+      expect(await remote.get(lakeBodyKey(note.id, note.contentHash, note.objectVersion))).toEqual(new TextEncoder().encode(body));
+      expect(await remote.get(assetKey(note.id, "restore.bin", note.objectVersion))).toEqual(attachment);
+      expect(await remote.get(declarationKey("lake", note.id, note.assetsHash!, note.objectVersion))).not.toBeNull();
+      // Emulate a legacy cleanup that was delayed until after this restore was published.
+      await remote.deleteByPrefix("objects/" + note.id + "-");
+      await remote.deleteByPrefix("assets/" + note.id + "/");
+      await remote.deleteByPrefix("meta/assets/" + note.id + "/");
+      await desktop.sync();
+      expect(await desktop.readBody(note.id)).toBe(body);
+      expect(desktop.store.listFoldersForSync().some((row) => row.id === notebook.id)).toBe(true);
+      const idle = await mobile.sync();
+      expect(idle.published).toBe(false);
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("restores a purged quick note with a new storage version and keeps it on a fast edit", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const id = await desktop.createQuick("小记恢复");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      await desktop.deleteQuick(id);
+      await desktop.sync();
+      await mobile.sync();
+      await desktop.purgeQuick(id);
+      await desktop.sync();
+      await mobile.sync();
+      expect((await mobile.quickTrash()).find((row) => row.id === id)?.cloudDeleted).toBe(true);
+
+      await mobile.restoreQuick(id);
+      expect((await mobile.sync()).published).toBe(true);
+      const readQuickIndex = async () => {
+        const decoder = new TextDecoder();
+        const { pointer } = await cloudLake(remote);
+        return JSON.parse(decoder.decode((await remote.get(indexKey("quickNotes", pointer.quickNotes.commit)))!)) as QuickNotesIndex;
+      };
+      let index = await readQuickIndex();
+      const restored = index.items.find((item) => item.id === id)!;
+      expect(restored.restoreId).toMatch(/^[a-f0-9]{64}$/);
+      expect(restored.objectVersion).toMatch(/^[a-f0-9]{64}$/);
+      expect(index.purged ?? []).not.toContain(id);
+      const legacyBody = bodyKey("quickNotes", id, restored.contentHash);
+      expect(await remote.get(legacyBody)).not.toBeNull();
+      await remote.deleteMany([legacyBody]);
+      await desktop.sync();
+      expect(await desktop.readQuickText(id)).toBe("小记恢复");
+
+      await mobile.editQuick(id, "小记恢复后编辑");
+      expect((await mobile.pushQuick(id)).status).toBe("pushed");
+      index = await readQuickIndex();
+      const edited = index.items.find((item) => item.id === id)!;
+      expect(edited).toMatchObject({ objectVersion: restored.objectVersion, restoreId: restored.restoreId });
+      expect(edited.contentHash).not.toBe(restored.contentHash);
+      expect(await remote.get(bodyKey("quickNotes", id, edited.contentHash, edited.objectVersion))).not.toBeNull();
+      await desktop.sync();
+      expect(await desktop.readQuickText(id)).toBe("小记恢复后编辑");
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("both devices keep an unpublished child of a purged folder recoverable", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("彻底删除目标");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      desktop.store.deleteTreeNode(notebook.id);
+      desktop.store.trashLifecycle.purgeTrashItem(notebook.id);
+      await desktop.sync();
+      await mobile.seedNote("offline-child", "离线新建", "<p>离线正文</p>");
+      await mobile.db.prepare("UPDATE notes SET parent_id=? WHERE id=?").run(notebook.id, "offline-child");
+      await mobile.sync();
+      const { lake } = await cloudLake(remote);
+      expect(lake.folders.some((row) => row.id === notebook.id)).toBe(false);
+      expect(lake.notes.find((row) => row.id === "offline-child")).toMatchObject({
+        parentId: null,
+        deletedFromParentId: notebook.id,
+        trashedAt: expect.any(String),
+      });
+      await desktop.sync();
+      expect(desktop.store.trashRepository.list().some((row) => row.id === "offline-child")).toBe(true);
+      expect((await mobile.folderTrash()).some((row) => row.id === "offline-child")).toBe(true);
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("uses the original parent to show and expire the same roots on both devices", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("新删除的父");
+      desktop.store.createNoteInAtTopWithContent(notebook.id, "先删除的子", "<p>正文</p>", [], "older-note");
+      await desktop.sync({ onEmptyCloud: "upload" });
+      await mobile.sync();
+      const now = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(now + 1_000);
+      await trashTreeItem(mobile.db, "older-note", "note");
+      await mobile.sync();
+      await desktop.sync();
+      vi.setSystemTime(now + 91 * 86_400_000);
+      await trashTreeItem(mobile.db, notebook.id, "folder");
+      await mobile.sync();
+      await desktop.sync();
+      expect(desktop.store.trashRepository.list().find((row) => row.id === "older-note")?.parentId).toBe(notebook.id);
+      expect(selectExpiredTrashRoots(await mobile.folderTrash(), { now: Date.now(), days: 90 })).toEqual([]);
+      expect(desktop.store.trashLifecycle.autoPurgeExpiredTrash(90).purged).toBe(0);
+    } finally { vi.useRealTimers(); await desktop.close(); await mobile.close(); }
+  });
 });

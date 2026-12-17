@@ -1,6 +1,7 @@
 /** C3-5 第③步：notes 域（从 bridge.ts 抽取，行为保持）。 */
-import { assertS3Credentials, assets, dbPort, ensureDb, runMaintenance, runPriority, runWrite } from "./context";
-import { reconcileIndex } from "../data/searchIndex.js";
+import { DEFAULT_S3_PREFIX, S3_STORAGE_KEY, assertS3Credentials, assets, dbPort, ensureDb, runMaintenance, runPriority, runWrite } from "./context";
+import { withWriteLock } from "../sync/maintenanceLocks.js";
+import { indexRestoredNotes, reconcileIndex } from "../data/searchIndex.js";
 import { backfillTextCache } from "../data/textCacheBackfill.js";
 
 import { scanAssetCards, fileKindOf } from "../../core/fileCard.js";
@@ -14,10 +15,12 @@ import { emptyBitableBody } from "../../core/bitableDoc.js";
 import { emptyInkBody } from "../../core/inkDoc.js";
 import { normalizeNoteKind, type NoteKind } from "../../core/noteKind.js";
 import { canTouchNetwork } from "../../core/cloudState.js";
-import { sha256Hex } from "../../core/syncUtils.js";
+import { normalizeEndpoint, sha256Hex } from "../../core/syncUtils.js";
 import { listQuickNoteTrash, purgeQuickNote, restoreQuickNote } from "../data/quickNotesRepository";
 import { removeQuickNoteAssetsDirFs } from "../native/assetFs";
-import type { TrashScope } from "../../core/trashPolicy";
+import { targetKeyOf } from "../../core/firstEncounter.js";
+import { planTrashClear, trashExpiryCutoff, type TrashScope } from "../../core/trashPolicy.js";
+import * as trashRetentionRepository from "../data/trashRetentionRepository.js";
 import type { MobileSearchResult } from "../search/searchTypes.js";
 import { normalizeSearchScope, type SearchScope } from "../search/searchScope.js";
 
@@ -52,6 +55,18 @@ async function saveRestoredSnapshot(d: MobileDb, noteId: string, title: string, 
   await runWrite("saveNote", async () => {
     await noteRepository.saveRestoredNoteContent(d, noteId, title, content);
   });
+}
+
+function configuredTrashTarget(): string | undefined {
+  try {
+    const configured = JSON.parse(localStorage.getItem(S3_STORAGE_KEY) ?? "null");
+    if (!configured || typeof configured.endpoint !== "string" || typeof configured.bucket !== "string") return undefined;
+    return targetKeyOf({
+      endpoint: normalizeEndpoint(configured.endpoint), bucket: configured.bucket,
+      region: typeof configured.region === "string" ? configured.region : "",
+      prefix: typeof configured.prefix === "string" ? configured.prefix : DEFAULT_S3_PREFIX,
+    });
+  } catch { return undefined; }
 }
 
 export const notesDomain = {
@@ -406,9 +421,24 @@ export const notesDomain = {
   async trashTreeItem(id: string, kind: "folder" | "note"): Promise<string[]> {
     return runWrite("trashTreeItem", async () => {
       const d = await ensureDb();
-      const trashedNoteIds = await trashRepository.trashTreeItem(d, id, kind);
-      await reconcileIndex(d);
-      return trashedNoteIds;
+      return await trashRepository.trashTreeItem(d, id, kind);
+    });
+  },
+
+  async getTrashRetention() {
+    return trashRetentionRepository.getTrashRetention(await ensureDb(), configuredTrashTarget());
+  },
+
+  async getLocalTrashRetention() {
+    return trashRetentionRepository.getLocalTrashRetention(await ensureDb(), configuredTrashTarget());
+  },
+
+  async saveTrashRetention(days: number) {
+    return runWrite("saveTrashRetention", async () => {
+      const d = await ensureDb();
+      const target = configuredTrashTarget();
+      await trashRetentionRepository.setTrashRetention(d, days, target);
+      return trashRetentionRepository.getTrashRetention(d, target);
     });
   },
 
@@ -422,13 +452,12 @@ export const notesDomain = {
       const d = await ensureDb();
       // 261006 B 方案（与桌面一致）：恢复**不等网络**。puller 立刻返回，缺失资源排到本次任务之后
       // 在后台按需补拉（onlyMissing，走**维护域**）：与当前写域不同域、且不 await ⇒ 不会自锁（I3）；失败只告警，下次同步补拉。
-      const landing = await trashRepository.restoreTreeItem(d, id, kind, (noteIds) => {
+      const landing = await trashRepository.restoreTreeItem(d, id, kind, async (noteIds) => {
+        await indexRestoredNotes(d, noteIds);
         void runMaintenance("ensureTrashNoteAssets", () => downloadDeclaredAssetsFor(noteIds, true)).catch((error) => {
           console.warn("[trash] 恢复后的资源补拉失败（下次同步补拉）", error);
         });
-        return Promise.resolve();
       });
-      await reconcileIndex(d);
       // 261124：落点回执（与桌面同口径）——原位置不可用时 UI 必须如实提示，不许静默换家。
       return landing;
     });
@@ -441,14 +470,18 @@ export const notesDomain = {
   async purgeTreeItem(
     id: string,
     kind: "folder" | "note",
-    options?: { expiredBefore?: string },
+    options?: Pick<trashRepository.PurgeTreeItemOptions, "expiredBefore" | "expectedDeletedAt">,
   ): Promise<trashRepository.PurgeTreeItemResult> {
     return runWrite("purgeTreeItem", async () => {
       const d = await ensureDb();
-      const result = await trashRepository.purgeTreeItem(d, id, kind, options);
-      // 守卫跳过时没有行变化，不必重算派生索引（省一次全库 diff）。
-      if (result.purged) await reconcileIndex(d);
-      return result;
+      if (options?.expiredBefore === undefined) return await trashRepository.purgeTreeItem(d, id, kind);
+      const retention = await trashRetentionRepository.getLocalTrashRetention(d, configuredTrashTarget());
+      const cutoff = trashExpiryCutoff(Date.now(), retention.days);
+      if (!cutoff) return { purged: false, noteIds: [] };
+      return await trashRepository.purgeTreeItem(d, id, kind, {
+        expiredBefore: cutoff, expectedDeletedAt: options.expectedDeletedAt,
+        localOnly: retention.cloudDeletedOnly, cloudDeletedOnly: retention.cloudDeletedOnly,
+      });
     });
   },
 
@@ -456,29 +489,35 @@ export const notesDomain = {
     if (scope !== "docs" && scope !== "quick" && scope !== "diary") throw new Error("无效的回收站分区");
     return runWrite("emptyTrash", async () => {
       const d = await ensureDb();
-      const requested = new Set(ids);
+      const confirmed = new Set(ids);
       const noteIds: string[] = [];
       let purged = 0;
       let failed = 0;
+      let attempted = 0;
       if (scope === "quick") {
-        for (const row of await listQuickNoteTrash(d)) {
-          if (!requested.has(row.id)) continue;
+        const targets = (await listQuickNoteTrash(d)).filter((row) => confirmed.has(row.id));
+        attempted = targets.length;
+        for (const row of targets) {
           try { await purgeQuickNote(d, row.id, removeQuickNoteAssetsDirFs, true); purged += 1; }
           catch (error) { failed += 1; console.warn("[trash] 清空小记回收站失败", error); }
         }
       } else {
-        for (const row of await trashRepository.listTrashTree(d)) {
-          if (!requested.has(row.id) || Boolean(row.fromDiary) !== (scope === "diary")) continue;
+        const rows = await trashRepository.listTrashTree(d);
+        const plan = planTrashClear(rows, scope, confirmed);
+        attempted = plan.roots.length;
+        for (const row of plan.roots) {
           try {
-            const result = await trashRepository.purgeTreeItem(d, row.id, row.kind, { requireTrashSubtree: true });
+            const result = await trashRepository.purgeTreeItem(d, row.id, row.kind, {
+              allowedIds: confirmed,
+              allowedScopeIds: plan.scopeIds,
+            });
             if (!result.purged) continue;
             purged += 1;
             noteIds.push(...result.noteIds);
           } catch (error) { failed += 1; console.warn("[trash] 清空回收站失败", error); }
         }
-        if (purged) await reconcileIndex(d);
       }
-      return { purged, failed, skipped: requested.size - purged - failed, noteIds };
+      return { purged, failed, skipped: attempted - purged - failed, noteIds };
     });
   },
 
@@ -536,14 +575,19 @@ export const notesDomain = {
       } catch { return { ok: false as const, reason: "not-in-cloud" as const }; }
       const indexBytes = await remote.get(keys.indexKey("lake", pointer.lake.commit));
       if (!indexBytes) return { ok: false as const, reason: "not-in-cloud" as const };
-      let entry: { title: string; contentHash: string } | undefined;
+      let entry: { title: string; contentHash: string; objectVersion?: string } | undefined;
       try { entry = indexMod.parseLakeIndexBytes(indexBytes).index.notes.find((note) => note.id === id); }
       catch { return { ok: false as const, reason: "not-in-cloud" as const }; }
       if (!entry) return { ok: false as const, reason: "not-in-cloud" as const };
-      const bytes = await remote.get(keys.lakeBodyKey(id, entry.contentHash));
+      const bytes = await remote.get(keys.lakeBodyKey(id, entry.contentHash, entry.objectVersion));
       if (!bytes) return { ok: false as const, reason: "object-missing" as const };
       if (sha256Hex(bytes) !== entry.contentHash) return { ok: false as const, reason: "hash-mismatch" as const };
-      await applyRestoredNoteBody(d, id, kind, new TextDecoder().decode(bytes), { synced: true });
+      const applied = await withWriteLock(async () => {
+        if (!(await noteRepository.noteGoneState(d, id))) return false;
+        await applyRestoredNoteBody(d, id, kind, new TextDecoder().decode(bytes), { synced: true });
+        return true;
+      });
+      if (!applied) return { ok: false as const, reason: "not-found" as const };
       // 正文已回来；资产缺失由按需补拉兜底（失败不撤销正文恢复，打开文档时还会再补）。
       try { await ensureAssetsNative([id]); } catch (error) { console.warn("[missing-body] 正文已恢复，资产补拉失败（打开文档时会再补）", error); }
       return { ok: true as const, title: entry.title || row.title };

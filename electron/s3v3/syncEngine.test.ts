@@ -126,7 +126,7 @@ describe("S3v3 同步引擎（双端）", () => {
     expect(sb2.lake.notes.find((n) => n.id === "n1")?.trashedAt ?? null).toBeNull();
   });
 
-  it("彻底删除零痕迹 + 对端保留回收站副本 + 删除意图最终清除", async () => {
+  it("彻底删除先从索引移除，深度清理回收对象，对端保留副本", async () => {
     const remote = new MemoryRemote();
     const a = await device("a"); const b = await device("b");
     await addDoc(a.store, "n1", "keep");
@@ -143,6 +143,8 @@ describe("S3v3 同步引擎（双端）", () => {
     await a.store.saveState(sa);
     await a.store.deleteBody("n2"); await a.store.deleteAssetsDir("n2");
     await engine(remote, a.store, "A").sync();
+    expect(await remote.list("objects/n2-")).toHaveLength(1);
+    await engine(remote, a.store, "A").deepCleanup();
     expect(await remote.list("objects/n2-")).toHaveLength(0);
     expect(await remote.list("assets/n2/")).toHaveLength(0);
     expect(await remote.list("meta/assets/n2/")).toHaveLength(0);
@@ -215,7 +217,7 @@ describe("S3v3 同步引擎（双端）", () => {
     const sb = (await b.store.loadState())!;
     sb.remotePurged = [];
     sb.restorePending = ["n1"];
-    sb.lake.notes = sb.lake.notes.map((n) => n.id === "n1" ? { ...n, parentId: null, trashedAt: null, deletedFromParentId: null, updatedAt: new Date(Date.now() + 5000).toISOString() } : n);
+    sb.lake.notes = sb.lake.notes.map((n) => n.id === "n1" ? { ...n, parentId: null, trashedAt: null, deletedFromParentId: null, updatedAt: new Date(Date.now() - 5000).toISOString(), restoreId: sha256Hex(new TextEncoder().encode("restore n1")) } : n);
     await b.store.saveState(sb);
     await engine(remote, b.store, "B").sync();
     // A 拉回
@@ -292,25 +294,20 @@ describe("S3v3 同步引擎（双端）", () => {
     expect(idx2.notes.find((n) => n.id === "n1")!.contentHash).toBe(h2);
   });
 
-  it("待删执行失败时保留队列，恢复后补删（零痕迹）", async () => {
+  it("深度清理失败后重新扫描并回收不可达对象", async () => {
     const remote = new FlakyRemote();
     const a = await device("a");
+    const sync = engine(remote, a.store, "A");
     await addDoc(a.store, "n1", "x");
-    await engine(remote, a.store, "A").sync({ onEmptyCloud: "upload" });
-    const orphan = "orphan-" + "b".repeat(64) + ".lake";
-    await remote.put("objects/" + orphan, new TextEncoder().encode("orphan"));
-    const state = (await a.store.loadState())!;
-    state.pending = [{ kind: "body", key: "objects/" + orphan, noteId: "n9", oldHash: "b".repeat(64), targetEpoch: "", targetGeneration: 1, targetCommit: "", createdAt: new Date().toISOString() }];
-    await a.store.saveState(state);
+    await sync.sync({ onEmptyCloud: "upload" });
+    const orphan = "objects/orphan-" + "b".repeat(64) + ".lake";
+    await remote.put(orphan, new TextEncoder().encode("orphan"));
     remote.failDelete = true;
-    const r = await engine(remote, a.store, "A").sync();
-    expect(r.warnings.some((w) => w.includes("待删执行失败"))).toBe(true);
-    expect((await a.store.loadState())!.pending).toHaveLength(1);
-    expect(remote.objects.has("objects/" + orphan)).toBe(true);
+    await expect(sync.deepCleanup()).rejects.toThrow("injected delete failure");
+    expect(remote.objects.has(orphan)).toBe(true);
     remote.failDelete = false;
-    await engine(remote, a.store, "A").sync();
-    expect((await a.store.loadState())!.pending).toHaveLength(0);
-    expect(remote.objects.has("objects/" + orphan)).toBe(false);
+    expect((await sync.deepCleanup()).deleted).toContain(orphan);
+    expect(remote.objects.has(orphan)).toBe(false);
   });
 
   it("pointer 损坏 → pointer-corrupt（不猜）", async () => {
@@ -340,7 +337,7 @@ describe("S3v3 同步引擎（双端）", () => {
     expect(new TextDecoder().decode((await c.store.readBody("n1"))!)).toBe("v2");
   });
 
-  it("小记：上传/拉取/删除无痕", async () => {
+  it("小记上传、拉取、彻底删除及对象回收", async () => {
     const remote = new MemoryRemote();
     const a = await device("a"); const b = await device("b");
     let sa = (await a.store.loadState()) ?? emptyState();
@@ -363,6 +360,8 @@ describe("S3v3 同步引擎（双端）", () => {
     await engine(remote, a.store, "A").sync();
     await engine(remote, b.store, "B").sync();
     expect((await b.store.loadState())!.quickNotes.items).toHaveLength(0);
+    expect(await remote.list("quick-notes/objects/")).toHaveLength(1);
+    await engine(remote, a.store, "A").deepCleanup();
     expect(await remote.list("quick-notes/objects/")).toHaveLength(0);
     expect(await remote.list("quick-notes/assets/q1/")).toHaveLength(0);
   });

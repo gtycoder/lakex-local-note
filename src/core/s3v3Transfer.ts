@@ -7,6 +7,15 @@
  * 纯逻辑、无 node 依赖（桌面/移动共用）。并发上限由调用方给（引擎默认 16–24，clamp 见引擎）。
  */
 
+export const DEFAULT_UPLOAD_CONCURRENCY = 12;
+export const DEFAULT_DOWNLOAD_CONCURRENCY = 20;
+
+/** Keep every transfer path inside the platform-approved 1..32 range. */
+export function clampTransferConcurrency(value: number | undefined, fallback: number): number {
+  const raw = value ?? fallback;
+  return Number.isFinite(raw) ? Math.max(1, Math.min(32, Math.floor(raw))) : fallback;
+}
+
 export type TransferPhase = "bodies" | "declarations" | "assets" | "uploads";
 
 export interface TransferProgress {

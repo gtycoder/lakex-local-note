@@ -77,6 +77,23 @@ describe("mobile purge 删除传播", () => {
     vi.clearAllMocks();
   });
 
+  it("emptyTrash 只清确认快照，确认后新软删的根继续留在回收站", async () => {
+    const nb = await bridge.createNotebook({ title: "确认清空根", icon: null });
+    await bridge.saveNote("empty-trash-confirmed-note", "确认清空", "<p>x</p>", nb.id);
+    await bridge.trashTreeItem(nb.id, "folder");
+    const confirmed = (await bridge.listTrashTree()).map((item) => item.id);
+
+    const late = await bridge.createNotebook({ title: "确认后新到根", icon: null });
+    await bridge.saveNote("empty-trash-late-note", "晚到", "<p>y</p>", late.id);
+    await bridge.trashTreeItem(late.id, "folder");
+
+    const result = await bridge.emptyTrash("docs", confirmed);
+    expect(result).toMatchObject({ purged: 1, failed: 0, skipped: 0 });
+    const remaining = (await bridge.listTrashTree()).map((item) => item.id);
+    expect(remaining).not.toContain(nb.id);
+    expect(remaining).toContain(late.id);
+  });
+
   it("purge note：物理删行（回收站消失）+ 写 note 墓碑，墓碑可被同步读取", async () => {
     const NID = "purge-note-1";
     await bridge.saveNote(NID, "待彻底删", "<p>内容</p>", null);

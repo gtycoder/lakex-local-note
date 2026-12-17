@@ -36,7 +36,7 @@ export class SyncStateBookkeeping {
    * 同步窗口内被改名/移动/恢复的行保持 dirty / restore_pending_at，留给下一轮重传。
    * 对比旧的 markNotesSynced（无条件清）——那是「窗口内编辑被标 synced 后永远不传」的根因。
    */
-  markNotesSyncedIfUnchanged(entries: readonly { id: string; updatedAt: string }[]): { cleared: number; kept: number } {
+  markNotesSyncedIfUnchanged(entries: readonly { id: string; updatedAt: string }[], clearRestorePending = true): { cleared: number; kept: number } {
     const expected = new Map<string, string>();
     for (const entry of entries) expected.set(entry.id, entry.updatedAt);
     const ids = [...expected.keys()];
@@ -59,7 +59,8 @@ export class SyncStateBookkeeping {
       cleared += good.length;
       if (good.length === 0) continue;
       const goodPh = good.map(() => "?").join(",");
-      this.ctx.db.prepare("UPDATE notes SET is_dirty=0, restore_pending_at=NULL WHERE id IN (" + goodPh + ") AND is_purged=0").run(...good);
+      const restore = clearRestorePending ? ", restore_pending_at=NULL" : "";
+      this.ctx.db.prepare("UPDATE notes SET is_dirty=0" + restore + " WHERE id IN (" + goodPh + ") AND is_purged=0").run(...good);
       this.ctx.db.prepare("UPDATE tree_nodes SET is_dirty=0 WHERE note_file_id IN (" + goodPh + ") AND is_purged=0").run(...good);
     }
     return { cleared, kept };
@@ -111,6 +112,19 @@ export class SyncStateBookkeeping {
   }
 
   /** 显式恢复标记（restore_pending_at）的本地文档 id：v3 adapter 用它填 state.restorePending。 */
+  listLakeRestoreOperations(): Map<string, string> {
+    const rows = this.ctx.db.prepare(
+      "SELECT id, restore_pending_at FROM notes WHERE deleted_at IS NULL AND trashed_at IS NULL AND restore_pending_at IS NOT NULL " +
+      "UNION ALL SELECT id, restore_pending_at FROM tree_nodes WHERE deleted_at IS NULL AND trashed_at IS NULL AND restore_pending_at IS NOT NULL",
+    ).all() as Array<{ id: string; restore_pending_at: string }>;
+    return new Map(rows.map((row) => [row.id, row.restore_pending_at]));
+  }
+
+  clearLakeRestoreOperation(kind: "note" | "folder", id: string, operation: string): void {
+    const table = kind === "note" ? "notes" : "tree_nodes";
+    this.ctx.db.prepare(`UPDATE ${table} SET restore_pending_at=NULL WHERE id=? AND restore_pending_at=?`).run(id, operation);
+  }
+
   listRestorePendingNoteIds(): string[] {
     return (this.ctx.db.prepare("SELECT id FROM notes WHERE deleted_at IS NULL AND restore_pending_at IS NOT NULL ORDER BY id").all() as Array<{ id: string }>).map((r) => r.id);
   }

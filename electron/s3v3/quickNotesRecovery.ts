@@ -7,7 +7,7 @@ import {
   declarationKey,
   indexKey,
   quickNoteAssetKey,
-  quickNoteBodyKey,
+  bodyKey,
   S3V3_POINTER_KEY,
 } from "../../src/core/s3v3/protocol/s3v3Keys.js";
 import { parseQuickNotesIndexBytes, validateAssetDeclaration, type QuickNoteEntry } from "../../src/core/s3v3/protocol/s3v3Index.js";
@@ -33,17 +33,17 @@ export async function fetchQuickNoteFromV3(remote: S3v3Remote, id: string): Prom
   const index = parseQuickNotesIndexBytes(indexBytes).index;
   const entry = index.items.find((it) => it.id === id);
   if (!entry) return null;
-  const content = await remote.get(quickNoteBodyKey(entry.contentHash));
+  const content = await remote.get(bodyKey("quickNotes", id, entry.contentHash, entry.objectVersion));
   if (!content || sha256Hex(content) !== entry.contentHash) return null;
   const assets: Array<{ filename: string; bytes: Uint8Array }> = [];
   if (entry.assetsHash) {
-    const declBytes = await remote.get(declarationKey("quickNotes", id, entry.assetsHash));
+    const declBytes = await remote.get(declarationKey("quickNotes", id, entry.assetsHash, entry.objectVersion));
     if (!declBytes) return null;
     let declRaw: unknown;
     try { declRaw = JSON.parse(new TextDecoder().decode(declBytes)); } catch { return null; }
     const decl = validateAssetDeclaration(declRaw);
     for (const asset of decl.assets) {
-      const bytes = await remote.get(quickNoteAssetKey(id, asset.filename));
+      const bytes = await remote.get(quickNoteAssetKey(id, asset.filename, entry.objectVersion));
       if (!bytes || bytes.length !== asset.size || sha256Hex(bytes) !== asset.hash) return null;
       assets.push({ filename: asset.filename, bytes });
     }

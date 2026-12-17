@@ -303,3 +303,18 @@ describe("task-44：目录 meta 的 nodeType（P1-a 根治）", () => {
     expect(grp.parentId).toBe("nb");
   });
 });
+
+
+describe("apply-remote-folder preserves diary identity", () => {
+  it("keeps space from remote folder writes in unpubl rounds", () => {
+    const base = round();
+    const r = round({
+      plan: { ...base.plan, writes: [{
+        kind: "apply-remote-folder", space: "lake", id: "diary-folder",
+        meta: { id: "diary-folder", title: "日记", parentId: null, sortOrder: 0, nodeType: "notebook", icon: null, updatedAt: "T2", space: "diary" },
+      }] },
+    });
+    const next = mergeRoundIntoState(state({ remotePurged: [] }), r);
+    expect(next.folders.find((f) => f.id === "diary-folder")?.space).toBe("diary");
+  });
+});

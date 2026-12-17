@@ -1,3 +1,4 @@
+import type { TrashRetentionPolicy, TrashRetentionProposal } from "./trashPolicy.js";
 import type { AssetChange, AssetSpace } from "./assetDirty.js";
 import type { LakeIndex, QuickNoteEntry, QuickNotesIndex } from "./s3v3/protocol/s3v3Index.js";
 import type { SyncConflictEvent } from "./syncConflictLog.js";
@@ -33,6 +34,8 @@ export const HISTORY_SNAPSHOT_PROTECT_DAYS = 30;
 
 /** 待补资产账本条目（261027）：附件下载失败后落账，下一轮同步开头自动重试。 */
 export interface PendingAssetRetry {
+  objectVersion?: string;
+  declHash?: string;
   space: "lake" | "quickNotes";
   /** 文档 / 小记 id（对象 key 由 space + id + filename 现算，不落 key 避免空间规则变更后失配）。 */
   id: string;
@@ -117,6 +120,8 @@ export interface S3v3DeviceStore {
    *  （实现方须先确认存在同目标的 partial-pull 标记才允许缺 baseline，否则仍按丢失硬失败）。 */
   loadBaseline(targetKey?: string): Promise<DeviceBaseline | null>;
   saveBaseline(baseline: DeviceBaseline): Promise<void>;
+  loadTrashRetentionProposal?(targetKey: string): Promise<TrashRetentionProposal | undefined>;
+  observeTrashRetention?(targetKey: string, policy: TrashRetentionPolicy | undefined, attempted?: TrashRetentionProposal): Promise<void>;
   /** 261215：渐进首拉（pullAll）已把部分远端正文落库但整轮未完成时，记下续拉目标身份。
    *  中断后 resume 进来：无基线 + 本地已有远端文档时据此免重复「首次相遇」，直接接着拉。 */
   markPartialPull?(targetKey: string | undefined): Promise<void>;

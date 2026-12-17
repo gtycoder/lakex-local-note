@@ -165,7 +165,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     // 3) 回收站列表 = 完整多级子树（parent 链原样），根挂在回收站下
     const trash = store.trashRepository.list();
     const byId = new Map(trash.map((item) => [item.id, item]));
-    expect(byId.get(f.groupA)?.parentId).toBe(TRASH_NOTEBOOK_ID);
+    expect(byId.get(f.groupA)?.parentId).toBe(f.nb);
     expect(byId.get(f.groupB)?.parentId).toBe(f.groupA);
     expect(byId.get(f.docRoot)?.parentId).toBe(f.groupB);
     expect(byId.get(f.childDoc)?.parentId).toBe(f.docRoot);
@@ -246,7 +246,7 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     expect(store.bootstrap().notes.map((n) => n.id)).not.toEqual(expect.arrayContaining(allNotes));
     // 回收站树：根是笔记本（parent=回收站），多级 parent 链保持
     const trash = new Map(store.trashRepository.list().map((item) => [item.id, item]));
-    expect(trash.get(f.nb)?.parentId).toBe(TRASH_NOTEBOOK_ID);
+    expect(trash.get(f.nb)?.parentId).toBeNull();
     expect(trash.get(f.groupA)?.parentId).toBe(f.nb);
     expect(trash.get(f.docRoot)?.parentId).toBe(f.groupB);
     expect(trash.get(f.grandDoc)?.parentId).toBe(f.childDoc);
@@ -377,6 +377,43 @@ describe("261114 级联软删：带子级/多级子级的删除", () => {
     });
     expect(store.trashRepository.list()).toHaveLength(0);
     for (const id of [f.docRoot, f.childDoc, f.grandDoc]) expect(fs.existsSync(bodyPath(id))).toBe(false);
+  });
+
+  it("清空使用确认快照：新到的根保留，确认子树新增子项时跳过整棵根", () => {
+    const f = buildNestedFixture();
+    const { store } = f;
+    store.deleteTreeNode(f.groupA);
+    store.deleteTreeNode(f.sibling);
+    const confirmed = store.trashRepository.list().map((row) => row.id);
+
+    const lateChild = "late-child-after-confirm";
+    withRawDb((db) => {
+      db.prepare(`INSERT INTO tree_nodes(
+        id,workspace_id,parent_id,node_type,title,note_file_id,sort_order,created_at,updated_at,trashed_at,deleted_from_parent_id,is_dirty,is_conflict
+      ) SELECT ?,workspace_id,?,node_type,'晚到子项',?,99,created_at,updated_at,trashed_at,?,0,0 FROM tree_nodes WHERE id=?`)
+        .run(lateChild, f.childDoc, lateChild, f.childDoc, f.childDoc);
+    });
+    const lateRoot = store.createNoteIn(f.nb, "晚到根");
+    store.deleteTreeNode(lateRoot.id);
+
+    expect(store.trashLifecycle.emptyTrash("docs", confirmed)).toEqual({ purged: 1, skipped: 1 });
+    withRawDb((db) => {
+      expect(db.prepare("SELECT id FROM tree_nodes WHERE id=?").get(f.sibling)).toBeUndefined();
+      expect(nodeRow(db, f.groupA).trashed_at).toBeTruthy();
+      expect(nodeRow(db, lateChild).trashed_at).toBeTruthy();
+      expect(nodeRow(db, lateRoot.id).trashed_at).toBeTruthy();
+    });
+  });
+
+  it("清空校验当前子树仍属于同一分区，不跨越确认范围", () => {
+    const f = buildNestedFixture();
+    f.store.deleteTreeNode(f.groupA);
+    const ids = f.store.trashRepository.list().map((row) => row.id);
+    expect(() => f.store.trashLifecycle.purgeTrashItem(f.groupA, {
+      allowedIds: new Set(ids),
+      allowedScopeIds: new Set(ids.filter((id) => id !== f.grandDoc)),
+    })).toThrow(/回收站子树已变化/);
+    expect(withRawDb((db) => nodeRow(db, f.groupA).trashed_at)).toBeTruthy();
   });
 });
 

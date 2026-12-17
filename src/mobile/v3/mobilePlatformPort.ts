@@ -225,6 +225,7 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
       return rows.map((r) => ({
         id: String(r.id), createdAt: String(r.created_at), updatedAt: String(r.updated_at), contentHash: String(r.content_hash),
         isConflict: Number(r.is_conflict) === 1,
+        restoreOperation: r.restore_pending_at ? String(r.restore_pending_at) : undefined,
         // 关系按集合同步：排序后的 ID 列表（顺序是设备本地视图，不传播）。
         tagIds: [...(links.get(String(r.id)) ?? [])].sort(),
         tagsUpdatedAt: r.tags_updated_at ? String(r.tags_updated_at) : null,
@@ -244,6 +245,7 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
       return {
         id: String(r.id), createdAt: String(r.created_at), updatedAt: String(r.updated_at), contentHash: String(r.content_hash),
         isConflict: Number(r.is_conflict) === 1,
+        restoreOperation: r.restore_pending_at ? String(r.restore_pending_at) : undefined,
         tagIds: linkRows.map((x) => x.tag_id).sort(),
         tagsUpdatedAt: r.tags_updated_at ? String(r.tags_updated_at) : null,
         ...(Number(r.cloud_deleted) === 1 ? { cloudDeleted: true } : {}),
@@ -286,9 +288,27 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
       const rows = await db.prepare("SELECT id,purged_at FROM deleted_notes WHERE purged_at IS NOT NULL").all() as Array<{ id: string; purged_at: string | null }>;
       return rows.map((r) => ({ id: r.id, purgedAt: r.purged_at ?? null }));
     },
+    async listLakeRestoreOperations() {
+      const rows = await db.prepare(
+        "SELECT id, restore_pending_at FROM notes WHERE trashed_at IS NULL AND restore_pending_at IS NOT NULL " +
+        "UNION ALL SELECT id, restore_pending_at FROM folders WHERE trashed_at IS NULL AND restore_pending_at IS NOT NULL",
+      ).all() as Array<{ id: string; restore_pending_at: string }>;
+      return new Map(rows.map((row) => [row.id, row.restore_pending_at]));
+    },
+    async clearLakeRestoreOperation(kind: "note" | "folder", id: string, operation: string) {
+      const table = kind === "note" ? "notes" : "folders";
+      await db.prepare(`UPDATE ${table} SET restore_pending_at=NULL WHERE id=? AND restore_pending_at=?`).run(id, operation);
+    },
     async listRestorePendingNoteIds(): Promise<string[]> {
       const rows = await db.prepare("SELECT id FROM notes WHERE restore_pending_at IS NOT NULL ORDER BY id").all() as Array<{ id: string }>;
       return rows.map((r) => r.id);
+    },
+    async listQuickRestoreOperations() {
+      const rows = await db.prepare("SELECT id,restore_pending_at FROM quick_notes WHERE deleted_at IS NULL AND restore_pending_at IS NOT NULL").all() as Array<{ id: string; restore_pending_at: string }>;
+      return new Map(rows.map((row) => [row.id, row.restore_pending_at]));
+    },
+    async clearQuickRestoreOperation(id: string, operation: string, contentHash: string) {
+      await db.prepare("UPDATE quick_notes SET restore_pending_at=NULL,is_dirty=CASE WHEN content_hash=? THEN 0 ELSE is_dirty END WHERE id=? AND restore_pending_at=?").run(contentHash, id, operation);
     },
     async listRestorePendingQuickNoteIds(): Promise<string[]> {
       const rows = await db.prepare("SELECT id FROM quick_notes WHERE restore_pending_at IS NOT NULL ORDER BY id").all() as Array<{ id: string }>;
@@ -624,7 +644,7 @@ export function createMobilePlatformPort(db: MobileDb, ctxIn?: Partial<MobilePla
       if (item.trashedAt) await db.prepare("UPDATE quick_notes SET deleted_at=?, ready_to_sync=1 WHERE id=?").run(item.trashedAt, item.id);
     },
     async markQuickNoteSyncedIfUnchanged(quickNoteId: string, expectedContentHash: string): Promise<void> {
-      await db.prepare("UPDATE quick_notes SET is_dirty=0, restore_pending_at=NULL WHERE id=? AND content_hash=?").run(quickNoteId, expectedContentHash);
+      await db.prepare("UPDATE quick_notes SET is_dirty=0 WHERE id=? AND content_hash=? AND restore_pending_at IS NULL").run(quickNoteId, expectedContentHash);
     },
     async applyNoteTagLinks(noteId: string, tagIds: string[], tagsUpdatedAt: string): Promise<void> {
       // 261105 P1：文档关系 LWW；先按远端 id 落关系（目录可能同一轮才到达），目录收敛统一在 pruneNoteTagLinks。

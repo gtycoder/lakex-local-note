@@ -12,7 +12,7 @@
  */
 
 import type { DbLike } from "./dbLike.js";
-import type { TrashItem, TrashReminderItem } from "../src/core/trashPolicy.js";
+import { selectExpiredTrashRoots, trashParentOf, type TrashItem, type TrashReminderItem } from "../src/core/trashPolicy.js";
 import { resolveDiaryOriginNotebookId } from "./trashDiaryOrigin.js";
 
 export type { TrashItem, TrashReminderItem };
@@ -54,7 +54,7 @@ export class TrashRepository {
       title: row.title,
       nodeType: row.node_type,
       noteFileId: row.note_file_id,
-      parentId: row.parent_id,
+      parentId: trashParentOf(row.parent_id, row.deleted_from_parent_id ?? null),
       deletedAt: row.trashed_at,
       updatedAt: row.updated_at,
       hasFile: !!row.note_file_id,
@@ -65,10 +65,7 @@ export class TrashRepository {
   }
 
   listReminder(days: number): TrashReminderItem[] {
-    if (!Number.isFinite(days) || days <= 0) return [];
-    const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
-    return this.list()
-      .filter((item) => item.deletedAt !== null && item.deletedAt < cutoff)
-      .map((item) => ({ id: item.id, title: item.title, deletedAt: item.deletedAt as string }));
+    return selectExpiredTrashRoots(this.list(), { now: Date.now(), days })
+      .map(({ root }) => ({ id: root.id, title: root.title, deletedAt: root.deletedAt as string }));
   }
 }

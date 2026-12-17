@@ -64,9 +64,9 @@ describeIt("真实 S3 集成（七牛，新前缀）", () => {
       await a.store.deleteBody("n2"); await a.store.deleteAssetsDir("n2");
       await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" }).sync();
 
-      expect(await remote.list("objects/n2-")).toHaveLength(0);
-      expect(await remote.list("assets/n2/")).toHaveLength(0);
-      expect(await remote.list("meta/assets/n2/")).toHaveLength(0);
+      expect(await remote.list("objects/n2-")).toHaveLength(1);
+      expect(await remote.list("assets/n2/")).toHaveLength(1);
+      expect(await remote.list("meta/assets/n2/")).toHaveLength(1);
 
       // B 同步后本地保留回收站副本（正文仍在本地）
       await new S3v3SyncEngine({ remote, device: b.store, deviceId: "B" }).sync();
@@ -74,9 +74,12 @@ describeIt("真实 S3 集成（七牛，新前缀）", () => {
       expect(sb.lake.notes.find((n) => n.id === "n2")?.trashedAt).toBeTruthy();
       expect(await b.store.readBody("n2")).not.toBeNull();
 
-      // 深度清理（应无事可删，因为引擎定向删除已覆盖）
-      const clean = await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" }).deepCleanup();
-      expect(clean.deleted.length).toBe(0);
+      const clean = await new S3v3SyncEngine({ remote, device: a.store, deviceId: "A" })
+        .deepCleanup({ retentionDays: 0, now: () => new Date(Date.now() + 180_000) });
+      expect(clean.deleted.some((key) => key.startsWith("objects/n2-"))).toBe(true);
+      expect(await remote.list("objects/n2-")).toHaveLength(0);
+      expect(await remote.list("assets/n2/")).toHaveLength(0);
+      expect(await remote.list("meta/assets/n2/")).toHaveLength(0);
       console.log("[it] elapsedMs=" + (Date.now() - t0), "objects=" + (await remote.list("")).length);
     } finally {
       await remote.deleteByPrefix("");

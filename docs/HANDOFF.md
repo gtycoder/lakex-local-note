@@ -7,6 +7,10 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261217 · 回收站重构完成。** 桌面与 Android 共用回收站子树投影、确认快照清空、共享保留策略与过期判定；设置提议按策略版本 CAS 结算，后台定时器只清本机 `cloudDeleted` 副本，镜像索引由同步在共同基线与最新删除状态上提交过期。彻底删除后恢复使用独立 `restoreId` / `objectVersion`，正文、附件和声明进入 v5 命名空间，恢复后的新版缺附件会重新下载，陈旧 `quickDeletes` 不会再次软删已恢复小记，目录同步保留日记身份。完整同步的声明、正文、资产统一使用上传/下载并发 12/20。最终验证：双 tsc；全量 Vitest；真实 S3 双实例 94/94、三实例 14/14；Android 模拟器 v16→v17 升级 11/11、桌面与 Android 混合端 46/46；真实 S3 5,000 文档 / 10,000 附件规模 1/1（546 秒），各测试前缀残留 0。最终产物真实 UI 冒烟：桌面 Electron 回收站三分区、恢复、彻底删除确认、小记清空、日记分区 10/10；Android 模拟器同等交互 10/10。
+
+- **261217 · 回收站第一批。** 桌面和 Android 共用按原父链投影的回收站树和过期判定。文档与目录的显式恢复由操作标识传播，首次发布该标识后云端指针升级到 5。彻底删除在同步中先移除索引条目，云端对象由深度清理回收。Android 通过带索引的子树查询处理删除、恢复和搜索更新。续项见 §3。
+
 - **261217 · 桌面搜索空间筛选 + 全空间搜索入口。** 新增 `features/search/searchSpace.ts`（全部/知识库/小记/AI 写作/日记 + `searchSpaceForWorkspace`）与 `aiWritingSearch.ts`（复用 `aiWritingList()`，按标题/提示词匹配，≤20）；SearchPanel 加空间 tabs 与既有字段范围叠加，按当前 workspace 默认空间（library→知识库 / quick-notes→小记 / ai-writing→AI 写作 / diary→日记 / 其它→全部）且每次打开重置；`diaryNoteIds` 始终传（知识库排除日记）；AI 命中点击 → App 切 AI 空间 + `pendingAiWritingConversationId` → AiWritingWorkspace `selectConversation(id)`；`DesktopQuickNotes` / `AiWritingWorkspace` 补 `topbarTrailing`，7 个桌面空间均有右上角搜索入口；新增 searchSpace/aiWritingSearch/searchPanelSpaces/desktopTopBarSearchWiring/AiWritingWorkspace.searchOpen 测试。
 - **261217 · 移动端 AI 快捷入口 + AI 动态刷新。** ① Android 长按图标：`shortcuts.xml` 去掉「剪切板小记」、顶部新增 `ai-ask`「AI 提问」（`lakexlocalnote-electron://ai-ask`；MainActivity 新增 VIEW intent-filter）；`quickNoteShortcut.ts` 新增 `isAiShortcutUrl` / `subscribeAiShortcut`（冷启动 getLaunchUrl + 热启动 appUrlOpen，1.5s 去重）；MobileApp → 校验 `loadAiEnabled()` + `aiGetSettings()` 的 hasKey/baseUrl/model：已配置 → 切 AI 页 + `pendingAiNewChat` → HomePage effect → `aiActions.newChat()`；未配置/未开启 → toast + 打开设置并直达「AI 助手」（`SettingsDrawer.initialView`）；② 动态刷新：`aiChatStore.refreshSettings()` 改为同时 `set({ enabled: loadAiEnabled() })` + 重读 settings；`useAiSettingsForm.saveAiSettingsForm()` 成功后与 `AiSettingsSection` 开关切换后调用 `refreshAiChatSettings()`（旧实现 enabled 仅首次 init 读一次 ⇒ 必须重启 App）。门禁：双 tsc 0；mobile 407 files / 2128 pass；新增 quickNoteShortcut/refreshSettings/wiring 用例；Android APK 已重装 lake_mobile。
 - **261217 · 搜索二改（用户：只做 5 个空间，去掉第二行字段范围）。** 移动 + 桌面：删「全部」页签与整行 全部/标题/正文/标签 字段范围；桌面顺序 = 左侧活动轨默认顺序 **小记 / 知识库 / 标签 / AI 写作 / 日记**，移动顺序同桌面（261217 三改：**小记 / 知识库 / 标签 / AI 写作 / 日记**；底部 Dock 本身未改）；新增「标签」空间（按标签名匹配文档+小记）。能力：知识库/小记/日记 = 标题+正文（移动并发 title+body 去重，桌面 native.searchNotes + filterBySearchSpace），AI 写作 = 会话标题/提示词，标签 = matchTagSearch / bridge tags scope；默认空间按 workspace/homeTab（tags 也映射）；删掉「搜索全部范围」与 broadenToAll；无结果只提示当前空间。相关测试与 HANDOFF 前两条的「全部」描述作废以本条为准。
@@ -74,6 +78,8 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-17 回收站重构完成。全量 Vitest 1,205 个文件、7,911 项通过，35 项跳过；双 tsc 通过。真实七牛 S3 上桌面双实例 A/B/C/D/E/F/I/J 94/94、三实例 K 14/14；专用 Android 模拟器 `lake_gate` 旧包 v16 原位升级到 v17 11/11，桌面与 Android 混合端 46/46；5,000 文档 / 10,000 附件真实 S3 规模通过（546 秒），所有隔离前缀清理残留 0。最终产物真实 UI 冒烟桌面 10/10、Android 10/10。Android 验收按用户确认使用模拟器。
+- 2026-12-17 回收站第一批。全量 Vitest 1,203 个文件、7,888 项通过，35 项跳过。桌面与渲染层类型检查、核心边界和移动 UI 护栏通过。内存 S3 复现并锁住恢复与旧清理交错、普通改名复活及悬空子项。Android 隔离模拟器通过三级回收站树、恢复正文与搜索、彻底删除和过时恢复入口。历史快照门禁存在差异，原构建与本批构建的书架和设置两态数据逐行一致。5,000 篇文档与 10,000 条附件记录的合成库覆盖小子树操作。
 - 2026-12-16 上述批次 34 个定向测试文件、223 项通过，渲染层与主进程类型检查通过。隔离 Electron 验证标签即时移除、悬浮目录、历史对话改名和回收站分区清空及日记恢复。Android 16 模拟器验证云图标变色及卡片和编辑页横滑，知识库文档与小记首页快照零差异，调试包已安装到 `lake_mobile`。单条推送与整轮状态收敛使用内存 S3 夹具。
 - 2026-12-16 Android 调试包已安装到 `lake_mobile`。本批 89 个定向测试文件、564 项通过，类型检查、移动 UI 和包体预算通过。「云端与同步」定点快照更新后零差异。独立 Android 16 模拟器验证工具栏、表情、原标签返回、文档标签刷新、小记多选和多维表分隔线，截图位于 `/tmp/lake-dec16-bug-evidence`。底部正值安全区使用同设备注入 24 CSS px 验证。
 - 2026-12-16 对话融合的全量回归 7,804 项通过（35 项跳过），桌面和 Android 生产资源构建、类型检查与首屏预算通过。隔离 Electron 以本地 SSE 验证编辑分支和指定回答重新生成。Android `lake_mobile` 调试包模拟原生流，核对关闭/开启思考参数、正文贯穿流式与完成态、公式图表与原对话和分支均可从历史打开。

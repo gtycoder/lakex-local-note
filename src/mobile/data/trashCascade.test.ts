@@ -150,6 +150,24 @@ describe("261114 移动端级联软删：文档下的多级子文档", () => {
     await db.close();
   });
 
+  it("purgeTreeItem 拒绝确认后新增或跨分区的子树成员", async () => {
+    const db = await freshDb();
+    await seedNested(db);
+    await trashTreeItem(db, "n1", "note");
+    const confirmed = (await listTrashTree(db)).map((item) => item.id);
+    await insertNote(db, "late-child", "n2");
+    await db.prepare("UPDATE notes SET trashed_at=?,deleted_from_parent_id=? WHERE id=?").run(T, "n2", "late-child");
+    const current = new Set([...confirmed, "late-child"]);
+
+    expect((await purgeTreeItem(db, "n1", "note", { allowedIds: new Set(confirmed), allowedScopeIds: current })).purged).toBe(false);
+    expect((await purgeTreeItem(db, "n1", "note", {
+      allowedIds: current,
+      allowedScopeIds: new Set(["n1", "n2", "late-child"]),
+    })).purged).toBe(false);
+    expect(await db.prepare("SELECT COUNT(*) AS count FROM notes WHERE id IN ('n1','n2','n3','late-child')").get()).toEqual({ count: 4 });
+    await db.close();
+  });
+
   it("purgeTreeItem(note)：整棵子文档一起物理删除并逐条写墓碑", async () => {
     const db = await freshDb();
     await seedNested(db);

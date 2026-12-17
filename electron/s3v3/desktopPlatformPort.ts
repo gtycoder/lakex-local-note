@@ -39,9 +39,11 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     },
     async listQuickNotesForSync(): Promise<QuickNoteSyncRow[]> {
       if (!qn) return [];
+      const restoreOperations = qn.listQuickRestoreOperations();
       const active = qn.listQuickNotesForSync().map((q) => ({
         id: q.id, createdAt: q.createdAt, updatedAt: q.updatedAt, contentHash: q.contentHash,
         isConflict: !!q.isConflict,
+        restoreOperation: restoreOperations.get(q.id),
         // 关系按集合同步：排序后的 ID 列表（顺序是设备本地视图，不传播）。
         tagIds: [...qn.listQuickNoteTagIds(q.id)].toSorted(),
         tagsUpdatedAt: qn.links.tagsUpdatedAt(q.id),
@@ -92,8 +94,20 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     async listPurgedTombstones(): Promise<PurgedTombstoneRow[]> {
       return store.syncState.listPurgedTombstones().map((t) => ({ id: t.id, purgedAt: t.purgedAt }));
     },
+    async listLakeRestoreOperations() {
+      return store.syncState.listLakeRestoreOperations();
+    },
+    async clearLakeRestoreOperation(kind: "note" | "folder", id: string, operation: string) {
+      store.syncState.clearLakeRestoreOperation(kind, id, operation);
+    },
     async listRestorePendingNoteIds(): Promise<string[]> {
       return store.syncState.listRestorePendingNoteIds();
+    },
+    async listQuickRestoreOperations() {
+      return qn?.listQuickRestoreOperations() ?? new Map<string, string>();
+    },
+    async clearQuickRestoreOperation(id: string, operation: string, contentHash: string) {
+      qn?.clearQuickRestoreOperation(id, operation, contentHash);
     },
     async listRestorePendingQuickNoteIds(): Promise<string[]> {
       return qn ? qn.listRestorePendingQuickNoteIds() : [];
@@ -149,8 +163,8 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     async deleteNote(noteId: string): Promise<void> {
       store.deleteNote(noteId);
     },
-    async restoreTrashItem(noteId: string): Promise<void> {
-      store.trashLifecycle.restoreTrashItem(noteId);
+    async restoreTrashItem(noteId: string, parentId?: string | null, updatedAt?: string): Promise<void> {
+      store.applyRemoteRestore(noteId, parentId ?? null, updatedAt ?? new Date().toISOString());
     },
     async applyNotesCloudDeleted(noteIds: string[]): Promise<void> {
       store.syncState.applyNotesCloudDeleted(noteIds);
@@ -186,7 +200,7 @@ export function createDesktopPlatformPort(store: Store, quickNotes?: QuickNotesS
     },
     async markQuickNoteSyncedIfUnchanged(quickNoteId: string, expectedContentHash: string): Promise<void> {
       if (!qn) return;
-      qn.markSyncedIfUnchanged(quickNoteId, expectedContentHash);
+      qn.markSyncedIfUnchanged(quickNoteId, expectedContentHash, false);
     },
     async applyQuickNoteTagLinks(quickNoteId: string, tagIds: string[], tagsUpdatedAt: string): Promise<void> {
       if (!qn) return;

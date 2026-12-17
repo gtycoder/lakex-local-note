@@ -161,42 +161,59 @@ export async function reconcileIndex(d: MobileDb): Promise<void> {
     ).all(cursor, RECONCILE_BATCH_SIZE) as unknown as NoteRow[];
     if (chunk.length === 0) break;
     cursor = String(chunk[chunk.length - 1].id);
-    const placeholders = chunk.map(() => "?").join(",");
-    const prevRows = await d.prepare(
-      "SELECT note_id, fts_rowid, title_hash, body_hash FROM search_index WHERE note_id IN (" + placeholders + ")"
-    ).all(...chunk.map((row) => row.id)) as unknown as PrevRow[];
-    const prevByNote = new Map(prevRows.map((row) => [String(row.note_id), row]));
-    const maxRow = await d.prepare("SELECT IFNULL(MAX(fts_rowid), 0) AS m FROM search_index").get() as { m: number } | undefined;
-    let nextRowid = Number(maxRow?.m ?? 0) + 1;
-    const statements: IndexStatement[] = [];
-    const indexedAt = new Date().toISOString();
-    for (const row of chunk) {
-      const prev = prevByNote.get(row.id);
-      const title = row.title ?? "";
-      // 与单条路径同口径：优先 text_cache，缺失则读正文文件按 kind 派生（见 plainForRow）。
-      const plain = await plainForRow(row);
-      const titleHash = hashText(title);
-      const bodyHash = hashText(plain);
-      if (prev && prev.title_hash === titleHash && prev.body_hash === bodyHash) {
-        // 纯样式变化：FTS 不动，但 raw_hash/title 账本要跟上，避免每轮 reconcile 重复命中。
-        statements.push({ statement: "UPDATE search_index SET title=?, raw_hash=? WHERE note_id=?", values: [title, row.content_hash, row.id] });
-        continue;
-      }
-      let rowid: number;
-      if (prev) {
-        rowid = prev.fts_rowid;
-        statements.push({ statement: "DELETE FROM notes_fts WHERE rowid=?", values: [rowid] });
-      } else {
-        rowid = nextRowid++;
-      }
-      // 正文必须按 segmentToIndexText（CJK 分词）写 FTS，否则中文搜索会失效；
-      // 批大小压到 20 条是为了不让一次 executeSet 的 JSON 在 Android 端 stringify 时 OOM
-      // （实测 200 条 × 均 53KB 的批会把调试包直接打崩）。
-      statements.push({ statement: "INSERT INTO notes_fts(rowid, title, body) VALUES(?,?,?)", values: [rowid, segmentToIndexText(title), segmentToIndexText(plain)] });
-      statements.push({ statement: SEARCH_INDEX_UPSERT_SQL, values: [row.id, rowid, title, row.content_hash, titleHash, bodyHash, indexedAt] });
-    }
-    await flushIndexStatements(d, statements);
+    await indexRows(d, chunk);
   }
+}
+
+/** Reindex only the documents restored in the current operation. */
+export async function indexRestoredNotes(d: MobileDb, noteIds: readonly string[]): Promise<void> {
+  if (!noteIds.length || !await hasSearchIndex(d)) return;
+  for (let offset = 0; offset < noteIds.length; offset += RECONCILE_BATCH_SIZE) {
+    const batch = noteIds.slice(offset, offset + RECONCILE_BATCH_SIZE);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await d.prepare(
+      `SELECT id,title,content_hash,text_cache,doc_kind FROM notes WHERE trashed_at IS NULL AND id IN (${placeholders})`,
+    ).all(...batch) as unknown as NoteRow[];
+    if (rows.length > 0) await indexRows(d, rows);
+  }
+}
+
+async function indexRows(d: MobileDb, chunk: NoteRow[]): Promise<void> {
+  const placeholders = chunk.map(() => "?").join(",");
+  const prevRows = await d.prepare(
+    "SELECT note_id, fts_rowid, title_hash, body_hash FROM search_index WHERE note_id IN (" + placeholders + ")"
+  ).all(...chunk.map((row) => row.id)) as unknown as PrevRow[];
+  const prevByNote = new Map(prevRows.map((row) => [String(row.note_id), row]));
+  const maxRow = await d.prepare("SELECT IFNULL(MAX(fts_rowid), 0) AS m FROM search_index").get() as { m: number } | undefined;
+  let nextRowid = Number(maxRow?.m ?? 0) + 1;
+  const statements: IndexStatement[] = [];
+  const indexedAt = new Date().toISOString();
+  for (const row of chunk) {
+    const prev = prevByNote.get(row.id);
+    const title = row.title ?? "";
+    // 与单条路径同口径：优先 text_cache，缺失则读正文文件按 kind 派生（见 plainForRow）。
+    const plain = await plainForRow(row);
+    const titleHash = hashText(title);
+    const bodyHash = hashText(plain);
+    if (prev && prev.title_hash === titleHash && prev.body_hash === bodyHash) {
+      // 纯样式变化：FTS 不动，但 raw_hash/title 账本要跟上，避免每轮 reconcile 重复命中。
+      statements.push({ statement: "UPDATE search_index SET title=?, raw_hash=? WHERE note_id=?", values: [title, row.content_hash, row.id] });
+      continue;
+    }
+    let rowid: number;
+    if (prev) {
+      rowid = prev.fts_rowid;
+      statements.push({ statement: "DELETE FROM notes_fts WHERE rowid=?", values: [rowid] });
+    } else {
+      rowid = nextRowid++;
+    }
+    // 正文必须按 segmentToIndexText（CJK 分词）写 FTS，否则中文搜索会失效；
+    // 批大小压到 20 条是为了不让一次 executeSet 的 JSON 在 Android 端 stringify 时 OOM
+    // （实测 200 条 × 均 53KB 的批会把调试包直接打崩）。
+    statements.push({ statement: "INSERT INTO notes_fts(rowid, title, body) VALUES(?,?,?)", values: [rowid, segmentToIndexText(title), segmentToIndexText(plain)] });
+    statements.push({ statement: SEARCH_INDEX_UPSERT_SQL, values: [row.id, rowid, title, row.content_hash, titleHash, bodyHash, indexedAt] });
+  }
+  await flushIndexStatements(d, statements);
 }
 
 /** 行 → 搜索结果（摘要口径 = 桌面同一套 buildSnippet；正文优先 text_cache，缺失时读正文文件派生）。 */

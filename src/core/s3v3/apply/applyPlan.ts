@@ -12,9 +12,9 @@
  *  - WriteOp kind=apply-remote / set-lifecycle 的**索引行变更**不在这里做：那是 Commit 消费 plan.writes
  *    的职责（applier 只负责与之关联的正文 IO）。
  */
-import { declarationHashOf, declarationKey, lakeBodyKey, quickNoteBodyKey, validateAssetDeclaration, type AssetDeclEntry, type AssetDeclaration } from "../protocol/index.js";
+import { declarationHashOf, declarationKey, bodyKey, validateAssetDeclaration, type AssetDeclEntry, type AssetDeclaration } from "../protocol/index.js";
 import { sha256Hex } from "../../syncUtils.js";
-import { runTransferPipeline } from "../../s3v3Transfer.js";
+import { clampTransferConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_UPLOAD_CONCURRENCY, runTransferPipeline } from "../../s3v3Transfer.js";
 import type { PlanWarning, ReadOp, Space, SyncPlan, WriteOp } from "../plan/types.js";
 
 /** Applier 需要的最小 IO 面（比 S3v3DeviceStore 窄：E2-4 才收敛成单一 DeviceStore）。 */
@@ -32,8 +32,10 @@ export interface ApplyPorts {
 export type ApplyPhase = "archives" | "reads" | "uploads" | "deletes";
 
 export interface ApplyOptions {
-  /** 并发上限（读取/上传两段流水线；默认 8，与 v3 声明流水线同档）。 */
-  concurrency?: number;
+  /** 下载并发（声明/正文），默认 20，范围 1..32。 */
+  downloadConcurrency?: number;
+  /** 正文上传并发，默认 12，范围 1..32。 */
+  uploadConcurrency?: number;
   /** 下载后校验 sha256（默认开）；关掉只用于「历史数据 hash 存疑」的排障。 */
   verifyDownloadHashes?: boolean;
   /** 261113（P2 #10）：把 plan.deletes 的执行推迟到「发布成功之后」（增量轮用，见下方 §5 注释）。 */
@@ -51,7 +53,7 @@ export interface ApplyResult {
   entries: AppliedEntry[];
   quickArchives?: Map<string, string>;
   /** 已取回并校验过的资产声明（供 applyAssets 做差集；含 size/hash 才能跳过已落地资产）。 */
-  declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[] }>;
+  declarations: Array<{ space: Space; id: string; declHash: string; assets: AssetDeclEntry[]; objectVersion?: string }>;
   uploaded: { documents: number; quickNotes: number; bytes: number };
   downloaded: { documents: number; quickNotes: number; bytes: number };
   deletedObjects: number;
@@ -61,8 +63,6 @@ export interface ApplyResult {
   errors: Array<{ op: string; detail?: string; error: unknown }>;
 }
 
-const DEFAULT_CONCURRENCY = 8;
-
 /** 纯执行：按 plan 做 IO 并返回副作用清单。幂等（同一 plan 重复执行结果一致）。 */
 export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOptions = {}): Promise<ApplyResult> {
   const result: ApplyResult = {
@@ -71,8 +71,8 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
     downloaded: { documents: 0, quickNotes: 0, bytes: 0 },
     deletedObjects: 0, warnings: [], failedUploads: [], errors: [],
   };
-  const rawConcurrency = opts.concurrency ?? DEFAULT_CONCURRENCY;
-  const concurrency = Number.isSafeInteger(rawConcurrency) && rawConcurrency >= 1 ? rawConcurrency : DEFAULT_CONCURRENCY;
+  const downloadConcurrency = clampTransferConcurrency(opts.downloadConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY);
+  const uploadConcurrency = clampTransferConcurrency(opts.uploadConcurrency, DEFAULT_UPLOAD_CONCURRENCY);
   const verify = opts.verifyDownloadHashes !== false;
   const warn = (w: PlanWarning) => result.warnings.push(w);
 
@@ -92,14 +92,27 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
 
   // 2) 声明读取：只取回 + 校验 hash（差集留 E2-1b）。
   const declReads = plan.reads.filter((r): r is Extract<ReadOp, { kind: "declaration" }> => r.kind === "declaration");
-  for (const r of declReads) {
-    try {
-      const bytes = await ports.getRemote(declarationKey(r.space, r.id, r.declHash));
-      if (!bytes) { warn({ code: "remote_incomplete", space: r.space, id: r.id, detail: "资产声明缺失: " + r.declHash }); continue; }
+  if (declReads.length > 0) {
+    const declarations = new Array<ApplyResult["declarations"][number] | undefined>(declReads.length);
+    const declRun = await runTransferPipeline(declReads, downloadConcurrency, async (r, index) => {
+      const bytes = await ports.getRemote(declarationKey(r.space, r.id, r.declHash, r.objectVersion));
+      if (!bytes) {
+        warn({ code: "remote_incomplete", space: r.space, id: r.id, detail: "资产声明缺失: " + r.declHash });
+        return 0;
+      }
       const decl: AssetDeclaration = validateAssetDeclaration(JSON.parse(new TextDecoder().decode(bytes)));
-      if (declarationHashOf(decl) !== r.declHash) { warn({ code: "hash_mismatch", space: r.space, id: r.id, detail: "声明 hash 不符: " + r.declHash }); continue; }
-      result.declarations.push({ space: r.space, id: r.id, declHash: r.declHash, assets: decl.assets });
-    } catch (error) { result.errors.push({ op: "declaration", detail: r.space + ":" + r.id, error }); }
+      if (declarationHashOf(decl) !== r.declHash) {
+        warn({ code: "hash_mismatch", space: r.space, id: r.id, detail: "声明 hash 不符: " + r.declHash });
+        return 0;
+      }
+      declarations[index] = { space: r.space, id: r.id, declHash: r.declHash, assets: decl.assets, ...(r.objectVersion ? { objectVersion: r.objectVersion } : {}) };
+      return bytes.length;
+    }, { phase: "declarations" });
+    for (const e of declRun.errors) {
+      const item = declReads[e.index];
+      result.errors.push({ op: "declaration", detail: item ? item.space + ":" + item.id : undefined, error: e.error });
+    }
+    for (const declaration of declarations) if (declaration) result.declarations.push(declaration);
   }
 
   // 3) 正文下载：get → 校验 → 落盘。261215：正文分批下载（小库约 8 批、大库每批 100 篇），
@@ -115,7 +128,7 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
   let bodyOffset = 0;
   let bodyBytesOffset = 0;
   const bodyWorker = async (r: Extract<ReadOp, { kind: "body" }>) => {
-    const key = r.space === "lake" ? lakeBodyKey(r.id, r.hash) : quickNoteBodyKey(r.hash);
+    const key = bodyKey(r.space, r.id, r.hash, r.objectVersion);
     const bytes = await ports.getRemote(key);
     if (!bytes) {
       warn({ code: "remote_incomplete", space: r.space, id: r.id, detail: "缺正文: " + r.id });
@@ -139,7 +152,7 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
     const quickRemaining = Math.max(0, quickBodyCount - bodyOffset);
     const chunkSize = quickRemaining > 0 ? Math.min(bodyChunk, quickRemaining) : bodyChunk;
     const chunk = bodyReads.slice(start, start + chunkSize);
-    const readRun = await runTransferPipeline(chunk, concurrency, bodyWorker, {
+    const readRun = await runTransferPipeline(chunk, downloadConcurrency, bodyWorker, {
       phase: "bodies",
       offsetDone: bodyOffset,
       offsetBytes: bodyBytesOffset,
@@ -161,7 +174,7 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
 
   // 4) 正文上传：读本地字节 → 复算 sha256 → 与计划 hash 一致才 PUT（绝不把字节错配到内容地址）。
   const puts = plan.transfers.filter((t) => t.op === "put" && t.kind === "body");
-  const putRun = await runTransferPipeline(puts, concurrency, async (t) => {
+  const putRun = await runTransferPipeline(puts, uploadConcurrency, async (t) => {
     const bytes = await ports.readLocalBody(t.space, t.id);
     if (!bytes) {
       // 数据安全：缺正文 ≠ 用户删了内容。跳过上传并让 Commit 回退到远端旧版本。

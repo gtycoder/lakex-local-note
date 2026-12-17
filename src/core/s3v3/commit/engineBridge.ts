@@ -15,6 +15,7 @@ import type { PlanState, PlanWorld } from "../plan/plan.js";
 import { positionOf } from "../plan/positionMerge.js";
 import type { LakeNoteEntry, QuickNoteTagEntry } from "../protocol/index.js";
 import { settleCloudDeleted } from "../state/cloudDeleted.js";
+import { mergeFolderSpace } from "../../diary.js";
 import type { IntentLogState } from "./intentLog.js";
 import type { RoundResult } from "./runSyncRound.js";
 
@@ -276,10 +277,13 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
         // 旧实现读 meta.kind（永远 undefined）⇒ 远端分组被落成 notebook，配合 deviceStore 的
         // 「notebook 只能根层」判据把 parentId 强行置 null（跨端目录结构永久不一致）。
         nodeType: (meta.nodeType === "group" ? "group" : prev?.nodeType ?? "notebook") as DeviceState["folders"][number]["nodeType"],
+        // 日记标记属于目录身份，与位置/元数据同源落回 state；单调合并防止旧计划把 diary 降为 null。
+        space: mergeFolderSpace(prev?.space, meta.space),
         icon: meta.icon === undefined ? (prev?.icon ?? null) : meta.icon,
         updatedAt: meta.updatedAt ?? prev?.updatedAt ?? new Date(0).toISOString(),
         ...(meta.trashedAt !== undefined ? { trashedAt: meta.trashedAt } : {}),
         ...(meta.deletedFromParentId !== undefined ? { deletedFromParentId: meta.deletedFromParentId } : {}),
+        ...(meta.restoreId ? { restoreId: meta.restoreId } : {}),
       });
     }
     return [...byId.values()];
@@ -317,10 +321,15 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
       for (const q of sd.quickNotes.items) if (failedIds.has("quickNotes:" + q.id)) byId.set(q.id, q);
       quickItems = [...byId.values()];
     }
+    // An active quick note is authoritative over a stale delete ledger. Keep deletes only for
+    // rows this round explicitly swept or that remain trashed in the published world.
+    const activeQuickIds = new Set(quickItems.filter((q) => !q.trashedAt).map((q) => q.id));
+    const pendingQuickDeletes = (sd.quickDeletes ?? []).filter((id) => !activeQuickIds.has(id) || quickDeleted.has(id));
     return {
       ...sd,
       lake: { ...publishedLake, notes: lakeNotes },
       quickNotes: { ...round.publish!.quickNotes, items: quickItems },
+      quickDeletes: pendingQuickDeletes,
       folders: publishedLake.folders,
       pending: round.commit.status === "retry" ? state.pending : round.remainingPending,
       intents: round.intents.intents,
@@ -374,6 +383,8 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
         ...(meta.isConflict !== undefined ? { isConflict: meta.isConflict } : {}),
         ...(meta.trashedAt !== undefined ? { trashedAt: meta.trashedAt } : {}),
         ...(meta.deletedFromParentId !== undefined ? { deletedFromParentId: meta.deletedFromParentId } : {}),
+        ...(meta.restoreId ? { restoreId: meta.restoreId } : {}),
+        ...(meta.objectVersion ? { objectVersion: meta.objectVersion } : {}),
         ...(meta.assetsHash !== undefined ? { assetsHash: meta.assetsHash } : {}),
         // 文档标签关系随远端条目写回（漏掉 = 跨端文档标签丢失）；旧索引无字段时保持本地关系。
         ...(meta.tagIds !== undefined ? { tagIds: meta.tagIds } : {}),
@@ -391,6 +402,8 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
         createdAt: meta.createdAt ?? prev?.createdAt ?? new Date(0).toISOString(),
         updatedAt: meta.updatedAt ?? prev?.updatedAt ?? new Date(0).toISOString(),
         contentHash: w.bodyHash ?? prev?.contentHash ?? "",
+        restoreId: meta.restoreId,
+        objectVersion: meta.objectVersion,
         // 标签关系与冲突标记随远端条目一起写回（漏掉 = 跨端标签丢失/冲突角标丢失）。
         ...(meta.tagIds !== undefined ? { tagIds: meta.tagIds } : {}),
         ...(meta.tagsUpdatedAt !== undefined ? { tagsUpdatedAt: meta.tagsUpdatedAt } : {}),
@@ -399,11 +412,14 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
       });
     }
   }
+  const activeQuickIds = new Set([...quickById.values()].filter((q) => !q.trashedAt).map((q) => q.id));
+  const pendingQuickDeletes = (sd.quickDeletes ?? []).filter((id) => !activeQuickIds.has(id) || quickDeleted.has(id));
   return {
     ...sd,
     folders: applyFolders(sd.folders),
     lake: { ...sd.lake, notes: [...lakeById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)), folders: applyFolders(sd.lake.folders) },
     quickNotes: { ...sd.quickNotes, items: [...quickById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)) },
+    quickDeletes: pendingQuickDeletes,
     pending: round.commit.status === "retry" ? state.pending : round.remainingPending,
     intents: round.intents.intents,
     restorePending: round.intents.restorePending,
