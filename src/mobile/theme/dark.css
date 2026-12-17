@@ -112,6 +112,9 @@
   --lake-status-pending-soft: rgba(242,189,92,.14);
   --lake-status-ok-soft: rgba(129,201,149,.14);
   --lake-status-error-soft: rgba(242,139,130,.14);
+  /* 云同步图标方向色（261217 用户点单）：深色底同样保持醒目金/醒目蓝。 */
+  --lake-cloud-upload: #fbbf24;
+  --lake-cloud-download: #60a5fa;
   /* 多维表「评分」星：深色底比浅色亮一档（同状态色处理），未选中星走 --lake-border-strong。 */
   --lake-rating-star: #e8b339;
   /* 选区 / 遮罩 / 滚动条 / 焦点（midnight mask / scroll / link 蓝光环） */

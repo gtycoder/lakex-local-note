@@ -19,6 +19,8 @@ export interface SyncStatusModel {
   hasConflictSnapshot: boolean;
   /** 261217：仅因远端有变更而进入 pending（顶栏用下载图标、文案「有云端变更」）。 */
   remoteAhead: boolean;
+  /** 261217：待同步方向 —— upload=待上传（黄）、download=待下载（蓝）；非 pending 为 null。 */
+  pendingDirection: "upload" | "download" | null;
 }
 
 /** 同步进行中的实时进度文案（浮层显示；B' 分类合计仍是上一轮完成后的结果）。 */
@@ -81,5 +83,7 @@ export function buildSyncStatusModel(input: SyncStatusModelInput): SyncStatusMod
     statusLabel = "已同步";
   }
   const accessibleLabel = `${statusLabel}${input.conflictSnapshotCount ? `，${input.conflictSnapshotCount} 个历史快照提醒` : ""}`;
-  return { pendingTotal, statusLabel, statusClass, accessibleLabel, hasConflictSnapshot: Boolean(input.conflictSnapshotCount), remoteAhead: Boolean(input.sync.remoteAhead) && pendingTotal === 0 && input.sync.pendingChanges <= 0 };
+  const remoteAhead = Boolean(input.sync.remoteAhead) && pendingTotal === 0 && input.sync.pendingChanges <= 0;
+  const pendingDirection: SyncStatusModel["pendingDirection"] = statusClass === "pending" ? (remoteAhead ? "download" : "upload") : null;
+  return { pendingTotal, statusLabel, statusClass, accessibleLabel, hasConflictSnapshot: Boolean(input.conflictSnapshotCount), remoteAhead, pendingDirection };
 }

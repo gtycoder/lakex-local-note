@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, Feather, Folder, File, RotateCcw, Trash } from "lucide-react";
-import { isInTrashTreeScope, trashTreeOf, type TrashBranch, type TrashRetentionView, type TrashScope } from "../../core/trashPolicy";
+import { isInTrashTreeScope, trashTreeOf, type TrashBranch, type TrashScope } from "../../core/trashPolicy";
 import { bridge } from "../bridge";
 import type { MobileTrashTreeItem } from "../data/trashRepository";
-import { Group, Item, NumField } from "../ui/settingsPrimitives";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { showToast } from "../ui/toastBus";
 import { toastActionError } from "../lib/actionError";
@@ -68,7 +67,6 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
   const [tab, setTab] = useState<TrashScope>("docs");
   const [rows, setRows] = useState<TrashRow[]>([]);
   const [busy, setBusy] = useState(false);
-  const [retention, setRetention] = useState<TrashRetentionView | null>(null);
   const load = useCallback(async () => {
     const [tree, quick] = await Promise.all([bridge.listTrashTree(), bridge.listQuickNoteTrash()]);
     setRows([
@@ -79,27 +77,23 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
   }, []);
 
   useEffect(() => {
-    let version = 0;
-    const refresh = () => {
-      const request = ++version;
-      void load().catch((error) => toastActionError("读取回收站", error));
-      void bridge.getTrashRetention().then((value) => {
-        if (request === version) setRetention(value);
-      }).catch((error) => toastActionError("读取保留天数", error));
-    };
+    const refresh = () => { void load().catch((error) => toastActionError("读取回收站", error)); };
     refresh();
-    const unsubscribe = subscribeSyncStatus(refresh);
-    return () => { version += 1; unsubscribe(); };
+    return subscribeSyncStatus(refresh);
   }, [load]);
-
-  const saveRetention = async (days: number) => {
-    try { setRetention(await bridge.saveTrashRetention(Math.round(days))); }
-    catch (error) { toastActionError("保存回收站设置", error); }
-  };
 
   const label = tabs.find((entry) => entry.id === tab)!.label;
   const tabRows = useMemo(() => rows.filter((row) => tab === "quick" ? row.kind === "quick"
     : row.kind !== "quick" && isInTrashTreeScope(row, tab)), [rows, tab]);
+  const tabCounts = useMemo(() => {
+    const counts: Record<TrashScope, number> = { docs: 0, quick: 0, diary: 0 };
+    for (const row of rows) {
+      if (row.kind === "quick") counts.quick += 1;
+      else if (isInTrashTreeScope(row, "diary")) counts.diary += 1;
+      else counts.docs += 1;
+    }
+    return counts;
+  }, [rows]);
   const tree = useMemo(() => trashTreeOf(tabRows), [tabRows]);
 
   const restore = async (row: TrashRow) => {
@@ -162,27 +156,17 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
   return (
     <div className="mobile-trash-list">
       <div className="mobile-trash-controls">
-        <div className="mb-segment" role="tablist" aria-label={title}>
+        <div className="mb-segment mobile-trash-tabs" role="tablist" aria-label={title}>
           {tabs.map((entry) => (
             <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id}
               className={"mb-segment__item" + (tab === entry.id ? " is-active" : "")}
-              onClick={() => setTab(entry.id)}>{entry.label}</button>
+              aria-label={`${entry.label}（${tabCounts[entry.id]}）`}
+              onClick={() => setTab(entry.id)}>{entry.label}{" "}<span className="mb-tag mobile-trash-tab-count" aria-hidden="true">{tabCounts[entry.id]}</span></button>
           ))}
         </div>
         <button type="button" className="mb-btn mb-btn--danger" disabled={busy || !tree.length}
           onClick={() => void remove(tabRows, true)}>清空</button>
       </div>
-      {retention && tab !== "quick" && (
-        <Group>
-          <Item itemId="trash-retention-days" name="保留天数"
-            desc={retention.pending ? "等待下一次同步确认。0 天关闭自动过期。"
-              : retention.shared ? "文档和日记在同步时按共享保留天数清理。0 天关闭。"
-              : "文档和日记到期后自动清理本机副本。0 天关闭。"}>
-            <NumField label="回收站保留天数" value={retention.days} min={0} max={3650} floor={0} fallback={0}
-              onSave={(days) => void saveRetention(days)} />
-          </Item>
-        </Group>
-      )}
       <div role="tabpanel" aria-label={label}>
         {tree.length === 0 ? <div className="mobile-trash-empty">{label}回收站为空</div>
           : <ul className="mobile-trash-tree">

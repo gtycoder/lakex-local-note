@@ -54,7 +54,7 @@ const render = async (onPreview: (id: string, kind: "note" | "quick") => void = 
 
 const rows = () => [...host.querySelectorAll<HTMLElement>(".mobile-doc-row")];
 const badgeCount = () => host.querySelectorAll(".mobile-trash-cloud").length;
-const button = (text: string) => [...host.querySelectorAll("button")].find((el) => el.textContent === text)!;
+const button = (text: string) => [...host.querySelectorAll("button")].find((el) => (el.textContent || "").startsWith(text))!;
 const click = async (element: HTMLElement) => { await act(async () => { element.click(); }); };
 
 describe("移动端总回收站 · 云端已删除徽标", () => {
@@ -134,6 +134,9 @@ it("展示知识库、分组和文档的完整树，只清空当前标签页", a
   listQuickNoteTrash.mockResolvedValue([{ id: "q", deletedAt, previewText: "一条小记", cloudDeleted: false }]);
   await render();
   expect(rows().map((row) => row.querySelector(".mobile-trash-title")?.textContent)).toEqual(["知识库", "分组", "嵌套文档"]);
+  expect([...host.querySelectorAll("[role=tab]")].map((el) => el.textContent?.replace(/\s+/g, ""))).toEqual(["文档3", "小记1", "日记1"]);
+  expect(host.querySelector("[data-set-id=\"trash-retention-days\"]")).toBeNull();
+
   expect(host.querySelectorAll(".mobile-trash-children")).toHaveLength(2);
   const collapse = host.querySelector<HTMLButtonElement>('button[aria-label="折叠"]')!;
   await click(collapse);

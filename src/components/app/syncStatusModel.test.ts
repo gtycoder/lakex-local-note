@@ -6,7 +6,7 @@ const base = { phase: "idle" as const, message: "仅本地保存", lastSyncedAt:
 describe("buildSyncStatusModel", () => {
   it("261204 标签变动计入待同步（pendingTotal 含 tags、状态翻待同步）", () => {
     const base = { phase: "idle" as const, message: "", lastSyncedAt: "2026-11-24T00:00:00.000Z", pendingChanges: 0 };
-    expect(buildSyncStatusModel({ sync: base, pendingDocuments: 0, pendingTags: 2, cloudEnabled: true })).toMatchObject({ pendingTotal: 2, statusClass: "pending", statusLabel: "待同步" });
+    expect(buildSyncStatusModel({ sync: base, pendingDocuments: 0, pendingTags: 2, cloudEnabled: true })).toMatchObject({ pendingTotal: 2, statusClass: "pending", statusLabel: "待同步", pendingDirection: "upload" });
     expect(buildSyncStatusModel({ sync: base, pendingDocuments: 1, pendingFolders: 1, pendingQuickNotes: 1, pendingTags: 1, cloudEnabled: true }).pendingTotal).toBe(4);
   });
   it("defaults to local saved and exposes pending counts", () => {
@@ -23,11 +23,11 @@ describe("buildSyncStatusModel", () => {
   it("261217 远端有变更（remoteAhead）⇒ pending 色但文案是「有云端变更」；本地待同步优先", () => {
     const synced = { ...base, phase: "success" as const, lastSyncedAt: "2026-08-31T10:00:00Z", message: "同步完成" };
     expect(buildSyncStatusModel({ sync: { ...synced, remoteAhead: true }, pendingDocuments: 0, cloudEnabled: true }))
-      .toMatchObject({ statusClass: "pending", statusLabel: "有云端变更", remoteAhead: true });
+      .toMatchObject({ statusClass: "pending", statusLabel: "有云端变更", remoteAhead: true, pendingDirection: "download" });
     expect(buildSyncStatusModel({ sync: { ...synced, remoteAhead: true }, pendingDocuments: 1, cloudEnabled: true }))
-      .toMatchObject({ statusClass: "pending", statusLabel: "待同步", remoteAhead: false });
+      .toMatchObject({ statusClass: "pending", statusLabel: "待同步", remoteAhead: false, pendingDirection: "upload" });
     expect(buildSyncStatusModel({ sync: synced, pendingDocuments: 0, cloudEnabled: true }))
-      .toMatchObject({ statusClass: "synced", statusLabel: "已同步", remoteAhead: false });
+      .toMatchObject({ statusClass: "synced", statusLabel: "已同步", remoteAhead: false, pendingDirection: null });
   });
 
   it("shows combined cloud-check after sync completes (aligned with SiYuan)", () => {

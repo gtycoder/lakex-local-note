@@ -267,19 +267,23 @@ export function HomePage(props: HomePageProps) {
   const aiPaneRef = useRef<HTMLElement | null>(null);
   /** AI 页首次进入才挂载（懒 chunk，不进首页首屏）；切走后保留 DOM（会话/流在 store 里不丢）。 */
   const [aiMounted, setAiMounted] = useState(false);
+  /** 261217 修复：懒 chunk 加载完成、actionsRef 就绪后才允许消费「新会话/打开会话」待办。 */
+  const [aiReady, setAiReady] = useState(false);
+  const handleAiReady = useCallback(() => setAiReady(true), []);
   useEffect(() => { if (tab === "ai") setAiMounted(true); }, [tab]);
   // 261217：搜索命中 AI 对话 → 等 AI 页挂载后调其命令式 openConversation（切 tab 是异步一次渲染）。
   useEffect(() => {
-    if (!pendingAiConversationId || tab !== "ai" || !aiMounted) return;
-    aiActions.current?.openConversation(pendingAiConversationId);
+    if (!pendingAiConversationId || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
+    aiActions.current.openConversation(pendingAiConversationId);
     onPendingAiConversationConsumed?.();
-  }, [pendingAiConversationId, tab, aiMounted, onPendingAiConversationConsumed]);
-  // 261217：AI 快捷入口 → 新建对话（同样等 AI 页挂载后调命令式 newChat）。
+  }, [pendingAiConversationId, tab, aiMounted, aiReady, onPendingAiConversationConsumed]);
+  // 261217：AI 快捷入口 → 新建对话。必须等懒 chunk 真正挂载、actionsRef 可用后再消费待办；
+  // 旧实现只有 aiMounted（lazy 仍 pending 时就把 pending 信号清掉）⇒ 快捷入口打开后停在旧会话。
   useEffect(() => {
-    if (!pendingAiNewChat || tab !== "ai" || !aiMounted) return;
-    aiActions.current?.newChat();
+    if (!pendingAiNewChat || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
+    aiActions.current.newChat();
     onPendingAiNewChatConsumed?.();
-  }, [pendingAiNewChat, tab, aiMounted, onPendingAiNewChatConsumed]);
+  }, [pendingAiNewChat, tab, aiMounted, aiReady, onPendingAiNewChatConsumed]);
 
   // ③ 非活动页 inert：各页都在 DOM 里，不能让读屏/焦点摸到屏幕外那页。
   useEffect(() => {
@@ -1008,7 +1012,7 @@ export function HomePage(props: HomePageProps) {
           {aiMounted ? (
             <Suspense fallback={<div className="mb-ai-pane-skeleton" aria-hidden="true" />}>
               <MobileErrorBoundary scope="ai" title="AI 面板加载失败">
-                <MobileAiPage open embedded ref={aiActions} onClose={() => switchTab("quick")} onChanged={onAiChanged} />
+                <MobileAiPage open embedded ref={aiActions} onReady={handleAiReady} onClose={() => switchTab("quick")} onChanged={onAiChanged} />
               </MobileErrorBoundary>
             </Suspense>
           ) : null}

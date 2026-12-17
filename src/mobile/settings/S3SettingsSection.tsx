@@ -7,7 +7,7 @@
  * 同步策略/闸门/首次相遇 = useSyncSettingsForm + core/cloudSyncGate（261114 用户裁决：没配置/没测试通过不能开启）。
  */
 import { useState } from "react";
-import { Cloud, Download, RefreshCw, Terminal, TriangleAlert } from "lucide-react";
+import { Cloud, Download, RefreshCw, Terminal, Trash, TriangleAlert } from "lucide-react";
 import { Group, Item, Block, Switch, TextField, Field, NumField } from "../ui/settingsPrimitives";
 import { PickerSheet } from "../ui/PickerSheet";
 import { CLOUD_PRIVACY_NOTICE } from "../../core/cloudState";
@@ -17,6 +17,7 @@ import { SYNC_SAFETY_WINDOW_DAYS, syncSafetyWindowDaysOf } from "../../core/sett
 import { syncWarningCopy, syncWarningRows, syncWarningSummary, syncWarningSummaryText, syncWarningTitle } from "../../core/syncWarningText";
 import { formatS3v3Diagnostics } from "../../core/s3v3Report";
 import { SyncConflictsEntry } from "./SyncConflictsSheet";
+import { TrashRetentionItem } from "./TrashRetentionField";
 import { S3ConfigImportSheet } from "./S3ConfigImportSheet";
 import type { useS3SettingsForm } from "./useS3SettingsForm";
 import type { useSyncSettingsForm } from "./useSyncSettingsForm";
@@ -194,6 +195,11 @@ export function S3SettingsSection({
                       </Item>
                     </>
                   )}
+              </Group>
+
+              <Group title="回收站" icon={<Trash size={16} />}>
+                  {/* 261217 用户反馈：保留天数属于共享设置，不应塞在只展示软删除条目的回收站列表页。 */}
+                  <TrashRetentionItem />
               </Group>
 
               <Group title="同步诊断" icon={<Terminal size={16} />}>

@@ -51,6 +51,9 @@
   --lake-status-pending-soft: #fdf0dd;
   --lake-status-ok-soft: #e9f4e4;
   --lake-status-error-soft: #fbe9e7;
+  /* 云同步图标方向色（261217 用户点单）：待上传醒目金、待下载醒目蓝。 */
+  --lake-cloud-upload: #b87400;
+  --lake-cloud-download: #2563eb;
   /* 多维表「评分」星：思源 secondary #ff9200 系的可读档；未选中星走 --lake-border-strong。 */
   --lake-rating-star: #e8a020;
   /* 选区 / 遮罩 / 滚动条 / 焦点（思源 mask / scroll / 主色光环） */

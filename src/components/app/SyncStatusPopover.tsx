@@ -201,7 +201,7 @@ export function SyncStatusPopover({
       <button
         ref={resolvedButtonRef}
         data-sync-status-button="true"
-        className={`toolbar__item toolbar__sync sync-status-button ${localOnly ? "workspace-local" : model.statusClass}`}
+        className={`toolbar__item toolbar__sync sync-status-button ${localOnly ? "workspace-local" : model.statusClass}${model.pendingDirection === "download" ? " sync-status-button--download" : model.pendingDirection === "upload" ? " sync-status-button--upload" : ""}`}
         onClick={() => {
           if (localOnly) { setOpen((value) => !value); return; }
           if (model.statusClass === "syncing") return;

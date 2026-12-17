@@ -613,6 +613,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-settings-preview .mobile-document { flex: 1 1 auto; min-width: 0; }
 .mobile-trash-list { padding-top: var(--lake-space-xxs); }
 .mobile-trash-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lake-space-sm); margin-block-end: var(--lake-space-sm); align-items: center; }
+.mobile-trash-tab-count { min-width: 18px; min-height: 18px; padding: 0 5px; border-radius: var(--lake-radius-pill); justify-content: center; font-variant-numeric: tabular-nums; }
+.mobile-trash-tabs [aria-selected="true"] .mobile-trash-tab-count { background: var(--lake-bg-selected); color: var(--lake-fg-selected); }
 .mobile-trash-tree { list-style: none; margin: 0; padding: 0; min-width: 0; }
 .mobile-trash-children { margin-inline-start: var(--lake-space-sm); padding-inline-start: var(--lake-space-sm); border-inline-start: 1px solid var(--lake-border-1); }
 .mobile-trash-preview { border: 0; background: transparent; padding: 0; text-align: start; color: inherit; font: inherit; cursor: pointer; }
@@ -792,13 +794,13 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   color: var(--lake-text-2); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .toolbar__button > svg { width: 20px; height: 20px; }
-.mb-cloud-sync--pending { color: var(--lake-status-pending); }
-.mb-cloud-sync--download { color: var(--lake-status-sync); }
+.mb-cloud-sync--pending { color: var(--lake-cloud-upload); }
+.mb-cloud-sync--download { color: var(--lake-cloud-download); }
 .mb-cloud-sync-directions { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; line-height: 1; }
 .mb-cloud-sync-directions .mb-cloud-sync-outline { grid-column: span 2; height: 14px; color: var(--lake-text-2); }
 .mb-cloud-sync-directions .mb-cloud-sync-up, .mb-cloud-sync-directions .mb-cloud-sync-down { width: 12px; height: 12px; }
-.mb-cloud-sync-up { color: var(--lake-status-pending); }
-.mb-cloud-sync-down { color: var(--lake-status-sync); }
+.mb-cloud-sync-up { color: var(--lake-cloud-upload); }
+.mb-cloud-sync-down { color: var(--lake-cloud-download); }
 .toolbar__button:active, .toolbar__button:focus-visible { background-color: var(--lake-bg-hover); }
 .toolbar__title {
   /* 261013：命中区补到 44（原 30 高，走查 smallTap 实测 254×30）。顶栏 48 高，44 装得下。 */

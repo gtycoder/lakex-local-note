@@ -376,7 +376,8 @@
 }
 
 /* 同步入口：状态色直接取令牌（不依赖旧别名） */
-.sync-status-button.pending { color: var(--lake-status-pending); }
+.sync-status-button.pending { color: var(--lake-cloud-upload); }
+.sync-status-button.pending.sync-status-button--download { color: var(--lake-cloud-download); }
 .sync-status-button.error { color: var(--lake-status-error); }
 .sync-status-button.disabled { color: var(--lake-text-3); }
 .sync-status-button { border-radius: var(--lake-radius-sm); }

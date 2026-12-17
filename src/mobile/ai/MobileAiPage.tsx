@@ -55,6 +55,8 @@ export interface MobileAiPageProps {
   onClose: () => void;
   /** 新建了文档/小记后让首页刷新。 */
   onChanged?: () => void;
+  /** 261217 修复：懒加载完成、命令式 actions 可用后通知宿主（快捷入口不能只等 aiMounted）。 */
+  onReady?: () => void;
   /**
    * 261110：作为首页第 5 个分页（底部 Dock 的「AI」）内嵌 —— 不是全屏页、没有返回按钮、
    * 不注册返回栈（返回语义交给首页 tab 切换），根节点也不抢 z-index/inset。
@@ -72,7 +74,7 @@ export interface MobileAiPageActions {
 }
 
 export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(function MobileAiPage(
-  { open, onClose, onChanged, embedded = false }, actionsRef,
+  { open, onClose, onChanged, onReady, embedded = false }, actionsRef,
 ) {
   const chat = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const [draft, setDraft] = useState("");
@@ -241,6 +243,9 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
       void openConversation(id);
     },
   }), [startConversation, closeCorpus]);
+
+  // 懒 chunk 加载完并挂上 actionsRef 后通知宿主（useImperativeHandle 是 layout effect，先于本 effect 执行）。
+  useEffect(() => { onReady?.(); }, [onReady]);
 
   const sendDraft = useCallback(async () => {
     const question = draft.trim();
