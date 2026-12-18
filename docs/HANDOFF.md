@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261218 · v2.0.7 已发布。** feat 提交 `745bd67b` / release 提交 `dc8bdbeb` / 注解 tag `v2.0.7` 已推 Gitee+GitHub；GitHub Actions Release run `50332096622` success（macOS / Windows / Android / Publish 四 job 全 success）+ Budget gate run `50332098784` success。2026-12-19 00:09 CST 发布，8 个资产（mac arm64/x64 dmg+zip、Windows exe、Android APK、latest.json、release-body.md）；latest.json = version 2.0.7 / versionCode 21007。发版前 4 路 review 见下条；全量 Vitest 1,218 文件 / 8,049 项通过（35 跳过），双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics 全过；发版前 review 无代码 blocker。
 - **261218 · 发版前 review 查漏补缺。** 4 路只读 review（同步/回收站/生命周期、移动+小记、桌面 UI/数据表、发版就绪）均无代码 blocker，采纳并修：① 移动端编辑态画册不挂桌面右键菜单（移动端不加载 overlay.css/kit.css，菜单会裸样式）→ `ViewBody` 透传 `mobile`、`GalleryView` 的 `canContextMenu` 加 `!mobile`，新增回归；② `appIsQuitting` 改为 `!event.defaultPrevented` 才置位（main 的 before-quit 等同步 preventDefault 后不再被误当成可退出）+ Windows `query-session-end` 放行系统关机，补 windowGuard；③ 文档修正：LOCAL-CHANGES `200→150`、guide/AGENTS/MOBILE-DESIGN 的移动 Dock 顺序改小记第一、v2.0.6 Release 结果核为 success。仍遗留：退出被 beforeunload 取消后 `quittingForSync` 未复位（记 §3）；stylesnap 42 态未重烤。
 
 - **261218 · 桌面活动轨选中态 + 移动 Dock 小记第一 + 桌面顶栏云图标移到搜索右侧。**
@@ -116,6 +117,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-19 `v2.0.7` 已发布（release 提交 `dc8bdbeb`，GitHub Actions run `50332096622` 四 job success；Budget gate `50332098784` success）；根 package.json、lock、latest.json = 2.0.7，Android versionCode=21007；GitHub Release 8 资产。发布前全量 Vitest 1,218 文件 / 8,049 项通过（35 跳过），双 tsc、双 build、core/bundle/mobileui/ui-metrics 门禁通过；4 路发版前 review 无 blocker（§0）；遗留 quittingForSync 取消复位 / stylesnap 重烤 / 无 Android 真机复验（§3）。
 - 2026-12-17 `v2.0.3` 已发布（提交 `3c8736b3`，GitHub Actions run `50032698508` 四个 job 全 success）；根 package.json、锁文件、latest.json 均为 2.0.3，Android versionCode=21003。发布前全量 Vitest 1,209 文件 / 7,929 项通过（35 项跳过），双 tsc、core/bundle/mobileui 门禁通过；桌面 stale 实机 20/20、Android 设置页截图通过。
 - 2026-12-17 回收站重构完成。全量 Vitest 1,205 个文件、7,911 项通过，35 项跳过；双 tsc 通过。真实七牛 S3 上桌面双实例 A/B/C/D/E/F/I/J 94/94、三实例 K 14/14；专用 Android 模拟器 `lake_gate` 旧包 v16 原位升级到 v17 11/11，桌面与 Android 混合端 46/46；5,000 文档 / 10,000 附件真实 S3 规模通过（546 秒），所有隔离前缀清理残留 0。最终产物真实 UI 冒烟桌面 10/10、Android 10/10。Android 验收按用户确认使用模拟器。
 - 2026-12-17 回收站第一批。全量 Vitest 1,203 个文件、7,888 项通过，35 项跳过。桌面与渲染层类型检查、核心边界和移动 UI 护栏通过。内存 S3 复现并锁住恢复与旧清理交错、普通改名复活及悬空子项。Android 隔离模拟器通过三级回收站树、恢复正文与搜索、彻底删除和过时恢复入口。历史快照门禁存在差异，原构建与本批构建的书架和设置两态数据逐行一致。5,000 篇文档与 10,000 条附件记录的合成库覆盖小子树操作。
