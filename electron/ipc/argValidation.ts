@@ -290,7 +290,6 @@ const RULES: Record<string, Validator> = {
     optionalBooleanField(input, "enabled", "同步开关");
     optionalStringField(input, "autoMode", "自动同步模式", 50);
     optionalNumberField(input, "autoIntervalMinutes", "自动同步间隔");
-    optionalNumberField(input, "syncSafetyWindowDays", "同步安全窗口天数");
   },
   save_s3_gc_settings: (args) => {
     const input = recordArg(args, 0, "S3 GC 设置");

@@ -246,8 +246,8 @@
 .quick-note-preview h2.quick-note-preview-heading { font-size: var(--lake-font-size-body); }
 .quick-note-preview-list { margin: 0; padding-left: 22px; }
 .quick-note-preview-list li { margin: 1px 0; }
-.quick-note-preview-task { list-style: none; display: flex; align-items: flex-start; gap: 6px; margin-left: -18px; }
-.quick-note-preview-task input { margin-top: 4px; }
+.quick-note-preview-task { list-style: none; display: flex; align-items: baseline; gap: 6px; margin-left: -18px; }
+.quick-note-preview-task input { margin-top: 0; top: 0.2em; }
 .quick-note-preview-quote { margin: 0; padding: 4px 10px; border-left: 3px solid var(--lake-border-2); color: var(--lake-text-3); }
 .quick-note-preview-divider { width: 100%; margin: 4px 0; border: none; border-top: 0.5px solid var(--lake-border-2); }
 .quick-note-preview-image { display: block; width: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--lake-radius-sm); cursor: zoom-in; }

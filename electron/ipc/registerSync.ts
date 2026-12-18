@@ -17,7 +17,6 @@ import { normalizeEndpoint, validateS3Settings, type S3Settings } from "../../sr
 import { probeCloudTarget, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { S3v3S3Remote } from "../s3v3/s3Remote.js";
 import type { IpcRegistrar } from "./registrar.js";
-import { SYNC_SAFETY_WINDOW_DAYS } from "../../src/core/settingsDefaults.js";
 
 const MAX_S3_STRING_LENGTH = 2048;
 const MAX_S3_KEY_LENGTH = 512;
@@ -206,7 +205,6 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
       enabled: raw.enabled,
       autoMode: raw.autoMode,
       autoIntervalMinutes: clampNum(raw.autoIntervalMinutes, 15, 1, 1440),
-      syncSafetyWindowDays: clampNum(raw.syncSafetyWindowDays, previous.syncSafetyWindowDays ?? SYNC_SAFETY_WINDOW_DAYS, 1, 3650),
     };
     let alignWarning: string | undefined;
     if (previous.enabled && !next.enabled) {

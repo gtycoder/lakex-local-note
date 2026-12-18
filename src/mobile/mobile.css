@@ -401,8 +401,7 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .create-nb-emoji { font-size: var(--lake-font-size-h1); }
 .create-nb-input { flex: 1; border: .5px solid var(--lake-border-1); border-radius: var(--lake-radius-md); padding: 12px 14px; font-size: var(--lake-font-size-body); outline: none; background: var(--lake-bg-window); color: var(--lake-text-1); }
 .create-nb-input:focus { border-color: var(--lake-accent); }
-.create-nb-input::placeholder,
-.mobile-search-input::placeholder { color: var(--lake-text-3); opacity: 1; }
+.create-nb-input::placeholder { color: var(--lake-text-3); opacity: 1; }
 
 /* 261013：建库/设图标的选图标改用移动端自带面板 mobile/ui/EmojiPanel（微信样式）⇒ 旧的内联网格与"清除自定义图标"规则删除。 */
 .create-nb-emoji-picker { margin-top: 12px; }
@@ -412,8 +411,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   font-size: var(--lake-font-size-body); font-weight: 600; padding: 14px 0; cursor: pointer;
 }
 .create-nb-submit:disabled { background: var(--lake-accent-tint); color: var(--lake-text-3); cursor: not-allowed; }
-.mobile-search-input-row { display: flex; align-items: center; gap: 8px; margin: 8px 16px; background: var(--lake-bg-window); border: .5px solid var(--lake-border-1); border-radius: var(--lake-radius-md); padding: 9px 12px; }
-.mobile-search-input { flex: 1; border: none; outline: none; background: transparent; font-size: var(--lake-font-size-small); }
+/* 261218：搜索框改用 kit 的 .mb-input 原语（外壳 flex/44 高/焦点环/占位色只有一份），这里只留外边距。 */
+.mobile-search-input-row { margin: 8px 16px; width: auto; }
 /* 底部内距/安全区由 .mb-sheet__body 统一给（16 + safe，floating.css）；这里再加一份 ⇒ 搜索面板底部
  * 变成 36 + 双倍安全区（261102 侦察：双重底距）。列表滚动本来就落在 body（body 是 flex:1 的滚动容器）。 */
 .mobile-search-results { overflow-y: auto; }
@@ -424,7 +423,8 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-search-parent { color: var(--lake-text-3); font-size: var(--lake-font-size-nano); }
 /* 261105 搜索增强：范围分段（复用 kit 的 .mb-segment/.mb-chip/.mb-empty，这里只给版式）。
  * 范围说明常驻可见（移动端没有 hover，不能把「这一档搜什么」藏在提示里）。 */
-.mobile-search-scope { display: flex; margin: 0 16px 8px; }
+.mobile-search-scope { display: flex; margin: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
+.mobile-search-scope::-webkit-scrollbar { display: none; }
 .mobile-search-hint { margin: 0 16px 10px; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
 .mobile-search-recent { margin: 4px 16px 12px; }
 .mobile-search-recent__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }

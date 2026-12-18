@@ -20,8 +20,6 @@ export interface SyncSettings {
   enabled: boolean;
   autoMode: "interval" | "onOpenClose" | "manual";
   autoIntervalMinutes: number;
-  /** 同步安全窗口（天）：同步墓碑保留与「长期未同步按新端处理」共用同一个值。缺省 180。 */
-  syncSafetyWindowDays?: number;
 }
 
 /** 同步警告：远端对象/资源缺失时「跳过受影响条目、不覆盖本地、其余继续」（V5 §5.5 B 方案）的结构化报告。

@@ -16,7 +16,6 @@ import { isQiniuEndpoint } from "../../../../lib/s3FormState";
 import { CLOUD_PRIVACY_NOTICE, cloudStateHint } from "../../../../core/cloudState";
 import { cloudSyncEnableGate } from "../../../../core/cloudSyncGate";
 import { SYNC_OPEN_CLOSE_NOTE, SYNC_AUTO_MODE_OPTIONS } from "../../../../core/syncModes";
-import { SYNC_SAFETY_WINDOW_DAYS, syncSafetyWindowDaysOf } from "../../../../core/settingsDefaults";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import type { SyncSettings } from "../../../../lib/types";
 
@@ -140,7 +139,6 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                           {syncCfg.autoMode === "interval" && (
                             <Item itemId="sync-auto-interval" name="自动同步间隔（分钟）" desc="按设定间隔自动同步；应用未运行时不会后台执行，下次启动时补一次。"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
                           )}
-                          <Item itemId="sync-safety-window" name="同步安全窗口（天）" desc="超过该时间未成功同步，按新设备处理：先拉云端、以云端为主（旧 baseline 中已存在的本地独有项才进「云端已删除·仅本地」，旧 baseline 没有的新建项仍会拉完后上传）；同一数值也统一淘汰同步墓碑。默认 180。"><NumField label="同步安全窗口（天）" min={1} max={3650} value={syncSafetyWindowDaysOf(syncCfg)} onSave={(v) => void saveSyncCfg({ syncSafetyWindowDays: v })} floor={1} fallback={SYNC_SAFETY_WINDOW_DAYS} /></Item>
                         </>
                       )}
                     </>

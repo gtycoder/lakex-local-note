@@ -101,20 +101,21 @@ export function MobileFindBar({ root, revision, editor, onClose }: MobileFindBar
 
   return (
     <div className="mb-find" role="search" data-mb-topbar data-edge="nested">
-      <input
-        ref={inputRef}
-        className="mb-input mb-flex1"
-        type="search"
-        enterKeyHint="search"
-        placeholder="在文档中查找"
-        aria-label="在文档中查找"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !isImeConfirming(event)) { event.preventDefault(); go(1); }
-          else if (event.key === "Escape") { event.preventDefault(); onClose(); }
-        }}
-      />
+      <span className="mb-input mb-flex1 mb-find__field">
+        <input
+          ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          placeholder="在文档中查找"
+          aria-label="在文档中查找"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isImeConfirming(event)) { event.preventDefault(); go(1); }
+            else if (event.key === "Escape") { event.preventDefault(); onClose(); }
+          }}
+        />
+      </span>
       <span className="mb-find__count" aria-live="polite">{query && total > 0 ? `${displayIndex}/${total}${suffix}` : ""}</span>
       <button className="mb-iconbtn mb-iconbtn--compact" onClick={() => go(-1)} disabled={total === 0} aria-label="上一个" title="上一个"><ChevronUp size={18} /></button>
       <button className="mb-iconbtn mb-iconbtn--compact" onClick={() => go(1)} disabled={total === 0} aria-label="下一个" title="下一个"><ChevronDown size={18} /></button>

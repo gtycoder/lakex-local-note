@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { normalizeSyncSettings } from "./syncSettings.js";
-import { SYNC_SAFETY_WINDOW_DAYS, parseSyncSafetyWindowDays, syncSafetyWindowDaysOf } from "./settingsDefaults.js";
+import { SYNC_SAFETY_WINDOW_DAYS } from "./settingsDefaults.js";
 import type { SyncSettings } from "./sharedTypes.js";
 
 /** 桌面 getSyncSettings 的默认值：enabled 默认 = 是否已配置 S3（这里取 false，模拟未配置）。 */
@@ -22,14 +22,10 @@ describe("normalizeSyncSettings", () => {
     )).toEqual({ enabled: true, autoMode: "interval", autoIntervalMinutes: 30 });
   });
 
-  it("syncSafetyWindowDays：合法值保留（向下取整），非法回落；缺省 = 180", () => {
-    expect(normalizeSyncSettings({ syncSafetyWindowDays: 240.9 }, DESKTOP_FALLBACK).syncSafetyWindowDays).toBe(240);
-    for (const bad of [0, -1, 3651, Number.NaN, "180", null]) {
-      expect(parseSyncSafetyWindowDays(bad), String(bad)).toBeUndefined();
-    }
-    expect(parseSyncSafetyWindowDays(1.5)).toBe(1);
-    expect(normalizeSyncSettings({ syncSafetyWindowDays: 0 }, DESKTOP_FALLBACK).syncSafetyWindowDays).toBeUndefined();
-    expect(syncSafetyWindowDaysOf({})).toBe(SYNC_SAFETY_WINDOW_DAYS);
+  it("同步安全窗口固定 180、不可配置：旧存档里残留的 syncSafetyWindowDays 归一后丢弃", () => {
+    const raw = { syncSafetyWindowDays: 3660 } as unknown as Record<string, unknown>;
+    const normalized = normalizeSyncSettings(raw, DESKTOP_FALLBACK) as unknown as Record<string, unknown>;
+    expect("syncSafetyWindowDays" in normalized).toBe(false);
     expect(SYNC_SAFETY_WINDOW_DAYS).toBe(180);
   });
 

@@ -253,10 +253,12 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
       if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
     };
   }, [body, kernelFallback, slotFrame]);
+  // 展开态属于这张小记卡（noteId），不是当前这一版正文快照：勾选待办 / 同步刷新都会换 body，
+  // 不能因此把用户已经展开的小记自动收起（261218 用户报）。只有换成另一条小记才回默认折叠。
   useEffect(() => {
     setExpanded(false);
     collapseTargetRef.current = null;
-  }, [body]);
+  }, [noteId]);
 
   /** F-H：展开/收起 = 结构展开位移过渡（只走既有 motion 令牌；reduced-motion 下瞬切）。 */
   useEffect(() => {

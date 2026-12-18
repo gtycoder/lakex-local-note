@@ -141,6 +141,7 @@ button.mb-row__main { border: 0; background: transparent; color: inherit; text-a
   flex: 1 1 auto; min-width: 0; border: 0; background: transparent; color: inherit;
   font: inherit; padding: 0; outline: none;
 }
+.mb-input > input::placeholder, .mb-input > textarea::placeholder { color: var(--lake-text-3); opacity: 1; }
 /* 多行输入（S3 配置迁移码，261017）：纵向拉伸 + 等宽小字，滚动交给 textarea 自己。 */
 .mb-input--multiline { align-items: stretch; padding: 10px 12px; }
 .mb-input--multiline > textarea { min-height: 96px; resize: vertical; font-family: var(--lake-font-family-mono); font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); }
@@ -157,13 +158,14 @@ button.mb-row__main { border: 0; background: transparent; color: inherit; text-a
 .mb-tag--pending { background: var(--lake-status-pending-soft); color: var(--lake-status-pending); }
 
 /* ── 分段控件（.mb-segment；取值选择/图标型开关）────────────────────── */
-.mb-segment { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: var(--mb-radius); background: var(--lake-bg-sunken); }
+.mb-segment { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: var(--mb-radius); background: var(--lake-bg-sunken); flex: 0 0 auto; }
 .mb-segment__item {
   position: relative;
   min-height: var(--mb-ctl-h-sm); padding: 0 14px; border: 0; border-radius: calc(var(--mb-radius) - 3px);
   background: transparent; color: var(--lake-text-2); font-family: inherit;
   font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-medium);
   cursor: pointer; -webkit-tap-highlight-color: transparent;
+  flex: 0 0 auto; white-space: nowrap;
 }
 /* 261119 触控档收口（B-7 同式）：36 紧凑档只纵向扩到 44（inset 负值按 44 反推），横向不动、防相邻段互叠。 */
 .mb-segment__item::after { content: ""; position: absolute; inset: -4px 0; }
@@ -392,7 +394,7 @@ button.mb-set-item__main {
 /* ── 勾选（checkbox / radio）── P5：自桌面 styles/kit.css 收编 ──────────────────
  * 桌面那份选择器写成 :is(.app-shell, .mobile-app) —— 那是**为移动端开的分支**（反向耦合）。
  * P5 把它搬到这里（作用域 = 移动端自有根类 .mobile-app），桌面那边收窄回 .app-shell ⇒ 反向耦合归零。
- * 排除内核正文待办框（.lake-editor-mount / .ne-engine 保持内核绘制）；勾号用边框旋转画（不引入颜色字面量）。 */
+ * 排除内核正文待办框（.lake-editor-mount / .ne-engine 保持内核绘制）；勾号用 lucide Check 的 alpha 蒙版画（只取形状，颜色走 --lake-bg-panel，不引入颜色字面量）。 */
 .mobile-app input[type="checkbox"]:not(.bt-keep-native),
 .mobile-app input[type="radio"]:not(.bt-keep-native) {
   position: relative; flex: 0 0 auto; width: 15px; height: 15px; margin: 0; padding: 0;
@@ -402,13 +404,23 @@ button.mb-set-item__main {
 .mobile-app input[type="radio"]:not(.bt-keep-native) { border-radius: var(--lake-radius-pill); }
 .mobile-app input[type="checkbox"]:not(.bt-keep-native):checked,
 .mobile-app input[type="radio"]:not(.bt-keep-native):checked { border-color: var(--lake-accent); background: var(--lake-accent); }
-/* 勾号/圆点走 ::before（261119 触控档收口把 ::after 让给命中扩区，装饰不变）。 */
+/* 勾号/圆点走 ::before（261119 触控档收口把 ::after 让给命中扩区，装饰不变）。
+   261218：改用 lucide Check 的 alpha 蒙版 —— 旧边框旋转勾在 15px 盒里偏右贴底、方头，和桌面同修。 */
 .mobile-app input[type="checkbox"]:not(.bt-keep-native)::before {
-  content: ""; position: absolute; top: 1px; left: 4px; width: 4px; height: 8px;
-  border: solid var(--lake-bg-panel); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0);
+  content: ""; position: absolute; inset: 0; background: var(--lake-bg-panel);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 11px 11px no-repeat;
+  transform: scale(0);
 }
-.mobile-app input[type="checkbox"]:not(.bt-keep-native):checked::before { transform: rotate(45deg) scale(1); }
-.mobile-app input[type="checkbox"]:not(.bt-keep-native):indeterminate::before { top: 3px; left: 2px; width: 7px; height: 0; border-width: 0 0 2px 0; transform: none; }
+.mobile-app input[type="checkbox"]:not(.bt-keep-native):checked::before { transform: scale(1); }
+.mobile-app input[type="checkbox"]:not(.bt-keep-native):indeterminate::before {
+  -webkit-mask: linear-gradient(var(--lake-bg-panel) 0 0) center / 8px 2px no-repeat;
+  mask: linear-gradient(var(--lake-bg-panel) 0 0) center / 8px 2px no-repeat;
+  transform: none;
+}
+/* 261218：小记预览的待办框统一成内核编辑态样式（16px / 1px 边 / 4px 圆角 / 主题绿）。 */
+.mobile-app .quick-note-preview-task input[type="checkbox"]:not(.bt-keep-native) { width: 16px; height: 16px; border-width: 1px; border-radius: 4px; }
+.mobile-app .quick-note-preview-task input[type="checkbox"]:not(.bt-keep-native):checked { border-color: var(--lake-kernel-brand-green); background: var(--lake-kernel-brand-green); }
 .mobile-app input[type="radio"]:not(.bt-keep-native)::before {
   content: ""; position: absolute; inset: 3px; border-radius: var(--lake-radius-pill);
   background: var(--lake-bg-panel); transform: scale(0);

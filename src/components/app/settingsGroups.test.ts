@@ -40,7 +40,7 @@ describe("设置页分组归属（261217 重组后）", () => {
   it("同步与云端 = S3 + 同步策略 + 云端回收 + 同步诊断（不再含备份/回收站保留天数）", () => {
     expect(itemIds("sync").sort()).toEqual([
       "gc-interval-hours", "gc-log", "gc-mirror", "gc-retention-days", "gc-status", "s3-config",
-      "sync-auto-interval", "sync-auto-mode", "sync-diagnostics", "sync-enabled", "sync-safety-window",
+      "sync-auto-interval", "sync-auto-mode", "sync-diagnostics", "sync-enabled",
     ]);
     expect(itemIds("sync")).not.toContain("trash-auto-purge-days");
   });

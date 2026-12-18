@@ -47,7 +47,7 @@ export function MobileBitableTableDrawer({ open, tables, activeTableId, editable
           <span className="mbt-drawer__title">数据表</span>
           <button type="button" className="mb-iconbtn" aria-label="关闭" onClick={onClose}><X size={18} /></button>
         </header>
-        <div className="mbt-drawer__search">
+        <div className="mb-input mbt-drawer__search">
           <Search size={16} aria-hidden="true" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索数据表" aria-label="搜索数据表" />
         </div>

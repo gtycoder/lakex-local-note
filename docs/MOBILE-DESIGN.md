@@ -372,6 +372,8 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 `prefers-reduced-motion` 下关掉呼吸）** ·
 `mb-switch` · `mb-kbd` · **勾选原语**（`.mobile-app input[type=checkbox|radio]`，排除内核待办框）。
 
+**搜索输入（261218）**：一律 `.mb-input` 外壳（带 Search 图标的也算；input 本体不再直接挂 `.mb-input`，也不要自写 border/outline）——全局搜索、文档内查找、多维表数据表抽屉已收编。焦点由 `.mb-input:focus-within` 统一画（`tokens.css :focus-visible` 的 2px 直角框不再漏进输入框）；占位色由 `.mb-input > input::placeholder` 统一。`.mb-segment__item` 不再折行（nowrap + 不缩），容器放不下时用 `overflow-x:auto` 横向滚动，禁止把字竖排。
+
 **Sheet 内页内容的两件契约（261030 固化为原语）**：页内距用 `mb-sheet__body--form`（= `--mb-page-pad`；行内列表再给自带内距的类时用 `--flush` 语义的裸 body），
 底部动作栏用 `mb-sheet__foot`（左右页内距 + 底部安全区 + 发丝线；不要再在业务里写 footer padding）。
 多维表「修改字段 / 编辑记录 / 视图配置 / 视图列表 / 选择日期 / 数据表操作」六个面板已统一到同一骨架。

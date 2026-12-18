@@ -149,7 +149,7 @@ LakeFolderEntry: { id, title, parentId, sortOrder, nodeType: "notebook"|"group",
 **`purged` 是唯一类墓碑结构，且有保留窗口（SD-09）**：
 
 - 语义：只存 id、不携带正文/图片；表示云端已彻底删除，与带 `trashedAt` 的可恢复删除区分。已持有副本的设备将其保留在本机回收站。
-- 保留窗口 = `S3V3_QUICK_PURGE_RETENTION_DAYS = SYNC_SAFETY_WINDOW_DAYS`（默认 180，统一同步安全窗口 `SyncSettings.syncSafetyWindowDays`），由 `pruneQuickPurgedIds(ids, quickPurgeTimes, now, retentionDays)` 裁剪：
+- 保留窗口 = `S3V3_QUICK_PURGE_RETENTION_DAYS = SYNC_SAFETY_WINDOW_DAYS`（固定 180；261218 起同步安全窗口不可配置，设置项已删除），由 `pruneQuickPurgedIds(ids, quickPurgeTimes, now, retentionDays)` 裁剪：
   - 有 `purgedAt`（`state.quickPurgeTimes[id]`）且早于窗口 ⇒ 从发布索引与本地账本一起移除；
   - **缺失/非法时间 ⇒ 保守保留**（判不出年龄就不删）；
   - 引擎在每轮增量同步里为「首次见到」的 id（含从他端墓碑收到的）**补记当前时间**（写回 `quickPurgeTimes`），
@@ -766,7 +766,7 @@ state sidecar：桌面 `<storeRoot>/sync-v3/state.json`；移动同表 `sync_v3_
 `src/core/firstEncounter.test.ts`（映射/探测/触发）、`src/core/firstEncounterGate.test.ts`（引擎闸门/ask-once/换目标重问）、plan/merge 接线例。
 
 ### 21.6 长期未同步（同步安全窗口，261217）
-- `SyncSettings.syncSafetyWindowDays`（默认 180，1..3650）同时是同步墓碑保留窗口：Lake `deleted_notes`、`state.intents`、`quickNotes.purged` / `quickPurges/quickPurgeTimes` 都按它淘汰；只有已有成功同步时间时才按 cutoff 清理本地旧墓碑，从未成功过的不裁。
+- `SYNC_SAFETY_WINDOW_DAYS = 180` —— **261218 用户裁决：不可配置，固定 180（两端设置项已删除；旧存档里带 `syncSafetyWindowDays` 也归一丢弃）**。它同时是同步墓碑保留窗口：Lake `deleted_notes`、`state.intents`、`quickNotes.purged` / `quickPurges/quickPurgeTimes` 都按它淘汰；只有已有成功同步时间时才按 cutoff 清理本地旧墓碑，从未成功过的不裁。
 - `lastSuccessfulSyncAt` 由调用方传入（桌面 `device_state.last_synced_at`；移动 `syncStatusStore.lastSuccessAt`）。超过窗口且同目标有正常 baseline ⇒ 本轮 `staleRebase`：强制 `cloud-wins`，旧 baseline **只读**用于分类。
   - 旧 baseline 有、本地有、云端没有 ⇒ 本地副本进回收站 `cloudDeleted`（云端已删除·仅本地）；
   - 旧 baseline **没有**、本地有、云端没有 ⇒ 新建未上传，保持 active 并在本轮 merge 后正常 upload；

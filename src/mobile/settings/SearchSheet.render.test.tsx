@@ -203,4 +203,13 @@ describe("搜索 Sheet 接线（原语负责返回/Esc/右滑）", () => {
     expect(SOURCE).not.toContain("SEARCH_SCOPES");
     expect(SOURCE).not.toContain('aria-label="搜索范围"');
   });
+
+  it("搜索框走 .mb-input 原语；空间 tab 单行不折行、放不下时横向滚动", () => {
+    const css = readFileSync(path.join(process.cwd(), "src/mobile/mobile.css"), "utf8");
+    const kit = readFileSync(path.join(process.cwd(), "src/mobile/kit.css"), "utf8");
+    expect(SOURCE).toContain('className="mb-input mobile-search-input-row"');
+    expect(css).not.toContain(".mobile-search-input { flex:");
+    expect(css).toContain(".mobile-search-scope { display: flex; margin: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }");
+    expect(kit).toContain("flex: 0 0 auto; white-space: nowrap;");
+  });
 });

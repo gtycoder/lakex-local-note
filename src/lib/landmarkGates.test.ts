@@ -24,7 +24,7 @@ describe("地标契约（A29）", () => {
 
   it("两端搜索面是 role=search 地标（不用 <search>：React 18 不认识该标签且无隐式角色）", () => {
     expect(read("components/app/SearchPanel.tsx")).toContain('className="search-panel-input-row" role="search"');
-    expect(read("mobile/settings/SearchSheet.tsx")).toContain('className="mobile-search-input-row" role="search"');
+    expect(read("mobile/settings/SearchSheet.tsx")).toContain('className="mb-input mobile-search-input-row" role="search"');
     for (const rel of ["components/app/SearchPanel.tsx", "mobile/settings/SearchSheet.tsx"]) {
       expect(read(rel)).not.toContain("<search");
     }

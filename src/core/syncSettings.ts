@@ -12,7 +12,6 @@
  * 纯函数：不读存储、不碰时钟；同一 (raw, fallback) 必得同一结果（跨端可复现）。
  */
 import type { SyncSettings } from "./sharedTypes.js";
-import { parseSyncSafetyWindowDays } from "./settingsDefaults.js";
 
 /** 合法自动同步模式（与 UI 选项同源语义；非法值一律回落 fallback）。 */
 const AUTO_MODES: readonly SyncSettings["autoMode"][] = ["interval", "onOpenClose", "manual"];
@@ -34,11 +33,9 @@ export function normalizeSyncSettings(raw: unknown, fallback: SyncSettings): Syn
   const autoIntervalMinutes = typeof minutes === "number" && Number.isFinite(minutes) && minutes >= 1
     ? Math.floor(minutes)
     : fallback.autoIntervalMinutes;
-  const safety = parseSyncSafetyWindowDays(parsed.syncSafetyWindowDays) ?? parseSyncSafetyWindowDays(fallback.syncSafetyWindowDays);
   return {
     enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : fallback.enabled,
     autoMode,
     autoIntervalMinutes,
-    ...(safety !== undefined ? { syncSafetyWindowDays: safety } : {}),
   };
 }

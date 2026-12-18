@@ -163,10 +163,11 @@ export function SearchSheet(props: SearchSheetProps) {
   return (
     <MobileSheet open title={title ?? "搜索"} className="mb-sheet--search" onClose={onClose}>
       {/* 261115 A29：搜索地标（显式 role，理由同桌面 SearchPanel）。 */}
-      <div className="mobile-search-input-row" role="search">
-        <Search size={17} />
+      <div className="mb-input mobile-search-input-row" role="search">
+        <Search size={17} aria-hidden="true" />
         <input
           className="mobile-search-input"
+          aria-label="搜索"
           enterKeyHint="search"
           placeholder={"搜索" + searchSpaceLabel(space) + "…"}
           autoFocus

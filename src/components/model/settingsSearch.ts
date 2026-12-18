@@ -86,7 +86,6 @@ export const SETTING_ITEMS: SettingItemEntry[] = [
   { id: "sync-enabled", category: "sync", label: "启用云同步", keywords: "同步 开关 启用 云同步 隐私 隐私数据 加密 不加密 私有" },
   { id: "sync-auto-mode", category: "sync", label: "自动同步模式", keywords: "自动同步 模式 手动 间隔 开启关闭" },
   { id: "sync-auto-interval", category: "sync", label: "自动同步间隔（分钟）", keywords: "自动同步 间隔 分钟" },
-  { id: "sync-safety-window", category: "sync", label: "同步安全窗口（天）", keywords: "同步 安全窗口 墓碑 180 长期未同步 新设备 云端为准" },
   { id: "backup-export", category: "backup", label: "整库备份", keywords: "备份 整库 导出 目录" },
   { id: "backup-restore", category: "backup", label: "从云端恢复", keywords: "恢复 换机 坏库 云端恢复 隔离" },
   { id: "backup-restore-dir", category: "backup", label: "从整库备份恢复", keywords: "备份 整库 导入 恢复 目录 覆盖 隔离 回滚 全量 换机" },

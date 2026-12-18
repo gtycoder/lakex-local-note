@@ -23,16 +23,6 @@ export const HISTORY_SETTINGS_DEFAULTS: HistorySettingsDefaults = {
 /** 回收站自动过期天数（两端同口径；<=0 = 关闭）。 */
 export const TRASH_AUTO_PURGE_DAYS = 90;
 
-/** 同步安全窗口（天）：同步墓碑（deleted_notes / 小记 purged / 删除意图）保留与「长期未同步按新端 cloud-wins」共用同一个值。 */
+/** 同步安全窗口（天）：同步墓碑（deleted_notes / 小记 purged / 删除意图）保留与「长期未同步按新端 cloud-wins」共用同一个值。
+ *  261218 用户裁决：不可配置，固定 180（设置项删除）。 */
 export const SYNC_SAFETY_WINDOW_DAYS = 180;
-
-export function parseSyncSafetyWindowDays(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  const days = Math.floor(value);
-  return days >= 1 && days <= 3650 ? days : undefined;
-}
-
-/** 读设置时用：非法/缺失回退默认 180。 */
-export function syncSafetyWindowDaysOf(settings: { syncSafetyWindowDays?: number } | null | undefined): number {
-  return parseSyncSafetyWindowDays(settings?.syncSafetyWindowDays) ?? SYNC_SAFETY_WINDOW_DAYS;
-}

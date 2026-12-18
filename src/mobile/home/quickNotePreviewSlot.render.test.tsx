@@ -9,7 +9,7 @@
  *  · F-H：展开/收起 = 结构展开位移过渡（is-animating + 行内高度从实测起点过渡到目标），reduced-motion 瞬切。
  * 另钉 HomePage 的接线（slotFrame/fallbackText）与「首屏正文必须预热」（core/quickNoteDetailPrewarm 判据）。
  */
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -45,6 +45,7 @@ vi.mock("@tanstack/react-virtual", () => ({
 }));
 
 import { QuickNotePreview } from "../../features/quickNotes/QuickNotePreview";
+import { toggleTaskInBody } from "../../features/quickNotes/quickNotePreviewParser";
 import { HomePage, type MobileQuickNote } from "./HomePage";
 
 /** 内核真实产出的日期卡（快路径还原不了 ⇒ 内核兜底）。 */
@@ -295,5 +296,82 @@ describe("HomePage 接线与首屏预热", () => {
     // 首屏正文预热 = 一屏 8 条（core/quickNoteDetailPrewarm 判据；IntersectionObserver 全程没触发）
     const loaded = bridgeMocks.readQuickNote.mock.calls.map((call) => String(call[0])).sort();
     expect(loaded).toEqual(["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7"]);
+  });
+});
+
+describe("261218 待办勾选不得收起已经展开的小记", () => {
+  const TASK_BODY = '<ul list="task1" class="lake-list"><li fid="u1" data-lake-id="u1" id="u1" class="lake-list-node lake-list-task">'
+    + '<card type="inline" name="checkbox" value="data:false"></card><span data-lake-id="u2" id="u2">待办事项</span></li></ul>';
+  function TaskHarness({ frame, noteId = "q1" }: { frame?: "text"; noteId?: string }) {
+    const [body, setBody] = useState(TASK_BODY);
+    return createElement(QuickNotePreview, {
+      body,
+      noteId,
+      assets: [],
+      onImageClick: () => undefined,
+      ...(frame ? { slotFrame: frame } : {}),
+      onToggleTask: (index: number, checked: boolean) => setBody((current) => toggleTaskInBody(current, index, checked)),
+    });
+  }
+  const toggleButton = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>(".quick-note-preview-toggle") as HTMLButtonElement;
+
+  it("经典模式（桌面小记卡）：展开后勾选待办，仍保持展开", async () => {
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRectStub() {
+      return { top: 0, bottom: 800, left: 0, right: 390, width: 390, height: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      await renderPreview({});
+      await act(async () => {
+        root.render(createElement(TaskHarness));
+        await Promise.resolve();
+      });
+      expect(toggleButton().textContent).toContain("展开");
+      await act(async () => { toggleButton().click(); await Promise.resolve(); });
+      expect(toggleButton().textContent).toContain("收起");
+
+      await act(async () => { host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); await Promise.resolve(); });
+      expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+      expect(toggleButton().textContent).toContain("收起");
+      expect(host.querySelector(".quick-note-preview")?.className).not.toContain("is-collapsed");
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original;
+    }
+  });
+
+  it("槽位模式（移动端列表卡）：展开后勾选待办，仍保持 is-expanded", async () => {
+    reducedMotion = true;
+    heights.scrollHeight = 1000;
+    heights.clientHeight = 120;
+    await act(async () => {
+      root.render(createElement(TaskHarness, { frame: "text" }));
+      await Promise.resolve();
+    });
+    expect(toggleButton().textContent).toContain("展开");
+    await act(async () => { toggleButton().click(); await Promise.resolve(); });
+    expect(slot().className).toContain("is-expanded");
+
+    await act(async () => { host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); await Promise.resolve(); });
+    expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+    expect(slot().className).toContain("is-expanded");
+    expect(slot().className).not.toContain("is-collapsed");
+  });
+
+  it("换成另一条小记（noteId 变）才恢复默认折叠", async () => {
+    reducedMotion = true;
+    heights.scrollHeight = 1000;
+    heights.clientHeight = 120;
+    await act(async () => {
+      root.render(createElement(TaskHarness, { frame: "text", noteId: "q1" }));
+      await Promise.resolve();
+    });
+    await act(async () => { toggleButton().click(); await Promise.resolve(); });
+    expect(slot().className).toContain("is-expanded");
+    await act(async () => {
+      root.render(createElement(TaskHarness, { frame: "text", noteId: "q2" }));
+      await Promise.resolve();
+    });
+    expect(slot().className).toContain("is-collapsed");
+    expect(slot().className).not.toContain("is-expanded");
   });
 });

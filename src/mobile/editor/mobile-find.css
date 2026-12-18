@@ -32,6 +32,7 @@
   font-size: var(--lake-font-size-tiny);
   font-variant-numeric: tabular-nums;
 }
+.mb-find__field { width: auto; }
 ::highlight(mb-find) {
   background-color: var(--lake-accent-tint);
 }

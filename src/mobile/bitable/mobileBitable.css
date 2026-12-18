@@ -899,25 +899,8 @@
 }
 .mbt-drawer__title { flex: 1; color: var(--lake-text-1); font-size: var(--lake-font-size-bodyMd); font-weight: var(--lake-font-weight-semibold); }
 .mbt-drawer__search {
-  display: flex;
-  align-items: center;
-  gap: var(--lake-space-sm);
   margin: var(--lake-space-md) var(--mb-page-pad) var(--lake-space-sm);
-  padding: 0 var(--lake-space-lg);
-  min-height: var(--mb-ctl-h);
-  border: .5px solid var(--lake-border-strong);
-  border-radius: var(--mb-radius);
-  color: var(--lake-text-4);
-}
-.mbt-drawer__search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--lake-text-1);
-  font-family: inherit;
-  font-size: var(--lake-font-size-body);
-  outline: none;
+  width: auto;
 }
 .mbt-drawer__list { flex: 1; min-height: 0; overflow: auto; padding: var(--lake-space-xs) var(--lake-space-sm); }
 .mbt-drawer__row {
@@ -1058,4 +1041,3 @@
 
 /* 行高：桌面/移动同一映射（core bitableRowHeightPx），行高数据仍写视图配置 */
 .mbt-grid tbody tr[role="row"] td { height: var(--mbt-row-h, 44px); }
-
