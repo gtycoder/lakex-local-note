@@ -152,7 +152,14 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
     persistWindowState();
     if (process.platform === "darwin" && !appIsQuitting) {
       event.preventDefault();
-      win.hide();
+      // 与思源「关闭按钮行为=最小化到系统托盘」同招：全屏里先退全屏再 hide，
+      // 否则会在 Space 里留下一个隐形的全屏窗口（SiYuan closeButtonBehavior 分支同口径）。
+      if (win.isFullScreen()) {
+        win.once("leave-full-screen", () => { if (!win.isDestroyed()) win.hide(); });
+        win.setFullScreen(false);
+      } else {
+        win.hide();
+      }
     }
   });
   // 窗口状态恢复：maximize 是普通 zoom（workArea），可以安全地在隐藏窗口上做；

@@ -61,7 +61,9 @@ describe("窗口状态恢复（261127 macOS 空白窗口 / 偶发多窗口）", 
     expect(MAIN_WINDOW).toContain("let appIsQuitting = false;");
     expect(MAIN_WINDOW).toContain('app.on("before-quit", markAppQuitting);');
     expect(MAIN_WINDOW).toContain("if (process.platform === \"darwin\" && !appIsQuitting) {");
-    expect(MAIN_WINDOW).toContain("event.preventDefault();\n      win.hide();");
+    expect(MAIN_WINDOW).toContain("event.preventDefault();");
+    expect(MAIN_WINDOW).toContain("win.once(\"leave-full-screen\", () => { if (!win.isDestroyed()) win.hide(); });");
+    expect(MAIN_WINDOW).toContain("win.setFullScreen(false);");
     expect(MAIN_WINDOW).toContain("if (!existing.isVisible()) existing.show();");
     expect(ENTRY).toContain("if (!win.isVisible()) win.show();");
   });
