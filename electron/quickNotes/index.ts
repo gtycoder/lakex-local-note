@@ -34,7 +34,7 @@ import type { MissingQuickNoteDoc } from "../../src/core/missingBody.js";
 import { advanceWaterline, normalizeWaterline } from "../../src/core/syncWaterline.js";
 import type { SearchResult } from "../../src/core/searchTypes.js";
 
-import { assetDirOf, itemPathOf, nowIso, quickImageUrlOf, type QuickNotePaths } from "./context.js";
+import { assetDirOf, itemPathOf, nowIso, quickImageUrlOf, stagingDirOf, type QuickNotePaths } from "./context.js";
 import { quickNoteSummary, validateQuickNoteContent } from "../quickNoteModel.js";
 import { reconcileQuickOrphans } from "./orphans.js";
 import { protectedBodyAssetRefs } from "../../src/core/assetNaming.js";
@@ -436,6 +436,8 @@ export class QuickNotesStore {
   listMissingQuickNoteIds(): string[] { return this.queries.listMissingItemIds(); }
   quickNotePathFor(id: string): string { return itemPathOf(this.paths, id); }
   quickNoteAssetsPathFor(id: string): string { return assetDirOf(this.paths, id); }
+  /** 小记编辑暂存目录（quick-notes/staging/{draftId}；draftId = 编辑器 ownerId）。 */
+  quickNoteStagingPathFor(draftId: string): string { return stagingDirOf(this.paths, draftId); }
 
   /** 261214：把历史小记的 MIME 投影从正文补齐（只补 NULL 行；正文缺失/损坏保持 NULL 下次再试）。 */
   private backfillAssetMimes(): void {

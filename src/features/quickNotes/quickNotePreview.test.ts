@@ -3,7 +3,7 @@
  * 这样内核方言变了、或我们误加白名单外的格式，测试会先报出来。
  */
 import { describe, expect, it } from "vitest";
-import { parseQuickNotePreview, parsePreviewRuns, quickNoteStartsWithMedia, toggleTaskInBody } from "./quickNotePreviewParser";
+import { hasUnsupportedNodes, parseQuickNotePreview, parsePreviewRuns, quickNoteStartsWithMedia, toggleTaskInBody } from "./quickNotePreviewParser";
 
 describe("小记预览解析（白名单块）", () => {
   it("段落与标题", () => {
@@ -21,10 +21,10 @@ describe("小记预览解析（白名单块）", () => {
     const ul = `<ul list="uc020389f"><li fid="u2d32d06c" data-lake-id="uf74b4c47" id="uf74b4c47"><span data-lake-id="u88174976" id="u88174976">无序项</span></li></ul>`;
     const ol = `<ol list="ubccfa543"><li fid="u2d32d06c" data-lake-id="ude138a9c" id="ude138a9c"><span data-lake-id="u0837082c" id="u0837082c">有序项</span></li></ol>`;
     expect(parseQuickNotePreview(ul)).toEqual([
-      { kind: "list", ordered: false, depth: 0, items: [{ runs: [{ text: "无序项" }], task: false, checked: false }] },
+      { kind: "list", ordered: false, depth: 0, items: [{ parts: [{ kind: "text", runs: [{ text: "无序项" }] }], task: false, checked: false }] },
     ]);
     expect(parseQuickNotePreview(ol)).toEqual([
-      { kind: "list", ordered: true, depth: 0, items: [{ runs: [{ text: "有序项" }], task: false, checked: false }] },
+      { kind: "list", ordered: true, depth: 0, items: [{ parts: [{ kind: "text", runs: [{ text: "有序项" }] }], task: false, checked: false }] },
     ]);
   });
 
@@ -32,10 +32,10 @@ describe("小记预览解析（白名单块）", () => {
     const task = (state: string, text: string) =>
       `<ul list="ua5ce7fa1" class="lake-list"><li fid="u2d32d06c" data-lake-id="u61b54cd0" id="u61b54cd0" class="lake-list-node lake-list-task"><card type="inline" name="checkbox" value="data:${state}"></card><span data-lake-id="u3a5d9e09" id="u3a5d9e09">${text}</span></li></ul>`;
     expect(parseQuickNotePreview(task("false", "待办项"))).toEqual([
-      { kind: "list", ordered: false, depth: 0, items: [{ runs: [{ text: "待办项" }], task: true, checked: false, checkboxIndex: 0 }] },
+      { kind: "list", ordered: false, depth: 0, items: [{ parts: [{ kind: "text", runs: [{ text: "待办项" }] }], task: true, checked: false, checkboxIndex: 0 }] },
     ]);
     expect(parseQuickNotePreview(task("true", "已完成"))).toEqual([
-      { kind: "list", ordered: false, depth: 0, items: [{ runs: [{ text: "已完成" }], task: true, checked: true, checkboxIndex: 0 }] },
+      { kind: "list", ordered: false, depth: 0, items: [{ parts: [{ kind: "text", runs: [{ text: "已完成" }] }], task: true, checked: true, checkboxIndex: 0 }] },
     ]);
   });
 
@@ -140,7 +140,7 @@ describe("小记预览解析（白名单块）", () => {
     ]);
     // 列表项也能带段级样式；缩进层级来自 `<ul data-lake-indent="1">`
     expect(parseQuickNotePreview(`<ul list="u1" data-lake-indent="1" class="lake-list"><li fid="u2" data-lake-id="f" id="f" class="lake-lineheight-2" style="text-align: center"><span>缩进项</span></li></ul>`)).toEqual([
-      { kind: "list", ordered: false, depth: 1, items: [{ runs: [{ text: "缩进项" }], task: false, checked: false, align: "center", lineHeight: 2 }] },
+      { kind: "list", ordered: false, depth: 1, items: [{ parts: [{ kind: "text", runs: [{ text: "缩进项" }] }], task: false, checked: false, align: "center", lineHeight: 2 }] },
     ]);
   });
 
@@ -181,12 +181,16 @@ describe("被当文本粘进来的卡片标记（261121 用户现场：动图/�
     expect(text).not.toContain("data:");
   });
 
-  it("列表项里的实体化卡片：不再显示超长链接（只留文字）", () => {
+  it("列表项里的实体化卡片：必须渲染成 media（不再只留文字）", () => {
     const body = `<ul list="u1"><li data-lake-id="l1" id="l1"><span>${escaped}</span></li></ul>`;
     const nodes = parseQuickNotePreview(body);
-    const allText = JSON.stringify(nodes);
-    expect(allText).not.toContain("data:%7B");
-    expect(allText).not.toContain("&lt;card");
+    const list = nodes[0] as { kind: "list"; items: Array<{ parts: Array<{ kind: string }> }> };
+    expect(list.kind).toBe("list");
+    // 261218 方案 A：旧期望「只留文字」放过了退化 —— 列表项里的卡片必须与段落一样产出 media。
+    expect(list.items[0].parts.some((part) => part.kind === "media")).toBe(true);
+    const all = JSON.stringify(nodes);
+    expect(all).not.toContain("data:%7B");
+    expect(all).not.toContain("&lt;card");
   });
 
   it("不带 name= 的 &lt;card&gt; 原样保留（不误判成卡片）", () => {
@@ -194,6 +198,84 @@ describe("被当文本粘进来的卡片标记（261121 用户现场：动图/�
     // 预览会把实体解码成可见文字（<card> 本身），但不变成媒体节点
     expect(JSON.stringify(nodes)).toContain("这里写 <card> 只是举例");
     expect(nodes.some((node) => node.kind === "media")).toBe(false);
+  });
+});
+/**
+ * 261218 方案 A：列表项内联图片卡（真实用户现场）。
+ * 真实 qnote 第 3 个待办项 = checkbox + span + <card image>（image value 编码后 711 字符）：
+ * 旧 parseListItems 只 parsePreviewRuns 整段 li，而 parsePreviewRuns 用 slice(lt, lt+400) 限窗
+ * ⇒ 长卡开标签匹配失败、整段 markup 变文字（超长链接）；短卡则被静默丢掉。
+ * fixture 按真实 qnote 原样内联（不读生产数据文件）。
+ */
+describe("列表项内联媒体卡（261218 方案 A）", () => {
+  const LONG_IMAGE_VALUE = "data:" + encodeURIComponent(JSON.stringify({
+    src: "http://127.0.0.1:19876/quick-notes/54aea0af-8afc-4dc0-a7d4-18ec48ecd78a/1797586503148_83baac9e.png",
+    taskId: "u6fbee8e5-1899-4b70-8709-bfb59b2292c", clientId: "u6e506d68-9bd2-4", originalType: "binary",
+    width: 851, height: 212, linkTarget: "_blank", name: "1797586503148_83baac9e.png", size: 70032,
+    from: "paste", originWidth: 1702, originHeight: 424, ratio: 1, status: "done", style: "none",
+    showTitle: false, title: "", rotation: 0, crop: [0, 0, 1, 1], id: "ubce2b167",
+  }));
+  const TEXT = "文档表格视图，需要和多维表能力保持一致，能粘贴图片，其他的也要对齐。";
+  const longCardBody = `<ul list="ua6000de7" class="lake-list"><li fid="ub5779d8c" data-lake-id="u817ac0e9" id="u817ac0e9" class="lake-list-node lake-list-task"><card type="inline" name="checkbox" value="data:true"></card><span data-lake-id="ucce7dda1" id="ucce7dda1">${TEXT}</span><card type="inline" name="image" value="${LONG_IMAGE_VALUE}"></card></li></ul>`;
+
+  it("真实 711 字符长卡：li 的 parts = [text, media]（旧实现整段变文字）", () => {
+    expect(LONG_IMAGE_VALUE.length).toBeGreaterThan(400); // 超过旧 parsePreviewRuns 的 400 字符限窗
+    const nodes = parseQuickNotePreview(longCardBody);
+    expect(nodes).toEqual([{
+      kind: "list", ordered: false, depth: 0,
+      items: [{
+        parts: [
+          { kind: "text", runs: [{ text: TEXT }] },
+          { kind: "media", cardName: "image", filename: "1797586503148_83baac9e.png", label: "1797586503148_83baac9e.png", width: 851, height: 212 },
+        ],
+        task: true, checked: true, checkboxIndex: 0,
+      }],
+    }]);
+    const serialized = JSON.stringify(nodes);
+    expect(serialized).not.toContain("data:%7B");
+    expect(serialized).not.toContain("<card");
+    expect(hasUnsupportedNodes(nodes)).toBe(false);
+  });
+
+  it("多待办项：含图项仍保留自己的 checkboxIndex（序号按原顺序）", () => {
+    const body = `<ul class="lake-list">`
+      + `<li class="lake-list-node lake-list-task"><card type="inline" name="checkbox" value="data:false"></card><span>甲</span></li>`
+      + `<li class="lake-list-node lake-list-task"><card type="inline" name="checkbox" value="data:false"></card><span>乙</span><card type="inline" name="image" value="${LONG_IMAGE_VALUE}"></card></li>`
+      + `</ul>`;
+    const list = parseQuickNotePreview(body)[0] as { kind: "list"; items: Array<{ checkboxIndex?: number; parts: Array<{ kind: string }> }> };
+    expect(list.items.map((item) => item.checkboxIndex)).toEqual([0, 1]);
+    expect(list.items[1].parts.map((part) => part.kind)).toEqual(["text", "media"]);
+  });
+
+  it("行内未知卡仍产 unsupported ⇒ hasUnsupportedNodes 递归到列表项（触发内核兜底）", () => {
+    const body = `<ul class="lake-list"><li class="lake-list-node"><span>前</span><card type="inline" name="dateCard" value="data:%7B%22date%22%3A%221789123456000%22%7D"></card></li></ul>`;
+    const nodes = parseQuickNotePreview(body);
+    const list = nodes[0] as { kind: "list"; items: Array<{ parts: Array<{ kind: string }> }> };
+    expect(list.items[0].parts.map((part) => part.kind)).toEqual(["text", "unsupported"]);
+    expect(hasUnsupportedNodes(nodes)).toBe(true);
+  });
+
+  it("标题里的行内卡也拆开：heading 文字 + media 兄弟节点（不落成文字）", () => {
+    const nodes = parseQuickNotePreview(`<h2 data-lake-id="h" id="h"><span>看图</span><card type="inline" name="image" value="data:${encodeURIComponent(JSON.stringify({ src: "http://127.0.0.1:19876/quick-notes/q1/a.png" }))}"></card></h2>`);
+    expect(nodes).toEqual([
+      { kind: "heading", level: 2, runs: [{ text: "看图" }] },
+      { kind: "media", cardName: "image", filename: "a.png", label: null },
+    ]);
+  });
+
+  it("引用里的行内卡同样按 media 解析（递归 parseQuickNotePreview）", () => {
+    const nodes = parseQuickNotePreview(`<blockquote><p><span>引用文字</span><card type="inline" name="image" value="data:${encodeURIComponent(JSON.stringify({ src: "http://127.0.0.1:19876/quick-notes/q1/b.png" }))}"></card></p></blockquote>`);
+    expect(nodes).toEqual([{ kind: "quote", nodes: [
+      { kind: "paragraph", runs: [{ text: "引用文字" }] },
+      { kind: "media", cardName: "image", filename: "b.png", label: null },
+    ] }]);
+  });
+
+  it("parsePreviewRuns 防漏：长 <card> 开标签不再原样落进文字（400 字符限窗回归）", () => {
+    const runs = parsePreviewRuns(`<span>前文</span><card type="inline" name="image" value="${LONG_IMAGE_VALUE}"></card><span>后文</span>`);
+    expect(runs).toEqual([{ text: "前文" }, { text: "后文" }]);
+    expect(JSON.stringify(runs)).not.toContain("data:%7B");
+    expect(JSON.stringify(runs)).not.toContain("<card");
   });
 });
 describe("图片卡显示尺寸（261121：拖动缩小后预览不再留大空白）", () => {

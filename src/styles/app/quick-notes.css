@@ -83,7 +83,13 @@
 .quick-notes-list { --quick-notes-gutter: 30px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding-left: var(--quick-notes-gutter); }
 
 /* 列表版式（对齐云端）：左＝索引列表（窄列），右＝全尺寸编辑器（各自独立滚动） */
-.quick-notes-split--list { grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; }
+.quick-notes-split--list { grid-template-columns: var(--quick-notes-list-width, minmax(220px, 300px)) 0 minmax(0, 1fr); column-gap: 7px; }
+/* 列表视图拖宽把手（SplitHandle 唯一实现）：0 宽中轨，两侧 column-gap 7 合计 14 = 原 gap 不变；
+   命中带/药丸由 kit 的 .ln-split-handle 提供。不给容器加 position:relative —— 否则内核展开层
+   `.ne-ui-fullscreen`（absolute; inset:0）的定位基准会从 .quick-notes-pane 变成这里。
+   没拖过 var 缺省 → 走原 minmax(220px, 300px) 默认（>560 视口下实测即 300）。 */
+.quick-notes-list-handle { position: relative; width: 0; }
+.quick-notes-split--list.is-resizing { user-select: none; }
 .quick-notes-index-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* 标签行（对齐云端）：左侧「标签 ▾」，右侧条数/排序 */
 /* 列表视图左栏头：标题/版式切换/新建小记（对齐语雀：新建在左，右侧编辑区从顶部开始） */
@@ -250,10 +256,13 @@
 .quick-note-preview-task input { margin-top: 0; top: 0.2em; }
 .quick-note-preview-quote { margin: 0; padding: 4px 10px; border-left: 3px solid var(--lake-border-2); color: var(--lake-text-3); }
 .quick-note-preview-divider { width: 100%; margin: 4px 0; border: none; border-top: 0.5px solid var(--lake-border-2); }
-.quick-note-preview-image { display: block; width: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--lake-radius-sm); cursor: zoom-in; }
+.quick-note-preview-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--lake-radius-sm); cursor: zoom-in; }
 .quick-note-preview-video { display: block; width: 100%; max-width: 420px; max-height: 260px; border-radius: var(--lake-radius-sm); background: var(--lake-media-video); }
 .quick-note-preview-audio { width: 100%; max-width: 420px; height: 36px; }
 .quick-note-preview-unsupported { align-self: flex-start; padding: 4px 8px; border: 0.5px dashed var(--lake-border-2); border-radius: var(--lake-radius-xs); color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
+/* 261218 方案 A：列表项里的行内媒体卡（li 内 text runs + media 按序混排）。
+   task li 是 flex（checkbox + 内容）；内容用一列纵向盒，让图落到文字下方（否则图片会挤在文字右侧）。 */
+.quick-note-preview-item-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 auto; }
 
 /* 内核兜底渲染（261010）：正文出现快路径还原不了的块时，整条卡片由内核只读视图画。
    内核阅读态根节点 `.ne-viewer` 是 height:100% + overflow-y:auto（为"整页阅读"设计），
@@ -377,6 +386,7 @@
   .quick-notes-header .quick-notes-header-tools { gap: 4px; }
 
   .quick-notes-split { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .quick-notes-list-handle { display: none; }
   .quick-note-composer { min-height: 150px; }
   .quick-notes-list { --quick-notes-gutter: 22px; }
 }

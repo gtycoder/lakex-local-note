@@ -87,7 +87,11 @@ export interface BlockHoverHandleProps {
   heading?: HeadingConfig;
 }
 
-const HOVER_SETTLE_MS = 350;
+// 261218：原 350 ms 同时管「纯指针悬停」与「滚动停稳」，用户报出柄偏慢。
+// 拆两档：纯悬停只用来滤掉快速掠过的块；滚动/滚轮/缩放仍保持 261214 的稳定期
+// （期间句柄随原块走，停稳后再按视口坐标重新命中当前 DOM）。
+export const HOVER_POINTER_SETTLE_MS = 150;
+export const HOVER_SCROLL_SETTLE_MS = 350;
 
 export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps>(({
   containerRef,
@@ -402,9 +406,12 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
 
     let point: { clientX: number; clientY: number } | null = null;
     let settleTimer: number | undefined;
+    // 滚轮/滚动/缩放后的稳定期未结束：期间 mousemove 也不缩短延迟。
+    let scrollSettlePending = false;
     const forgetPointer = () => {
       window.clearTimeout(settleTimer);
       point = null;
+      scrollSettlePending = false;
     };
 
     // 只在指针与滚动都停稳后命中一次。使用当前 DOM，避免虚拟渲染换块后仍绑定旧事件的 target。
@@ -455,11 +462,30 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
       updateHandlePosition(block);
     };
 
-    const scheduleHover = () => {
-      if (!point || isDraggingRef.current || mouseoutPausedRef.current) return;
+    const armHoverTimer = (delay: number) => {
       cancelHide();
       window.clearTimeout(settleTimer);
-      settleTimer = window.setTimeout(settleHover, HOVER_SETTLE_MS);
+      settleTimer = window.setTimeout(() => {
+        scrollSettlePending = false;
+        settleHover();
+      }, delay);
+    };
+
+    const schedulePointerHover = () => {
+      if (!point || isDraggingRef.current || mouseoutPausedRef.current) {
+        scrollSettlePending = false;
+        return;
+      }
+      armHoverTimer(scrollSettlePending ? HOVER_SCROLL_SETTLE_MS : HOVER_POINTER_SETTLE_MS);
+    };
+
+    const scheduleScrollHover = () => {
+      if (!point || isDraggingRef.current || mouseoutPausedRef.current) {
+        scrollSettlePending = false;
+        return;
+      }
+      scrollSettlePending = true;
+      armHoverTimer(HOVER_SCROLL_SETTLE_MS);
     };
 
     const trackPointer = (e: MouseEvent) => {
@@ -468,7 +494,16 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
         return;
       }
       point = { clientX: e.clientX, clientY: e.clientY };
-      scheduleHover();
+      schedulePointerHover();
+    };
+
+    const trackWheel = (e: MouseEvent) => {
+      if (e.buttons !== 0 || isDraggingRef.current || mouseoutPausedRef.current) {
+        forgetPointer();
+        return;
+      }
+      point = { clientX: e.clientX, clientY: e.clientY };
+      scheduleScrollHover();
     };
 
     const handleMouseLeave = () => {
@@ -528,22 +563,22 @@ export const BlockHoverHandle = forwardRef<HTMLDivElement, BlockHoverHandleProps
     };
 
     container.addEventListener('mousemove', trackPointer, true);
-    container.addEventListener('wheel', trackPointer, { capture: true, passive: true });
+    container.addEventListener('wheel', trackWheel, { capture: true, passive: true });
     container.addEventListener('mouseleave', handleMouseLeave);
-    container.addEventListener('scroll', scheduleHover, true);
-    window.addEventListener('scroll', scheduleHover);
-    window.addEventListener('resize', scheduleHover);
+    container.addEventListener('scroll', scheduleScrollHover, true);
+    window.addEventListener('scroll', scheduleScrollHover);
+    window.addEventListener('resize', scheduleScrollHover);
     window.addEventListener('blur', handleMouseLeave);
     document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('mousedown', onDocumentMouseDown, true);
 
     return () => {
       container.removeEventListener('mousemove', trackPointer, true);
-      container.removeEventListener('wheel', trackPointer, true);
+      container.removeEventListener('wheel', trackWheel, true);
       container.removeEventListener('mouseleave', handleMouseLeave);
-      container.removeEventListener('scroll', scheduleHover, true);
-      window.removeEventListener('scroll', scheduleHover);
-      window.removeEventListener('resize', scheduleHover);
+      container.removeEventListener('scroll', scheduleScrollHover, true);
+      window.removeEventListener('scroll', scheduleScrollHover);
+      window.removeEventListener('resize', scheduleScrollHover);
       window.removeEventListener('blur', handleMouseLeave);
       document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('mousedown', onDocumentMouseDown, true);

@@ -16,8 +16,8 @@ describe("移动端空间关闭（仅日记 / AI）", () => {
     expect(isMobileHideableTab("library")).toBe(false);
     expect(isMobileHideableTab("quick")).toBe(false);
     expect(isMobileHideableTab("tags")).toBe(false);
-    expect(visibleHomeTabsFrom(["diary", "ai"])).toEqual(["library", "quick", "tags"]);
-    expect(visibleHomeTabsFrom(["ai"])).toEqual(["library", "quick", "tags", "diary"]);
+    expect(visibleHomeTabsFrom(["diary", "ai"])).toEqual(["quick", "library", "tags"]);
+    expect(visibleHomeTabsFrom(["ai"])).toEqual(["quick", "library", "tags", "diary"]);
     expect(visibleHomeTabsFrom([])).toEqual([...HOME_TABS]);
     expect(MOBILE_HIDDEN_SPACES_KEY).toBe("lakex-local-notes-mobile.hidden-spaces");
   });

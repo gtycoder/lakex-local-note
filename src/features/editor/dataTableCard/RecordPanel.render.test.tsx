@@ -334,3 +334,19 @@ describe("记录面板：移动端形态", () => {
     expect(callbacks.onCellChange).toHaveBeenLastCalledWith("r1", "f-name", "手机改标题");
   });
 });
+
+describe("记录面板：删除记录", () => {
+  it("传 onDeleteRecord 才渲染「删除记录」；点击调用回调并关闭面板", () => {
+    const onDeleteRecord = vi.fn();
+    const { onClose } = render({ callbacks: { onDeleteRecord } });
+    const btn = [...panel().querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除记录"))!;
+    expect(btn).toBeTruthy();
+    act(() => { btn.click(); });
+    expect(onDeleteRecord).toHaveBeenCalledWith("r1");
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // 没传回调 → 不渲染该入口（只读/没有删除能力的宿主不出现点不动的按钮）
+    render({});
+    expect(panel().querySelector(".lake-data-table__record-delbtn")).toBeNull();
+  });
+});

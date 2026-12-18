@@ -44,3 +44,35 @@ describe("内核品牌绿：Lake 固定工具栏加号保持内核原生配色",
     expect(KERNEL_THEME).not.toMatch(/--lakex-editor-color-theme:\s*var\(--lake-kernel-brand-green\)/);
   });
 });
+
+/**
+ * 261218：小记编辑区（QuickNoteEditor / .quick-note-editor）的内核待办复选框已勾选态：
+ * 内核 legacy 层用 --lakex-editor-color-theme（= --lake-accent，浅色 #3f5fa0 蓝）；
+ * 这里只在 kit 层给 .quick-note-editor 作用域覆盖 border-color / background-color 为内核品牌绿，
+ * 与 261218 预览（.quick-note-preview-task）一致。不动 --lakex-editor-color-theme，避免链接/选区/其它内核控件跟改；
+ * 也不动普通文档编辑器（.lake-editor-tab）与 app 表单复选框。实时 computedStyle 实测 light #00b96b / dark #2ed790。
+ */
+describe("小记编辑区已勾选待办：对齐内核品牌绿（仅 .quick-note-editor）", () => {
+  const KIT = read("styles/kit.css");
+  const rule = /\.app-shell \.quick-note-editor \.ne-checkbox\.ne-checkbox-checked \.ne-checkbox-inner \{([^}]*)\}/.exec(KIT);
+
+  it("kit 层只覆盖已勾选的 border-color/background-color 为品牌绿（不碰未勾选几何/勾号）", () => {
+    expect(rule, "缺少 .quick-note-editor 的已勾选待办规则").not.toBeNull();
+    const block = rule![1];
+    expect(block).toContain("border-color: var(--lake-kernel-brand-green);");
+    expect(block).toContain("background-color: var(--lake-kernel-brand-green);");
+    // 不改几何（16px / 1px / 4px 是内核原样）；也不写颜色字面量，light/dark/warm 全走 token。
+    expect(block).not.toMatch(/(?:^|[;\s])(?:width|height|border-width|border-radius)\s*:/);
+    expect(block).not.toMatch(/#[0-9a-f]{3,8}|rgba?\(/i);
+    // 不把 --lakex-editor-color-theme 全局改绿（内核链接/选区/其它控件仍跟主题 accent）。
+    expect(KERNEL_THEME).not.toMatch(/--lakex-editor-color-theme:\s*var\(--lake-kernel-brand-green\)/);
+  });
+
+  it("只作用于 .quick-note-editor：普通文档编辑器与 app 表单不跟改；261218 预览规则保留", () => {
+    const qualified = KIT.match(/^\.app-shell[^{]*\.ne-checkbox[^{]*\{/gm) ?? [];
+    expect(qualified.length).toBeGreaterThan(0);
+    for (const selector of qualified) expect(selector).toContain(".quick-note-editor");
+    // 预览的 261218 规则仍在（没有在加编辑态时被顺手动掉）。
+    expect(KIT).toMatch(/\.app-shell \.quick-note-preview-task input\[type="checkbox"\]:not\(\.bt-keep-native\):checked \{[^}]*--lake-kernel-brand-green/);
+  });
+});

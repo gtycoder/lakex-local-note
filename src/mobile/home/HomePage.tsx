@@ -1,5 +1,5 @@
 /**
- * 第一层（首页）：知识库 / 小记 / 标签 / AI / 日记 五个空间（横向分页，判据见 ./tabPager）。
+ * 第一层（首页）：小记 / 知识库 / 标签 / AI / 日记 五个空间（横向分页，判据见 ./tabPager；261218 小记放第一）。
  * 布局（对齐 Yuque 官方移动端首层）：
  * - 小记 → 卡片（图在上/文在下/日期+更多「...」）；
  * - 知识库 → 「置顶」分组（顶部固定、可收起；横向卡，左右滑动找）+ 笔记本书架（3:4 彩面书卡，右上角切换 书架↔列表）；
@@ -172,7 +172,7 @@ const VIEW_KEY = "lakex-local-notes-mobile.libraryView";
 
 /**
  * 首层五空间（261110 底部 Dock）：顺序 = HOME_TABS，图标 + 文字同一个来源。
- * 与桌面五空间 1:1（知识库 / 小记 / 标签 / AI（移动为助手，已有会话历史）/ 日记）。
+ * 与桌面五空间 1:1（小记 / 知识库 / 标签 / AI（移动为助手，已有会话历史）/ 日记）。
  */
 const HOME_TAB_META: Record<HomeTab, { label: string }> = {
   quick: { label: "小记" },
@@ -842,6 +842,72 @@ export function HomePage(props: HomePageProps) {
         aria-label="首页内容"
       >
         {/* 两页**常驻**：手指拖动时两页同时可见（语雀 pager 同形态）；非活动页由 effect 挂 inert。 */}
+        <section ref={quickPaneRef} className="mobile-tab-pane">
+        {composer !== null ? (
+          /* 写作 = 全屏编辑会话（261111）：与 capture 入口共用 .mobile-qn-screen；底栏/＋已让位。 */
+          <div className="mobile-qn-screen">
+            <QuickNoteComposerLazy
+              editNote={editNote}
+              tagOptions={quickNoteTagOptions}
+              onCreateTag={async (name) => {
+                const created = await bridge.createQuickNoteTag(name);
+                await onQuickNoteTagsChanged();
+                return created.id;
+              }}
+              initialInsert={composer.mode === "new" ? { files: composer.files, command: composer.command } : null}
+              onSaved={async () => { closeComposer(); await onQuickNotesChanged(); }}
+              onCancel={closeComposer}
+            />
+          </div>
+        ) : (
+          <div ref={setQuickScrollNode} className="mobile-scroll">
+            {(quickTagIndex.tags.length > 0 || tagDirectory.length > 0) && (
+              <div className="qn-filter-bar">
+                <button
+                  type="button"
+                  className={"mb-chip mb-chip--shrink" + (quickTagFilter.kind === "all" ? "" : " is-on")}
+                  aria-haspopup="dialog"
+                  aria-expanded={filterSheetOpen}
+                  aria-label="筛选小记"
+                  onClick={() => setFilterSheetOpen(true)}
+                >
+                  <ListFilter size={14} aria-hidden="true" />
+                  <span className="mb-ellipsis">{quickFilterLabel}</span>
+                  <span className="qn-num">{sortedQuickNotes.length}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </button>
+                <button type="button" className="mb-btn mb-btn--sm mb-btn--ghost" aria-label="标签管理" onClick={() => switchTab("tags")}>
+                  <Settings2 size={15} aria-hidden="true" /><span>管理</span>
+                </button>
+              </div>
+            )}
+            {sortedQuickNotes.length === 0 ? (
+              <EmptyState enter>{quickTagFilter.kind === "all" ? "暂无小记" : "该筛选下暂无小记"}</EmptyState>
+            ) : quickVirtualEnabled ? (
+              /* 261120：虚拟行窗口在懒 chunk 里（@tanstack 不进入口）；chunk 未就绪时先画前 12 条同构卡片
+                 （长列表冷启动只多一帧，短列表根本走不到这里）。 */
+              <Suspense fallback={(
+                <div className="mobile-quick-cards">
+                  {sortedQuickNotes.slice(0, 12).map(renderQuickNoteCard)}
+                </div>
+              )}
+              >
+                <QuickNotesVirtualList
+                  items={sortedQuickNotes}
+                  renderCard={renderQuickNoteCard}
+                  scrollElement={quickScrollElement}
+                  scrollToIndex={quickVirtualScrollIndex}
+                  onScrollToIndexDone={() => setQuickVirtualScrollIndex(null)}
+                />
+              </Suspense>
+            ) : (
+              <div ref={quickCardsRef} className="mobile-quick-cards">
+                {sortedQuickNotes.map(renderQuickNoteCard)}
+              </div>
+            )}
+          </div>
+        )}
+        </section>
         <section ref={libraryPaneRef} className="mobile-tab-pane">
         <div className="mobile-scroll mobile-library">
           {/* 「置顶」分组（261019 用户点单，261107 原「常用」改名）：固定在最上方，三角可收起/展开；卡片样式与首页文档卡一致，
@@ -927,72 +993,6 @@ export function HomePage(props: HomePageProps) {
           )}
         </div>
         </section>
-        <section ref={quickPaneRef} className="mobile-tab-pane">
-        {composer !== null ? (
-          /* 写作 = 全屏编辑会话（261111）：与 capture 入口共用 .mobile-qn-screen；底栏/＋已让位。 */
-          <div className="mobile-qn-screen">
-            <QuickNoteComposerLazy
-              editNote={editNote}
-              tagOptions={quickNoteTagOptions}
-              onCreateTag={async (name) => {
-                const created = await bridge.createQuickNoteTag(name);
-                await onQuickNoteTagsChanged();
-                return created.id;
-              }}
-              initialInsert={composer.mode === "new" ? { files: composer.files, command: composer.command } : null}
-              onSaved={async () => { closeComposer(); await onQuickNotesChanged(); }}
-              onCancel={closeComposer}
-            />
-          </div>
-        ) : (
-          <div ref={setQuickScrollNode} className="mobile-scroll">
-            {(quickTagIndex.tags.length > 0 || tagDirectory.length > 0) && (
-              <div className="qn-filter-bar">
-                <button
-                  type="button"
-                  className={"mb-chip mb-chip--shrink" + (quickTagFilter.kind === "all" ? "" : " is-on")}
-                  aria-haspopup="dialog"
-                  aria-expanded={filterSheetOpen}
-                  aria-label="筛选小记"
-                  onClick={() => setFilterSheetOpen(true)}
-                >
-                  <ListFilter size={14} aria-hidden="true" />
-                  <span className="mb-ellipsis">{quickFilterLabel}</span>
-                  <span className="qn-num">{sortedQuickNotes.length}</span>
-                  <ChevronDown size={14} aria-hidden="true" />
-                </button>
-                <button type="button" className="mb-btn mb-btn--sm mb-btn--ghost" aria-label="标签管理" onClick={() => switchTab("tags")}>
-                  <Settings2 size={15} aria-hidden="true" /><span>管理</span>
-                </button>
-              </div>
-            )}
-            {sortedQuickNotes.length === 0 ? (
-              <EmptyState enter>{quickTagFilter.kind === "all" ? "暂无小记" : "该筛选下暂无小记"}</EmptyState>
-            ) : quickVirtualEnabled ? (
-              /* 261120：虚拟行窗口在懒 chunk 里（@tanstack 不进入口）；chunk 未就绪时先画前 12 条同构卡片
-                 （长列表冷启动只多一帧，短列表根本走不到这里）。 */
-              <Suspense fallback={(
-                <div className="mobile-quick-cards">
-                  {sortedQuickNotes.slice(0, 12).map(renderQuickNoteCard)}
-                </div>
-              )}
-              >
-                <QuickNotesVirtualList
-                  items={sortedQuickNotes}
-                  renderCard={renderQuickNoteCard}
-                  scrollElement={quickScrollElement}
-                  scrollToIndex={quickVirtualScrollIndex}
-                  onScrollToIndexDone={() => setQuickVirtualScrollIndex(null)}
-                />
-              </Suspense>
-            ) : (
-              <div ref={quickCardsRef} className="mobile-quick-cards">
-                {sortedQuickNotes.map(renderQuickNoteCard)}
-              </div>
-            )}
-          </div>
-        )}
-        </section>
         {/* 一级「标签」页（261106）：标签即入口 → 点进去看文档/小记 → 管理动作收在「管理」里。 */}
         <section ref={tagsPaneRef} className="mobile-tab-pane">
           <Suspense fallback={null}>
@@ -1032,7 +1032,7 @@ export function HomePage(props: HomePageProps) {
       </div>
 
       {/* 底部 Dock（261110 用户点单，方案 A）：五格空间 + 中央悬浮「＋」。
-          · 五个空间 = 知识库 / 小记 / 标签 / AI / 日记（与桌面五空间 1:1；左右滑动仍是同一个分页容器）；
+        · 五个空间 = 小记 / 知识库 / 标签 / AI / 日记（与桌面五空间 1:1；左右滑动仍是同一个分页容器）；
           · 「＋」悬浮在 Dock 中央上方：短按 = 新建面板（按 tab 记性）；**长按 260ms + 上滑 = 速记一条小记**
             （手势判据沿用 ui/createPress.ts，与旧胶囊同源）；
           · 云同步与搜索在顶栏右上角：**同步恒可见**（用户 261110 明确要求，不收起）；

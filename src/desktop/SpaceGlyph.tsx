@@ -2,7 +2,7 @@ import { SPACE_GLYPH_PATHS, type SpaceGlyphId, type SpaceGlyphShape } from "../l
 
 /**
  * 桌面活动轨的五空间图标（261213 用户裁决：改用思源图标 + 语雀鸟形，与移动端同源）。
- * 只换主题色表示选中，不垫色块/不做实心。
+ * 只画线稿（不做实心）；选中态由外层活动轨按钮给主题色图标 + --lake-bg-selected 淡底（261218 用户改口）。
  */
 export interface SpaceGlyphProps {
   name: SpaceGlyphId;

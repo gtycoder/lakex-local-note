@@ -32,6 +32,13 @@ function optionalStringArg(args: unknown[], index: number, label: string, maxLen
   if (value !== undefined && value !== null && (typeof value !== "string" || value.length > maxLength)) fail(label + "格式无效");
 }
 
+/** 资产空间参数：缺省/null = 文档 note-assets；quickNotes = 小记资产；quickNotesStaging = 小记编辑暂存。 */
+function optionalAssetSpaceArg(args: unknown[], index: number): void {
+  const value = args[index];
+  if (value === undefined || value === null) return;
+  if (value !== "quickNotes" && value !== "quickNotesStaging") fail("空间格式无效");
+}
+
 function booleanArg(args: unknown[], index: number, label: string): void {
   if (typeof args[index] !== "boolean") fail(label + "格式无效");
 }
@@ -358,11 +365,11 @@ const RULES: Record<string, Validator> = {
     stringArg(args, 0, "文档 id");
     if (args[1] !== undefined) stringArrayArg(args, 1, "文件名列表");
   },
-  open_attachment: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
-  show_attachment_in_folder: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "空间", 32); },
-  copy_asset_path: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "空间", 32); },
-  copy_asset_image: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); },
-  save_asset_as: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "展示名", 500); },
+  open_attachment: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalAssetSpaceArg(args, 2); },
+  show_attachment_in_folder: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalAssetSpaceArg(args, 2); },
+  copy_asset_path: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalAssetSpaceArg(args, 2); },
+  copy_asset_image: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalAssetSpaceArg(args, 2); },
+  save_asset_as: (args) => { stringArg(args, 0, "文档 id"); stringArg(args, 1, "文件名", 500); optionalStringArg(args, 2, "展示名", 500); optionalAssetSpaceArg(args, 3); },
   open_note_assets: idOnly(),
   delete_orphan_asset: (args) => {
     const value = args[0];

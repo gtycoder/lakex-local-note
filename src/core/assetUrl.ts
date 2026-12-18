@@ -20,6 +20,20 @@ export interface LocalAssetRef {
   staging?: boolean;
 }
 
+/**
+ * 资产 IPC 的 `space` 参数（沿用既有 copy_asset_path 的 `"quickNotes"` 约定）：
+ * - undefined：文档 note-assets/{noteId}/；
+ * - "quickNotes"：小记资产 quick-notes/assets/{noteId}/；
+ * - "quickNotesStaging"：小记编辑暂存 quick-notes/staging/{draftId}/（draftId = 小记编辑器 ownerId）。
+ */
+export type AssetIpcSpace = "quickNotes" | "quickNotesStaging";
+
+/** LocalAssetRef → 主进程资产 IPC 的 space 参数；文档空间返回 undefined（保持旧调用形状）。 */
+export function assetIpcSpace(ref: Pick<LocalAssetRef, "space" | "staging"> | null | undefined): AssetIpcSpace | undefined {
+  if (!ref || ref.space !== "quick-notes") return undefined;
+  return ref.staging ? "quickNotesStaging" : "quickNotes";
+}
+
 const NOTE_ASSET_SCHEME = "lake-asset";
 
 /** 解析 http://127.0.0.1:{port}/{noteId}/{file} 形态（现状），支持 quick-notes 前缀与 staging 草稿段。 */

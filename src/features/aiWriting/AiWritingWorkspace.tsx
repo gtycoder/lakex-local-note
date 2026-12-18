@@ -40,9 +40,9 @@ function publishTitleOf(markdown: string): string {
 export interface AiWritingWorkspaceProps {
   active: boolean;
   treeNodes: readonly TreeNode[];
-  /** 共享顶栏左侧（空间切换 + 同步段）由 App 注入（与小记同构）。 */
-  topbarLeading: ReactNode;
-  /** 261217：顶栏最右侧（全文搜索入口）。 */
+  /** 261218：云同步已移到 trailing；App 不再传 leading（保留可选槽）。 */
+  topbarLeading?: ReactNode;
+  /** 261217/261218：顶栏最右侧 = 全文搜索 + 云同步。 */
   topbarTrailing?: ReactNode;
   /** 261217：全局搜索命中 AI 写作会话时由 App 传入；消费一次并回调 onPendingOpenConversationConsumed。 */
   pendingOpenConversationId?: string | null;
@@ -218,10 +218,12 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
   return (
     <>
       <header className="tab-bar desktop-only" aria-label="顶栏">
-        <div className="tabbar-leading">
-          {/* 槽位归属由 App 包裹（features 不得反向 import desktop，check-arch 门禁）。 */}
-          {topbarLeading}
-        </div>
+        {topbarLeading && (
+          <div className="tabbar-leading">
+            {/* 槽位归属由 App 包裹（features 不得反向 import desktop，check-arch 门禁）。 */}
+            {topbarLeading}
+          </div>
+        )}
         <div className="tab-items" />
         {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>

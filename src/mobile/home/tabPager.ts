@@ -7,11 +7,11 @@
  * DOM 侧（事件、inert、滚动对齐）在 `HomePage`，不在这里。
  */
 /**
- * 首层 tab（261109 二改；261110 底部 Dock 五格）。顺序 = **知识库 / 小记 / 标签 / AI / 日记** ——
+ * 首层 tab（261109 二改；261110 底部 Dock 五格；261218 用户点单：小记放第一）。顺序 = **小记 / 知识库 / 标签 / AI / 日记** ——
  * 桌面五空间（知识库/小记/标签/AI 写作/日记）在移动端 1:1 映射（移动的 AI = 助手，已有完整会话历史）；
  * DOM 顺序、分页下标、底部 Dock 三处必须同源。
  */
-export const HOME_TABS = ["library", "quick", "tags", "ai", "diary"] as const;
+export const HOME_TABS = ["quick", "library", "tags", "ai", "diary"] as const;
 export type HomeTab = (typeof HOME_TABS)[number];
 
 function clampIndex(index: number, count: number): number {
@@ -144,7 +144,7 @@ export function reducePager(state: PagerState, event: PagerEvent): PagerTransiti
       const target = alignTarget(event.tab, width, state.tabs);
       if (state.interacting || Math.abs(event.scrollLeft - target) <= 1) return { state: next };
       // 261217：首次挂载时 width 还是 0（分页容器尚未量宽）：tab 对齐必须**立即**（auto）。
-      // 旧实现此时也用 smooth ⇒ 冷启动落在「小记」会从第 0 页（知识库）滑过来，用户看到轻微闪烁。
+      // 旧实现此时也用 smooth ⇒ 冷启动若落在非第 0 页的 tab（旧顺序里默认的「小记」= 第 1 页）会从第 0 页滑过来，用户看到轻微闪烁。
       // 后续真实点击 tab（width 已量到）仍然是平滑滚动。
       const behavior = state.width === 0 ? "auto" : "smooth";
       return { state: next, effect: { scrollLeft: target, behavior } };

@@ -12,6 +12,7 @@
  */
 
 import type { TrashClearScope } from "../core/trashPolicy";
+import type { AssetIpcSpace } from "../core/assetUrl";
 import type { CleanOrphanResult, DataHealthReport, DeepCleanupResult, DocumentTagLinks, DraftJournalEntry, LastHistoryCleanup, NoteDigest, NoteDocument, NoteInfo, OrphanAsset, QuickNoteDocument, QuickNoteImage, QuickNoteListSummary, QuickNoteTag, QuickNoteTrashItem, ResourceUploadInput, ResourceUploadOutput, S3GcLogItem, S3GcSettings, S3Settings, RestoreSyncConflictResult, SaveNoteResult, SaveQuickNoteInput, SyncConflictsSnapshot, SyncProgress, SyncResult, SyncSettings, SyncStatusInfo, TreeNode, WorkspaceSnapshot } from "./types";
 import type { FirstEncounterChoice } from "../core/firstEncounter";
 import type { TrashItem } from "../core/trashPolicy";
@@ -370,18 +371,18 @@ export interface LakeNative {
   /** 列出某篇文档 note-assets 里的图片（多文档推理的附件源；只回 filename/size/mimeType，不算 sha）。 */
   listNoteImageAssets(noteId: string): Promise<Array<{ filename: string; size: number; mimeType: string }>>;
   /** 附件操作（桌面本地优先）：系统默认应用打开。 */
-  openAttachment(noteId: string, filename: string): Promise<{ ok: boolean; error?: string }>;
+  openAttachment(noteId: string, filename: string, space?: AssetIpcSpace): Promise<{ ok: boolean; error?: string }>;
   /** 附件操作：在文件管理器中显示。 */
-  showAttachmentInFolder(noteId: string, filename: string, space?: "quickNotes"): Promise<{ ok: boolean }>;
+  showAttachmentInFolder(noteId: string, filename: string, space?: AssetIpcSpace): Promise<{ ok: boolean }>;
   /** 在文件管理器中显示笔记 .lake 文件 */
   revealNoteFile(id: string): Promise<{ ok: boolean }>;
   /** 打开笔记的附件文件夹 */
   openNoteAssets(id: string): Promise<{ ok: boolean; error?: string }>;
-  copyAssetPath(noteId: string, filename: string, space?: "quickNotes"): Promise<string>;
-  /** 复制图片到系统剪贴板 */
-  copyAssetImage(noteId: string, filename: string): Promise<{ ok: boolean }>;
+  copyAssetPath(noteId: string, filename: string, space?: AssetIpcSpace): Promise<string>;
+  /** 复制图片到系统剪贴板（space 缺省 = 文档 note-assets；quickNotes/quickNotesStaging = 小记已存/编辑暂存） */
+  copyAssetImage(noteId: string, filename: string, space?: AssetIpcSpace): Promise<{ ok: boolean }>;
   /** 另存为：把单个附件复制到用户选择的位置（suggestedName 为卡片展示名） */
-  saveAssetAs(noteId: string, filename: string, suggestedName?: string): Promise<{ ok: boolean; path?: string; canceled?: boolean }>;
+  saveAssetAs(noteId: string, filename: string, suggestedName?: string, space?: AssetIpcSpace): Promise<{ ok: boolean; path?: string; canceled?: boolean }>;
   getS3Settings(): Promise<S3Settings | null>;
   saveS3Settings(settings: S3Settings): Promise<void>;
   /** 功能一（SYNC-PROTOCOL §21）：S3 配置探测三态（限前缀、只提示）。 */
@@ -662,13 +663,13 @@ export const native = {
   listRemovedAssets: () => api().listRemovedAssets(),
   readAssetPreview: (noteId: string, filename: string) => api().readAssetPreview(noteId, filename),
   listNoteImageAssets: (noteId: string) => api().listNoteImageAssets(noteId),
-  openAttachment: (noteId: string, filename: string) => api().openAttachment(noteId, filename),
-  showAttachmentInFolder: (noteId: string, filename: string, space?: "quickNotes") => api().showAttachmentInFolder(noteId, filename, space),
+  openAttachment: (noteId: string, filename: string, space?: AssetIpcSpace) => api().openAttachment(noteId, filename, space),
+  showAttachmentInFolder: (noteId: string, filename: string, space?: AssetIpcSpace) => api().showAttachmentInFolder(noteId, filename, space),
   revealNoteFile: (id: string) => api().revealNoteFile(id),
   openNoteAssets: (id: string) => api().openNoteAssets(id),
-  copyAssetPath: (noteId: string, filename: string, space?: "quickNotes") => api().copyAssetPath(noteId, filename, space),
-  copyAssetImage: (noteId: string, filename: string) => api().copyAssetImage(noteId, filename),
-  saveAssetAs: (noteId: string, filename: string, suggestedName?: string) => api().saveAssetAs(noteId, filename, suggestedName),
+  copyAssetPath: (noteId: string, filename: string, space?: AssetIpcSpace) => api().copyAssetPath(noteId, filename, space),
+  copyAssetImage: (noteId: string, filename: string, space?: AssetIpcSpace) => api().copyAssetImage(noteId, filename, space),
+  saveAssetAs: (noteId: string, filename: string, suggestedName?: string, space?: AssetIpcSpace) => api().saveAssetAs(noteId, filename, suggestedName, space),
   getS3Settings: () => api().getS3Settings(),
   saveS3Settings: (settings: S3Settings) => api().saveS3Settings(settings),
   s3ProbeTarget: () => api().s3ProbeTarget(),

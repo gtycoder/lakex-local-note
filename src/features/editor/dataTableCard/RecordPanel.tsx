@@ -20,7 +20,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-react";
 import type { BitableField, BitableFieldType } from "../../../core/bitable/types.js";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
 import { FieldTypeIcon } from "../../bitable/fieldTypeIcon.js";
@@ -49,6 +49,8 @@ export interface RecordPanelCallbacks {
   onAddOption?: (recordId: string, fieldId: string, name: string) => void;
   /** 上一条 / 下一条 = 切到同卡的另一条记录（父层 flush + 换 recordId）。 */
   onOpenRecord?: (recordId: string) => void;
+  /** 「删除记录」：父层走 deleteRecord + 一次 applyDraft；点后本面板自己 close()。 */
+  onDeleteRecord?: (recordId: string) => void;
 }
 
 export interface RecordPanelProps {
@@ -311,6 +313,20 @@ export function RecordPanel({ value, recordOrder, recordId, noteId, mobile = fal
             </>
           )}
           {callbacks.onAddField && addField}
+          {callbacks.onDeleteRecord && (
+            <div className="lake-data-table__record-danger">
+              <button
+                type="button"
+                className="lake-data-table__record-delbtn"
+                onClick={() => {
+                  callbacks.onDeleteRecord?.(record.id);
+                  close();
+                }}
+              >
+                <Trash2 size={14} aria-hidden="true" /> 删除记录
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </>,

@@ -199,7 +199,7 @@ describe("uploadDataTableFiles：字节走宿主资产管线", () => {
   });
 });
 
-describe("剪贴板 / 拖放：只取 files", () => {
+describe("剪贴板 / 拖放：剪贴板 items→files 回退；拖放只认 files", () => {
   const image = new File([new Uint8Array([1])], "a.png", { type: "image/png" });
   const attachment = new File([new Uint8Array([2])], "b.pdf", { type: "application/pdf" });
 
@@ -209,6 +209,30 @@ describe("剪贴板 / 拖放：只取 files", () => {
     expect(collectClipboardFiles({ clipboardData: { files: [] } } as unknown as ClipboardEvent)).toEqual([]);
     expect(collectClipboardFiles({ clipboardData: null } as unknown as ClipboardEvent)).toEqual([]);
     expect(collectClipboardFiles({} as unknown as ClipboardEvent)).toEqual([]);
+  });
+
+  it("clipboard items(kind=file) 优先：只给 items 的来源也能取到，字符串项忽略", () => {
+    const fileItem = { kind: "file", getAsFile: () => image };
+    const textItem = { kind: "string", getAsFile: () => null };
+    expect(collectClipboardFiles({
+      clipboardData: { files: [], items: [fileItem, textItem] },
+    } as unknown as ClipboardEvent)).toEqual([image]);
+    expect(collectClipboardFiles({
+      clipboardData: { items: [textItem] },
+    } as unknown as ClipboardEvent)).toEqual([]);
+    // items 与 files 同时有 = 只用 items（不拼成两份 ⇒ 不会一次粘贴上传两遍）
+    expect(collectClipboardFiles({
+      clipboardData: { files: [image, attachment], items: [fileItem] },
+    } as unknown as ClipboardEvent)).toEqual([image]);
+  });
+
+  it("clipboard items 取不到文件（空/缺失）时回退 clipboardData.files", () => {
+    expect(collectClipboardFiles({
+      clipboardData: { files: [attachment], items: [] },
+    } as unknown as ClipboardEvent)).toEqual([attachment]);
+    expect(collectClipboardFiles({
+      clipboardData: { files: [attachment], items: [{ kind: "file", getAsFile: () => null }] },
+    } as unknown as ClipboardEvent)).toEqual([attachment]);
   });
 
   it("drop：只认 dataTransfer.files，不回退 items（文字/网页片段不算文件）", () => {

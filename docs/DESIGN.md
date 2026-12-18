@@ -246,7 +246,11 @@ components:
 
 ### Navigation（一级空间活动轨，261213 用户裁决）
 
-左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。上组 = 小记 / 知识库 / 标签 / AI 写作 / 日记（261215 用户定稿；设置里关闭的空间不渲染）；下组贴底（默认 资源 / 回收站 / 设置，见下）。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**选中 = 主题色，不垫色块**；资源/回收站/设置仍用 lucide。提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧不显示空间说明**（261213 用户定稿：图标+名称整块删除，只保留同步状态）；空间入口只在活动轨，⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（快捷键固定：⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，不随轨道默认顺序或拖动变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置与分区），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
+左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。上组 = 小记 / 知识库 / 标签 / AI 写作 / 日记（261215 用户定稿；设置里关闭的空间不渲染）；下组贴底（默认 资源 / 回收站 / 设置，见下）。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**261218 用户改口：选中 = 主题色图标 + `--lake-bg-selected` 淡底 + 0.5px 极浅主色内描边（同文档树 `.note-row.active` 的选中态口径；不学思源重色块）**；资源/回收站/设置仍用 lucide。提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧不显示空间说明**（261213 用户定稿：图标+名称整块删除，只保留同步状态）；空间入口只在活动轨，⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（快捷键固定：⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，不随轨道默认顺序或拖动变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置与分区），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
+
+**活动轨选中态（261218 用户改口，推翻 261213「不垫色块」）**：当前空间 = `.activity-rail .activity-rail__btn.is-selected` 走文档选中态三件套 —— `--lake-bg-selected` 底 + `--lake-fg-selected` 图标 + `box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--lake-accent) 30%, transparent)` 极浅主色内描边（同 `.tab-item.pinned.active` 的描边口径）。选中再 hover 用 `--lake-bg-selected-hover`；未选中 hover 仍是 `--lake-accent-tint`（内描边把「选中」与「悬停淡底」分开）。只改桌面 activity rail，移动 Dock 不动。
+
+**顶栏右侧（261218）**：`分屏（仅知识库）→ 全文搜索 → 云同步`，七个空间都展示云图标（从 leading 左侧槽迁到 trailing 搜索右侧，全空间同位置）；`topBarTrailingFor(workspace)` 统一包 `DesktopWorkspaceSlotProvider`，7 份 keep-alive 副本只有活动份可见并接管 `syncBtnRef`。
 
 **轨分上下两区**：上区贴顶（默认五个一级空间）、下区贴底（默认 **资源 / 回收站 / 设置**，261215 用户定稿），中间弹性留白。**元素顺序与分区都设备本地自定义**：区内拖动换位、**跨区拖动交换**（越过留白中线即换区）/ `⌥↑⌥↓`（到边界跨区），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = `{ top, bottom }`；不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 180ms `ease-out` 让位；`prefers-reduced-motion` 下关闭补间。
 

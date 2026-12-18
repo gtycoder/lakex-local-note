@@ -33,6 +33,13 @@ describe("小记时间线虚拟列表（懒组件）", () => {
     expect(LIST).toContain("virtualizer.getTotalSize() - scrollMargin");
   });
 
+  it("261218：measure() 清空行高估值后必须重测已挂载行（否则总高偏小 → 错位/展开被裁）", () => {
+    // virtualizer.measure() 把已测行高清回 estimateSize 估值；RO 只对「尺寸变了」的行回调 ⇒
+    // 必须遍历 elementsCache 用 measureElement 重新量（真实 bug 复现见 Chrome harness）。
+    expect(LIST).toMatch(/virtualizer\.measure\(\);[\s\S]{0,400}virtualizer\.elementsCache/);
+    expect(LIST).toContain("virtualizer.measureElement(element)");
+  });
+
   it("全局搜索定位：滚目标索引后仍走两帧 + 行挂载再消费 pending", () => {
     // scrollToIndex 现在在懒组件里（由父级把下标传下去）
     expect(LIST).toMatch(/virtualizer\.scrollToIndex\(scrollToIndex/);

@@ -40,6 +40,7 @@ import {
   currentColor, normalTextColor, paletteDefaultValue, persistentColor, rememberColor, type ColorVariant,
 } from "./colorMemory";
 import { colorApplyCommand, computeToolbarPosition, imageSizeWidth, lineBoxRects, parseAssetRef, TOOLBAR_MARGIN, type SelectionRect } from "./selectionToolbarModel";
+import { assetIpcSpace } from "../../../core/assetUrl.js";
 import { collectSelectionImageRefs, imageCardAssetRef } from "./selectionImages";
 import { readVideoLayout, writeVideoLayout, type VideoAlignment } from "../videoCardOps";
 import { CardMenu, CardMenuItem } from "./cardMenu";
@@ -909,7 +910,7 @@ export function SelectionToolbar({ editor, container }: {
         <CardItem tip="边距" className="ne-card-toolbar-dropdown-item ant-dropdown-trigger" selected={menu === "imgmargin"} onClick={(e) => toggleMenu("imgmargin", e.currentTarget)}><IconImageSpacing /></CardItem>
         <CardItem tip="批量应用" className="ne-card-toolbar-select-item ant-dropdown-trigger" selected={menu === "imgbatch"} onClick={(e) => toggleMenu("imgbatch", e.currentTarget)}><IconImageBatch /><span className="ne-card-toolbar-arrow-down-icon" /></CardItem>
         <div className="ne-ui-card-toolbar-divider" />
-        <CardItem tip="另存为" className="ne-card-toolbar-item" disabled={!asset} onClick={() => { if (asset) void native.saveAssetAs(asset.noteId, asset.filename, asset.filename).catch((error) => reportNativeActionError("另存图片", error)); }}><KIcon type="download" /></CardItem>
+        <CardItem tip="另存为" className="ne-card-toolbar-item" disabled={!asset} onClick={() => { if (asset) void native.saveAssetAs(asset.noteId, asset.filename, asset.filename, assetIpcSpace(asset)).catch((error) => reportNativeActionError("另存图片", error)); }}><KIcon type="download" /></CardItem>
         <div className="ne-ui-card-toolbar-divider" />
         {/* AI 入口放**最后**（与文字浮栏一致：分隔线 + AI 收尾）；单张图片作为唯一上下文。 */}
         <CardItem tip="AI" className="ne-card-toolbar-item" disabled={!asset} onClick={() => openAiForImage(t)}><AiTagIcon size={18} /></CardItem>

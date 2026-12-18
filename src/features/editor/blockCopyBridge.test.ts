@@ -204,7 +204,7 @@ describe("单张图片块：菜单复制 → 位图入口", () => {
   const NOTE_ID = "123e4567-e89b-12d3-a456-426614174000";
   const ASSET_SRC = "http://127.0.0.1:19876/" + NOTE_ID + "/1700_ab.png";
 
-  function setupImageMenu(options: { label: string; blocks?: number }): { container: HTMLElement; item: HTMLElement } {
+  function setupImageMenu(options: { label: string; blocks?: number; src?: string }): { container: HTMLElement; item: HTMLElement } {
     document.body.innerHTML = "";
     const container = document.createElement("div");
     container.className = "lake-editor-mount";
@@ -214,7 +214,7 @@ describe("单张图片块：菜单复制 → 位图入口", () => {
       block.setAttribute("data-card-name", "image");
       if (i === 0) {
         const img = document.createElement("img");
-        img.setAttribute("src", ASSET_SRC);
+        img.setAttribute("src", options.src ?? ASSET_SRC);
         block.appendChild(img);
       } else {
         block.textContent = "文字块";
@@ -244,7 +244,24 @@ describe("单张图片块：菜单复制 → 位图入口", () => {
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     item.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
-    expect(native.copyAssetImage).toHaveBeenCalledWith(NOTE_ID, "1700_ab.png");
+    expect(native.copyAssetImage).toHaveBeenCalledWith(NOTE_ID, "1700_ab.png", undefined);
+    detach();
+  });
+
+  it("261218：小记已存资产（/quick-notes/<id>/）复制带 quickNotes space", () => {
+    const { container, item } = setupImageMenu({ label: "复制图片", src: "http://127.0.0.1:19876/quick-notes/" + NOTE_ID + "/1700_ab.png" });
+    const detach = attachBlockCopyBridge(container);
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(native.copyAssetImage).toHaveBeenCalledWith(NOTE_ID, "1700_ab.png", "quickNotes");
+    detach();
+  });
+
+  it("261218：小记编辑暂存资产（/quick-notes/staging/<draftId>/）复制带 quickNotesStaging space", () => {
+    const draftId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const { container, item } = setupImageMenu({ label: "复制图片", src: "http://127.0.0.1:19876/quick-notes/staging/" + draftId + "/1700_ab.png" });
+    const detach = attachBlockCopyBridge(container);
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(native.copyAssetImage).toHaveBeenCalledWith(draftId, "1700_ab.png", "quickNotesStaging");
     detach();
   });
 

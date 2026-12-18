@@ -37,7 +37,12 @@ export interface PreviewRun {
 }
 
 export interface PreviewListItem {
-  runs: PreviewRun[];
+  /**
+   * 261218 方案 A：按正文出现顺序的片段 —— 文字 runs 与行内媒体卡（media）可混排。
+   * 旧实现只有 runs（parsePreviewRuns 吃整个 li）：li 里的 image 卡落到 parsePreviewRuns 的
+   * 400 字符限窗之外就整段变文字（超长 <card> 链接），短卡被静默丢掉。
+   */
+  parts: PreviewListItemPart[];
   /** 待办项（内核 `<li class="…lake-list-task">` + checkbox 卡）。 */
   task: boolean;
   checked: boolean;
@@ -77,6 +82,9 @@ export type QuickNotePreviewNode =
    */
   | { kind: "unsupported"; label: string };
 
+/** 列表项内联片段：text runs 或一个卡片节点（media / unsupported / divider…），按正文出现顺序。 */
+export type PreviewListItemPart = { kind: "text"; runs: PreviewRun[] } | QuickNotePreviewNode;
+
 /**
  * 快路径能否还原这段正文的**唯一判据**：有没有出现 `unsupported` 节点。
  *
@@ -84,7 +92,15 @@ export type QuickNotePreviewNode =
  * 而这里只要解析器认不出来，就交给内核，**永远不会出现"显示不出来"的格式**。
  */
 export function hasUnsupportedNodes(nodes: QuickNotePreviewNode[]): boolean {
-  return nodes.some((node) => node.kind === "unsupported" || (node.kind === "quote" && hasUnsupportedNodes(node.nodes)));
+  return nodes.some((node) => {
+    if (node.kind === "unsupported") return true;
+    if (node.kind === "quote") return hasUnsupportedNodes(node.nodes);
+    // 261218：列表项里的片段也要递归看 —— 认不出的卡（含行内卡）仍须触发内核只读兜底。
+    if (node.kind === "list") {
+      return node.items.some((item) => item.parts.some((part) => part.kind !== "text" && hasUnsupportedNodes([part])));
+    }
+    return false;
+  });
 }
 
 const BLOCK_TAGS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote"]);
@@ -200,12 +216,22 @@ export function parsePreviewRuns(html: string): PreviewRun[] {
     const lt = html.indexOf("<", i);
     if (lt < 0) { text += html.slice(i); break; }
     text += html.slice(i, lt);
-    const m = /^<(\/?)([a-zA-Z0-9-]+)([^>]*)>/.exec(html.slice(lt, lt + 400));
+    // 261218：**不能**再用 `html.slice(lt, lt + 400)` 限窗匹配标签 —— 真实小记的 image 卡开标签
+    // 可达 700+ 字符（value 里嵌了完整 JSON）；超出窗口就匹配失败、整段 <card …> 原样落进 text
+    // ⇒ 卡片预览里出现「超长链接」。改为向 `>` 找完整标签（实体/URL 里的 > 都是 %3E，无裸 >）。
+    const gt = html.indexOf(">", lt + 1);
+    if (gt < 0) {
+      // 未闭合标签：普通 `<` 仍当文字（如 "a < b"）；<card 残片直接丢弃剩余，绝不塞回文本。
+      if (/^<card(?=[\s/>])/i.test(html.slice(lt, lt + 6))) break;
+      text += html.slice(lt);
+      break;
+    }
+    const m = /^<(\/?)([a-zA-Z0-9-]+)([\s\S]*?)\/?>$/.exec(html.slice(lt, gt + 1));
     if (!m) { text += html[lt]; i = lt + 1; continue; }
     const closing = m[1] === "/";
     const tag = m[2].toLowerCase();
     const attrs = m[3] ?? "";
-    const step = lt + m[0].length;
+    const step = gt + 1;
     if (!closing && tag === "br") { flush(); runs.push({ text: "\n" }); i = step; continue; }
     const bump = (key: "bold" | "italic" | "underline" | "code" | "strike", delta: number) => {
       flush();
@@ -232,6 +258,21 @@ export function parsePreviewRuns(html: string): PreviewRun[] {
   return runs;
 }
 
+/**
+ * 列表项/标题等 inner HTML → 按序片段（文字 runs + 卡片节点）。
+ * 复用 splitParagraphCards（按 <card> 切开）与 parseCardNode（media/unsupported/divider 的唯一判据），
+ * 让列表项内联图片/附件/视频/音频与段落里的行内卡走同一条解析路径（261218 方案 A）。
+ */
+function parseInlineParts(html: string): PreviewListItemPart[] {
+  const parts: PreviewListItemPart[] = [];
+  for (const part of splitParagraphCards(html)) {
+    if ("card" in part) { parts.push(...parseCardNode(part.card)); continue; }
+    const runs = parsePreviewRuns(part.text);
+    if (runs.some((run) => run.text.trim())) parts.push({ kind: "text", runs });
+  }
+  return parts;
+}
+
 function parseListItems(html: string, state: { checkbox: number }): PreviewListItem[] {
   const items: PreviewListItem[] = [];
   let i = 0;
@@ -249,7 +290,7 @@ function parseListItems(html: string, state: { checkbox: number }): PreviewListI
     const checkbox = /<card[^>]*name="checkbox"[^>]*value="([^"]*)"/i.exec(inner);
     const checked = checkbox ? /true/i.test(checkbox[1]) : false;
     const withoutCheckbox = inner.replace(/<card[^>]*name="checkbox"[^>]*>\s*<\/card>/gi, "");
-    const item: PreviewListItem = { runs: parsePreviewRuns(withoutCheckbox), task, checked, ...readBlockStyle(open.attrs) };
+    const item: PreviewListItem = { parts: parseInlineParts(withoutCheckbox), task, checked, ...readBlockStyle(open.attrs) };
     if (task) { item.checkboxIndex = state.checkbox; state.checkbox += 1; }
     items.push(item);
     i = close;
@@ -392,8 +433,13 @@ export function parseQuickNotePreview(body: string, state: { checkbox: number } 
       } else if (tag === "blockquote") {
         nodes.push({ kind: "quote", nodes: parseQuickNotePreview(inner, state) });
       } else if (tag.length === 2 && tag.startsWith("h")) {
-        const runs = parsePreviewRuns(inner);
-        if (runs.some((run) => run.text.trim())) nodes.push({ kind: "heading", level: Number(tag[1]), runs, ...readBlockStyle(open.attrs) });
+        // 261218：标题里也可能混进行内卡（与段落同形）⇒ 同样按 splitParagraphCards 切开：
+        // 文字 → heading 节点；卡片 → 兄弟节点（media/unsupported…），不让 markdown 落进 runs 变文字。
+        for (const part of splitParagraphCards(inner)) {
+          if ("card" in part) { nodes.push(...parseCardNode(part.card)); continue; }
+          const runs = parsePreviewRuns(part.text);
+          if (runs.some((run) => run.text.trim())) nodes.push({ kind: "heading", level: Number(tag[1]), runs, ...readBlockStyle(open.attrs) });
+        }
       } else {
         // 段落：文字与行内媒体卡混排时**按出现顺序拆成多个节点**（旧实现只认"整段只有一张卡"，混排时卡片被丢）
         for (const part of splitParagraphCards(inner)) {

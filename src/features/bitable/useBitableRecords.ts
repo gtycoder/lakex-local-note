@@ -1,12 +1,12 @@
 /**
- * 记录级操作（新建 / 分组内新建 / 删除 / 拖拽排序）。删除与写值全部走 core（移动端同一函数）。
+ * 记录级操作（新建 / 按位置插入 / 复制 / 分组内新建 / 删除 / 拖拽排序）。写值全部走 core（移动端同一函数）。
  *
  * 261112 R1-S2：从 BitableEditor.tsx **原样搬出**（纯搬移：语句/依赖数组/行为零变化）。
  * 组件作用域的依赖通过参数显式传入（hook 不反向 import 容器）。
  */
 import { useCallback } from "react";
 import { createBitableRecord } from "../../core/bitableDoc.js";
-import { addBitableRecord, deleteBitableRecords } from "../../core/bitableMutations.js";
+import { addBitableRecord, deleteBitableRecords, duplicateBitableRecord, insertBitableRecord, type BitableRecordInsertSide } from "../../core/bitableMutations.js";
 import type { BitableChromeMenuApi } from "./useBitableChromeMenu";
 import type { DocRef, MoveItem, PatchActiveTable, UpdateDoc } from "./bitableEditorModel";
 export function useBitableRecords(deps: {
@@ -40,9 +40,19 @@ export function useBitableRecords(deps: {
     setSelectedRecordIds(new Set());
     setDrawerRecordId((current) => (current && set.has(current) ? null : current));
   }, [updateDoc]);
+  /** 画册右键「向左/向右插入记录」：在锚点记录的原始顺序前/后插一条默认值空白记录。 */
+  const insertRecord = useCallback((recordId: string, side: BitableRecordInsertSide) => {
+    const tableId = docRef.current.activeTableId;
+    updateDoc((prev) => insertBitableRecord(prev, tableId, recordId, side).doc);
+  }, [updateDoc]);
+  /** 画册右键「复制记录」：深拷贝源记录值、插在源记录之后（双向关联走 core 镜像）。 */
+  const duplicateRecord = useCallback((recordId: string) => {
+    const tableId = docRef.current.activeTableId;
+    updateDoc((prev) => duplicateBitableRecord(prev, tableId, recordId).doc);
+  }, [updateDoc]);
   const reorderRecords = useCallback((fromId: string, toId: string) => {
     patchActiveTable((table) => ({ ...table, records: moveItem(table.records, fromId, toId, (r) => r.id) }));
   }, [patchActiveTable]);
 
-  return { addRecord, addRecordInGroup, deleteRecords, reorderRecords };
+  return { addRecord, addRecordInGroup, deleteRecords, reorderRecords, insertRecord, duplicateRecord };
 }

@@ -1,7 +1,7 @@
 /**
  * 设备级「默认空间」设置（261110 用户点单）：打开 App 落在哪个一级页。
  *
- * 选项 = 首页五个 tab（知识库 / 小记 / 标签 / **AI** / 日记；261110 底部 Dock 扩到五格后同步，261114 与桌面同序），
+ * 选项 = 首页五个 tab（小记 / 知识库 / 标签 / **AI** / 日记；261110 底部 Dock 扩到五格后同步，261218 小记放第一），
  * **默认小记**（用户 261014 定稿的冷启动落点）。
  * **仅本机**（localStorage，前缀 lakex-local-notes-mobile.，与 libraryView / 导入默认笔记本 / 平板面板偏好
  * 同口径）：不参与同步、**不进 S3**、不进 wire；换设备各自保留各自的落点。
@@ -19,13 +19,11 @@ const KEY = "lakex-local-notes-mobile.default-space";
 export const DEFAULT_HOME_TAB: HomeTab = "quick";
 
 /** 设置项文案（顺序 = 首页 tab 顺序，不另排一种）。 */
-export const DEFAULT_SPACE_OPTIONS: Array<{ value: HomeTab; label: string }> = [
-  { value: "library", label: "知识库" },
-  { value: "quick", label: "小记" },
-  { value: "tags", label: "标签" },
-  { value: "ai", label: "AI" },
-  { value: "diary", label: "日记" },
-];
+const HOME_TAB_LABEL: Record<HomeTab, string> = { quick: "小记", library: "知识库", tags: "标签", ai: "AI", diary: "日记" };
+export const DEFAULT_SPACE_OPTIONS: Array<{ value: HomeTab; label: string }> = HOME_TABS.map((value) => ({
+  value,
+  label: HOME_TAB_LABEL[value],
+}));
 
 function isHomeTab(value: string | null): value is HomeTab {
   return value !== null && (HOME_TABS as readonly string[]).includes(value);

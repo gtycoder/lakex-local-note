@@ -125,11 +125,14 @@ export async function uploadDataTableFiles(
 }
 
 /**
- * 剪贴板事件里的文件（图片 + 附件都收，只看 `clipboardData.files`；空/缺省返回 `[]`）。
+ * 剪贴板事件里的文件（图片 + 附件都收）。
+ * 先取 `clipboardData.items` 的 file 项（部分来源——例如「复制图片」——只给 items 不给 files，
+ * 与多维表 AttachmentCell 的 onPaste 同口径）；没有 file 项时回退 `clipboardData.files`。
  * 纯读取：不改事件、不 preventDefault（是否接管由调用方决定）。
  */
 export function collectClipboardFiles(event: ClipboardEvent): File[] {
-  return toFileArray(event?.clipboardData?.files);
+  const fromItems = fileItemsOf(event?.clipboardData?.items);
+  return fromItems.length > 0 ? fromItems : toFileArray(event?.clipboardData?.files);
 }
 
 /**
@@ -202,6 +205,19 @@ export function removeDataTableAsset(
 function toFileArray(files: ArrayLike<File> | null | undefined): File[] {
   if (!files) return [];
   return Array.from(files);
+}
+
+/** `DataTransferItemList` 的 file 项 → File[]；字符串项（text/plain、text/html）一律不要。 */
+function fileItemsOf(items: DataTransferItemList | null | undefined): File[] {
+  if (!items || typeof items.length !== "number") return [];
+  const files: File[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    if (!item || item.kind !== "file") continue;
+    const file = item.getAsFile?.();
+    if (file) files.push(file);
+  }
+  return files;
 }
 
 /** 展示名 = 用户原始文件名（去首尾空白；空名回落「附件」）。 */

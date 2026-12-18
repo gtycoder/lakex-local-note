@@ -120,19 +120,32 @@ function Nodes({ nodes, assets, onImageClick, onToggleTask, ellipsisClassName, h
         const ListTag = node.ordered ? "ol" : "ul";
         // 缩进层级 → 左侧内缩（内核把层级写在 `<ul data-lake-indent>` 上）
         return <ListTag key={index} className="quick-note-preview-list" style={node.depth > 0 ? { paddingLeft: 22 + node.depth * 16 } : undefined}>
-          {node.items.map((item, itemIndex) => <li key={itemIndex} className={item.task ? "quick-note-preview-task" : undefined} style={blockStyle(item.align, item.lineHeight)}>
-            {item.task && <input
-              type="checkbox"
-              checked={item.checked}
-              readOnly={!onToggleTask}
-              tabIndex={-1}
-              onClick={(event) => event.stopPropagation()}
-              onChange={onToggleTask && typeof item.checkboxIndex === "number"
-                ? () => onToggleTask(item.checkboxIndex as number, !item.checked)
-                : undefined}
-            />}
-            <span><Runs runs={item.runs} /></span>
-          </li>)}
+          {node.items.map((item, itemIndex) => {
+            // 261218 方案 A：列表项内联媒体卡（真实数据：待办 li 里 <span>文字</span><card image>）：
+            // 纯文字项保持原 DOM（<span><Runs/></span>，零回归）；有 media/卡片片段时按正文顺序混排。
+            const hasInlineCard = item.parts.some((part) => part.kind !== "text");
+            return <li key={itemIndex} className={item.task ? "quick-note-preview-task" : undefined} style={blockStyle(item.align, item.lineHeight)}>
+              {item.task && <input
+                type="checkbox"
+                checked={item.checked}
+                readOnly={!onToggleTask}
+                tabIndex={-1}
+                onClick={(event) => event.stopPropagation()}
+                onChange={onToggleTask && typeof item.checkboxIndex === "number"
+                  ? () => onToggleTask(item.checkboxIndex as number, !item.checked)
+                  : undefined}
+              />}
+              {hasInlineCard ? (
+                <div className="quick-note-preview-item-body">
+                  {item.parts.map((part, partIndex) => part.kind === "text"
+                    ? <span key={partIndex}><Runs runs={part.runs} /></span>
+                    : <Nodes key={partIndex} nodes={[part]} assets={assets} onImageClick={onImageClick} onToggleTask={onToggleTask} ellipsisClassName={ellipsisClassName} hiddenMediaNames={hiddenMediaNames} onMediaLoad={onMediaLoad} />)}
+                </div>
+              ) : (
+                <span><Runs runs={item.parts.flatMap((part) => part.kind === "text" ? part.runs : [])} /></span>
+              )}
+            </li>;
+          })}
         </ListTag>;
       }
       case "quote":
@@ -217,6 +230,9 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
   const [animating, setAnimating] = useState(false);
   const animatingRef = useRef(false);
   const animTargetRef = useRef<{ from: number; to: number } | null>(null);
+  /** 展开态 ref（measure 闭包来自 [body,…] 那次渲染，直接读 state 会拿到过期的 false）。 */
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
   /** 收起动画回落的槽高 = 展开前实测的折叠高。 */
   const collapseTargetRef = useRef<number | null>(null);
 
@@ -229,6 +245,9 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
     const measure = () => {
       if (animatingRef.current) return;
       if (slotFrame) {
+        // 261218：展开态不复测 —— 展开后 clientHeight == scrollHeight ⇒ 会把 overflowing 算成 false、
+        // 「收起」按钮随之消失（TagQuickNoteCard 的 is-expanded 跳过口径同款）。折叠态仍由 RO 复测。
+        if (expandedRef.current) return;
         setOverflowing(host.scrollHeight > host.clientHeight + OVERFLOW_SLACK_PX);
         return;
       }

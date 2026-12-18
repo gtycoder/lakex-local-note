@@ -3,7 +3,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 // 用发布包声明约束组件接口；测试直接加载源码，vendor 按自己的 tsconfig 编译。
-const { BlockHoverHandle } = await vi.importActual<Pick<typeof import("@dlient/lakex-doc-react"), "BlockHoverHandle">>(
+const { BlockHoverHandle, HOVER_POINTER_SETTLE_MS, HOVER_SCROLL_SETTLE_MS } = await vi.importActual<
+  Pick<typeof import("@dlient/lakex-doc-react"), "BlockHoverHandle">
+  & { HOVER_POINTER_SETTLE_MS: number; HOVER_SCROLL_SETTLE_MS: number }
+>(
   "../../../vendor/lakex-doc-react/src/components/BlockHoverHandle/BlockHoverHandle",
 );
 
@@ -15,7 +18,8 @@ let b: HTMLElement;
 let hit: Element | null;
 let hitTest: ReturnType<typeof vi.fn>;
 const handle = () => document.querySelector<HTMLElement>(".ne-block-hover-handle")!;
-const settle = () => act(() => vi.advanceTimersByTime(350));
+const settle = () => act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS));
+const settleScroll = () => act(() => vi.advanceTimersByTime(HOVER_SCROLL_SETTLE_MS));
 
 function move(target: HTMLElement, buttons = 0) {
   hit = target;
@@ -55,12 +59,12 @@ afterEach(() => {
 
 it("快速扫过的块不出柄，停留后才绑定最终块", () => {
   move(a);
-  act(() => vi.advanceTimersByTime(300));
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS - 1));
   move(b);
-  act(() => vi.advanceTimersByTime(300));
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS - 1));
   expect(handle().style.opacity).toBe("0");
   expect(hitTest).not.toHaveBeenCalled();
-  settle();
+  act(() => vi.advanceTimersByTime(1));
   expect(handle().parentElement).toBe(wrap);
   expect(handle().style.position).toBe("absolute");
   expect(handle().style.top).toBe("180px");
@@ -81,9 +85,69 @@ it("内层滚动时保留原内容坐标，停滚后在静止指针处重新命�
     expect(handle().style.opacity).toBe("1");
     expect(hitTest).not.toHaveBeenCalled();
   }
-  settle();
+  // 滚动仍走 350 ms 稳定期：过了指针悬停的 150 ms 也不提前命中；349 ms 仍不命中，350 ms 才命中。
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(HOVER_SCROLL_SETTLE_MS - 120 - HOVER_POINTER_SETTLE_MS - 1));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
   expect(hitTest).toHaveBeenCalledTimes(1);
   expect(handle().style.top).toBe("180px");
+
+  // 滚动稳定期结束：pending 复位，下一次纯悬停恢复 150 ms。
+  hitTest.mockClear();
+  hit = a;
+  move(a);
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS - 1));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(hitTest).toHaveBeenCalledTimes(1);
+  expect(handle().style.top).toBe("100px");
+});
+
+it("wheel 按滚动稳定期（350 ms）而不是指针悬停（150 ms）重新命中", () => {
+  move(a);
+  settle();
+  hitTest.mockClear();
+  hit = b;
+  act(() => wrap.dispatchEvent(new WheelEvent("wheel", { bubbles: true, clientX: 320, clientY: 160, deltaY: 40 })));
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(HOVER_SCROLL_SETTLE_MS - HOVER_POINTER_SETTLE_MS - 1));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(hitTest).toHaveBeenCalledTimes(1);
+  expect(handle().style.top).toBe("180px");
+});
+
+it("滚动稳定期内的 mousemove 不缩短滚动延迟", () => {
+  move(a);
+  settle();
+  hitTest.mockClear();
+  hit = b;
+  wrap.scrollTop = 80;
+  act(() => wrap.dispatchEvent(new Event("scroll")));
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS - 1));
+  move(b);
+  act(() => vi.advanceTimersByTime(HOVER_POINTER_SETTLE_MS));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(HOVER_SCROLL_SETTLE_MS - HOVER_POINTER_SETTLE_MS - 1));
+  expect(hitTest).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(1));
+  expect(hitTest).toHaveBeenCalledTimes(1);
+  expect(handle().style.top).toBe("180px");
+});
+
+it("滚动稳定期被 mouseleave 取消，不会在停稳后回弹显示", () => {
+  move(a);
+  settle();
+  hitTest.mockClear();
+  wrap.scrollTop = 40;
+  act(() => wrap.dispatchEvent(new Event("scroll")));
+  act(() => mount.dispatchEvent(new MouseEvent("mouseleave")));
+  settleScroll();
+  expect(hitTest).not.toHaveBeenCalled();
+  expect(handle().style.opacity).toBe("0");
 });
 
 it("离开、按下及拖选会取消待显示的句柄", () => {

@@ -28,7 +28,7 @@
 import { buildClipboardPayload } from "./clipboardHtml";
 import { native } from "../../lib/native";
 import { reportNativeActionError } from "../../lib/nativeErrors";
-import { parseAssetRef } from "./selectionToolbar/selectionToolbarModel";
+import { assetIpcSpace, parseLocalAssetUrl, type LocalAssetRef } from "../../core/assetUrl.js";
 import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody } from "./tableClipboardModel";
 
 const MENU_ROOT = ".ne-block-context-menu";
@@ -102,12 +102,12 @@ export function selectionSpansBlocks(container: HTMLElement, range: Range): bool
  * 用于把「单图片块菜单复制」接到与 ⌘C 图片复制同一个入口（位图），
  * 避免内核路径往剪贴板写 `127.0.0.1` 本地 URL / `ne-clipboard`（外部应用取不到图）。
  */
-export function singleImageAsset(container: HTMLElement): { noteId: string; filename: string } | null {
+export function singleImageAsset(container: HTMLElement): LocalAssetRef | null {
   const blocks = highlightedBlocks(container).filter((block) => block.isConnected);
   if (blocks.length !== 1) return null;
   const img = blocks[0].querySelector("img");
   if (!img) return null;
-  return parseAssetRef(img.getAttribute("src") ?? "");
+  return parseLocalAssetUrl(img.getAttribute("src") ?? "");
 }
 
 /** 与 vendor `selectBlocksInEditor` 同口径：首块之前 → 末块之后。 */
@@ -248,7 +248,7 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
     const table = target.closest<HTMLTableElement>("table.ne-table, table.lake-table");
     if (table && container.contains(table)) activeTable = table;
     const img = target instanceof HTMLImageElement ? target : target.closest("img");
-    if (img instanceof HTMLImageElement && container.contains(img) && parseAssetRef(img.getAttribute("src") ?? "")) {
+    if (img instanceof HTMLImageElement && container.contains(img) && parseLocalAssetUrl(img.getAttribute("src") ?? "")) {
       activeImage = img;
     }
   };
@@ -315,7 +315,7 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
       ?? (activeBlock && activeBlock.isConnected && container.contains(activeBlock) ? activeBlock : null);
     const singleBlockHasLocalImage = (() => {
       const img = singleBlock?.querySelector("img");
-      return !!img && !!parseAssetRef(img.getAttribute("src") ?? "");
+      return !!img && !!parseLocalAssetUrl(img.getAttribute("src") ?? "");
     })();
     // ---- 单块**表格**（261122）：内核复制只写第一个单元格的文字；改为从正文取整表 ——
     if (singleBlock || activeTable) {
@@ -356,7 +356,7 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
     const tracked = activeImage && activeImage.isConnected && container.contains(activeImage)
       && (!activeBlock || activeBlock.contains(activeImage))
       ? activeImage : null;
-    const trackedRef = tracked ? parseAssetRef(tracked.getAttribute("src") ?? "") : null;
+    const trackedRef = tracked ? parseLocalAssetUrl(tracked.getAttribute("src") ?? "") : null;
     const imageRef = trackedRef ?? singleImageAsset(container);
     if (imageRef && typeof native.copyAssetImage === "function") {
       event.preventDefault();
@@ -364,7 +364,7 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
       event.stopImmediatePropagation();
       pressedRange = null;
       activeImage = null;
-      void native.copyAssetImage(imageRef.noteId, imageRef.filename).catch((error) => reportNativeActionError("复制图片", error));
+      void native.copyAssetImage(imageRef.noteId, imageRef.filename, assetIpcSpace(imageRef)).catch((error) => reportNativeActionError("复制图片", error));
       clearHighlight(blocks);
       closeBlockMenu();
       return;

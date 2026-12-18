@@ -238,6 +238,59 @@ export function addBitableRecord(doc: BitableDoc, tableId: string, options: Bita
   };
 }
 
+/** 按位置插入的锚点方向（画册右键「向左/向右插入记录」）。 */
+export type BitableRecordInsertSide = "before" | "after";
+
+/**
+ * 按位置插入一条**空白记录**（按表默认值填充，口径同 addBitableRecord）。
+ * 锚点按 table.records 的原始顺序定位（不是视图排序后的 shownRecords）；
+ * 锚点/表不存在 → 原 doc + 空 recordId（不产生空写入）。
+ */
+export function insertBitableRecord(
+  doc: BitableDoc,
+  tableId: string,
+  anchorRecordId: string,
+  side: BitableRecordInsertSide,
+): { doc: BitableDoc; recordId: string } {
+  const table = doc.tables.find((t) => t.id === tableId);
+  const anchorIndex = table?.records.findIndex((r) => r.id === anchorRecordId) ?? -1;
+  if (!table || anchorIndex < 0) return { doc, recordId: "" };
+  const record = createBitableRecord();
+  const values = defaultRecordValues(table, record.createdAt);
+  const records = [...table.records];
+  records.splice(side === "before" ? anchorIndex : anchorIndex + 1, 0, { ...record, values });
+  return {
+    doc: { ...doc, tables: doc.tables.map((t) => (t.id === tableId ? { ...t, records } : t)) },
+    recordId: record.id,
+  };
+}
+
+/**
+ * 复制一条记录（画册右键「复制记录」）：新 id / 新创建时间，值深拷贝后插在源记录之后。
+ * 关联字段不能直接抄 id：先清空副本里的关联值，插入后再走唯一镜像写入口 applyRelationMirror
+ * （直接带值会让差集为空，双向关联的对侧永远收不到新记录 id）。
+ * 源记录/表不存在 → 原 doc + 空 recordId（不产生空写入）。
+ */
+export function duplicateBitableRecord(doc: BitableDoc, tableId: string, recordId: string): { doc: BitableDoc; recordId: string } {
+  const table = doc.tables.find((t) => t.id === tableId);
+  const sourceIndex = table?.records.findIndex((r) => r.id === recordId) ?? -1;
+  if (!table || sourceIndex < 0) return { doc, recordId: "" };
+  const source = table.records[sourceIndex];
+  const copy = createBitableRecord();
+  // 记录值含多选/附件等数组与对象：必须深拷贝，副本不能与源记录共享引用。
+  const values = structuredClone(source.values);
+  for (const field of table.fields) if (isRelationFieldType(field.type)) delete values[field.id];
+  const records = [...table.records];
+  records.splice(sourceIndex + 1, 0, { ...copy, values });
+  let tables = doc.tables.map((t) => (t.id === tableId ? { ...t, records } : t));
+  for (const field of table.fields) {
+    if (!isRelationFieldType(field.type)) continue;
+    const ids = relationRecordIds(source.values[field.id]);
+    if (ids.length > 0) tables = applyRelationMirror(tables, tableId, field.id, copy.id, ids);
+  }
+  return { doc: { ...doc, tables }, recordId: copy.id };
+}
+
 /**
  * 用**表单草稿值**新增记录（AR-F7 续）：先落记录，再对每个关联字段走双向镜像唯一写入口，
  * 因此表单里选的双向关联会同步到目标表反向字段（原实现在 UI 内直接 push records，会漏镜像）。

@@ -35,7 +35,8 @@ describe("标签空间接线（P1）", () => {
     expect(SPACE_NAV).toContain('{ id: "tags", label: "标签", glyph: "tags", hint: "⌘3" }');
     expect(APP).toContain('desktopWorkspace === "tags"');
     expect(APP).toContain("<TagsWorkspace");
-    expect(APP).toContain('workspace="tags"');
+    // 261218：云同步移到 trailing 搜索右侧 → 槽位 provider 收进 topBarTrailingFor(workspace)，按空间参数传入。
+    expect(APP).toContain('topBarTrailingFor("tags")');
   });
 
   it("App 用 lazy 挂载标签空间；小记预览在组件内再懒一层（P12 内核边界）", () => {

@@ -17,7 +17,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, File } from "lucide-react";
-import { reportNativeActionError } from "../../lib/nativeErrors";
 import { escapeId } from "../../lib/cssEscape";
 import {
   createLakeDocument,
@@ -37,16 +36,14 @@ import { addAssetAccessToken, stripAssetAccessToken } from "../../lib/assetPort"
 import { registerOutlineTab, unregisterOutlineTab } from "../outline/registry";
 import { useOutline } from "../outline/useOutline";
 import { flushViewerTiles, scrollIntoViewByNodeId, stabilizeNodeAlignment } from "./lakeTileRender";
-import { native } from "../../lib/native";
 // 书签卡浮动工具条由 vendor 包装层提供（内核本版无原生 getCardToolbarConfig）；我们不用 LakexEditor
 // 包装层，所以必须自己挂载，否则 bookmark 卡就是「没有菜单、无法转换回链接/标题」的死卡。
 import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { useKernelDarkTheme } from "./useKernelDarkTheme";
 import { attachImagePreviewClick, extractImagesFromContent } from "./imagePreview";
-import { attachFileCardClick, createCardHoverResidueCleaner, resolveCardAsset, findCardData, type AttachmentPreviewItem } from "../attachment/attachmentPreviewController";
+import { attachFileCardClick, createCardHoverResidueCleaner } from "../attachment/attachmentPreviewController";
 import { openAssetEntry } from "../attachment/openAssetEntry";
-import { CardContextMenu, TextContextMenu, cutCardElement } from "./CardContextMenu";
-import { AssetRenameDialog } from "./AssetRenameDialog";
+import { useEditorContextMenu } from "./editorContextMenu";
 import { DocumentTitle } from "./DocumentTitle";
 import { ensureDocTitleHost } from "./docTitleHost";
 import { installMediaCardCategoryRouter } from "./mediaCardRouting";
@@ -163,9 +160,8 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     getLatestDocument: () => latestDocumentRef.current,
     onNeedRebuild: () => setRebuildTick((tick) => tick + 1),
   });
-  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; item: AttachmentPreviewItem; el: HTMLElement } | null>(null);
-  const [textMenu, setTextMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renameItem, setRenameItem] = useState<{ item: AttachmentPreviewItem; el: HTMLElement } | null>(null);
+  // 右键菜单（与 QuickNoteEditor 共用 editorContextMenu：文字 / 卡片 / 重命名，动作空间感知）。
+  const editorContextMenu = useEditorContextMenu({ onReloadAfterRename: () => onReloadNote?.(noteId) });
   const onChangeRef = useRef(onChange);
   const onEditorReadyRef = useRef(onEditorReady);
   onChangeRef.current = onChange;
@@ -1150,15 +1146,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       data-active={(focused ?? visible) ? "true" : undefined}
       data-pane-visible={visible ? "true" : undefined}
       data-pane={pane ?? undefined}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        const target = event.target as HTMLElement;
-        const item = resolveCardAsset(target);
-        const card = target.closest("ne-card") as HTMLElement | null;
-        if (item && card) { setTextMenu(null); setCardMenu({ x: event.clientX, y: event.clientY, item, el: card }); return; }
-        setCardMenu(null);
-        setTextMenu({ x: event.clientX, y: event.clientY });
-      }}
+      onContextMenu={editorContextMenu.onContextMenu}
     >
       {pathTitle !== null && (
         <nav className="protyle-breadcrumb" aria-label="文档路径">
@@ -1207,44 +1195,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       {editorState && (
         <BookmarkToolbar containerRef={hostRef} editor={editorState} language="zh-cn" dark={kernelDark} />
       )}
-      {cardMenu && (
-        <CardContextMenu
-          x={cardMenu.x}
-          y={cardMenu.y}
-          item={cardMenu.item}
-          actions={{
-            openOriginal: (it) => { if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename).catch((error) => reportNativeActionError("打开附件", error)); },
-            showInFolder: (it) => { if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename).catch((error) => reportNativeActionError("在文件夹中显示附件", error)); },
-            cut: () => { cutCardElement(cardMenu.el); },
-            rename: (it) => { setRenameItem({ item: it, el: cardMenu.el }); },
-            copyImage: (it) => { if (it.ref) void native.copyAssetImage(it.ref.noteId, it.ref.filename).catch((error) => reportNativeActionError("复制图片", error)); },
-            copyPath: (it) => { if (it.ref) void native.copyAssetPath(it.ref.noteId, it.ref.filename).catch((error) => reportNativeActionError("复制资源路径", error)); },
-            saveAs: (it) => { if (it.ref) void native.saveAssetAs(it.ref.noteId, it.ref.filename, it.name).catch((error) => reportNativeActionError("另存资源", error)); },
-          }}
-          onClose={() => setCardMenu(null)}
-        />
-      )}
-      {textMenu && <TextContextMenu x={textMenu.x} y={textMenu.y} onClose={() => setTextMenu(null)} />}
-      {renameItem && (
-        <AssetRenameDialog
-          initial={renameItem.item.name}
-          onCancel={() => setRenameItem(null)}
-          onConfirm={(newName) => {
-            const picked = renameItem;
-            setRenameItem(null);
-            // 首选 lakex cardData.setName + sync(true)：原地改卡片名并写回编辑器文档（getDocument 可见），
-            // 不调 setDocument → 不重渲染整篇 → 没有白屏。
-            const cardData = findCardData(picked.el);
-            if (cardData?.setName) { cardData.setName(newName); cardData.sync?.(true); return; }
-            // 极小兜底：拿不到 cardData（lakex 内部结构变动）时走主进程改文档，再重载该 tab。
-            const item = picked.item;
-            if (!item.ref) return;
-            void native.renameAssetDisplay(item.ref.noteId, item.ref.filename, newName)
-              .then((res) => { if (res.ok) onReloadNote?.(noteId); })
-              .catch(() => undefined);
-          }}
-        />
-      )}
+      {editorContextMenu.menu}
     </div>
   );
 }

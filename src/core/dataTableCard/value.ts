@@ -114,6 +114,23 @@ export function createDataTableView(type: BitableViewType, name?: string): Bitab
   return view;
 }
 
+/**
+ * 新建视图的默认名（同类型多视图自动编号）：首选名已被占用时追加「 2」「 3」…
+ * 「画册」→「画册 2」；显式 name 也走同一查重（用户改过的同名页签同样算占用）。
+ */
+export function nextDataTableViewName(
+  views: readonly BitableView[],
+  type: BitableViewType,
+  name?: string,
+): string {
+  const base = (typeof name === "string" ? name.trim() : "") || DEFAULT_VIEW_NAMES[type];
+  const used = new Set(views.map((view) => view.name));
+  if (!used.has(base)) return base;
+  let index = 2;
+  while (used.has(base + " " + index)) index += 1;
+  return base + " " + index;
+}
+
 /** 下一个不冲突的默认文本列名（「字段 N」）。 */
 export function nextDataTableFieldName(fields: readonly BitableField[]): string {
   const used = new Set(fields.map((field) => field.name));

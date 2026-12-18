@@ -53,7 +53,7 @@
 
 .quick-note-preview-divider { width: 100%; margin: 4px 0; border: none; border-top: .5px solid var(--lake-border-2); }
 
-.quick-note-preview-image { display: block; width: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--mb-radius); cursor: zoom-in; }
+.quick-note-preview-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--mb-radius); cursor: zoom-in; }
 
 .quick-note-preview-video { display: block; width: 100%; max-width: 420px; max-height: 260px; border-radius: var(--mb-radius); background: var(--lake-media-video); }
 
@@ -73,6 +73,9 @@
 .qn-preview-slot > div { display: flex; flex-direction: column; gap: 6px; }
 .qn-preview-slot.is-animating { transition: height var(--mobile-duration-panel) var(--mobile-ease-out), max-height var(--mobile-duration-panel) var(--mobile-ease-out); }
 @media (prefers-reduced-motion: reduce) { .qn-preview-slot.is-animating { transition: none; } }
+/* 261218 方案 A：列表项里的行内媒体卡（li 内 text runs + media 按序混排）。
+   task li 是 flex（checkbox + 内容）；内容用一列纵向盒，让图落到文字下方（否则图片会挤在文字右侧）。 */
+.quick-note-preview-item-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 auto; }
 
 /* 小记标签（261020）：候选标签从有效小记派生；本层只画移动端形态。
  * 261030 用户点单「标签要有点着重」⇒ 对齐语雀 App：**浅灰绿实底 / 无边框 / 圆角 8 / 左右内距较宽 / 文字深灰**。

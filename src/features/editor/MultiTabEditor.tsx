@@ -100,9 +100,9 @@ interface MultiTabEditorProps {
   onOpenHistory?: (noteId: string) => void;
   /** 「正文缺失」面板：重新读取（同步把正文拉回来之后用）。 */
   onRetryBody?: (noteId: string) => void;
-  /** 顶栏左侧元素（工作空间/云同步），渲染在标签左侧，与多 tab 融合成一条顶栏 */
+  /** 可选顶栏左侧元素（261218 起 App 不再传：云同步已移到 trailing 搜索右侧） */
   topbarLeading?: ReactNode;
-  /** 顶栏右侧元素（外观/更多），渲染在标签最右侧 */
+  /** 顶栏右侧元素（分屏 / 搜索 / 云同步），渲染在标签最右侧 */
   topbarTrailing?: ReactNode;
   emptyAction?: ReactNode;
   /** 面包屑（261008）：按 noteId 取该文档的笔记本名；由 EditorTab **自渲染**（每栏一条、随栏宽收缩）。 */

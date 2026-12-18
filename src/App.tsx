@@ -71,7 +71,7 @@ const NoteInfoDialog = lazy(() => import("./components/app/NoteInfoDialog").then
 import { saveSettings } from "./lib/settings";
 import { useSafeModeStatus } from "./hooks/useSafeModeStatus";
 import { useTabSessionPersistence } from "./hooks/useTabSessionPersistence";
-import { type OpenTab, OUTLINE_SIDEBAR_MAX_WIDTH, OUTLINE_SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, patchTabById, treeNodePath } from "./desktop/desktopTypes";
+import { type DesktopWorkspace, type OpenTab, OUTLINE_SIDEBAR_MAX_WIDTH, OUTLINE_SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, patchTabById, treeNodePath } from "./desktop/desktopTypes";
 import { SaveConflictDialog } from "./components/app/SaveConflictDialog";
 import { DesktopOverlays } from "./desktop/DesktopOverlays";
 import { AiAssistantHost } from "./features/ai/AiAssistantHost";
@@ -882,8 +882,9 @@ export function App() {
   ];
 
 
-  /** 顶栏左侧 = **唯一渲染点**（DT-09）：四个空间共用这一个元素，各自在顶栏槽位用
-   *  `DesktopWorkspaceSlotProvider` 声明归属；可见性与共享 ref 由组件按槽位推导（四态逐项等价）。 */
+  /** 顶栏云同步图标 = **唯一渲染点**（DT-09）：七个空间共用这一个元素（261218 从 leading 移到
+   *  trailing 搜索右侧）；各自在槽位用 `DesktopWorkspaceSlotProvider` 声明归属，可见性与共享 ref
+   *  仍由组件按槽位推导（只有活动空间那份可展开浮窗 / 接管 syncBtnRef）。 */
   const topBarLeading = (
     <DesktopTopBarLeading
       desktopWorkspace={desktopWorkspace}
@@ -899,11 +900,18 @@ export function App() {
       onOpenNote={(noteId: string) => { void openNote(noteId); }}
     />
   );
-  /** 文档页顶栏最右侧：全文搜索（原在左侧工作空间下拉里；⇧⌘F 亦可）。 */
+  /** 全文搜索（原在左侧工作空间下拉里；⇧⌘F 亦可）。 */
   const topBarSearch = (
     <DesktopTopBarSearch onOpenSearch={() => sidebarOpenSearch()} />
   );
-  /** 文档页顶栏最右侧：分屏入口 + 全文搜索。 */
+  /** 顶栏 trailing 的公共尾段（七个空间一致）：搜索 → 云同步图标（云永远在搜索右侧）。 */
+  const topBarTrailingFor = (workspace: DesktopWorkspace) => (
+    <>
+      {topBarSearch}
+      <DesktopWorkspaceSlotProvider workspace={workspace}>{topBarLeading}</DesktopWorkspaceSlotProvider>
+    </>
+  );
+  /** 文档页顶栏最右侧：分屏入口 + 全文搜索 + 云同步图标（分屏位置不变）。 */
   const topBarTrailing = (
     <>
       <DesktopSplitButton
@@ -913,7 +921,7 @@ export function App() {
         onEnterSplit={enterSplit}
         onExitSplit={exitSplit}
       />
-      {topBarSearch}
+      {topBarTrailingFor("library")}
     </>
   );
 
@@ -963,7 +971,6 @@ export function App() {
             activeNoteId={activeNoteId}
             tocEnabled={tocEnabled}
             outlineEnhance={outlineEnhance}
-            topbarLeading={topBarLeading}
             topbarTrailing={topBarTrailing}
             splitPair={splitPair}
             onRenameTitle={(noteId, title) => {
@@ -1032,8 +1039,7 @@ export function App() {
           <AiWritingWorkspace
             active={desktopWorkspace === "ai-writing"}
             treeNodes={treeNodes}
-            topbarLeading={<DesktopWorkspaceSlotProvider workspace="ai-writing">{topBarLeading}</DesktopWorkspaceSlotProvider>}
-            topbarTrailing={topBarSearch}
+            topbarTrailing={topBarTrailingFor("ai-writing")}
             pendingOpenConversationId={pendingAiWritingConversationId}
             onPendingOpenConversationConsumed={clearPendingAiWritingConversation}
             onOpenSettings={() => { setSettingsCategory("ai"); setSettingsOpen(true); }}
@@ -1053,8 +1059,7 @@ export function App() {
             // 判据用 cloudState 的 **UI 判据** isCloudActive（= 已配置 且 开关打开）；关了开关/没配置都算本地、不出网
             cloudReady={isCloudActive(cloudConfigured, cloudEnabled)}
             quickNotesRef={quickNotesRef}
-            topbarLeading={topBarLeading}
-            topbarTrailing={topBarSearch}
+            topbarTrailing={topBarTrailingFor("quick-notes")}
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
             />
@@ -1063,11 +1068,8 @@ export function App() {
         {/* 回收站空间：与小记同构（顶栏 + 整页 pane），非弹窗 */}
         <div className={"workspace-view" + (desktopWorkspace === "trash" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">
-              <DesktopWorkspaceSlotProvider workspace="trash">{topBarLeading}</DesktopWorkspaceSlotProvider>
-            </div>
             <div className="tab-items" />
-            <div className="tabbar-trailing">{topBarSearch}</div>
+            <div className="tabbar-trailing">{topBarTrailingFor("trash")}</div>
           </header>
           {/* P12：TrashPanel 挂内核（HistorySnapshotPreview / useHistorySnapshotViewer）⇒ 仅在回收站空间激活时懒挂载；
               离开发空间即卸载（原先常驻隐藏；回收站列表/选中态本来每次 open 都会重读）。 */}
@@ -1086,11 +1088,8 @@ export function App() {
         {/* 资源空间：与回收站同构（顶栏 + 整页 pane）；左 2/3 列表、右 1/3 纯预览。261006 */}
         <div className={"workspace-view" + (desktopWorkspace === "resources" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">
-              <DesktopWorkspaceSlotProvider workspace="resources">{topBarLeading}</DesktopWorkspaceSlotProvider>
-            </div>
             <div className="tab-items" />
-            <div className="tabbar-trailing">{topBarSearch}</div>
+            <div className="tabbar-trailing">{topBarTrailingFor("resources")}</div>
           </header>
           <DesktopRecoveryBoundary scope="资源" title="资源加载失败" hidden={desktopWorkspace !== "resources"} onClose={() => void switchDesktopWorkspace("library")}>
           <AssetsBrowser active={desktopWorkspace === "resources"} onDataChanged={() => { void refreshTree(); }} />
@@ -1099,11 +1098,8 @@ export function App() {
         {/* P1 标签空间：只读聚合视图 + 就地标签元数据管理（不是第三个同步空间） */}
         <div className={"workspace-view" + (desktopWorkspace === "tags" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">
-              <DesktopWorkspaceSlotProvider workspace="tags">{topBarLeading}</DesktopWorkspaceSlotProvider>
-            </div>
             <div className="tab-items" />
-            <div className="tabbar-trailing">{topBarSearch}</div>
+            <div className="tabbar-trailing">{topBarTrailingFor("tags")}</div>
           </header>
           {desktopWorkspace === "tags" && (
             <DesktopRecoveryBoundary scope="标签" title="标签加载失败" onClose={() => void switchDesktopWorkspace("library")}>
@@ -1137,9 +1133,6 @@ export function App() {
         {/* 日记空间（261109）：独立空间页 —— 左 280 年月栏 + 主区复用 EditorTab；外置目录栏由 shell class 隐藏。 */}
         <div className={"workspace-view" + (desktopWorkspace === "diary" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">
-              <DesktopWorkspaceSlotProvider workspace="diary">{topBarLeading}</DesktopWorkspaceSlotProvider>
-            </div>
             {/* 日记空间**独立 tab 条**（261109）：只列 `space==="diary"` 的标签，与文档空间互不影响。 */}
             <div className="tab-items" role="tablist" aria-label="打开的日记">
               {diaryTabsOrdered.map((tab) => (
@@ -1208,7 +1201,7 @@ export function App() {
                 )}
               </div>
             )}
-            <div className="tabbar-trailing">{topBarSearch}</div>
+            <div className="tabbar-trailing">{topBarTrailingFor("diary")}</div>
             {/* 日记标签右键菜单：与文档标签同一组件（关闭/其他/全部/左右/钉住），钉住项不参与批量关闭。 */}
             {diaryTabCtx && (() => {
               const index = diaryTabsOrdered.findIndex((tab) => tab.noteId === diaryTabCtx.noteId);

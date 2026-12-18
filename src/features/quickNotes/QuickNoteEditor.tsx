@@ -7,6 +7,7 @@ import { createLakeDocument, type LakeEditorInstance } from "../editor/lakeRunti
 import { installMediaCardCategoryRouter } from "../editor/mediaCardRouting";
 import { attachSelectionClipboard, deleteSelectionKernelFirst } from "../editor/selectionClipboard";
 import { attachImagePreviewClick, extractImagesFromContent } from "../editor/imagePreview";
+import { useEditorContextMenu } from "../editor/editorContextMenu";
 import { isDesktop } from "../../lib/native";
 
 /** 交给父组件的取正文句柄（「有没有内容」与「保存什么」用**同一个来源**，避免两套口径打架）。 */
@@ -77,6 +78,10 @@ interface QuickNoteEditorProps {
  */
 export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = true, uploadResource, onTextChange, onReady, showToolbar = true, onEditorInstance, imageThumbWidth }: QuickNoteEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  // 261218：小记编辑右键菜单与文档编辑一致（与 EditorTab 共用同一份：卡片菜单 / 文字菜单 / 重命名）。
+  // 仅桌面：移动端文档编辑也没有 onContextMenu 入口，不改变移动端小记的现行为。
+  const editorContextMenu = useEditorContextMenu();
+  const onContextMenu = isDesktop() ? editorContextMenu.onContextMenu : undefined;
   const callbacksRef = useRef({ uploadResource, onTextChange, onReady, onEditorInstance });
   callbacksRef.current = { uploadResource, onTextChange, onReady, onEditorInstance };
   /**
@@ -116,7 +121,11 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
       // 虚拟渲染靠 `scrollNode` 量视口，而小记编辑器没有 Lake 内部滚动容器，fallback 到 `.document-pane`
       // 会量错 ⇒ 正文被换成 `.ne-virtual-render-placeholder`（顶部留白 100+px、输入触发重渲染后整片变占位）。
       // 移动端早已为此置位（见 QuickNotesWorkspace 前的 HANDOFF §8.8 同款坑）。
-      { disableNativeToc: true, quickNoteUi: ui, disableVirtualRendering: true, showToolbar, ...(imageThumbWidth && imageThumbWidth > 0 ? { imageThumbWidth, imageThumbAllowFiles: imageThumbAllowFiles(initialBody || emptyLakeBody(ownerId)) } : {}) },
+      // 261218：桌面小记编辑也挂块悬浮手柄 + 块右键菜单（blockHandle，与文档编辑同款）。
+      // 仅桌面：移动端文档编辑器也不传（无 hover 语义，lakeRuntime.ts:575 的 opt-in 门）。
+      // floatingToolbar（选区浮栏）本轮暂不接：选区浮栏的图片 AI 仍按 note-assets 寻址（AiAssetRef 无 space），
+      // 接一半会让小记图卡浮栏出现 AI 失败；待 AI 资产引用支持 space 后再一并开。
+      { disableNativeToc: true, quickNoteUi: ui, disableVirtualRendering: true, showToolbar, ...(isDesktop() ? { blockHandle: true } : {}), ...(imageThumbWidth && imageThumbWidth > 0 ? { imageThumbWidth, imageThumbAllowFiles: imageThumbAllowFiles(initialBody || emptyLakeBody(ownerId)) } : {}) },
       (request: unknown) => callbacksRef.current.uploadResource(request),
     );
     // 复制/剪切 = 应用侧统一管线（与文档编辑器同一份）：小记里显示的图可能带 ?w=1024，
@@ -168,5 +177,10 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
     };
   }, [everActive, ownerId, initialBody, ui, showToolbar, imageThumbWidth]);
 
-  return <div className="quick-note-editor" ref={hostRef} data-owner={ownerId} />;
+  return (
+    <>
+      <div className="quick-note-editor" ref={hostRef} data-owner={ownerId} onContextMenu={onContextMenu} />
+      {editorContextMenu.menu}
+    </>
+  );
 }

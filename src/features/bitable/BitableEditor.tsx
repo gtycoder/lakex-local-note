@@ -337,7 +337,7 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
   const { addTable, renameTable, deleteTable, duplicateTable, reorderTables } = useBitableTables({ updateDoc, moveItem });
   const { reorderViews, addView, deleteView, copyView, renameView, setActiveView } = useBitableViews({ updateDoc, patchActiveTable, navigateDoc, docRef, moveItem, chrome: chromeMenu });
   const { addField, openAddField, updateField, deleteField, duplicateField, insertField, reorderVisibleFields, reorderPanelFields, toggleFieldHidden } = useBitableFields({ patchActiveTable, updateDoc, docRef, moveItem, chrome: chromeMenu });
-  const { addRecord, addRecordInGroup, deleteRecords, reorderRecords } = useBitableRecords({ updateDoc, patchActiveTable, docRef, moveItem, chrome: chromeMenu });
+  const { addRecord, addRecordInGroup, deleteRecords, reorderRecords, insertRecord, duplicateRecord } = useBitableRecords({ updateDoc, patchActiveTable, docRef, moveItem, chrome: chromeMenu });
   const { startCsvImport, confirmCsvImport } = useBitableImport({ readOnlyRef, activeTable, docRef, updateDoc, chrome: chromeMenu });
   /** 行手柄拖拽排序（指针式，对齐云端：默认只显示行号，hover 出行手柄；手柄按下后按 Y 找落点）。 */
   const startRowDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>, recordId: string) => {
@@ -413,10 +413,26 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
 
   useEffect(() => {
     if (!rowCtx) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setRowCtx(null); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setRowCtx(null); return; }
+      // 右键菜单打开时 Space = 展开记录（与菜单项文案「展开记录（Space）」一致）。
+      if (event.key !== " " && event.code !== "Space") return;
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [data-context-menu]")) return;
+      // 模态 / 图片预览开着时，不抢 Space（照 isGridShortcut 的同款宿主判据）。
+      if (document.querySelector('[aria-modal="true"], .image-lightbox, .attachment-preview')) return;
+      event.preventDefault();
+      setDrawerRecordId(rowCtx.recordId);
+      setRowCtx(null);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [rowCtx]);
+  }, [rowCtx, setDrawerRecordId, setRowCtx]);
+
+  /** 切表 / 切视图 / 进入只读 / 隐藏时关闭行右键菜单（含画册）：旧 rowCtx 不跨上下文继续生效。 */
+  useEffect(() => { setRowCtx(null); }, [activeTable.id, activeView.id, readOnly, visible]);
 
   useEffect(() => { writeLocalStorage("lakex-local-notes-v3.bitable-tables-width", String(tablesWidth)); }, [tablesWidth]);
   useEffect(() => { writeLocalStorage("lakex-local-notes-v3.bitable-tables-collapsed", tablesCollapsed ? "1" : "0"); }, [tablesCollapsed]);
@@ -975,7 +991,9 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
             onOpenImages={openImages}
           />
         ) : activeView.type === "gallery" ? (
-          <BitableGalleryView noteId={noteId} table={activeTable} view={activeView} records={shownRecords} onOpenRecord={openDrawer} onOpenImages={openImages} ctx={displayCtx} />
+          <BitableGalleryView noteId={noteId} table={activeTable} view={activeView} records={shownRecords} readOnly={readOnly}
+            onOpenRecord={openDrawer} onOpenImages={openImages} ctx={displayCtx}
+            onRecordContextMenu={(recordId, x, y) => setRowCtx({ recordId, x, y })} />
         ) : activeView.type === "calendar" ? (
           <BitableCalendarView table={activeTable} view={activeView} records={shownRecords} readOnly={readOnly}
             onOpenRecord={openDrawer} onSetValues={setRecordValues} ctx={displayCtx} />
@@ -1431,15 +1449,44 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
 
       {rowCtx && (
         <Menu className="bt-row-menu" surfaceRef={rowMenuPos.surfaceRef} onDismiss={() => setRowCtx(null)} style={rowMenuPos.style ?? undefined}>
-            <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={!cellRange}
-              onClick={() => { void copySelection(); setRowCtx(null); }}><Copy size={13} />复制</button>
-            <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={readOnly || !cellRange}
-              onClick={() => { void pasteSelection(); setRowCtx(null); }}><Copy size={13} />粘贴</button>
-            <div className="context-menu-sep" />
-            <button type="button" role="menuitem" className="bt-menu-item ln-menu__item ln-menu__item--danger" disabled={readOnly}
-              onClick={() => { deleteRecords(selectedRecordIds.has(rowCtx.recordId) ? [...selectedRecordIds] : [rowCtx.recordId]); setRowCtx(null); }}>
-              <Trash2 size={13} />删除记录
-            </button>
+          {activeView.type === "gallery" ? (
+            <>
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={readOnly}
+                onClick={() => { insertRecord(rowCtx.recordId, "before"); setRowCtx(null); }}>
+                <ChevronLeft size={13} />向左插入记录
+              </button>
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={readOnly}
+                onClick={() => { insertRecord(rowCtx.recordId, "after"); setRowCtx(null); }}>
+                <ChevronRight size={13} />向右插入记录
+              </button>
+              <div className="context-menu-sep" />
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={readOnly}
+                onClick={() => { duplicateRecord(rowCtx.recordId); setRowCtx(null); }}>
+                <Copy size={13} />复制记录
+              </button>
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" aria-keyshortcuts="Space"
+                onClick={() => { openDrawer(rowCtx.recordId); setRowCtx(null); }}>
+                <RowExpandIcon size={13} />展开记录（Space）
+              </button>
+              <div className="context-menu-sep" />
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item ln-menu__item--danger" disabled={readOnly}
+                onClick={() => { deleteRecords([rowCtx.recordId]); setRowCtx(null); }}>
+                <Trash2 size={13} />删除记录
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={!cellRange}
+                onClick={() => { void copySelection(); setRowCtx(null); }}><Copy size={13} />复制</button>
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item" disabled={readOnly || !cellRange}
+                onClick={() => { void pasteSelection(); setRowCtx(null); }}><Copy size={13} />粘贴</button>
+              <div className="context-menu-sep" />
+              <button type="button" role="menuitem" className="bt-menu-item ln-menu__item ln-menu__item--danger" disabled={readOnly}
+                onClick={() => { deleteRecords(selectedRecordIds.has(rowCtx.recordId) ? [...selectedRecordIds] : [rowCtx.recordId]); setRowCtx(null); }}>
+                <Trash2 size={13} />删除记录
+              </button>
+            </>
+          )}
         </Menu>
       )}
 

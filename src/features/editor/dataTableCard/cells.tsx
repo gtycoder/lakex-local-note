@@ -6,7 +6,7 @@
  * `resolvePreviewAssetUrl` 决定 ?w= 缩略档、`openImagePreview` 决定 Lightbox；
  * 非图片走 `openAssetEntry`（与多维表附件、正文附件同一套打开方式）。
  */
-import { useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent } from "react";
 import { FileKindIcon } from "../../bitable/FileKindIcon";
 import type { BitableField, BitableRecord } from "../../../core/bitable/types.js";
 import { localAssetHttpUrl } from "../../../core/assetUrl.js";
@@ -77,6 +77,8 @@ function fileNameOfRef(ref: DataTableAttachmentRef): string {
 
 /**
  * 附件格（编辑 / 只读共用；编辑态多「+ 添加」与单个移除，只读态只有预览）。
+ * 编辑态点击空白进入 active（与多维表 AttachmentCell 对齐）：聚焦容器、空态显示
+ * 「粘贴或拖拽至此」—— 不点中容器时 paste 事件目标是 input/contenteditable，不会落到本格。
  * `previewEnabled=false`（移动端只读）时图片/文件 chip 只展示：不挂 onClick/tabIndex，
  * 不改桌面 preview / openAssetEntry 的既有行为（默认 true）。
  */
@@ -89,8 +91,21 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
   previewEnabled?: boolean;
 }) {
   const [dropActive, setDropActive] = useState(false);
+  const [active, setActive] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const images = refs.filter(isImageRef);
   const canPreview = readOnly ? previewEnabled : true;
+
+  // 点格外的任意位置收起 active（与多维表 AttachmentCell 同一口径）。
+  useEffect(() => {
+    if (!active || readOnly) return;
+    const onDown = (event: PointerEvent) => {
+      const el = rootRef.current;
+      if (el && !el.contains(event.target as Node)) setActive(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [active, readOnly]);
 
   const takeFiles = (files: File[]) => {
     if (readOnly || files.length === 0 || !handlers?.onAddFiles) return;
@@ -99,10 +114,19 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
 
   return (
     <div
-      className={"lake-data-table__attachments" + (dropActive ? " is-drop-active" : "")}
+      ref={rootRef}
+      className={"lake-data-table__attachments" + (dropActive ? " is-drop-active" : "") + (active ? " is-active" : "")}
       tabIndex={readOnly ? undefined : 0}
       role={readOnly ? undefined : "group"}
       aria-label={readOnly ? undefined : label + "（可拖入或粘贴文件）"}
+      onFocus={readOnly ? undefined : (event) => { if (event.target === event.currentTarget) setActive(true); }}
+      onClick={readOnly ? undefined : (event) => {
+        // 点缩略图/文件 chip 只走预览，点「+ 添加」走 picker —— 都不算选中本格。
+        const target = event.target as HTMLElement | null;
+        if (target?.closest?.(".lake-data-table__attachment, button")) return;
+        setActive(true);
+        event.currentTarget.focus({ preventScroll: true });
+      }}
       onDragOver={readOnly ? undefined : (event: ReactDragEvent<HTMLDivElement>) => {
         if (!event.dataTransfer?.types?.includes("Files")) return;
         event.preventDefault();
@@ -115,6 +139,7 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
         if (files.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
+        setActive(true);
         takeFiles(files);
       }}
       onPaste={readOnly ? undefined : (event: ReactClipboardEvent<HTMLDivElement>) => {
@@ -122,6 +147,7 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
         if (files.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
+        setActive(true);
         takeFiles(files);
       }}
     >
@@ -172,6 +198,17 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
           </span>
         );
       })}
+      {!readOnly && active && refs.length === 0 && handlers?.onAddFiles && (
+        <span
+          className="lake-data-table__attach-hint"
+          onClick={(event) => {
+            event.stopPropagation();
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          粘贴或拖拽至此
+        </span>
+      )}
       {!readOnly && handlers?.onPickFiles && (
         <button
           type="button"

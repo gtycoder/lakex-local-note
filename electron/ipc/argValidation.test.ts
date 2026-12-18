@@ -58,6 +58,19 @@ describe("IPC 入参运行时校验", () => {
     }
   });
 
+  it("资产空间参数只接受 quickNotes / quickNotesStaging（261218）", () => {
+    expect(() => validateIpcArgs("copy_asset_image", ["id", "a.png"])).not.toThrow();
+    expect(() => validateIpcArgs("copy_asset_image", ["id", "a.png", null])).not.toThrow();
+    expect(() => validateIpcArgs("copy_asset_image", ["id", "a.png", "quickNotes"])).not.toThrow();
+    expect(() => validateIpcArgs("copy_asset_image", ["id", "a.png", "quickNotesStaging"])).not.toThrow();
+    expect(() => validateIpcArgs("copy_asset_image", ["id", "a.png", "bogus"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("copy_asset_path", ["id", "a.png", "bogus"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("show_attachment_in_folder", ["id", "a.png", "bogus"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("open_attachment", ["id", "a.png", "quickNotesStaging"])).not.toThrow();
+    expect(() => validateIpcArgs("save_asset_as", ["id", "a.png", "展示名", "quickNotesStaging"])).not.toThrow();
+    expect(() => validateIpcArgs("save_asset_as", ["id", "a.png", "展示名", "bogus"])).toThrow(IpcInputError);
+  });
+
   it("标签数组必须全是字符串", () => {
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", "t2"]])).not.toThrow();
     expect(() => validateIpcArgs("set_note_tags", ["note", ["t1", 2]])).toThrow(IpcInputError);

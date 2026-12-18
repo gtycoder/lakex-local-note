@@ -4,7 +4,6 @@
  */
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useEditorTopVar } from "../hooks/useEditorTopVar";
-import { DesktopWorkspaceSlotProvider } from "./desktopWorkspaceSlot";
 import { MultiTabEditor, type TabInfo } from "../features/editor/MultiTabEditor";
 import type { LakeEditorInstance } from "../features/editor/lakeRuntime";
 import type { EditorCaptureRegistrar } from "../core/editorCapture";
@@ -14,7 +13,8 @@ export interface DesktopLibraryProps {
   activeNoteId: string | null;
   tocEnabled: boolean;
   outlineEnhance: boolean;
-  topbarLeading: ReactNode;
+  /** 261218：云同步已移到 trailing；App 不再传 leading（仍可选的通用槽）。 */
+  topbarLeading?: ReactNode;
   topbarTrailing: ReactNode;
   wideMode: boolean;
   editorPrefs: { fontSize: number; showToolbar?: boolean; floatingToolbar?: boolean; blockHandle?: boolean };
@@ -96,7 +96,7 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
         activeNoteId={activeNoteId}
         tocEnabled={tocEnabled}
         outlineEnhance={outlineEnhance}
-        topbarLeading={<DesktopWorkspaceSlotProvider workspace="library">{topbarLeading}</DesktopWorkspaceSlotProvider>}
+        topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}
         notePathTitle={notePathTitle}
         moreMenuWrapRef={moreMenuWrapRef}

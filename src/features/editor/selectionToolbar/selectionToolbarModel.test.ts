@@ -162,10 +162,18 @@ describe("selectionToolbarModel", () => {
     expect(colorApplyCommand("bg", { visual: "#FBDE28", persistent: "#FBDE28", normalText: "#262626", currentBg: "#FFFFFF" })).toEqual({ command: "bgColor", arg: "#FBDE28" });
   });
 
-  it("从 canonical URL 解析资源引用", () => {
+  it("从 canonical URL 解析资源引用（含 quick-notes / staging 空间）", () => {
     expect(parseAssetRef("http://127.0.0.1:19876/9fe30c7b-1cd5-426b-8969-3cae1da18674/1789030045000_cfc0641d.png?token=abc")).toEqual({
-      noteId: "9fe30c7b-1cd5-426b-8969-3cae1da18674", filename: "1789030045000_cfc0641d.png",
+      space: "note", noteId: "9fe30c7b-1cd5-426b-8969-3cae1da18674", filename: "1789030045000_cfc0641d.png",
+    });
+    // 261218：小记资产 URL 带 quick-notes 前缀；编辑暂存 URL 还带 staging/{draftId}。
+    expect(parseAssetRef("http://127.0.0.1:19876/quick-notes/0f8fad5b-d9cb-469f-a165-70867728950e/1794_a.png?w=1024")).toEqual({
+      space: "quick-notes", noteId: "0f8fad5b-d9cb-469f-a165-70867728950e", filename: "1794_a.png",
+    });
+    expect(parseAssetRef("http://127.0.0.1:19876/quick-notes/staging/draft-1/1794_a.png")).toEqual({
+      space: "quick-notes", noteId: "draft-1", filename: "1794_a.png", staging: true,
     });
     expect(parseAssetRef("data:image/png;base64,AAAA")).toBeNull();
+    expect(parseAssetRef("https://example.com/9fe30c7b-1cd5-426b-8969-3cae1da18674/a.png")).toBeNull();
   });
 });

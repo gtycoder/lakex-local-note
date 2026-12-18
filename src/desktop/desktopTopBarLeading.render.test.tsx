@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
- * DT-09 行为护栏：桌面顶栏左侧 4 份 → **1 个渲染点**。
+ * DT-09 行为护栏：桌面顶栏云同步图标 7 份 → **1 个渲染点**（261218 从 leading 移到 trailing 搜索右侧）。
  *
- * 261213 起空间入口搬到左侧常驻活动轨（DesktopActivityRail）；顶栏左侧只保留同步段（空间说明已删除）。
- * 本用例锁三件事：
+ * 261213 起空间入口搬到左侧常驻活动轨（DesktopActivityRail）；261218 云图标移到搜索之后、所有空间展示。
+ * 本用例锁四件事：
  *  ① 每个空间渲染点复用**同一个**顶栏元素（App 里只构造一份）；DOM 份数 = 空间数，内容都跟活动空间走；
  *  ② 只有「活动空间那一份」接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点）；挂到隐藏副本会量到 0 尺寸；
  *  ③ 只有活动副本可见：切空间即收起旧副本的同步浮窗（等价于旧代码的 `visible={desktopWorkspace === x}`）。
+ *  ④ 云在搜索之后（Shell 按 App 的 trailing 顺序：搜索占位 → 云槽位 provider）。
  *
- * 边界：只验证「谁可见 / 谁的 ref / 渲染了哪份内容」这些合并点；四态真机几何由 check-stylesnap 覆盖。
+ * 边界：只验证「谁可见 / 谁的 ref / 渲染了哪份内容 / 顺序」这些合并点；真机几何由 check-stylesnap 覆盖。
  */
 import { readFileSync } from "node:fs";
 import { act, type ReactNode, type RefObject } from "react";
@@ -60,7 +61,8 @@ function Shell({ active, leading }: { active: DesktopWorkspace; leading: ReactNo
       {SLOTS.map((slot) => (
         <div key={slot} className={"workspace-view" + (slot === active ? "" : " workspace-view--hidden")} data-slot={slot}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">
+            <div className="tabbar-trailing">
+              <span className="test-topbar-search" aria-hidden="true" />
               <DesktopWorkspaceSlotProvider workspace={slot}>{leading}</DesktopWorkspaceSlotProvider>
             </div>
           </header>
@@ -128,18 +130,37 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     }
   });
 
-  it("单一渲染点复用：每个空间一份顶栏，只含同步段（空间说明已删除）", async () => {
+  it("单一渲染点复用：每个空间一份 trailing（搜索 + 云），leading 为空（空间说明已删除）", async () => {
     const host = await mountShell();
     try {
       for (const active of SLOTS) {
         await host.render(active);
-        expect(host.container.querySelectorAll(".tabbar-leading").length, "顶栏份数：" + active).toBe(SLOTS.length);
+        expect(host.container.querySelectorAll(".tabbar-trailing").length, "顶栏份数：" + active).toBe(SLOTS.length);
+        expect(host.container.querySelectorAll(".tabbar-leading").length, "leading 不再放云").toBe(0);
         expect(host.container.querySelectorAll(".toolbar__current-space").length, "空间说明已删除").toBe(0);
         expect(host.container.querySelectorAll(".toolbar__workspace").length).toBe(0);
         expect(host.container.querySelectorAll(".toolbar__space-ico").length).toBe(0);
         expect(host.container.querySelectorAll(".toolbar__menu-wrap").length, "空间菜单触发器已删除").toBe(0);
-        // 每个槽位仍是一份完整的顶栏副本（只剩同步按钮）。
+        // 每个槽位仍是一份完整的顶栏副本（搜索占位之后只剩同步按钮）。
         expect(SLOTS.map((slot) => slotOf(host.container, slot)?.querySelectorAll("button").length)).toEqual(SLOTS.map(() => 1));
+      }
+    } finally {
+      await host.unmount();
+    }
+  });
+
+  it("云在搜索之后：七个空间 trailing 的 DOM 顺序都是 search → 云按钮", async () => {
+    const host = await mountShell();
+    try {
+      for (const active of SLOTS) {
+        await host.render(active);
+        const trailing = slotOf(host.container, active)?.querySelector(".tabbar-trailing");
+        expect(trailing, "trailing 槽：" + active).not.toBeNull();
+        const search = trailing!.querySelector(".test-topbar-search");
+        const cloud = trailing!.querySelector("[data-sync-status-button]");
+        expect(search, "搜索占位：" + active).not.toBeNull();
+        expect(cloud, "云按钮：" + active).not.toBeNull();
+        expect(search!.compareDocumentPosition(cloud!) & Node.DOCUMENT_POSITION_FOLLOWING, "搜索在云之前：" + active).toBeTruthy();
       }
     } finally {
       await host.unmount();
@@ -178,20 +199,15 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     }
   });
 
-  it("棘轮：App.tsx 只剩一个 DesktopTopBarLeading 渲染点，每个空间各声明一个槽位", () => {
+  it("棘轮：App 只剩一个 DesktopTopBarLeading 渲染点；槽位 provider 只在 trailing helper 里模板化一次", () => {
     const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
     const app = read("../App.tsx");
     expect(app.match(/<DesktopTopBarLeading\b/g)?.length ?? 0).toBe(1);
-    const declarations = [app, read("./DesktopLibrary.tsx"), read("./DesktopQuickNotes.tsx")]
-      .map((src) => src.match(/<DesktopWorkspaceSlotProvider\b/g)?.length ?? 0)
-      .reduce((total, count) => total + count, 0);
-    expect(declarations, "每个空间各一个槽位声明").toBe(SLOTS.length);
-    expect(app.match(/<DesktopWorkspaceSlotProvider workspace="trash"/g)?.length ?? 0).toBe(1);
-    expect(app.match(/<DesktopWorkspaceSlotProvider workspace="resources"/g)?.length ?? 0).toBe(1);
-    expect(app.match(/<DesktopWorkspaceSlotProvider workspace="diary"/g)?.length ?? 0).toBe(1);
-    expect(app.match(/<DesktopWorkspaceSlotProvider workspace="ai-writing"/g)?.length ?? 0).toBe(1);
-    expect(read("./DesktopLibrary.tsx")).toContain('<DesktopWorkspaceSlotProvider workspace="library">{topbarLeading}</DesktopWorkspaceSlotProvider>');
-    expect(read("./DesktopQuickNotes.tsx")).toContain('<DesktopWorkspaceSlotProvider workspace="quick-notes">{topbarLeading}</DesktopWorkspaceSlotProvider>');
+    expect(app.match(/<DesktopWorkspaceSlotProvider\b/g)?.length ?? 0).toBe(1);
+    expect(app).not.toMatch(/topbarLeading=/);
+    expect(app).not.toContain('className="tabbar-leading"');
+    expect(read("./DesktopLibrary.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
+    expect(read("./DesktopQuickNotes.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
     expect(read("../features/aiWriting/AiWritingWorkspace.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
     expect(read("../features/aiWriting/AiWritingWorkspace.tsx")).not.toContain("desktop/desktopWorkspaceSlot");
   });

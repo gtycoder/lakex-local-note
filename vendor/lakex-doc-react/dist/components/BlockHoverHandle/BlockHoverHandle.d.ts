@@ -17,5 +17,7 @@ export interface BlockHoverHandleProps {
      *  手柄需按开启数量左移：0 个开启→不偏移，1 个→20px，2 个→40px */
     heading?: HeadingConfig;
 }
+export declare const HOVER_POINTER_SETTLE_MS = 150;
+export declare const HOVER_SCROLL_SETTLE_MS = 350;
 export declare const BlockHoverHandle: React.ForwardRefExoticComponent<BlockHoverHandleProps & React.RefAttributes<HTMLDivElement>>;
 export default BlockHoverHandle;

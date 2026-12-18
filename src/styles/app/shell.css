@@ -222,7 +222,7 @@
 .activity-rail__btn { cursor: grab; }
 .activity-rail__btn.is-dragging { opacity: .6; cursor: grabbing; }
 .activity-rail[data-dragging="true"] .activity-rail__btn { cursor: grabbing; }
-/* 261213：活动轨选中态（实心图标 + 主题色）规则在 chrome.css 的 shell 层 —— 本文件属 legacy 层，
+/* 261218：活动轨选中态规则（--lake-bg-selected 淡底 + 主题色图标 + 0.5px 主色内描边）在 chrome.css 的 shell 层 —— 本文件属 legacy 层，
    写这里会被 kit 的 .ln-iconbtn--accent.is-selected 压掉。 */
 
 /* ── 侧栏卡片几何（260915 窄窗彻底统一 · 组 6：侧栏壳层）── */

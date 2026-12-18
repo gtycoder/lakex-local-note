@@ -59,6 +59,37 @@
   cursor: default;
 }
 
+/* 页签 +「⋯」视图操作（重命名 / 删除）：外层 span 并排两个 button，页签本身的命中/几何不变。 */
+.lake-data-table__viewtab-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.lake-data-table__viewmenu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-text-4);
+  cursor: pointer;
+}
+
+.lake-data-table__viewmenu-btn:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-1);
+}
+
+.lake-data-table__viewmenu-btn:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
 .lake-data-table__viewname {
   margin-left: auto;
   min-width: 0;
@@ -69,7 +100,7 @@
   white-space: nowrap;
 }
 
-/* 「＋」新增视图（261210）：页签只列已有视图，新类型从这里的菜单显式选。 */
+/* 「＋」新增视图（261210）：页签只列已有视图，新类型从这里的菜单显式选；同类型可重复新建。 */
 .lake-data-table__viewadd {
   flex: 0 0 auto;
   display: inline-flex;
@@ -93,13 +124,6 @@
 .lake-data-table__viewadd:focus-visible {
   outline: 2px solid var(--lake-accent);
   outline-offset: 1px;
-}
-
-/* 菜单项里的「已有」角标（菜单表面仍走 Overlay 的 .ln-menu） */
-.lake-data-table__viewadd-hint {
-  margin-left: auto;
-  color: var(--lake-text-4);
-  font-size: var(--lake-font-size-micro);
 }
 
 /* 工具组靠右、按钮间距压到 2px（261210 用户点单：左侧只留视图页签，右侧是操作）。 */
@@ -486,6 +510,12 @@
   overflow-y: hidden;
 }
 
+/* 编辑态点击空白 = 选中本格（与多维表 AttachmentCell 的 active 对齐），空态给粘贴提示。 */
+.lake-data-table__attachments.is-active {
+  background: var(--lake-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--lake-accent);
+}
+
 .lake-data-table__attachments.is-drop-active {
   background: var(--lake-accent-tint);
   box-shadow: inset 0 0 0 2px var(--lake-accent);
@@ -590,6 +620,17 @@
   border-color: var(--lake-accent);
   color: var(--lake-accent-text);
   background: var(--lake-accent-tint);
+}
+
+.lake-data-table__attach-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: text;
 }
 
 /* ---------- 行 / 字段动作 ---------- */
@@ -808,6 +849,42 @@
   font-size: var(--lake-font-size-small);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 「添加卡片」（编辑态）：网格末端的虚线卡片；空态时是同一颗按钮，落在提示文字下方。 */
+.lake-data-table__gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--lake-space-xs);
+}
+
+.lake-data-table__gallery-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 120px;
+  padding: var(--lake-space-sm);
+  border: 0.5px dashed var(--lake-border-2);
+  border-radius: var(--lake-radius-sm);
+  background: transparent;
+  color: var(--lake-text-3);
+  font: inherit;
+  font-size: var(--lake-font-size-small);
+  cursor: pointer;
+}
+
+.lake-data-table__gallery-add:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-1);
+}
+
+.lake-data-table__gallery-add:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
 }
 
 /* ---------- 记录面板（画册 / 看板；编辑态点卡片打开） ---------- */
@@ -1087,6 +1164,38 @@
   background: var(--lake-bg-hover);
 }
 
+/* 记录面板底部「删除记录」：危险动作 = --lake-status-error 系，与 grid 行删除同为一次撤销事务。 */
+.lake-data-table__record-danger {
+  display: flex;
+  align-items: center;
+  margin-top: var(--lake-space-sm);
+  padding-top: var(--lake-space-sm);
+  border-top: 0.5px solid var(--lake-border-1);
+}
+
+.lake-data-table__record-delbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 var(--lake-space-sm);
+  border: 0;
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-status-error);
+  font-size: var(--lake-font-size-small);
+  cursor: pointer;
+}
+
+.lake-data-table__record-delbtn:hover {
+  background: var(--lake-status-error-soft);
+}
+
+.lake-data-table__record-delbtn:focus-visible {
+  outline: 2px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
 /* 画册 / 看板卡片主体在编辑态可点（封面是独立预览入口：stopPropagation，不打开面板）。 */
 .lake-data-table__gallery-card.is-openable,
 .lake-data-table__kanban-card.is-openable {
@@ -1115,7 +1224,8 @@
 }
 
 .lake-data-table__options-dialog,
-.lake-data-table__typeconfirm {
+.lake-data-table__typeconfirm,
+.lake-data-table__viewrename-dialog {
   width: min(420px, calc(100vw - var(--lake-space-xxl) - var(--lake-space-xxl)));
 }
 
@@ -1476,6 +1586,11 @@ body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__viewadd {
   height: var(--mb-ctl-h);
 }
 
+body.lake-mobile .lake-data-table[data-mode="edit"] .lake-data-table__viewmenu-btn {
+  width: var(--mb-ctl-h);
+  height: var(--mb-ctl-h);
+}
+
 body.lake-mobile .lake-data-table__viewadd-menu {
   position: fixed;
   z-index: var(--lake-z-overlay-menu);
@@ -1724,7 +1839,8 @@ body.lake-mobile .lake-data-table__record-panel .lake-data-table__attach-add {
 }
 
 body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-addbtn,
-body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-addtype {
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-addtype,
+body.lake-mobile .lake-data-table__record-panel .lake-data-table__record-delbtn {
   min-height: var(--mb-ctl-h);
 }
 
@@ -1791,7 +1907,8 @@ body.lake-mobile .lake-data-table__fieldmenu-sep {
 
 /* 原生 <dialog>：用 UA 的模态/背板能力，只补表面与 44 控件；不改全局 dialog。 */
 body.lake-mobile .lake-data-table__typeconfirm,
-body.lake-mobile .lake-data-table__options-dialog {
+body.lake-mobile .lake-data-table__options-dialog,
+body.lake-mobile .lake-data-table__viewrename-dialog {
   box-sizing: border-box;
   width: calc(100vw - var(--mb-page-pad) - var(--mb-page-pad));
   max-width: 520px;
@@ -1807,7 +1924,8 @@ body.lake-mobile .lake-data-table__options-dialog {
 }
 
 body.lake-mobile .lake-data-table__typeconfirm::backdrop,
-body.lake-mobile .lake-data-table__options-dialog::backdrop {
+body.lake-mobile .lake-data-table__options-dialog::backdrop,
+body.lake-mobile .lake-data-table__viewrename-dialog::backdrop {
   background: var(--mobile-mask);
 }
 
@@ -1847,8 +1965,13 @@ body.lake-mobile .lake-data-table__dlg-actions > button:disabled {
   opacity: 0.5;
 }
 
-/* 选项管理：输入与删除钮也按 44 命中（桌面 ln-input / ln-iconbtn 在移动端无样式）。 */
-body.lake-mobile .lake-data-table__option-input input {
+/* 选项管理 / 重命名视图：输入与删除钮也按 44 命中（桌面 ln-input / ln-iconbtn 在移动端无样式）。 */
+body.lake-mobile .lake-data-table__viewrename-input {
+  display: block;
+}
+
+body.lake-mobile .lake-data-table__option-input input,
+body.lake-mobile .lake-data-table__viewrename-dialog input {
   box-sizing: border-box;
   width: 100%;
   min-height: var(--mb-ctl-h);

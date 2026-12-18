@@ -48,6 +48,18 @@ describe("选中态语义令牌（261017 Q3）", () => {
     expect(CHROME).toMatch(/\.note-row\.active:hover \{ background: var\(--lake-bg-selected-hover\); \}/);
   });
 
+  it("活动轨选中态（261218 改口）：淡底 + 极浅内描边 + 主题色图标；用户要求的底部指示线已撤回", () => {
+    expect(CHROME).toMatch(/\.activity-rail \.activity-rail__btn\.is-selected \{[^}]*background: var\(--lake-bg-selected\)/);
+    expect(CHROME).toMatch(/\.activity-rail \.activity-rail__btn\.is-selected \{[^}]*color: var\(--lake-fg-selected\)/);
+    expect(CHROME).toMatch(/\.activity-rail \.activity-rail__btn\.is-selected \{[^}]*box-shadow: inset 0 0 0 0\.5px color-mix\(in srgb, var\(--lake-accent\) 30%, transparent\)/);
+    expect(CHROME).toMatch(/\.activity-rail \.activity-rail__btn\.is-selected:hover:not\(:disabled\) \{[^}]*background: var\(--lake-bg-selected-hover\)/);
+    expect(CHROME).not.toMatch(/\.activity-rail \.activity-rail__btn\.is-selected \{ background: transparent;/);
+    // 261218 二改后用户明确「去掉底部的线条」：选中态不允许再挂底部指示线 ::after。
+    expect(CHROME).not.toMatch(/\.activity-rail \.activity-rail__btn\.is-selected::after/);
+    // 只改桌面活动轨，别把移动 Dock 的选中态拉进来
+    expect(CHROME).not.toContain(".mb-home-dock__item");
+  });
+
   it("输入框与全局文字选区都落到主题无关中性灰令牌", () => {
     expect(KIT).toMatch(/\.ln-input::selection, \.ln-input__field::selection \{ background: var\(--lake-select-bg\); \}/);
     expect(KERNEL).toMatch(/:root ::selection \{ background: var\(--lake-select-bg\); color: inherit; \}/);

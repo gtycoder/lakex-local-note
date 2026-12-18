@@ -8,7 +8,7 @@
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { QuickNotePreview } from "./QuickNotePreview";
 
@@ -24,6 +24,7 @@ const assets = [{ id: "i1", filename: FILE, mimeType: "image/png", width: 1080, 
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -65,4 +66,58 @@ describe("QuickNotePreview · 封面图不在预览里重复渲染", () => {
     const src = readFileSync("src/mobile/home/QuickNoteCard.tsx", "utf8");
     expect(src).toContain("hiddenMediaNames={thumbUrl && note.firstImage ? new Set([note.firstImage]) : undefined}");
   });
+});
+
+/**
+ * 261218 方案 A：列表项内联媒体卡渲染。
+ * 真实小记：待办 li 里「文字 + <card image>」；旧解析只留文字，图片整段变超长链接。
+ * 这里锁：li 里按正文顺序渲染文字与 Media（尺寸/点击预览/缺失占位复用）、hiddenMediaNames 去重、
+ * onMediaLoad 仍回调。
+ */
+describe("261218 · 列表项内联媒体卡（方案 A）渲染", () => {
+  const listCard = (withSize: boolean) => `<card type="inline" name="image" value="data:${encodeURIComponent(JSON.stringify({
+    src: URL_BASE + "?token=t", name: FILE, ...(withSize ? { width: 144, height: 85 } : {}),
+  }))}"></card>`;
+  const listBody = (withSize = true) => `<ul class="lake-list"><li class="lake-list-node lake-list-task"><card type="inline" name="checkbox" value="data:false"></card><span>说明文字</span>${listCard(withSize)}</li></ul>`;
+  const listAssets = [{ id: "i1", filename: FILE, mimeType: "image/png", width: 1080, height: 2400, size: 278755, hash: "h", url: URL_BASE + "?token=t&w=1024" }];
+
+  const renderList = (body: string, listAssetList = listAssets, hidden?: Set<string>, onMediaLoad?: () => void) => {
+    act(() => {
+      root.render(createElement(QuickNotePreview, {
+        body, assets: listAssetList, onImageClick: () => undefined, ellipsisClassName: "mb-ellipsis",
+        ...(hidden ? { hiddenMediaNames: hidden } : {}),
+        ...(onMediaLoad ? { onMediaLoad } : {}),
+      }));
+    });
+  };
+
+  it("li 内按序渲染 文字 span → Media img；复用卡片显示尺寸与点击预览", () => {
+    renderList(listBody(true));
+    const li = host.querySelector<HTMLLIElement>("li.quick-note-preview-task")!;
+    expect(li).toBeTruthy();
+    expect(li.textContent).toContain("说明文字");
+    expect(li.textContent).not.toContain("data:");
+    expect(li.textContent).not.toContain("<card");
+    const img = li.querySelector<HTMLImageElement>("img.quick-note-preview-image")!;
+    expect(img).toBeTruthy();
+    expect(img.getAttribute("width")).toBe("144");
+    expect(img.getAttribute("height")).toBe("85");
+    const bodyChildren = [...li.querySelector(".quick-note-preview-item-body")!.children];
+    expect(bodyChildren[0].tagName).toBe("SPAN");
+    expect(bodyChildren[1].tagName).toBe("IMG");
+    expect(li.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+  });
+
+  it("hiddenMediaNames 同样去重列表项里的 image（封面已展示那张不重复）", () => {
+    renderList(listBody(true), listAssets, new Set([FILE]));
+    expect(host.querySelectorAll(".quick-note-preview-image").length).toBe(0);
+    expect(host.textContent).toContain("说明文字");
+  });
+
+  it("列表项内图片资源缺失 ⇒ 复用 Media 的「资源缺失」占位", () => {
+    renderList(listBody(true), []);
+    expect(host.querySelector(".quick-note-preview-image")).toBeNull();
+    expect(host.textContent).toContain("资源缺失");
+  });
+
 });

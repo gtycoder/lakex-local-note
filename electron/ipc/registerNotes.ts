@@ -446,13 +446,13 @@ export function registerNotesIpc(
   ipc.handle("read_asset_preview", (noteId: string, filename: string) => store.orphanLifecycle.readAssetPreview(noteId, filename));
   /** 附件操作（桌面本地优先：文件本来就在磁盘）：用系统默认应用打开 / 在文件夹中显示。
    * 路径安全：noteId + filename 双段校验（isSafePathSegment），只允许 note-assets 目录内。 */
-  ipc.handle("open_attachment", async (noteId: string, filename: string) => {
+  ipc.handle("open_attachment", async (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
     // 同步/导入附件名不可信：禁止 shell 打开可执行类（.command/.exe/.bat…）；未知扩展名 fail-closed
     if (!isSafeShellOpenFilename(filename)) {
       throw new IpcInputError("该附件类型不允许用系统应用打开（疑似可执行文件）");
     }
-    const full = store.noteAssetsPathFor(noteId) ? path.join(store.noteAssetsPathFor(noteId), filename) : "";
+    const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
     // 压缩包不能直接交给系统：macOS 归档工具会**解压到压缩包同目录**（= 往 note-assets 里堆目录，
     // 那些目录不进 assets 表、也不进孤儿 GC ⇒ 永远清不掉）。先挪到临时目录再打开，见 core/attachmentOpen。
@@ -468,7 +468,7 @@ export function registerNotesIpc(
   });
   ipc.handle("show_attachment_in_folder", (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(space === "quickNotes" ? quickNotes.quickNoteAssetsPathFor(noteId) : store.noteAssetsPathFor(noteId), filename);
+    const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
     shell.showItemInFolder(full);
     return { ok: true };
@@ -476,15 +476,17 @@ export function registerNotesIpc(
   /** 复制资源文件绝对路径到系统剪贴板（孤儿/历史保护文件管理用）。 */
   ipc.handle("copy_asset_path", async (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(space === "quickNotes" ? quickNotes.quickNoteAssetsPathFor(noteId) : store.noteAssetsPathFor(noteId), filename);
+    const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     // Electron 44：clipboard 对齐 W3C 异步 API，await 确保 IPC 返回前已写入
     await clipboard.writeText(full);
     return full;
   });
   /** 复制图片到系统剪贴板（粘贴到聊天/文档直接出图）。 */
-  ipc.handle("copy_asset_image", async (noteId: string, filename: string) => {
+  ipc.handle("copy_asset_image", async (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(store.noteAssetsPathFor(noteId), filename);
+    // 261218：小记图片（quick-notes/assets/<id>）与小记编辑暂存图（quick-notes/staging/<draftId>）
+    // 由 space 指定；缺省仍是文档 note-assets（文档路径零变化）。
+    const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
     // WebP/AVIF 必须先转 PNG 再进剪贴板：① Electron 的 nativeImage 解不了 webp（createFromPath
     // 返回空图 → 以前这里直接抛"不是可复制的图片"，用户看到的是"复制图片没反应"，因为调用处是
@@ -506,9 +508,9 @@ export function registerNotesIpc(
     return { ok: true };
   });
   /** 另存为：把单个附件复制到用户选择的位置。默认文件名优先用卡片展示名，缺失则随机（不再用内部时间戳名）。 */
-  ipc.handle("save_asset_as", async (noteId: string, filename: string, suggestedName?: string) => {
+  ipc.handle("save_asset_as", async (noteId: string, filename: string, suggestedName?: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
-    const full = path.join(store.noteAssetsPathFor(noteId), filename);
+    const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
     const ext = path.extname(filename);
     let baseName = typeof suggestedName === "string" ? sanitizeFileName(suggestedName).trim() : "";
@@ -541,4 +543,16 @@ function assertAttachmentSegments(noteId: string, filename: string): void {
   if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) {
     throw new IpcInputError("无效的附件路径");
   }
+}
+
+/**
+ * 资产文件绝对路径（与 canonical URL 的空间一一对应）：
+ * - 缺省 = 文档 note-assets/{noteId}/；
+ * - space="quickNotes" = 小记资产 quick-notes/assets/{noteId}/；
+ * - space="quickNotesStaging" = 小记编辑暂存 quick-notes/staging/{draftId}/（draftId = 编辑器 ownerId）。
+ */
+function assetFilePathFor(store: Store, quickNotes: QuickNotesStore, noteId: string, filename: string, space?: string): string {
+  if (space === "quickNotesStaging") return path.join(quickNotes.quickNoteStagingPathFor(noteId), filename);
+  if (space === "quickNotes") return path.join(quickNotes.quickNoteAssetsPathFor(noteId), filename);
+  return path.join(store.noteAssetsPathFor(noteId), filename);
 }

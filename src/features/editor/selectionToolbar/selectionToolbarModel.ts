@@ -2,6 +2,8 @@
  * 浮动工具栏纯逻辑（定位 / active 态解析 / 图片尺寸档位）：不碰 DOM，便于单测。
  * 触发 = 文字选区 或 图片选中；两种形态由 SelectionToolbar.tsx 各自渲染。
  */
+import { parseLocalAssetUrl, type LocalAssetRef } from "../../../core/assetUrl.js";
+
 export interface Rect { left: number; top: number; right: number; bottom: number; width: number; height: number; }
 
 /** 浮框与锚点的间距 / 与视口边缘的最小留白（px）。 */
@@ -135,9 +137,11 @@ export function lineBoxRects(rects: readonly SelectionRect[], defaultLineHeight:
   });
 }
 
-/** 从 canonical 资源 URL 解析 {noteId, filename}；解析不到返回 null（data:/外链 不支持复制下载）。 */
-export function parseAssetRef(src: string): { noteId: string; filename: string } | null {
-  const m = /\/([0-9a-fA-F-]{36})\/([^/?#]+)(?:[?#]|$)/.exec(src);
-  if (!m) return null;
-  try { return { noteId: m[1], filename: decodeURIComponent(m[2]) }; } catch { return { noteId: m[1], filename: m[2] }; }
+/**
+ * 从 canonical 资源 URL 解析资产引用（含 space / staging，261218 起复用 core 唯一解析器）。
+ * 老实现只按 UUID 正则取 {noteId, filename}，会把 `quick-notes` 前缀与 `/staging/` 丢掉 ⇒
+ * 小记图卡复制/另存/打开都拿文档 note-assets 寻址（永远找不到）。空/外链/data: 返回 null。
+ */
+export function parseAssetRef(src: string): LocalAssetRef | null {
+  return parseLocalAssetUrl(src);
 }

@@ -69,7 +69,10 @@ let reducedMotion = false;
 let host: HTMLDivElement;
 let root: Root;
 
+/** 261218：可手动触发的 RO 回调表（验证展开态 measure 不再把 overflowing 算没）。 */
+let resizeCallbacks: ResizeObserverCallback[] = [];
 class ResizeObserverStub {
+  constructor(callback: ResizeObserverCallback) { resizeCallbacks.push(callback); }
   observe(): void {}
   disconnect(): void {}
   unobserve(): void {}
@@ -89,6 +92,7 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", () => undefined);
   heights.scrollHeight = 0;
   heights.clientHeight = 0;
+  resizeCallbacks = [];
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => heights.scrollHeight });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => heights.clientHeight });
   reducedMotion = false;
@@ -246,6 +250,24 @@ describe("F-H 展开/收起 = 位移过渡（不是瞬切）", () => {
     expect(expanded.className).toContain("is-expanded");
     expect(expanded.className).not.toContain("is-animating");
     expect(expanded.style.cssText).toBe("");              // 瞬切：不碰行内高
+  });
+
+  it("261218：展开完成后 RO 复测不把 overflowing 算没（收起按钮仍在、可收起）", async () => {
+    heights.scrollHeight = 1000;
+    heights.clientHeight = 120;
+    await renderPreview({ slotFrame: "text", fallbackText: "长文", body: LONG_BODY });
+    const toggle = (): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>(".quick-note-preview-toggle");
+    expect(toggle()?.textContent).toContain("展开");
+    await act(async () => { toggle()?.click(); await Promise.resolve(); });
+    await act(async () => { flushFrames(); slot().dispatchEvent(new Event("transitionend")); await Promise.resolve(); });
+    expect(toggle()?.textContent).toContain("收起");
+    // 展开态：clientHeight 已等于内容高（1000）——RO 回调若按旧逻辑会 setOverflowing(false) → 按钮消失。
+    heights.clientHeight = 1000;
+    await act(async () => {
+      for (const cb of resizeCallbacks) cb([], null as unknown as ResizeObserver);
+      await Promise.resolve();
+    });
+    expect(toggle()?.textContent).toContain("收起");
   });
 });
 

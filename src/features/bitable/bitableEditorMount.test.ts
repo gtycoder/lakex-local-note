@@ -783,6 +783,20 @@ describe("多维表编辑器护栏", () => {
     expect(GALLERY).toMatch(/bitableAssetUrl\(noteId, file, GALLERY_COVER_PX\)/);
   });
 
+  it("261218 画册卡片右键菜单：5 项记录操作（不混用网格选区）、readOnly 与 Space 有源码护栏", () => {
+    expect(GALLERY).toMatch(/onContextMenu=/);
+    expect(GALLERY).toMatch(/onRecordContextMenu\(record\.id, event\.clientX, event\.clientY\)/);
+    expect(GALLERY).toMatch(/if \(readOnly\) return;/);
+    for (const label of ["向左插入记录", "向右插入记录", "复制记录", "展开记录（Space）", "删除记录"]) expect(EDITOR).toContain(label);
+    expect(EDITOR).toMatch(/insertRecord\(rowCtx\.recordId, "before"\)/);
+    expect(EDITOR).toMatch(/insertRecord\(rowCtx\.recordId, "after"\)/);
+    expect(EDITOR).toMatch(/duplicateRecord\(rowCtx\.recordId\)/);
+    expect(EDITOR).toMatch(/deleteRecords\(\[rowCtx\.recordId\]\)/);
+    expect(EDITOR).toMatch(/event\.key !== " " && event\.code !== "Space"/);
+    expect(MUTATIONS).toMatch(/export function insertBitableRecord/);
+    expect(MUTATIONS).toMatch(/export function duplicateBitableRecord/);
+  });
+
   it("用户追加需求：图片字段（复用附件、只收图片）/ 画册点封面预览 / 表单编辑·预览双模", () => {
     // ① 图片字段：与附件同一渲染分支，但上传三条路都过滤图片
     expect(DOC).toMatch(/"attachment" \| "image"/);

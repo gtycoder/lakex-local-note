@@ -32,6 +32,7 @@ import {
   isNonEmptyDataTableCell,
   isPlainObject,
   nextDataTableFieldName,
+  nextDataTableViewName,
   type DataTableAttachmentRef,
   type DataTableCardValue,
 } from "./value.js";
@@ -77,6 +78,41 @@ function writeCell(
 export function addRecord(value: DataTableCardValue): DataTableCardValue {
   if (value.records.length >= DATA_TABLE_MAX_RECORDS) return value;
   return { ...value, records: [...value.records, createDataTableRecord()] };
+}
+
+/** 画册右键「向左/向右插入记录」的方向。 */
+export type DataTableRecordInsertSide = "before" | "after";
+
+/**
+ * 在锚点记录的原始顺序前/后插入一条空白记录（画册右键）。
+ * 记录上限与 addRecord 同口径（到顶返回原引用）；锚点不存在返回原引用。
+ */
+export function insertRecord(
+  value: DataTableCardValue,
+  anchorRecordId: string,
+  side: DataTableRecordInsertSide,
+): DataTableCardValue {
+  if (value.records.length >= DATA_TABLE_MAX_RECORDS) return value;
+  const index = value.records.findIndex((record) => record.id === anchorRecordId);
+  if (index < 0) return value;
+  const records = value.records.slice();
+  records.splice(side === "before" ? index : index + 1, 0, createDataTableRecord());
+  return { ...value, records };
+}
+
+/** 复制一条记录（画册右键）：新 id / 新时间戳，值深拷贝后插在源记录之后；到上限/不存在返回原引用。 */
+export function duplicateRecord(value: DataTableCardValue, recordId: string): DataTableCardValue {
+  if (value.records.length >= DATA_TABLE_MAX_RECORDS) return value;
+  const index = value.records.findIndex((record) => record.id === recordId);
+  if (index < 0) return value;
+  const source = value.records[index];
+  const copy: BitableRecord = {
+    ...createDataTableRecord(),
+    values: structuredClone(source.values),
+  };
+  const records = value.records.slice();
+  records.splice(index + 1, 0, copy);
+  return { ...value, records };
 }
 
 /** 删除一条记录；id 不存在返回原引用。 */
@@ -481,13 +517,16 @@ export function deleteSelectOption(
 // 视图
 // ---------------------------------------------------------------------------
 
-/** 追加一个视图并切到它（新建后立刻可见）；视图数没有硬上限。 */
+/**
+ * 追加一个视图并切到它（新建后立刻可见）；视图数没有硬上限，**同类型可建多个**。
+ * 默认名 / 显式名与现有视图重名时自动编号（画册 / 画册 2 / 画册 3 …）。
+ */
 export function addView(
   value: DataTableCardValue,
   type: BitableViewType,
   name?: string,
 ): DataTableCardValue {
-  const view = createDataTableView(type, name);
+  const view = createDataTableView(type, nextDataTableViewName(value.views, type, name));
   return { ...value, views: [...value.views, view], activeViewId: view.id };
 }
 

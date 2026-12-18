@@ -120,6 +120,15 @@ describe("小记 capture 路径（261010 统一为内核卡片）", () => {
     expect(AUTO_SYNC, "就绪 effect 触发那一次对齐").toMatch(/if \(!ready\) return;/);
   });
 
+  it("261218：就绪后下一帧就发（不再等首个空闲）；capture 判定走原生 hint 快路径", () => {
+    expect(AUTO_SYNC, "不再用 requestIdleCallback 空等（timeout 可达 2s）").not.toMatch(/requestIdleCallback/);
+    expect(AUTO_SYNC).toMatch(/requestAnimationFrame\(fire\)/);
+    expect(AUTO_SYNC, "rAF 不可见/无帧时的兜底仍留").toMatch(/setTimeout\(fire, 500\)/);
+    // 原生 hint 就在 window.lakeLaunchUrl：ready 时同步可读，直接定下 capture 性质（不再等 10×300ms 轮询）。
+    expect(SHORTCUT).toContain("readLaunchUrlHintOrNull");
+    expect(SHORTCUT).toMatch(/whenQuickNoteLaunchResolved[\s\S]{0,500}readLaunchUrlHintOrNull\(\)/);
+  });
+
   it("同步可观测性：上次同步（时间/结果/失败原因）落盘并常驻设置页（用户 261013）", () => {
     expect(SYNC_STATUS, "状态 store 要落盘 + 可订阅").toMatch(/writeLocalStorage\(KEY/);
     expect(BRIDGE, "写入点唯一 = bridge.syncNow").toMatch(/writeSyncStatus\(\{ at: new Date\(\)\.toISOString\(\), ok: /);

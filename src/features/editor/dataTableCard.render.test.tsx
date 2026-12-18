@@ -26,7 +26,7 @@ import { addFieldOfType } from "./dataTableCard/model";
 // 预热字段编辑器（懒加载）：测试里静态引入，让 Suspense 在微任务内就拿到组件。
 import "./dataTableCard/FieldEditorDialog";
 import { DATA_TABLE_MAX_FIELDS, type DataTableCardValue } from "../../core/dataTableCard/value";
-import { updateCell } from "../../core/dataTableCard/ops";
+import { addView, updateCell } from "../../core/dataTableCard/ops";
 
 vi.mock("./dataTableAssets", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./dataTableAssets")>();
@@ -314,7 +314,7 @@ describe("数据表卡：300ms 防抖落盘", () => {
 });
 
 describe("数据表卡：视图切换 / 看板 / 画册", () => {
-  it("「＋」菜单显式新建看板 / 画册视图；点已存在的类型置灰、不重复建", () => {
+  it("「＋」菜单显式新建视图：同类型可重复（多画册自动编号），菜单项不再置灰", () => {
     const value = createDataTableValue("grid");
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
@@ -332,13 +332,79 @@ describe("数据表卡：视图切换 / 看板 / 画册", () => {
     expect(next.views.find((view) => view.id === next.activeViewId)?.type).toBe("gallery");
     expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(3);
 
-    // 三个类型都已有：菜单里三项全部置灰，点了也不写卡值
+    // 同类型再来一个：允许重复新建；默认名自动编号，active 切到新视图
+    createViewVia(el, "画册");
+    expect(onUpdate).toHaveBeenCalledTimes(3);
+    next = onUpdate.mock.calls[2][0] as DataTableCardValue;
+    expect(next.views.filter((view) => view.type === "gallery")).toHaveLength(2);
+    expect(next.views.map((view) => view.name)).toEqual(["表格", "看板", "画册", "画册 2"]);
+    expect(next.views.find((view) => view.id === next.activeViewId)?.name).toBe("画册 2");
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(4);
+
+    // 三个类型都已有：菜单三项仍全部可点（同类型多视图是合法数据）
     act(() => { el.querySelector<HTMLButtonElement>(".lake-data-table__viewadd")!.click(); });
     const menu = document.querySelector<HTMLElement>(".lake-data-table__viewadd-menu")!;
     const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
-    expect(items.map((item) => item.disabled)).toEqual([true, true, true]);
-    act(() => { items[0].click(); });
+    expect(items.map((item) => item.disabled)).toEqual([false, false, false]);
+  });
+
+  it("页签「⋯」菜单：可重命名 / 可删除；只剩 1 个视图时删除置灰，删 active 回落邻居", () => {
+    const value = addView(createDataTableValue("grid"), "gallery"); // [表格, 画册]，active = 画册
+    const onUpdate = vi.fn();
+    const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
+
+    // 画册页签 ⋯ → 重命名视图
+    let menuBtns = el.querySelectorAll<HTMLButtonElement>(".lake-data-table__viewmenu-btn");
+    expect(menuBtns).toHaveLength(2);
+    act(() => { menuBtns[1].click(); });
+    let menu = document.querySelector<HTMLElement>(".lake-data-table__viewmenu")!;
+    act(() => { [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("重命名视图"))!.click(); });
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.lake-data-table__viewrename-dialog")!;
+    expect(dialog).not.toBeNull();
+    const input = dialog.querySelector<HTMLInputElement>('input[aria-label="视图名称"]')!;
+    typeInto(input, " 工作台 ");
+    act(() => { [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.trim() === "确定")!.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    let next = onUpdate.mock.calls[0][0] as DataTableCardValue;
+    expect(next.views[1].name).toBe("工作台");
+    expect(el.textContent).toContain("工作台");
+    expect(document.querySelector("dialog.lake-data-table__viewrename-dialog")).toBeNull();
+
+    // 再点 ⋯ → 删除 active 画册：回落到前一个「表格」，记录不动
+    menuBtns = el.querySelectorAll<HTMLButtonElement>(".lake-data-table__viewmenu-btn");
+    act(() => { menuBtns[1].click(); });
+    menu = document.querySelector<HTMLElement>(".lake-data-table__viewmenu")!;
+    act(() => { [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除视图"))!.click(); });
     expect(onUpdate).toHaveBeenCalledTimes(2);
+    next = onUpdate.mock.calls[1][0] as DataTableCardValue;
+    expect(next.views.map((view) => view.type)).toEqual(["grid"]);
+    expect(next.activeViewId).toBe(next.views[0].id);
+    expect(next.records).toHaveLength(value.records.length);
+    expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(1);
+
+    // 只剩 1 个视图：删除项 disabled，点了也不写
+    act(() => { el.querySelector<HTMLButtonElement>(".lake-data-table__viewmenu-btn")!.click(); });
+    menu = document.querySelector<HTMLElement>(".lake-data-table__viewmenu")!;
+    const delOnly = [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除视图"))!;
+    expect(delOnly.disabled).toBe(true);
+    act(() => { delOnly.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it("删除 active 画册并回落到表格时，记录面板一并关闭", () => {
+    const value = addView(createDataTableValue("grid"), "gallery");
+    const onUpdate = vi.fn();
+    const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
+    act(() => { el.querySelector<HTMLElement>(".lake-data-table__gallery-card")!.click(); });
+    expect(document.querySelector(".lake-data-table__record-panel")).not.toBeNull();
+
+    const menuBtn = el.querySelectorAll<HTMLButtonElement>(".lake-data-table__viewmenu-btn")[1];
+    act(() => { menuBtn.click(); });
+    const menu = document.querySelector<HTMLElement>(".lake-data-table__viewmenu")!;
+    act(() => { [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除视图"))!.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect((onUpdate.mock.calls[0][0] as DataTableCardValue).views.map((view) => view.type)).toEqual(["grid"]);
+    expect(document.querySelector(".lake-data-table__record-panel")).toBeNull();
   });
 
   it("看板入口：列头显示选项与计数，卡片显示主字段 + 分组下拉（切换分组写单元格）", () => {
@@ -397,6 +463,53 @@ describe("数据表卡：视图切换 / 看板 / 画册", () => {
     expect(el.querySelector(".lake-data-table__gallery-cover")).toBeNull();
     expect(el.querySelector(".lake-data-table__gallery-placeholder.is-file")).not.toBeNull();
     expect(el.querySelectorAll(".lake-data-table__gallery-placeholder")).toHaveLength(3);
+  });
+});
+
+describe("数据表卡：画册记录增删", () => {
+  it("画册编辑态有「添加卡片」：点一次立即写一次（records +1），空态也有入口", () => {
+    const value = createDataTableValue("gallery");
+    const onUpdate = vi.fn();
+    const el = render(createElement(GalleryEditor, { cardValue: value, updateCardValue: onUpdate }));
+    const add = el.querySelector<HTMLButtonElement>(".lake-data-table__gallery-add")!;
+    expect(add).not.toBeNull();
+    expect(add.textContent).toContain("添加卡片");
+    act(() => { add.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    const next = onUpdate.mock.calls[0][0] as DataTableCardValue;
+    expect(next.records).toHaveLength(4);
+    expect(next.views.map((view) => view.type)).toEqual(["gallery"]);
+    expect(el.querySelectorAll(".lake-data-table__gallery-card")).toHaveLength(4);
+
+    // 空态：还要有入口，文案不再叫用户去表格添加
+    const empty = { ...value, records: [] };
+    const el2 = render(createElement(GalleryEditor, { cardValue: empty, updateCardValue: onUpdate }));
+    expect(el2.querySelector(".lake-data-table__empty-note")?.textContent).toContain("添加卡片");
+    const emptyAdd = el2.querySelector<HTMLButtonElement>(".lake-data-table__gallery-add")!;
+    expect(emptyAdd).not.toBeNull();
+    act(() => { emptyAdd.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect((onUpdate.mock.calls[1][0] as DataTableCardValue).records).toHaveLength(1);
+  });
+
+  it("只读画册无「添加卡片」；记录面板的「删除记录」删一条并关闭面板", () => {
+    const value = createDataTableValue("gallery");
+    const viewer = render(createElement(Viewer, { cardValue: value }));
+    expect(viewer.querySelector(".lake-data-table__gallery-add")).toBeNull();
+    expect(viewer.querySelectorAll("button")).toHaveLength(0);
+
+    const onUpdate = vi.fn();
+    const el = render(createElement(GalleryEditor, { cardValue: value, updateCardValue: onUpdate }));
+    act(() => { el.querySelector<HTMLElement>(".lake-data-table__gallery-card")!.click(); });
+    const panel = document.querySelector<HTMLElement>(".lake-data-table__record-panel")!;
+    expect(panel).not.toBeNull();
+    const del = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除记录"))!;
+    expect(del).not.toBeNull();
+    act(() => { del.click(); });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect((onUpdate.mock.calls[0][0] as DataTableCardValue).records).toHaveLength(2);
+    expect(document.querySelector(".lake-data-table__record-panel")).toBeNull();
+    expect(el.querySelectorAll(".lake-data-table__gallery-card")).toHaveLength(2);
   });
 });
 

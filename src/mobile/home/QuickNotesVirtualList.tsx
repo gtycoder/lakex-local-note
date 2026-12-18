@@ -56,7 +56,27 @@ export function QuickNotesVirtualList({ items, renderCard, scrollElement, scroll
     return () => ro.disconnect();
   }, [scrollElement, cardsEl, items.length]);
   // 数据变化后重算行高（卡片高度随摘要/图片变化）。
-  useEffect(() => { virtualizer.measure(); }, [items, virtualizer]);
+  // 261218：items 身份变化很频繁（首屏预热详情到达 → displayedQuickNotes 重新 map → 每次都是新数组）；
+  // virtualizer.measure() 会把已测行高清回 estimateSize(168) 估值，而 ResizeObserver 只对「尺寸变了」
+  // 的行回调 ⇒ 尺寸没变的老行会永远停在估值（getTotalSize 偏小 → 后续行错位 / 展开后内容被裁，
+  // 用户报「错位 + 无法完全展开」）。清空后把已挂载的行逐一手动重测，等价于回到「重新量过」。
+  useEffect(() => {
+    virtualizer.measure();
+    const frame = typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame(() => {
+          // 单测的 useVirtualizer 桩不带 elementsCache ⇒ 容错跳过。
+          const cache = virtualizer.elementsCache;
+          if (cache) {
+            for (const element of cache.values()) {
+              if (element?.isConnected) virtualizer.measureElement(element);
+            }
+          }
+        })
+      : 0;
+    return () => {
+      if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+    };
+  }, [items, virtualizer]);
   // 外部要求滚到某条：等虚拟行挂载后再滚（与拆分前同一时序）。
   useEffect(() => {
     if (scrollToIndex == null || scrollToIndex < 0) return;

@@ -213,6 +213,34 @@ describe("移动端文档编辑态：卡可编辑（editorComponent 只在编辑
     expect(kanban.querySelectorAll("select").length).toBeGreaterThan(0);
   });
 
+  it("移动端画册可添加卡片 / 记录面板删记录；页签「⋯」菜单也在（只剩 1 个视图时删除置灰）", () => {
+    document.body.classList.add("lake-mobile");
+    const onUpdate = vi.fn();
+    const el = renderInNote(createElement(GalleryEditor, { cardValue: createDataTableValue("gallery"), updateCardValue: onUpdate }));
+    const add = el.querySelector<HTMLButtonElement>(".lake-data-table__gallery-add")!;
+    expect(add).not.toBeNull();
+    click(add);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(lastUpdate(onUpdate).records).toHaveLength(4);
+
+    click(el.querySelector<HTMLElement>(".lake-data-table__gallery-card")!);
+    const panel = document.querySelector<HTMLElement>(".lake-data-table__record-panel")!;
+    expect(panel).not.toBeNull();
+    const del = [...panel.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除记录"))!;
+    expect(del).not.toBeNull();
+    click(del);
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    expect(lastUpdate(onUpdate).records).toHaveLength(3);
+    expect(document.querySelector(".lake-data-table__record-panel")).toBeNull();
+
+    expect(el.querySelectorAll(".lake-data-table__viewmenu-btn")).toHaveLength(1);
+    click(el.querySelector<HTMLButtonElement>(".lake-data-table__viewmenu-btn"));
+    const menu = document.querySelector<HTMLElement>(".lake-data-table__viewmenu")!;
+    expect(menu).not.toBeNull();
+    const delView = [...menu.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes("删除视图"))!;
+    expect(delView.disabled).toBe(true);
+  });
+
   it("表头字段菜单可打开（触屏表面类在），改类型确认后写一次卡值", () => {
     document.body.classList.add("lake-mobile");
     const onUpdate = vi.fn();
@@ -412,7 +440,9 @@ describe("移动端 CSS：编辑态触控几何 + 只读窄屏几何", () => {
     expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table\[data-mode="edit"\] \.lake-data-table__attach-remove \{[^}]*position: static;/);
     expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__fieldmenu \{[^}]*position: fixed;/);
     expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__fieldmenu > button \{[^}]*min-height: var\(--mb-ctl-h\);/);
-    expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__typeconfirm,[\s\S]*?body\.lake-mobile \.lake-data-table__options-dialog \{[^}]*width: calc\(100vw/);
+    expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__typeconfirm,[\s\S]*?body\.lake-mobile \.lake-data-table__options-dialog,[\s\S]*?body\.lake-mobile \.lake-data-table__viewrename-dialog \{[^}]*width: calc\(100vw/);
+    expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table\[data-mode="edit"\] \.lake-data-table__viewmenu-btn \{[^}]*width: var\(--mb-ctl-h\);/);
+    expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__record-panel \.lake-data-table__record-delbtn \{[^}]*min-height: var\(--mb-ctl-h\);/);
     expect(CARD_CSS).toMatch(/body\.lake-mobile \.lake-data-table__dlg-actions > button \{[^}]*min-height: var\(--mb-ctl-h\);/);
   });
 

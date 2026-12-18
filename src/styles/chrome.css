@@ -13,10 +13,22 @@
 .activity-rail {
   background: transparent;
 }
-/* 261213 用户定稿：活动轨选中态与移动 Dock 同口径 —— 不再垫色块，选中 = 实心图标 + 主题色；
-   悬停仍给主色淡底。写在本层（shell）才压得过 kit 的 .ln-iconbtn--accent.is-selected。 */
-.activity-rail .activity-rail__btn.is-selected { background: transparent; color: var(--lake-accent-text); }
-.activity-rail .activity-rail__btn.is-selected:hover:not(:disabled) { background: var(--lake-accent-tint); color: var(--lake-accent-text); }
+/* 261218 用户改口（推翻 261213「选中不垫色块」）：活动轨当前空间要「着重变色」，但保持克制 ——
+   用文档树选中态同一套语义令牌（--lake-bg-selected 淡底 + --lake-fg-selected 主题色图标），再叠一道
+   0.5px 极浅主色内描边（同 .tab-item.pinned.active 的 color-mix 30% 口径），把「选中」和「悬停淡底」
+   分开；不学思源的大块重色。选中再 hover 走 --lake-bg-selected-hover（更深一档）。
+   261218 二改：用户要求「加上线条颜色」后加的 14×2 底部短指示线已被用户明确要求「去掉底部的线条」
+   ⇒ 撤回 ::after 与 position:relative，保留淡底 + 内描边 + 图标色。
+   写在本层（shell）才压得过 kit 的 .ln-iconbtn--accent.is-selected / :hover。 */
+.activity-rail .activity-rail__btn.is-selected {
+  background: var(--lake-bg-selected);
+  color: var(--lake-fg-selected);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--lake-accent) 30%, transparent);
+}
+.activity-rail .activity-rail__btn.is-selected:hover:not(:disabled) {
+  background: var(--lake-bg-selected-hover);
+  color: var(--lake-fg-selected);
+}
 
 /* 261213 用户点单「拖动跟手」：拖动中的按钮留在原位当占位（主题色淡底 + 图标隐去），
    指针处另起一枚幽灵图标跟着走；落点仍由既有 spaceNav 判据实时重排。 */

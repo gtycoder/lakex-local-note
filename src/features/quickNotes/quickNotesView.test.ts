@@ -415,3 +415,58 @@ describe("小记首屏正文预热（261112 闪屏回归）", () => {
     expect(PREWARM_SRC).toMatch(/cachedHashes\.get\(item\.id\) === item\.contentHash/);
   });
 });
+
+/**
+ * 261218 用户点单「图2 小记列表视图：左侧列表，右侧编辑，中间能拖动改变大小」。
+ * 交互只有一份实现 = SplitHandle；本站点只管：CSS 变量驱动栅格、0 宽中轨 handle 落 gap 正中、
+ * 设备本地存宽、容器变窄重夹、≤560 隐藏。
+ */
+describe("小记列表视图左右分栏拖宽（261218）", () => {
+  const CSS = read("../../styles/app/quick-notes.css");
+  const LIST_WIDTH_SRC = read("./quickNotesListWidth.ts");
+  const LIST_WIDTH_TEST_SRC = read("./quickNotesListWidth.test.ts");
+  const WS_ONLY = read("./QuickNotesWorkspace.tsx");
+
+  it("复用唯一实现 SplitHandle（0 宽中轨落在 gap 中，不写第二套 pointer）", () => {
+    expect(WORKSPACE_SRC).toContain('import { SplitHandle } from "../../components/ui/SplitHandle"');
+    expect(WORKSPACE_SRC.match(/<SplitHandle/g)).toHaveLength(1);
+    expect(WORKSPACE_SRC).toContain('ariaLabel="调整小记列表宽度"');
+    expect(WORKSPACE_SRC).toContain('className="quick-notes-list-handle"');
+    expect(WORKSPACE_SRC).toContain("containerRef={listSplitRef}");
+    expect(WORKSPACE_SRC).toContain('className={"quick-notes-split quick-notes-split--list"');
+    expect(WORKSPACE_SRC).toContain("onCommit={commitListWidth}");
+    expect(WS_ONLY).not.toContain("setPointerCapture");
+    expect(WS_ONLY).not.toContain("handleResizePointerDown");
+  });
+
+  it("宽度走 CSS 变量（没拖过不写变量）+ handle 落在 14px gap 正中", () => {
+    expect(CSS).toContain("grid-template-columns: var(--quick-notes-list-width, minmax(220px, 300px)) 0 minmax(0, 1fr)");
+    expect(CSS).toContain("column-gap: 7px;");
+    expect(CSS).toContain(".quick-notes-list-handle { position: relative; width: 0; }");
+    // 不给容器加 position:relative —— 否则内核 fullscreen 展开层的定位基准会从 .quick-notes-pane 变成这里
+    expect(CSS).not.toMatch(/\.quick-notes-split--list \{[^}]*position: relative;/);
+    expect(CSS).toContain(".quick-notes-split--list.is-resizing { user-select: none; }");
+    expect(WORKSPACE_SRC).toContain('"--quick-notes-list-width"');
+    expect(WORKSPACE_SRC).toContain("listWidth != null");
+    expect(WORKSPACE_SRC).not.toMatch(/style=\{\{/);
+    expect(WORKSPACE_SRC).toContain("minWidth={QUICK_NOTES_LIST_WIDTH_MIN}");
+    expect(WORKSPACE_SRC).toContain("maxWidth={QUICK_NOTES_LIST_WIDTH_MAX}");
+    expect(WORKSPACE_SRC).toContain("minRight={QUICK_NOTES_LIST_MIN_RIGHT + QUICK_NOTES_LIST_GAP}");
+    expect(WORKSPACE_SRC).toContain("width={listWidth ?? QUICK_NOTES_LIST_WIDTH_DEFAULT}");
+  });
+
+  it("设备本地 key + 容器变窄重夹 + ≤560 隐藏 + 双击/键盘来自 SplitHandle", () => {
+    expect(LIST_WIDTH_SRC).toContain('QUICK_NOTES_LIST_WIDTH_KEY = "lakex-local-notes-v3.split.quick-notes-list"');
+    expect(LIST_WIDTH_SRC).toContain("writeLocalStorage(");
+    expect(WORKSPACE_SRC).toContain("writeQuickNotesListWidth(clamped)");
+    expect(WORKSPACE_SRC).toContain("readQuickNotesListWidth()");
+    expect(WORKSPACE_SRC).toContain("new ResizeObserver");
+    expect(WORKSPACE_SRC).toContain("clampQuickNotesListWidth(prev, total)");
+    expect(WORKSPACE_SRC).toContain("onResizingChange={setListResizing}");
+    expect(CSS).toMatch(/@media \(max-width: 560px\) \{[\s\S]*\.quick-notes-list-handle \{ display: none; \}/);
+    // 双击复位 / ←→ / Home/End 都是 SplitHandle 的既有实现（不在此站重复写）
+    expect(WS_ONLY).not.toContain("onDoubleClick");
+    expect(WS_ONLY).not.toContain("ArrowLeft");
+    expect(LIST_WIDTH_TEST_SRC).toContain("clampQuickNotesListWidth");
+  });
+});

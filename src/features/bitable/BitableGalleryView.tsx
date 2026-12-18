@@ -25,7 +25,11 @@ export interface BitableGalleryViewProps {
   view: BitableView;
   /** 已按视图筛选/排序（含搜索）的记录。 */
   records: BitableRecord[];
+  /** 只读（回收站 / 锁定 / 坏正文）：不弹右键菜单；点卡片开只读详情仍可用。 */
+  readOnly: boolean;
   onOpenRecord: (recordId: string) => void;
+  /** 卡片右键：只把坐标交给上层（菜单状态/定位都在 useBitableChromeMenu 的 rowCtx 里）。 */
+  onRecordContextMenu: (recordId: string, x: number, y: number) => void;
   /** 点封面直接预览：只传**封面字段这一格**里的图片（用户 260928：两列图片就是两类，
    *  绝不跨列/跨行合并）。没有封面时封面不是按钮，点卡片仍然开记录详情。 */
   onOpenImages: (images: BitableAttachment[], index: number) => void;
@@ -33,7 +37,7 @@ export interface BitableGalleryViewProps {
   ctx?: BitableDisplayContext;
 }
 
-export function BitableGalleryView({ noteId, table, view, records, onOpenRecord, onOpenImages, ctx }: BitableGalleryViewProps) {
+export function BitableGalleryView({ noteId, table, view, records, readOnly, onOpenRecord, onOpenImages, onRecordContextMenu, ctx }: BitableGalleryViewProps) {
   const cardFields = galleryCardFields(table, view);
   const coverField = galleryCoverField(table, view);
   /** 封面所在**单元格**里的全部图片（顺序 = 单元格内顺序）：预览范围就限定在这里。 */
@@ -54,7 +58,13 @@ export function BitableGalleryView({ noteId, table, view, records, onOpenRecord,
         const cellImages = cover ? cellImagesOf(record) : [];
         const coverIndex = cover ? cellImages.findIndex((item) => item.file === cover.file) : -1;
         return (
-          <article key={record.id} className="bt-gallery-card" onClick={() => onOpenRecord(record.id)}>
+          <article key={record.id} className="bt-gallery-card" data-record-id={record.id}
+            onClick={() => onOpenRecord(record.id)}
+            onContextMenu={(event) => {
+              if (readOnly) return;
+              event.preventDefault();
+              onRecordContextMenu(record.id, event.clientX, event.clientY);
+            }}>
             {cover ? (
               <button type="button" className={"bt-gallery-cover" + (fit === "contain" ? " is-contain" : "")}
                 title={cover.name} aria-label={"预览 " + cover.name}

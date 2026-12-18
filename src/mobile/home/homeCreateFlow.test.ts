@@ -6,7 +6,7 @@
  *
  * 盯住六条：
  *  1. 冷启动默认落在「小记」tab；
- *  2. 261110 改版：底部 **五格 Dock**（小记/知识库/日记/AI/标签）+ 中央悬浮「＋」；顶栏 = 设置 | 空间标题 | 空间内动作 + 搜索 + **云同步（恒可见、恒最右）**；
+ *  2. 261110 改版：底部 **五格 Dock**（小记/知识库/标签/AI/日记；261218 小记放第一）+ 中央悬浮「＋」；顶栏 = 设置 | 空间标题 | 空间内动作 + 搜索 + **云同步（恒可见、恒最右）**；
  *  3. 空间切换只在 Dock（单一来源 HOME_TABS），左右横滑仍是同一个分页容器；
  *  4. 新建面板 = 图 3 那两组（261110 起七项，含「日记」），**没有模板、没有 OCR 识图**（我们没有该能力）；
  *  5. 拍摄/图片 → 内核 insertFiles 通道；待办 → 内核 taskList 命令；空白文档 → 只选**已有**笔记本；
@@ -87,15 +87,15 @@ describe("首页新建流（261014）", () => {
     expect(header).toContain("toggleView");
   });
 
-  it("空间顺序单一来源：HOME_TABS = 知识库 / 小记 / 标签 / AI / 日记（261114 与桌面同序，Dock 与分页同源）", () => {
-    expect(TAB_PAGER).toContain('export const HOME_TABS = ["library", "quick", "tags", "ai", "diary"] as const;');
+  it("空间顺序单一来源：HOME_TABS = 小记 / 知识库 / 标签 / AI / 日记（261218 小记第一，Dock 与分页同源）", () => {
+    expect(TAB_PAGER).toContain('export const HOME_TABS = ["quick", "library", "tags", "ai", "diary"] as const;');
     expect(HOME).toContain("visibleTabs.map((id)");
   });
 
   it("分页 DOM 页序必须与 HOME_TABS 一致（Dock 标签点哪个就滚到哪一页）", () => {
     // tabPager 用「可见 tab 下标 × 页宽」定位；DOM 里的 section 顺序一错，Dock 标签就会和内容反着显示。
     const paneRefs = [...HOME.matchAll(/ref=\{(quick|library|tags|ai|diary)PaneRef\}/g)].map((m) => m[1]);
-    expect(paneRefs).toEqual(["library", "quick", "tags", "ai", "diary"]);
+    expect(paneRefs).toEqual(["quick", "library", "tags", "ai", "diary"]);
   });
 
   it("Dock 几何：五列等分 + 标签 nowrap/省略 + FAB 圆形", () => {

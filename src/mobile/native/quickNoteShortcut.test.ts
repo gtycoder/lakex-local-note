@@ -178,6 +178,42 @@ describe("冷启动性质判定（快捷入口 ⇒ useAutoSync 跳过本次整�
     await expect(pending).resolves.toBe(false);
   });
 
+  // 261218：原生 hint（main.tsx 首帧路由同一份）在 ready 时已同步可读 ⇒ 不必等 getLaunchUrl 轮询。
+  it("原生 hint（普通启动空串）⇒ 立即 false，不再等 10×300ms 轮询", async () => {
+    (window as unknown as { lakeLaunchUrl?: { getUrl: () => string } }).lakeLaunchUrl = { getUrl: () => "" };
+    try {
+      const mod = await import("./quickNoteShortcut");
+      await expect(mod.whenQuickNoteLaunchResolved()).resolves.toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      delete (window as unknown as { lakeLaunchUrl?: unknown }).lakeLaunchUrl;
+    }
+  });
+
+  it("原生 hint 为小记深链 ⇒ 立即 true", async () => {
+    (window as unknown as { lakeLaunchUrl?: { getUrl: () => string } }).lakeLaunchUrl = {
+      getUrl: () => "lakexlocalnote-electron://quick-note?src=camera",
+    };
+    try {
+      const mod = await import("./quickNoteShortcut");
+      await expect(mod.whenQuickNoteLaunchResolved()).resolves.toBe(true);
+    } finally {
+      delete (window as unknown as { lakeLaunchUrl?: unknown }).lakeLaunchUrl;
+    }
+  });
+
+  it("原生 hint 为其它深链 ⇒ 立即 false（仍只认小记）", async () => {
+    (window as unknown as { lakeLaunchUrl?: { getUrl: () => string } }).lakeLaunchUrl = {
+      getUrl: () => "lakexlocalnote-electron://ai-ask",
+    };
+    try {
+      const mod = await import("./quickNoteShortcut");
+      await expect(mod.whenQuickNoteLaunchResolved()).resolves.toBe(false);
+    } finally {
+      delete (window as unknown as { lakeLaunchUrl?: unknown }).lakeLaunchUrl;
+    }
+  });
+
   it("兜底：没人订阅也不会永久挂起（超时即按普通启动）", async () => {
     const mod = await import("./quickNoteShortcut");
     const pending = mod.whenQuickNoteLaunchResolved(500);

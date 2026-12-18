@@ -8,7 +8,9 @@ import {
   deleteField,
   deleteRecord,
   deleteView,
+  duplicateRecord,
   galleryCoverOf,
+  insertRecord,
   kanbanGroupFieldOf,
   removeAttachment,
   renameField,
@@ -133,6 +135,54 @@ describe("dataTableCard ops", () => {
     expect(deleteRecord(value, value.records[0].id).records).toHaveLength(DATA_TABLE_MAX_RECORDS - 1);
   });
 
+  it("inserts a blank record before/after the anchor in source order (missing anchor no-op)", () => {
+    let value = baseTable();
+    value = addRecord(value);
+    value = addRecord(value);
+    const [first, second, third] = value.records;
+    const middle = insertRecord(value, second.id, "before");
+    expect(middle.records.map((record) => record.id).filter((id) => id === second.id)).toEqual([second.id]);
+    expect(middle.records).toHaveLength(4);
+    expect(middle.records[0].id).toBe(first.id);
+    expect(middle.records[2].id).toBe(second.id);
+    expect(middle.records[3].id).toBe(third.id);
+    expect(middle.records[1].id).not.toBe(second.id);
+    expect(middle.records[1].values).toEqual({});
+    expect(middle.records[1].createdAt).toBeTruthy();
+    expect(value.records).toHaveLength(3);
+
+    expect(insertRecord(value, first.id, "before").records[1].id).toBe(first.id);
+    expect(insertRecord(value, third.id, "after").records[3].id).not.toBe(third.id);
+    expect(insertRecord(value, "rec_missing", "after")).toBe(value);
+
+    let full = emptyDataTableValue();
+    for (let index = 0; index < DATA_TABLE_MAX_RECORDS; index += 1) full = addRecord(full);
+    expect(insertRecord(full, full.records[0].id, "after")).toBe(full);
+  });
+
+  it("duplicates a record after its source with a new id and deep-copied values", () => {
+    let value = attachmentTable();
+    let source = value.records[0];
+    const attachments = [{ filename: "a.png", url: "http://127.0.0.1:19876/n/a.png", name: "a.png", size: 1 }];
+    value = updateCell(value, source.id, IMAGE_FIELD.id, attachments);
+    source = value.records[0];
+    const before = value;
+    const copied = duplicateRecord(value, source.id);
+    expect(copied.records).toHaveLength(2);
+    expect(copied.records[0]).toBe(value.records[0]);
+    expect(copied.records[1].id).not.toBe(source.id);
+    expect(copied.records[1].values).toEqual(source.values);
+    expect(copied.records[1].values).not.toBe(source.values);
+    expect(copied.records[1].values[IMAGE_FIELD.id]).not.toBe(attachments);
+    expect(copied.records[1].createdAt).toBeTruthy();
+    expect(value).toBe(before);
+    expect(duplicateRecord(value, "rec_missing")).toBe(value);
+
+    let full = emptyDataTableValue();
+    for (let index = 0; index < DATA_TABLE_MAX_RECORDS; index += 1) full = addRecord(full);
+    expect(duplicateRecord(full, full.records[0].id)).toBe(full);
+  });
+
   it("adds uniquely named text fields and respects the field cap", () => {
     const value = baseTable();
     const added = addTextField(value);
@@ -186,6 +236,53 @@ describe("dataTableCard ops", () => {
     expect(back.activeViewId).toBe(back.views[0].id);
     expect(deleteView(back, back.views[0].id)).toBe(back);
     expect(deleteView(withKanban, "vew_missing")).toBe(withKanban);
+  });
+
+  it("allows multiple views of the same type and auto-numbers duplicate default names", () => {
+    const value = baseTable();
+    const one = addView(value, "gallery");
+    expect(one.views[1].name).toBe("画册");
+
+    const two = addView(one, "gallery");
+    expect(two.views).toHaveLength(3);
+    expect(two.views[1].type).toBe("gallery");
+    expect(two.views[2].type).toBe("gallery");
+    expect(two.views[1].id).not.toBe(two.views[2].id);
+    expect(two.views[2].name).toBe("画册 2");
+    expect(two.activeViewId).toBe(two.views[2].id);
+
+    const three = addView(two, "gallery");
+    expect(three.views[3].name).toBe("画册 3");
+
+    // 显式名字也与现有视图名查重 → 自动编号（不会出现两个同名页签）
+    expect(addView(one, "gallery", "画册").views[2].name).toBe("画册 2");
+  });
+
+  it("deleting views keeps records and falls back to the neighbour when the active view goes", () => {
+    const base = baseTable();
+    const withKanban = addView(base, "kanban"); // [grid, kanban], active = kanban
+    const withGallery = addView(withKanban, "gallery"); // active = gallery
+    const withSecondGallery = addView(withGallery, "gallery"); // active = gallery 2
+
+    // 删 active 的最后一项 → 回落到前一个邻居（同类型多视图的上一张）
+    const activeDeleted = deleteView(withSecondGallery, withSecondGallery.activeViewId);
+    expect(activeDeleted.views.map((view) => view.type)).toEqual(["grid", "kanban", "gallery"]);
+    expect(activeDeleted.activeViewId).toBe(withGallery.activeViewId);
+    expect(activeDeleted.records).toBe(withSecondGallery.records);
+    expect(activeDeleted.fields).toBe(withSecondGallery.fields);
+
+    // 删非 active → activeViewId 不动
+    const nonActiveDeleted = deleteView(withSecondGallery, withSecondGallery.views[0].id);
+    expect(nonActiveDeleted.activeViewId).toBe(withSecondGallery.activeViewId);
+    expect(nonActiveDeleted.views.map((view) => view.type)).toEqual(["kanban", "gallery", "gallery"]);
+
+    // active 是数组第一项 → 回落到新的第一项（下一个）
+    const headActive = setActiveView(withSecondGallery, withSecondGallery.views[0].id);
+    const headDeleted = deleteView(headActive, withSecondGallery.views[0].id);
+    expect(headDeleted.activeViewId).toBe(withSecondGallery.views[1].id);
+
+    // 只有 1 个视图时删除是 no-op（原引用）
+    expect(deleteView(base, base.views[0].id)).toBe(base);
   });
 
   it("adds / replaces / removes attachments by filename", () => {

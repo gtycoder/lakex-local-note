@@ -1,4 +1,4 @@
-/** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出）。
+/** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出；261218 云同步图标移到 trailing 搜索右侧）。
  *  261213 用户定稿：一级空间入口搬到左侧常驻活动轨（DesktopActivityRail）；
  *  顶栏左侧不再显示空间说明（261213 第四轮删除图标+名称，只留同步段）。 */
 import { Columns2, Search } from "lucide-react";
@@ -26,11 +26,11 @@ export interface DesktopTopBarLeadingProps {
   onOpenNote: (noteId: string) => void;
 }
 
-/** 顶栏左侧：只保留存储/同步段（261213 用户定稿：空间说明整块删除；空间入口 = 左侧常驻活动轨）。
+/** 顶栏云同步图标段（261218 从 leading 移到 trailing，排在全文搜索之后；261213 空间说明已删）。
  *  同一个悬浮弹窗（复用 SyncStatusPopover）：云同步已启用且配置有效 = 云端同步内容；
  *  否则 = 本地空间图标 + 「当前仅本地」内容 + 「去设置云同步」入口。
  *
- *  DT-09：多个空间共用**同一个**渲染点（App 里只构造一份元素）。本组件按
+ *  DT-09：七个空间共用**同一个**渲染点（App 里只构造一份元素）。本组件按
  *  `DesktopWorkspaceSlotProvider` 声明的槽位推导 `visible` 与共享 ref 归属，
  *  保证 keep-alive 下只有活动副本可见且接管 ref（见 desktopWorkspaceSlot）。 */
 export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {

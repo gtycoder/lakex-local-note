@@ -10,7 +10,7 @@
  * 预热首屏正文（core/quickNoteDetailPrewarm，AGENTS §4 小记预览条目）；解析器 unsupported 块整条交内核只读兜底。
  */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList, LoaderCircle, MoreHorizontal, Plus, RotateCcw, Search, StickyNote, Tag, Tags, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { QuickNotesVirtualList } from "../../components/app/QuickNotesVirtualList";
@@ -37,6 +37,12 @@ import { Tooltip } from "../../components/ui/Tooltip";
 import { QuickNoteComposer } from "../../components/app/QuickNoteComposer";
 import { QuickNoteCard } from "../../components/app/QuickNoteCard";
 import { isImeConfirming } from "../../core/ime";
+import { SplitHandle } from "../../components/ui/SplitHandle";
+import {
+  QUICK_NOTES_LIST_GAP, QUICK_NOTES_LIST_MIN_RIGHT, QUICK_NOTES_LIST_WIDTH_DEFAULT,
+  QUICK_NOTES_LIST_WIDTH_MAX, QUICK_NOTES_LIST_WIDTH_MIN,
+  clampQuickNotesListWidth, readQuickNotesListWidth, writeQuickNotesListWidth,
+} from "./quickNotesListWidth";
 
 export interface QuickNotesWorkspaceHandle {
   /** 返回 true 代表可以离开当前小记页面；false 代表用户选择继续编辑。 */
@@ -123,6 +129,10 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   const deleteTimer = useRef<number | null>(null);
   /** 列表视图的左列索引（261017 B：滚动边缘渐隐） */
   const indexListRef = useRef<HTMLDivElement | null>(null);
+  /** 列表视图左右分栏（261218）：容器 ref + 设备本地左栏宽度（null = 没拖过，走 CSS 默认）。 */
+  const listSplitRef = useRef<HTMLDivElement | null>(null);
+  const [listWidth, setListWidth] = useState<number | null>(() => readQuickNotesListWidth());
+  const [listResizing, setListResizing] = useState(false);
   // 撤销窗口内「尚未落盘删除」的小记 id：外部刷新（如同步完成）不得让它重新出现。
   const pendingDeleteIdRef = useRef<string | null>(null);
 
@@ -148,6 +158,26 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     tagIndex, tagOptions, visibleItems, listItems,
   } = filters;
   useScrollFade(indexListRef, viewMode);
+
+  // 列表分栏：容器变窄时把存量宽度重新夹回合法区间 —— 拖出来的宽度不能把右侧编辑器挤没。
+  useEffect(() => {
+    const el = viewMode === "list" ? listSplitRef.current : null;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const total = el.getBoundingClientRect().width;
+      setListWidth((prev) => (prev == null ? prev : clampQuickNotesListWidth(prev, total)));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [viewMode]);
+
+  /** 列表分栏松手/键盘落定：夹取后落盘；null = 双击复位（删键 → CSS 默认）。 */
+  function commitListWidth(next: number | null) {
+    const total = listSplitRef.current?.getBoundingClientRect().width ?? 0;
+    const clamped = next == null ? null : clampQuickNotesListWidth(next, total);
+    setListWidth(clamped);
+    writeQuickNotesListWidth(clamped);
+  }
 
   /**
    * 草稿与保存域（261112 R1 Q19-5）：保存管线 / 上传等待 / 编辑器句柄 / 弃稿见 useQuickNoteDraftSave。
@@ -501,6 +531,11 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     {error && <div className="quick-notes-error"><span>{error}</span><button className="ln-iconbtn ln-iconbtn--compact" onClick={() => setError(null)} aria-label="关闭错误"><X size={15} /></button></div>}
   </>;
 
+  /** 拖过才写 CSS 变量（没拖过不写 → CSS 的 minmax(220px, 300px) 默认原样）。 */
+  const listSplitStyle = listWidth != null
+    ? ({ "--quick-notes-list-width": `${listWidth}px` } as CSSProperties)
+    : undefined;
+
   // 左右两栏（对齐云端语雀小记）：左＝常驻写作面板 + 发布行，右＝小记卡片流（各自独立滚动）。
   return <section className="quick-notes-pane" aria-label="小记">
     {viewMode === "note" && <header className="quick-notes-header">
@@ -526,7 +561,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       </div>
     </header>}
     {viewMode === "note" && notices}
-    {viewMode === "list" ? <div className="quick-notes-split quick-notes-split--list">
+    {viewMode === "list" ? <div ref={listSplitRef} className={"quick-notes-split quick-notes-split--list" + (listResizing ? " is-resizing" : "")} style={listSplitStyle}>
       {/* 列表视图（对齐云端 https://www.yuque.com/dashboard/notes）：左＝索引列表（批量条 + 行⋯菜单），
           右＝编辑器。功能都复用分块视图里已有的动作（编辑/转为正式笔记/删除/多选），这里只是把 UI 补上。 */}
       <div className="quick-notes-index-wrap">
@@ -594,6 +629,18 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                 </div>}
         />
       </div>
+      <SplitHandle
+        className="quick-notes-list-handle"
+        ariaLabel="调整小记列表宽度"
+        minWidth={QUICK_NOTES_LIST_WIDTH_MIN}
+        maxWidth={QUICK_NOTES_LIST_WIDTH_MAX}
+        minRight={QUICK_NOTES_LIST_MIN_RIGHT + QUICK_NOTES_LIST_GAP}
+        containerRef={listSplitRef}
+        width={listWidth ?? QUICK_NOTES_LIST_WIDTH_DEFAULT}
+        onPreview={(next) => setListWidth(Math.round(next))}
+        onCommit={commitListWidth}
+        onResizingChange={setListResizing}
+      />
       <div className="quick-notes-detail">
         {activeIsEditing && editingDraft
           ? <QuickNoteComposer

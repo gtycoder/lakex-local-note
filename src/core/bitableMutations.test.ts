@@ -4,8 +4,8 @@ import {
   type BitableDoc, type BitableField, type BitableRecord, type BitableTable, type BitableView,
 } from "./bitableDoc";
 import {
-  addBitableRecord, addBitableRecordWithValues, addBitableView, appendBitableAttachments, deleteBitableField, deleteBitableView,
-  duplicateBitableField, duplicateBitableView, renameAiFieldToken, renameBitableView, setBitableCellValue, setBitableRecordValues, stripFieldFromView, stripViewRefsForFieldType,
+  addBitableRecord, addBitableRecordWithValues, addBitableView, appendBitableAttachments, deleteBitableField, deleteBitableRecords, deleteBitableView,
+  duplicateBitableField, duplicateBitableRecord, duplicateBitableView, insertBitableRecord, renameAiFieldToken, renameBitableView, setBitableCellValue, setBitableRecordValues, stripFieldFromView, stripViewRefsForFieldType,
 } from "./bitableMutations";
 
 const T = "2026-09-01T00:00:00.000Z";
@@ -189,6 +189,75 @@ describe("多维表业务写入纯函数（AR02）", () => {
     expect(res.tables[0].records).toHaveLength(1);
     expect(res.tables[1].records[0].values["fld-rev"]).toEqual([res.recordId]);
   });
+
+  it("insertBitableRecord：按原始记录顺序在锚点前后插默认值空白记录；锚点缺失不写", () => {
+    const sel = field("sel", "select", "状态", { defaultValue: "o1" });
+    const d = doc([table("t1", [field("txt", "text"), sel], [record("r1", { txt: "一" }), record("r2", { txt: "二" })], [view("v")])]);
+    const before = insertBitableRecord(d, "t1", "r2", "before");
+    expect(before.doc.tables[0].records.map((r) => r.id)).toEqual(["r1", before.recordId, "r2"]);
+    const inserted = before.doc.tables[0].records[1];
+    expect(inserted.id).toBe(before.recordId);
+    expect(inserted.values.sel).toBe("o1");
+    expect(inserted.values.txt).toBeUndefined();
+    expect(inserted.createdAt).toBe(inserted.updatedAt);
+    expect(before.doc.tables[0].records[0]).toBe(d.tables[0].records[0]);
+    expect(d.tables[0].records).toHaveLength(2);
+    const after = insertBitableRecord(d, "t1", "r1", "after");
+    expect(after.doc.tables[0].records.map((r) => r.id)).toEqual(["r1", after.recordId, "r2"]);
+    const auto = doc([table("t1", [field("f", "text"), field("d", "date", "日", { dateAutoFill: true })], [record("r", {})], [view("v")])]);
+    const autofill = insertBitableRecord(auto, "t1", "r", "before");
+    expect(autofill.doc.tables[0].records[0].values.d).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const missing = insertBitableRecord(d, "t1", "nope", "before");
+    expect(missing.doc).toBe(d);
+    expect(missing.recordId).toBe("");
+    expect(insertBitableRecord(d, "nope", "r1", "before").doc).toBe(d);
+  });
+
+  it("duplicateBitableRecord：值深拷贝、插在源后、新 id 新时间；缺失记录不写", () => {
+    const att = field("att", "attachment");
+    const multi = field("multi", "multiSelect", "多选", { options: [{ id: "o1", name: "甲" }, { id: "o2", name: "乙" }] });
+    const src = record("r1", { txt: "源", multi: ["o1"], att: [{ file: "a.png", name: "图.png", size: 3 }] });
+    const d = doc([table("t1", [field("txt", "text"), multi, att], [src, record("r2", { txt: "尾" })], [view("v")])]);
+    const res = duplicateBitableRecord(d, "t1", "r1");
+    expect(res.doc.tables[0].records.map((r) => r.id)).toEqual(["r1", res.recordId, "r2"]);
+    const copy = res.doc.tables[0].records[1];
+    expect(copy.id).toBe(res.recordId);
+    expect(copy.id).not.toBe("r1");
+    expect(copy.values).toEqual(src.values);
+    expect(copy.values.multi).not.toBe(src.values.multi);
+    expect((copy.values.att as unknown[])[0]).not.toBe((src.values.att as unknown[])[0]);
+    (copy.values.multi as string[]).push("o2");
+    expect(src.values.multi).toEqual(["o1"]);
+    expect(copy.createdAt).not.toBe(src.createdAt);
+    expect(d.tables[0].records).toHaveLength(2);
+    expect(d.tables[0].records[0]).toBe(src);
+    expect(duplicateBitableRecord(d, "t1", "nope").doc).toBe(d);
+    expect(duplicateBitableRecord(d, "nope", "r1").doc).toBe(d);
+    expect(duplicateBitableRecord(d, "t1", "nope").recordId).toBe("");
+  });
+
+  it("duplicateBitableRecord：双向关联复制走 applyRelationMirror，对侧反向字段加入副本 id", () => {
+    const a = field("fld-a", "relationTwoWay", "关联", { relation: { tableId: "t2", allowMultiple: true, pairedFieldId: "fld-rev" } });
+    const rev = field("fld-rev", "relationTwoWay", "反向", { relation: { tableId: "t1", allowMultiple: true, pairedFieldId: "fld-a" } });
+    const t1 = table("t1", [a], [record("r1", { "fld-a": ["r2-1"] })], [view("v1")]);
+    const t2 = table("t2", [rev], [record("r2-1", { "fld-rev": ["r1"] }), record("r2-2", { "fld-rev": [] })], [view("v2")]);
+    const d = doc([t1, t2]);
+    const res = duplicateBitableRecord(d, "t1", "r1");
+    expect(res.doc.tables[0].records[1].values["fld-a"]).toEqual(["r2-1"]);
+    expect(res.doc.tables[1].records[0].values["fld-rev"]).toEqual(["r1", res.recordId]);
+    expect(res.doc.tables[1].records[1].values["fld-rev"]).toEqual([]);
+    expect(res.doc.tables[0].records[0].values["fld-a"]).toEqual(["r2-1"]);
+  });
+
+  it("deleteBitableRecords：只删命中的 id，不存在的 id 忽略；无变化返回原 doc", () => {
+    const d = doc([table("t1", [field("f", "text")], [record("r1", {}), record("r2", {}), record("r3", {})], [view("v")])]);
+    const next = deleteBitableRecords(d, "t1", ["r1", "nope", "r3"]);
+    expect(next.tables[0].records.map((r) => r.id)).toEqual(["r2"]);
+    expect(deleteBitableRecords(d, "t1", ["nope"])).toBe(d);
+    expect(deleteBitableRecords(d, "nope", ["r1"])).toBe(d);
+    expect(deleteBitableRecords(d, "t1", [])).toBe(d);
+  });
+
 
   it("duplicateBitableField：复制双向关联回落为单向、不继承配对；选项 id 重生成", () => {
     const a = field("fld-a", "relationTwoWay", "关联", { relation: { tableId: "t2", allowMultiple: true, pairedFieldId: "fld-rev" } });

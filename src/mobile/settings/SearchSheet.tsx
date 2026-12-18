@@ -150,7 +150,7 @@ export function SearchSheet(props: SearchSheetProps) {
     onClose();
   };
 
-  // 261217 二改：5 个空间 = 知识库 / 小记 / 标签 / AI 写作 / 日记；不再有第二行字段范围。
+  // 261217 二改：5 个空间 = 小记 / 知识库 / 标签 / AI 写作 / 日记；不再有第二行字段范围。
   // 每个空间的召回已在 run() 里按能力取好；这里只按空间做最后收窄（日记用 diaryNoteIds）。
   const visibleResults: MobileSearchHit[] = space === "ai"
     ? aiHits

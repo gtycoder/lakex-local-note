@@ -3,7 +3,6 @@
  */
 import type { ReactNode, Ref, RefObject } from "react";
 import { QuickNotesWorkspace, type QuickNotesWorkspaceHandle } from "../features/quickNotes/QuickNotesWorkspace";
-import { DesktopWorkspaceSlotProvider } from "./desktopWorkspaceSlot";
 import type { TreeNode } from "../lib/types";
 
 export interface DesktopQuickNotesProps {
@@ -11,8 +10,9 @@ export interface DesktopQuickNotesProps {
   /** 工作区级可见性（keep-alive：隐藏时不建内核实例，避免按 0 宽度算死工具条布局） */
   visible?: boolean;
   quickNotesRef: RefObject<QuickNotesWorkspaceHandle | null>;
-  topbarLeading: ReactNode;
-  /** 261217：顶栏最右侧（全文搜索入口）；与其它空间共用 App 的 topBarSearch 元素。 */
+  /** 261218：云同步已移到 trailing；App 不再传 leading（保留可选槽）。 */
+  topbarLeading?: ReactNode;
+  /** 261217/261218：顶栏最右侧 = 全文搜索 + 云同步（与其它空间共用 App 的 trailing 尾段）。 */
   topbarTrailing?: ReactNode;
   onDirtyChange: (dirty: boolean) => void;
   onConverted: (note: import("../lib/types").NoteDocument) => void;
@@ -25,9 +25,7 @@ export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
   return (
     <>
       <header className="tab-bar desktop-only" aria-label="顶栏">
-        <div className="tabbar-leading">
-          <DesktopWorkspaceSlotProvider workspace="quick-notes">{topbarLeading}</DesktopWorkspaceSlotProvider>
-        </div>
+        {topbarLeading && <div className="tabbar-leading">{topbarLeading}</div>}
         <div className="tab-items" />
         {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>

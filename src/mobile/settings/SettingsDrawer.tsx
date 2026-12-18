@@ -309,7 +309,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                   onChange={(v) => update({ maxAttachmentBytes: v * 1024 * 1024 })}
                 />
               </Item>
-              {/* 261110：默认空间 = 打开 App 落在哪个一级页（小记 / 知识库 / 日记 / 标签）。仅本机，不进 S3。 */}
+              {/* 261110：默认空间 = 打开 App 落在哪个一级页（261218 顺序：小记 / 知识库 / 标签 / AI / 日记）。仅本机，不进 S3。 */}
               <Item itemId="editor-default-space" name="默认空间" desc="打开 App 时默认进入的空间。" stacked>
                 <PickerSheet
                   label="默认空间"

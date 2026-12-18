@@ -2,20 +2,20 @@ import { describe, expect, it } from "vitest";
 import { HOME_TABS, initialPagerState, pagerScrollLeft, reducePager, settledIndex, tabAt, tabIndex } from "./tabPager";
 
 describe("首页横向分页判据（261019，对齐语雀 pager）", () => {
-  it("tab ↔ 下标：261114 用户点单顺序 = 知识库 → 小记 → 标签 → AI → 日记（可关闭项排最后），未知值回落第一页", () => {
-    expect(HOME_TABS).toEqual(["library", "quick", "tags", "ai", "diary"]);
-    expect(tabIndex("library")).toBe(0);
-    expect(tabIndex("quick")).toBe(1);
+  it("tab ↔ 下标：261218 用户点单顺序 = 小记 → 知识库 → 标签 → AI → 日记（小记第一，可关闭项仍排最后），未知值回落第一页", () => {
+    expect(HOME_TABS).toEqual(["quick", "library", "tags", "ai", "diary"]);
+    expect(tabIndex("quick")).toBe(0);
+    expect(tabIndex("library")).toBe(1);
     expect(tabIndex("tags")).toBe(2);
     expect(tabIndex("ai")).toBe(3);
     expect(tabIndex("diary")).toBe(4);
     expect(tabIndex("nope" as never)).toBe(0);
-    expect(tabAt(0)).toBe("library");
-    expect(tabAt(1)).toBe("quick");
+    expect(tabAt(0)).toBe("quick");
+    expect(tabAt(1)).toBe("library");
     expect(tabAt(2)).toBe("tags");
     expect(tabAt(3)).toBe("ai");
     expect(tabAt(4)).toBe("diary");
-    expect(tabAt(-3)).toBe("library");
+    expect(tabAt(-3)).toBe("quick");
     expect(tabAt(9)).toBe("diary");
   });
 
@@ -45,30 +45,30 @@ describe("首页横向分页判据（261019，对齐语雀 pager）", () => {
 /**
  * 状态机单测（261028 MOB-03）：把 HomePage 里原来四份 ref 镜像 + 600ms 定时器覆盖的三类真实路径钉住 ——
  * 快速连点、手势横滑、程序化滚动不误判。DOM 适配层（useTabPager）只执行这里的 effect，不再另做判断。
- * 261114：顺序改为 知识库/小记/标签/AI/日记，下列数值均按新下标（0–4）。
+ * 261218：顺序改为 小记/知识库/标签/AI/日记，下列数值均按新下标（0–4）。
  */
 describe("分页状态机 reducePager（261028 MOB-03）", () => {
   it("点 tab = 程序化滚动：中途的 scroll 不回写，settled 才按最终位置落 tab", () => {
-    const state = initialPagerState("library", 412);
-    const click = reducePager(state, { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    const state = initialPagerState("quick", 412);
+    const click = reducePager(state, { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 });
     expect(click.effect).toEqual({ scrollLeft: 412, behavior: "smooth" });
     // 状态机不假设 DOM 已经照做：程序化态由 scrollTo 之后的 programmatic-start 事件置位。
     expect(click.state.programmatic).toBe(false);
-    expect(click.state.tab).toBe("quick");
+    expect(click.state.tab).toBe("library");
     const started = reducePager(click.state, { type: "programmatic-start" });
     expect(started.state.programmatic).toBe(true);
 
     // 动画途中（还没到一半多）的 scroll 只来自 scrollTo，不代表用户意图 ⇒ 不回写旧 tab。
     const midway = reducePager(started.state, { type: "scroll", scrollLeft: 120 });
     expect(midway.commitTab).toBeUndefined();
-    expect(midway.state.tab).toBe("quick");
+    expect(midway.state.tab).toBe("library");
 
     // tab 在点击时已经乐观置位 ⇒ 吸附到位不需要再回写一次（commitByScroll 只服务"用户滚出来的变化"）。
     const settled = reducePager(midway.state, { type: "settled", scrollLeft: 412 });
     expect(settled.state.programmatic).toBe(false);
     expect(settled.commitTab).toBeUndefined();
     expect(settled.state.commitByScroll).toBe(false);
-    expect(settled.state.tab).toBe("quick");
+    expect(settled.state.tab).toBe("library");
   });
 
   it("第三页「标签」/ 第四页「AI」/ 第五页「日记」：点 tab 的目标 = 下标 × 宽度", () => {
@@ -81,47 +81,47 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
     // 第五页（日记）：下标 4 ⇒ 1648。
     const next = reducePager(ai.state, { type: "tab-click", tab: "diary", scrollLeft: 1236, width: 412 });
     expect(next.effect).toEqual({ scrollLeft: 1648, behavior: "smooth" });
-    // 从日记页点回知识库：目标回到 0。
-    const back = reducePager(next.state, { type: "tab-click", tab: "library", scrollLeft: 1648, width: 412 });
+    // 从日记页点回第一页「小记」：目标回到 0。
+    const back = reducePager(next.state, { type: "tab-click", tab: "quick", scrollLeft: 1648, width: 412 });
     expect(back.effect).toEqual({ scrollLeft: 0, behavior: "smooth" });
   });
 
   it("滚动回写造成的 tab 变化不再程序化滚一次（只销账）", () => {
-    const committed = { ...initialPagerState("library", 412), tab: "quick" as const, commitByScroll: true };
-    const synced = reducePager(committed, { type: "tab-click", tab: "quick", scrollLeft: 412, width: 412 });
+    const committed = { ...initialPagerState("quick", 412), tab: "library" as const, commitByScroll: true };
+    const synced = reducePager(committed, { type: "tab-click", tab: "library", scrollLeft: 412, width: 412 });
     expect(synced.effect).toBeUndefined();
     expect(synced.state.commitByScroll).toBe(false);
     expect(synced.state.programmatic).toBe(false);
   });
 
   it("快速连点：每次点击都重算目标位置，最后一次的方向说了算（不靠定时器清标记）", () => {
-    let state = initialPagerState("library", 412);
-    let transition = reducePager(state, { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    let state = initialPagerState("quick", 412);
+    let transition = reducePager(state, { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 });
     state = reducePager(transition.state, { type: "programmatic-start" }).state;
     expect(transition.effect).toEqual({ scrollLeft: 412, behavior: "smooth" });
 
-    // 动画刚起步（scrollLeft 100）就又点回知识库。
-    transition = reducePager(state, { type: "tab-click", tab: "library", scrollLeft: 100, width: 412 });
+    // 动画刚起步（scrollLeft 100）就又点回小记。
+    transition = reducePager(state, { type: "tab-click", tab: "quick", scrollLeft: 100, width: 412 });
     state = transition.state;
     expect(transition.effect).toEqual({ scrollLeft: 0, behavior: "smooth" });
     expect(state.programmatic).toBe(true);
-    expect(state.tab).toBe("library");
+    expect(state.tab).toBe("quick");
 
-    // 再点一次小记：目标仍按宽度算（程序化态可重入，不需要先等 settled）。
-    transition = reducePager(state, { type: "tab-click", tab: "quick", scrollLeft: 40, width: 412 });
+    // 再点一次知识库：目标仍按宽度算（程序化态可重入，不需要先等 settled）。
+    transition = reducePager(state, { type: "tab-click", tab: "library", scrollLeft: 40, width: 412 });
     expect(transition.effect).toEqual({ scrollLeft: 412, behavior: "smooth" });
   });
 
   it("手势横滑：过半就回写一次；touchend/settled 不重复回写", () => {
-    let state = initialPagerState("library", 412);
+    let state = initialPagerState("quick", 412);
     let transition = reducePager(state, { type: "user-scroll-start" });
     state = transition.state;
     expect(state.interacting).toBe(true);
 
     transition = reducePager(state, { type: "scroll", scrollLeft: 0.51 * 412 });
     state = transition.state;
-    expect(transition.commitTab).toBe("quick");
-    expect(state.tab).toBe("quick");
+    expect(transition.commitTab).toBe("library");
+    expect(state.tab).toBe("library");
     expect(state.commitByScroll).toBe(true);
 
     // 继续滑到贴边：tab 已是 quick ⇒ 不再重复提交（避免父级被同一个 tab 反复刷新）。
@@ -139,7 +139,7 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
   });
 
   it("用户接管：手势打断程序化滚动后，scroll 立刻恢复回写", () => {
-    const clicked = reducePager(initialPagerState("library", 412), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    const clicked = reducePager(initialPagerState("quick", 412), { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 });
     const started = reducePager(clicked.state, { type: "programmatic-start" });
     expect(started.state.programmatic).toBe(true);
 
@@ -147,13 +147,13 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
     expect(grabbed.state.programmatic).toBe(false);
     expect(grabbed.state.interacting).toBe(true);
 
-    // 拖回第一页：与 clicked.state.tab（乐观置 quick）不同 ⇒ 回写 library。
+    // 拖回第一页：与 clicked.state.tab（乐观置 library）不同 ⇒ 回写 quick。
     const draggedBack = reducePager(grabbed.state, { type: "scroll", scrollLeft: 60 });
-    expect(draggedBack.commitTab).toBe("library");
+    expect(draggedBack.commitTab).toBe("quick");
   });
 
   it("程序化滚动期间用户手势不动时，scroll 一律不回写", () => {
-    let state = reducePager(initialPagerState("library", 412), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 }).state;
+    let state = reducePager(initialPagerState("quick", 412), { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 }).state;
     state = reducePager(state, { type: "programmatic-start" }).state;
     expect(state.programmatic).toBe(true);
     for (const scrollLeft of [80, 200, 300, 411]) {
@@ -168,7 +168,7 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
   });
 
   it("宽度变化（横竖屏）：立即重对齐且用 auto；手指按着时只记宽度、不抢滚动", () => {
-    const state = { ...initialPagerState("quick", 412), tab: "quick" as const };
+    const state = { ...initialPagerState("library", 412), tab: "library" as const };
     const resized = reducePager({ ...state, programmatic: false }, { type: "resize", scrollLeft: 412, width: 300 });
     expect(resized.effect).toEqual({ scrollLeft: 300, behavior: "auto" });
     expect(resized.state.width).toBe(300);
@@ -184,8 +184,8 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
   });
 
   it("首帧宽度未量到：不产生假滚动、也不误判页码（回到首屏时靠 resize 再对齐）", () => {
-    const state = initialPagerState("library", 0);
-    const click = reducePager(state, { type: "tab-click", tab: "quick", scrollLeft: 0, width: 0 });
+    const state = initialPagerState("quick", 0);
+    const click = reducePager(state, { type: "tab-click", tab: "library", scrollLeft: 0, width: 0 });
     expect(click.effect).toBeUndefined();
     expect(click.state.programmatic).toBe(false);
     const scroll = reducePager(click.state, { type: "scroll", scrollLeft: 200 });
@@ -193,21 +193,21 @@ describe("分页状态机 reducePager（261028 MOB-03）", () => {
   });
 
   it("261217 首帧（state.width 仍为 0，但已量到宽度）的 tab-click → 立即 auto 对齐，不滑过第 0 页", () => {
-    const first = reducePager(initialPagerState("quick", 0), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    const first = reducePager(initialPagerState("library", 0), { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 });
     expect(first.effect).toEqual({ scrollLeft: 412, behavior: "auto" });
   });
 
   it("同一 tab 的 tab-click（挂载/恢复路由）：位置不对就补一次对齐，位置对就不滚", () => {
-    const offscreen = reducePager(initialPagerState("quick", 412), { type: "tab-click", tab: "quick", scrollLeft: 0, width: 412 });
+    const offscreen = reducePager(initialPagerState("library", 412), { type: "tab-click", tab: "library", scrollLeft: 0, width: 412 });
     expect(offscreen.effect).toEqual({ scrollLeft: 412, behavior: "smooth" });
-    const aligned = reducePager(initialPagerState("quick", 412), { type: "tab-click", tab: "quick", scrollLeft: 412, width: 412 });
+    const aligned = reducePager(initialPagerState("library", 412), { type: "tab-click", tab: "library", scrollLeft: 412, width: 412 });
     expect(aligned.effect).toBeUndefined();
     expect(aligned.state.programmatic).toBe(false);
   });
 });
 
 describe("可关闭空间（261114：关闭 AI / 日记）后的分页判据", () => {
-  const VISIBLE = ["library", "quick", "tags"] as const;
+  const VISIBLE = ["quick", "library", "tags"] as const;
 
   it("下标/取页/滚动量都按**可见 tab** 计算（不再按 HOME_TABS 固定 5 格）", () => {
     expect(tabIndex("tags", VISIBLE)).toBe(2);
@@ -218,14 +218,14 @@ describe("可关闭空间（261114：关闭 AI / 日记）后的分页判据", (
   });
 
   it("可见集合变化：当前 tab 被关 ⇒ 夹到第一页并重新对齐；未关的 tab 保持", () => {
-    const diary = initialPagerState("diary", 400, ["library", "quick", "tags", "ai", "diary"]);
-    const closed = reducePager(diary, { type: "tabs", tabs: ["library", "quick", "tags"], scrollLeft: 800, width: 400 });
-    expect(closed.state.tabs).toEqual(["library", "quick", "tags"]);
-    expect(closed.state.tab).toBe("library");
+    const diary = initialPagerState("diary", 400, ["quick", "library", "tags", "ai", "diary"]);
+    const closed = reducePager(diary, { type: "tabs", tabs: ["quick", "library", "tags"], scrollLeft: 800, width: 400 });
+    expect(closed.state.tabs).toEqual(["quick", "library", "tags"]);
+    expect(closed.state.tab).toBe("quick");
     expect(closed.effect?.scrollLeft).toBe(0);
 
-    const tags = initialPagerState("tags", 400, ["library", "quick", "tags"]);
-    const reopened = reducePager(tags, { type: "tabs", tabs: ["library", "quick", "tags", "ai", "diary"], scrollLeft: 400, width: 400 });
+    const tags = initialPagerState("tags", 400, ["quick", "library", "tags"]);
+    const reopened = reducePager(tags, { type: "tabs", tabs: ["quick", "library", "tags", "ai", "diary"], scrollLeft: 400, width: 400 });
     expect(reopened.state.tab).toBe("tags");
     expect(reopened.effect?.scrollLeft).toBe(800);
   });

@@ -888,6 +888,14 @@
    只限定在小记预览内——其它表单复选框继续用上面的 app 勾选原语。 */
 .app-shell .quick-note-preview-task input[type="checkbox"]:not(.bt-keep-native) { width: 16px; height: 16px; border-width: 1px; border-radius: 4px; }
 .app-shell .quick-note-preview-task input[type="checkbox"]:not(.bt-keep-native):checked { border-color: var(--lake-kernel-brand-green); background: var(--lake-kernel-brand-green); }
+/* 261218：小记编辑区（QuickNoteEditor / .quick-note-editor）里的**内核待办复选框**，已勾选态也走内核品牌绿，
+   与上面的预览口径一致。内核 legacy 层把 .ne-checkbox-checked .ne-checkbox-inner 涂成 --lakex-editor-color-theme
+   （映射到 --lake-accent 的蓝色）；kit 层 > legacy，且只限定 .quick-note-editor（不动普通文档编辑器与 app 表单）。
+   未勾选几何/边框保持内核原样（16px / 1px / 4px）；hover 无需另写，kit 层同样压过 legacy 的 hover。 */
+.app-shell .quick-note-editor .ne-checkbox.ne-checkbox-checked .ne-checkbox-inner {
+  border-color: var(--lake-kernel-brand-green);
+  background-color: var(--lake-kernel-brand-green);
+}
 /* 单选：实心圆点 */
 .app-shell input[type="radio"]:not(.bt-keep-native)::after {
   content: "";

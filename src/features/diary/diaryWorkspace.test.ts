@@ -36,7 +36,8 @@ describe("日记空间接线", () => {
     const shellLine = APP.split("\n").find((line) => line.includes('diary-space-active" : ""')) ?? "";
     expect(shellLine).toContain('${desktopWorkspace === "diary" ? "diary-space-active" : ""}');
     expect(APP).toContain('(desktopWorkspace === "diary" ? "" : " workspace-view--hidden")');
-    expect(APP).toContain('workspace="diary"');
+    // 261218：云同步移到 trailing 搜索右侧 → 槽位 provider 收进 topBarTrailingFor(workspace)，按空间参数传入。
+    expect(APP).toContain('topBarTrailingFor("diary")');
     expect(APP).toContain("<DiaryWorkspace");
     // 快捷键**单一来源** = spaceNav 的 DESKTOP_SPACE_SHORTCUTS（261213 从 lifecycle 提为模块级单源；
     // lifecycle 只 import 它注册 keydown、轨只显示提示；App 里不得再自注册 keydown）。

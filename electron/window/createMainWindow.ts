@@ -150,8 +150,14 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   // macOS → hide（Dock 可唤回）；Windows/Linux → 最小化并隐藏到系统托盘（托盘点回 / 菜单退出）。
   // 只有 ⌘Q / 菜单退出（before-quit）才允许销毁窗口真正退出。
   let appIsQuitting = false;
-  const markAppQuitting = () => { appIsQuitting = true; };
+  // 261218 review：main.ts 的 before-quit 在需要等同步时会 preventDefault；此时不能把 appIsQuitting 置 true，
+  // 否则退出被 beforeunload 取消（用户选留页）后再点红叉就不再走 hide / 托盘分支，直接真关窗。
+  const markAppQuitting = (event: { defaultPrevented: boolean }) => { if (!event.defaultPrevented) appIsQuitting = true; };
   app.on("before-quit", markAppQuitting);
+  // Windows 关机/注销不走 before-quit（Electron 文档）：query-session-end 时放行 close，别被 hide 分支拦住系统关机。
+  if (process.platform === "win32") {
+    win.on("query-session-end", () => { appIsQuitting = true; });
+  }
   win.on("close", (event) => {
     persistWindowState();
     if (appIsQuitting) return;

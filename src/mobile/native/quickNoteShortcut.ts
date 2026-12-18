@@ -42,6 +42,14 @@ function settleLaunch(capture: boolean): void {
 export function whenQuickNoteLaunchResolved(timeoutMs = 3000): Promise<boolean> {
   if (!isNativePlatform()) return Promise.resolve(false);
   if (launchCapture !== null) return Promise.resolve(launchCapture);
+  // 261218：原生首帧 hint 在 App 就绪时仍可同步读（与 main.tsx 首帧路由同一份）⇒ 直接定下
+  // 本次 launch 的性质，不再等 subscribeQuickNoteShortcut 的 getLaunchUrl 10×300ms 轮询。
+  const hint = readLaunchUrlHintOrNull();
+  if (hint !== null) {
+    const capture = isQuickNoteShortcutUrl(hint);
+    settleLaunch(capture);
+    return Promise.resolve(capture);
+  }
   return new Promise<boolean>((resolve) => {
     const timer = window.setTimeout(() => resolve(false), timeoutMs);
     launchWaiters.push((capture) => { window.clearTimeout(timer); resolve(capture); });
@@ -86,11 +94,20 @@ export function quickNoteShortcutMode(url: string | null | undefined): QuickNote
  * 非原生/未注入时返回空串，调用方回落到原来的 getLaunchUrl 轮询。
  */
 export function readLaunchUrlHint(): string {
+  return readLaunchUrlHintOrNull() ?? "";
+}
+
+/**
+ * 261218：「有原生 hint」版本（区别于空串）：接口存在 = 可信（空串也代表普通启动，无需再轮询）；
+ * null = 未注入（非原生/异常）⇒ `whenQuickNoteLaunchResolved` 回退 getLaunchUrl 轮询。
+ */
+function readLaunchUrlHintOrNull(): string | null {
   try {
     const bridge = (window as unknown as { lakeLaunchUrl?: { getUrl?: () => string } }).lakeLaunchUrl;
-    return bridge?.getUrl?.() ?? "";
+    if (!bridge || typeof bridge.getUrl !== "function") return null;
+    return String(bridge.getUrl() ?? "");
   } catch {
-    return "";
+    return null;
   }
 }
 

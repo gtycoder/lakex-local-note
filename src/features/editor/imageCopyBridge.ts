@@ -14,17 +14,21 @@
  */
 import { native } from "../../lib/native";
 import { reportNativeActionError } from "../../lib/nativeErrors";
-import { parseAssetRef } from "./selectionToolbar/selectionToolbarModel";
+import { assetIpcSpace, parseLocalAssetUrl, type LocalAssetRef } from "../../core/assetUrl.js";
 
 let installed = false;
 /** 最近交互到的图片卡（悬停 / 指针按下 / 点内层按钮）：按钮复制与 ⌘C 都用它定位资产。 */
 let activeImageCard: HTMLElement | null = null;
 
-/** 图片卡 → 本地资产引用；非本地资产（外链/data）或卡已卸载返回 null。 */
-function assetOf(card: HTMLElement | null): { noteId: string; filename: string } | null {
+/**
+ * 图片卡 → 本地资产引用（含 space/staging）；非本地资产（外链/data）或卡已卸载返回 null。
+ * 261218：改用 core 的唯一解析器 —— 小记图卡的 canonical URL 带 `quick-notes/` 前缀（编辑中还有
+ * `staging/{draftId}`），旧 UUID 正则把它丢掉 ⇒ copy_asset_image 永远按文档 note-assets 找文件。
+ */
+function assetOf(card: HTMLElement | null): LocalAssetRef | null {
   if (!card || !card.isConnected) return null;
   const img = card.querySelector("img");
-  return img ? parseAssetRef(img.getAttribute("src") ?? "") : null;
+  return img ? parseLocalAssetUrl(img.getAttribute("src") ?? "") : null;
 }
 
 /** 命中图片卡复制键（内层按钮，或小图「更多」菜单）时返回对应图片卡；否则 null（交回内核）。 */
@@ -74,7 +78,7 @@ export function installImageCopyBridge(): void {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      void native.copyAssetImage(ref.noteId, ref.filename).catch((error) => reportNativeActionError("复制图片", error));
+      void native.copyAssetImage(ref.noteId, ref.filename, assetIpcSpace(ref)).catch((error) => reportNativeActionError("复制图片", error));
     },
     true,
   );
@@ -95,7 +99,7 @@ export function installImageCopyBridge(): void {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      void native.copyAssetImage(ref.noteId, ref.filename).catch((error) => reportNativeActionError("复制图片", error));
+      void native.copyAssetImage(ref.noteId, ref.filename, assetIpcSpace(ref)).catch((error) => reportNativeActionError("复制图片", error));
     },
     true,
   );

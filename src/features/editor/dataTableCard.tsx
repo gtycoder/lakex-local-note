@@ -22,7 +22,22 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { X } from "lucide-react";
 import type { BitableField, BitableFieldType, BitableTable, BitableView, BitableViewType } from "../../core/bitable/types.js";
 import { createBitableField } from "../../core/bitableDoc.js";
-import { addAttachment, addRecord, addView, changeFieldType as changeFieldTypeOp, deleteField as deleteFieldOp, deleteRecord, removeAttachment, renameField as renameFieldOp, setActiveView, updateCell } from "../../core/dataTableCard/ops.js";
+import {
+  addAttachment,
+  addRecord,
+  addView,
+  changeFieldType as changeFieldTypeOp,
+  deleteField as deleteFieldOp,
+  deleteRecord,
+  deleteView as deleteViewOp,
+  duplicateRecord as duplicateRecordOp,
+  insertRecord as insertRecordOp,
+  removeAttachment,
+  renameField as renameFieldOp,
+  renameView as renameViewOp,
+  setActiveView,
+  updateCell,
+} from "../../core/dataTableCard/ops.js";
 import {
   DATA_TABLE_CARD_VERSION,
   DATA_TABLE_MAX_FIELDS,
@@ -188,6 +203,11 @@ interface ViewCallbacks {
   onCompositionEnd?: () => void;
   onAddRow?: () => void;
   onDeleteRow?: (recordId: string) => void;
+  /** 记录面板的「删除记录」入口（与 onDeleteRow 同一条实现；面板自己随后关闭）。 */
+  onDeleteRecord?: (recordId: string) => void;
+  /** 画册右键：在记录原始顺序的前/后插入一条空记录、复制一条记录。 */
+  onInsertRecord?: (recordId: string, side: "before" | "after") => void;
+  onDuplicateRecord?: (recordId: string) => void;
   onAddField?: (type: BitableFieldType) => void;
   onDeleteField?: (fieldId: string) => void;
   onRenameField?: (fieldId: string, name: string) => void;
@@ -211,6 +231,7 @@ function ViewBody({
   noteId,
   callbacks,
   previewEnabled = true,
+  mobile = false,
 }: {
   value: DataTableCardValue;
   mode: "edit" | "view";
@@ -218,6 +239,8 @@ function ViewBody({
   callbacks?: ViewCallbacks;
   /** 移动端只读卡：图片/封面/文件 chip 只展示，不调桌面 preview（默认 true 保持桌面行为）。 */
   previewEnabled?: boolean;
+  /** 移动端编辑态：画册不挂桌面红键菜单（移动端不加载 overlay.css/kit.css，菜单会裸样式）。 */
+  mobile?: boolean;
 }) {
   const view = activeViewOf(value);
   const kind = view?.type === "kanban" ? "kanban" : view?.type === "gallery" ? "gallery" : "grid";
@@ -249,6 +272,11 @@ function ViewBody({
         previewEnabled={previewEnabled}
         emptyNote={filteredEmptyNote}
         onOpenRecord={callbacks?.onOpenRecord}
+        onAddRow={callbacks?.onAddRow}
+        onInsertRecord={callbacks?.onInsertRecord}
+        onDuplicateRecord={callbacks?.onDuplicateRecord}
+        onDeleteRecord={callbacks?.onDeleteRecord}
+        mobile={mobile}
       />
     );
   }
@@ -627,8 +655,36 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
   }, [applyDraft, setNotice]);
 
   const removeRow = useCallback((recordId: string) => {
-    applyDraft(deleteRecord(draftRef.current, recordId), true);
+    const next = deleteRecord(draftRef.current, recordId);
+    if (next === draftRef.current) return;
+    applyDraft(next, true);
+    // 记录面板里删的是当前记录 ⇒ 清掉 openRecordId；否则撤销把记录带回来时面板会「复活」。
+    setOpenRecordId((open) => (open === recordId ? null : open));
   }, [applyDraft]);
+
+  /** 画册右键「向左/向右插入记录」：与 addRow 共用同一 200 行上限与提示口径。 */
+  const insertRecordAt = useCallback((recordId: string, side: "before" | "after") => {
+    const current = draftRef.current;
+    if (current.records.length >= DATA_TABLE_MAX_RECORDS) {
+      setNotice("cap", "error", capMessage({ ok: false, reason: "records", limit: DATA_TABLE_MAX_RECORDS, actual: current.records.length }));
+      return;
+    }
+    const next = insertRecordOp(current, recordId, side);
+    if (next === current) return;
+    applyDraft(next, true);
+  }, [applyDraft, setNotice]);
+
+  /** 画册右键「复制记录」：一次 applyDraft = 一次撤销事务；到上限沿用同一提示。 */
+  const duplicateRecordAt = useCallback((recordId: string) => {
+    const current = draftRef.current;
+    if (current.records.length >= DATA_TABLE_MAX_RECORDS) {
+      setNotice("cap", "error", capMessage({ ok: false, reason: "records", limit: DATA_TABLE_MAX_RECORDS, actual: current.records.length }));
+      return;
+    }
+    const next = duplicateRecordOp(current, recordId);
+    if (next === current) return;
+    applyDraft(next, true);
+  }, [applyDraft, setNotice]);
 
   const addField = useCallback((type: BitableFieldType) => {
     const current = draftRef.current;
@@ -771,12 +827,25 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
     if (renderKindOf(target) === "grid") setOpenRecordId(null);
   }, [applyDraft]);
 
-  /** 「＋」菜单里显式新增视图（已有同类型视图时退化成切换，不重复建）。 */
+  /** 「＋」菜单显式新增视图：同类型可建多个（ops.addView 默认名自动编号，并切到新视图）。 */
   const createView = useCallback((type: BitableViewType) => {
     const current = draftRef.current;
-    const existing = current.views.find((view) => view.type === type);
-    applyDraft(existing ? setActiveView(current, existing.id) : addView(current, type), true);
+    applyDraft(addView(current, type), true);
     if (type === "grid") setOpenRecordId(null);
+  }, [applyDraft]);
+
+  /** 页签「⋯」菜单：删除视图（ops 保证至少留一个；删 active 回落邻居；回落到表格时关记录面板）。 */
+  const removeView = useCallback((viewId: string) => {
+    const current = draftRef.current;
+    const next = deleteViewOp(current, viewId);
+    if (next === current) return;
+    applyDraft(next, true);
+    if (renderKindOf(activeViewOf(next)) === "grid") setOpenRecordId(null);
+  }, [applyDraft]);
+
+  /** 页签「⋯」菜单：重命名视图（空名 / 未变化由 ops 返回原引用，不产生写）。 */
+  const renameView = useCallback((viewId: string, name: string) => {
+    applyDraft(renameViewOp(draftRef.current, viewId, name), true);
   }, [applyDraft]);
 
   /** 视图配置（看板分组 / 筛选 / 排序）统一一次 applyDraft；返回 false = 卡值触顶没写。 */
@@ -937,6 +1006,9 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
     onCompositionEnd,
     onAddRow: addRow,
     onDeleteRow: removeRow,
+    onDeleteRecord: removeRow,
+    onInsertRecord: insertRecordAt,
+    onDuplicateRecord: duplicateRecordAt,
     onAddField: addField,
     onDeleteField: removeField,
     onRenameField: renameField,
@@ -950,7 +1022,7 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
     onOpenRecord: openRecordPanel,
     // 桌面才接字段编辑器；移动端继续用本卡的类型小菜单（字段编辑器暂无移动端表面，P1/P2 再收）。
     ...(mobile ? {} : { onOpenFieldEditor: openFieldEditor }),
-  }), [addField, addFiles, addOptionToCell, addRow, changeFieldType, changeCell, flush, mobile, onCompositionEnd, onCompositionStart, openFieldEditor, openRecordPanel, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions]);
+  }), [addField, addFiles, addOptionToCell, addRow, changeFieldType, changeCell, flush, mobile, onCompositionEnd, onCompositionStart, openFieldEditor, openRecordPanel, patchActiveView, pickFiles, removeAttachmentRef, removeField, removeRow, renameField, saveFieldOptions, insertRecordAt, duplicateRecordAt]);
 
   return (
     <div
@@ -970,10 +1042,12 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
         mode="edit"
         onSwitchView={switchView}
         onCreateView={createView}
+        onDeleteView={removeView}
+        onRenameView={renameView}
         onPatchViewConfig={mobile ? undefined : patchActiveView}
         onConvertToBitable={mobile ? undefined : openConvert}
       />
-      <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} />
+      <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} mobile={mobile} />
       {openRecordId && (
         <RecordPanel
           value={draft}

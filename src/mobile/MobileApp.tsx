@@ -229,7 +229,7 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    * 搜索范围（261109）：null = 全库（首页胶囊那条）；"diary" = 日记内搜索（日记页入口）。
    * **只在显示层过滤结果**（按日记条目 id 集合），不动 FTS/索引/public 搜索逻辑（docs/DIARY.md §搜索）。
    */
-  /** 261217：搜索默认空间（来自当前 home tab：知识库/小记/AI 写作/日记；标签等 = 全部）。 */
+  /** 261217：搜索默认空间（来自当前 home tab：小记/知识库/AI 写作/日记；标签等 = 全部）。 */
   const [searchInitialSpace, setSearchInitialSpace] = useState<SearchSpace>("library");
   // 平板外接键盘：⌘/Ctrl+K = 全局搜索（手机不挂；判据见 pad/usePadShortcuts）。
   const padShell = useFormFactor() === "expanded";

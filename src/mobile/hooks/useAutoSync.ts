@@ -192,20 +192,36 @@ export function useAutoSync(ready = true): void {
   /**
    * 「开启应用时对齐一次」：**显式就绪信号**驱动（替代旧的 3s 猜时间）；是否真同步由 handler 内部判据决定。
    *
-   * 261014：就绪信号到了也**不立刻发**，而是等一次空闲（最多 2s 兜底）——
-   * 理由（用户点单）：冷启动要**页面优先**，S3 这类后台工作不能跟首屏渲染/首批交互抢主线程
-   * （实测首页 1447ms 就绪；此刻立刻开一轮同步，网络回调 + 清单 JSON + 写库都压在同一根线程上）。
-   * 语义不变：仍然是"就绪后跑一次"，只是把起点挪到首次空闲；capture 会话判定仍在 handler 里。
+   * 261218：就绪后**下一帧**就发（requestAnimationFrame；无帧/不可见时 500ms 兜底），不再等
+   * requestIdleCallback。261014 的「首个空闲」是当时冷启动页面优先的让步，但 rIC 的 timeout=2000
+   * 只是上限，首屏后工作一多就贴满；再叠上 `whenQuickNoteLaunchResolved` 的原生轮询（10×300ms）
+   * ⇒ 「开启应用」同步可能拖到就绪后 2–3s 才发请求（用户 261218 反馈 S3 开始太慢）。
+   * 261218 只保留「让一帧给首屏」：effect 在 commit 之后才跑，rAF 再让浏览器先出这一帧。
+   * 语义不变：仍是就绪后跑一次；capture 会话判定仍只在 handler 里；manual 仍不自动出网。
    */
   useEffect(() => {
     if (!ready) return;
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    const fire = () => openHandlerRef.current?.();
-    if (typeof ric === "function") {
-      const id = ric(fire, { timeout: 2000 });
-      return () => { (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id); };
+    let cancelled = false;
+    let frame = 0;
+    let fallback = 0;
+    const fire = () => {
+      if (cancelled) return;
+      cancelled = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      if (fallback) window.clearTimeout(fallback);
+      openHandlerRef.current?.();
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+      frame = window.requestAnimationFrame(fire);
+      // 后台/窗口不可见时 rAF 可能不回调 ⇒ 500ms 兜底（旧 idle 是 2s 上限）。
+      fallback = window.setTimeout(fire, 500);
+    } else {
+      fallback = window.setTimeout(fire, 0);
     }
-    const t = window.setTimeout(fire, 800);
-    return () => window.clearTimeout(t);
+    return () => {
+      cancelled = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      if (fallback) window.clearTimeout(fallback);
+    };
   }, [ready]);
 }

@@ -1,24 +1,24 @@
 /**
  * 桌面工作空间的「顶栏槽位」上下文（DT-09 收口）。
  *
- * 背景：四个空间（知识库 / 小记 / 回收站 / 资源）是 keep-alive 的，每个空间各有一份顶栏左侧
- * （`DesktopTopBarLeading`）⇒ DOM 里同时存在 4 份**完全相同**的按钮组，只有「活动空间那一份」不同：
+ * 背景：七个空间是 keep-alive 的，每个空间各有一份顶栏云同步图标段
+ * （`DesktopTopBarLeading`；261218 从 leading 移到 trailing 搜索右侧）⇒ DOM 里同时存在 7 份**完全相同**的按钮组，只有「活动空间那一份」不同：
  * ① 只有它能展开同步浮窗（其余副本藏在 `workspace-view--hidden` 里，浮窗必须收起）；
  * ② 只有它接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点读它；挂到隐藏副本上会量到 0 尺寸、锚点全错）。
  *    261213：空间入口搬到左侧活动轨、工作空间菜单删除 ⇒ 这里只剩同步 ref 一个共享引用。
  *
  * 改造前是 App 里 4 份 JSX、每份手写 `visible=` + 三元 ref（只有这两个参数有差别）。现在 App 只构造
- * **一个**顶栏元素、四处复用；每个渲染点用 `DesktopWorkspaceSlotProvider` 声明自己属于哪个空间，
+ * **一个**顶栏元素、七处复用；每个渲染点用 `DesktopWorkspaceSlotProvider` 声明自己属于哪个空间，
  * 组件据此推导可见性与 ref 归属（纯函数 `topBarLeadingSlotView`，逐态可测）。
  *
- * 注意：provider 不产生 DOM —— 外壳结构与几何完全不变，四份副本照旧渲染（只是 3 份是隐藏的）。
+ * 注意：provider 不产生 DOM —— 外壳结构与几何完全不变，七份副本照旧渲染（只是 6 份是隐藏的）。
  */
 import { createContext, useContext, type ReactNode } from "react";
 import type { DesktopWorkspace } from "./desktopTypes";
 
 const DesktopWorkspaceSlotContext = createContext<DesktopWorkspace | null>(null);
 
-/** 声明「子树里渲染的顶栏属于哪个空间」。由四个工作空间视图在顶栏槽位处各自包一层。 */
+/** 声明「子树里渲染的顶栏属于哪个空间」。由 App 的 trailing 尾段（topBarTrailingFor）按空间包一层。 */
 export function DesktopWorkspaceSlotProvider(props: { workspace: DesktopWorkspace; children: ReactNode }) {
   return <DesktopWorkspaceSlotContext.Provider value={props.workspace}>{props.children}</DesktopWorkspaceSlotContext.Provider>;
 }
@@ -31,7 +31,7 @@ export interface TopBarLeadingSlotView {
 }
 
 /**
- * 顶栏左侧在某个槽位上的视图状态（纯函数，便于按四态逐项测试）。
+ * 顶栏云同步图标在某个槽位上的视图状态（纯函数，便于按七态逐项测试）。
  *
  * `slot === null` = 没有槽位上下文（独立渲染 / 单测）⇒ 视为唯一副本，可见并接管 ref。
  */

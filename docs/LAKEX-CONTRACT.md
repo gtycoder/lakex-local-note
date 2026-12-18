@@ -367,7 +367,7 @@
 
 - **归属**：带「转化为」的**块悬浮手柄 + 块操作菜单不是内核能力**，是 vendor React 层（`BlockHoverHandle`/`BlockContextMenu`，我们 `blockHandleMount.ts` 手动挂载），内核只提供被调用的**命令**。
   内核自带的是**卡片/容器工具栏**（`.ne-card-toolbar`/`.ne-ui-toolbar`；`getCardToolbarConfig`/`getContainerToolbarConfig`/`registerToolbarWidget`，各处 `toolbar`/`cardSelect` 描述符）与**斜杠菜单**（`cardSelectItems`）——不受我们的块菜单控制，只能通过 `disabledPlugins`/config 有限影响。
-- **块句柄滚动定位（261214）**。手柄 `.ne-block-hover-handle` 通过 portal 挂在本实例的 `.ne-editor-wrap`，用正文内容坐标绝对定位。滚动由浏览器带着已绑定的句柄走，指针和滚动停稳 350 ms 后才按视口坐标重新命中当前 DOM。菜单仍在 `.lake-block-handle-host`，文字浮栏的点击判断要同时覆盖句柄和菜单宿主。
+- **块句柄滚动定位（261214；261218 缩短纯悬停延迟）**。手柄 `.ne-block-hover-handle` 通过 portal 挂在本实例的 `.ne-editor-wrap`，用正文内容坐标绝对定位。滚动由浏览器带着已绑定的句柄走：滚动/滚轮/缩放停稳 `HOVER_SCROLL_SETTLE_MS` = 350 ms 后、纯指针悬停停稳 `HOVER_POINTER_SETTLE_MS` = 150 ms 后（原共用 350 ms）才按视口坐标重新命中当前 DOM；滚动稳定期未结束时 mousemove 也不缩短延迟。菜单仍在 `.lake-block-handle-host`，文字浮栏的点击判断要同时覆盖句柄和菜单宿主。桌面小记编辑也传 `blockHandle: true`（同款块手柄/块菜单；移动端不传）。
 - **按块类型配置菜单**：`MENU_CONFIGS` 的 key = 块标签；卡片（`ne-card`）额外按 `data-card-name` 细分（`getBlockMenuKey` → `ne-card:<name>`，回退 `ne-card` → `default`）。
   `default` 已收敛为**基础项（无「转化为」）**——图表类/未知块不硬转；需要「转化为」的块必须显式登记（p/h/quote/list/codeblock/容器 `ne-alert-hole`/`ne-container-hole`/`ne-hole`）。要单独配某类卡片，加 `'ne-card:<name>'` 即可。
   ⚠️ **块卡的真实类型在内部 `ne-card` 上**：代码块/分割线/思维导图/画板等**块卡**在 DOM 里都是 `ne-card[data-card-type=block]` 包在 `ne-hole` 内，`findBlockNode` 解析出的是 `ne-hole`
@@ -898,6 +898,10 @@ symbol 无一个 `note-*`；语雀页面里的 `#ne-note-image` / `#ne-note-chec
 
 （仍不覆盖：`materialLibrary`（素材库）、`toc`（大纲）——卡片预览里显示占位条。）
 
+- **261218 方案 A：行内媒体卡也按序拆出（列表项/标题/引用）**。真实现场：待办 `<li>` 里「文字 + `<card image>`」，旧 `parseListItems` 只剥 checkbox 后整段 `parsePreviewRuns`（不拆 card）；`parsePreviewRuns` 的标签正则只看 `slice(lt, lt+400)` —— image 卡的 `data:` 开标签可达 711+ 字符 ⇒ 匹配失败、整段 `<card …>` 当文字落进 runs（超长链接）；短卡则静默丢。修：list item 用 `parts`（text runs + media/unsupported…，复用 `splitParagraphCards` + `parseCardNode`），`hasUnsupportedNodes` 递归 list parts；heading 也拆；`parsePreviewRuns` 改 `indexOf('>')` 找完整 tag，未闭合 `<card>` 残片丢弃。列表里的未知卡仍产 `unsupported` ⇒ 内核只读兜底。
+- **预览槽位（移动端）**：`.quick-note-preview-image` 必须带 `height:auto`（HTML width/height 属性只是比例盒；CSS 只写 width:auto/max-width 会把小屏 height 钉在原值，object-fit:contain 上下大空白）。`QuickNotesVirtualList`：`items` 新数组会触发 `virtualizer.measure()` 把已测行高打回 168 估值，RO 不回未变行 ⇒ totalSize 偏小/错位/展开内容被裁；`measure()` 后 rAF 遍历 `elementsCache` 逐行 `measureElement`（TanStack 公共字段）。`QuickNotePreview` 展开态跳过 RO 复测（否则 `overflowing` 变 false→「收起」按钮消失）；F-H 高度动画本身不变。
+- **编辑态待办**：`.app-shell .quick-note-editor .ne-checkbox.ne-checkbox-checked .ne-checkbox-inner` 在 kit 层改 border/background 为 `--lake-kernel-brand-green`（与预览一致），几何 16/1px/4px 保持内核；不动普通文档和 app 表单。
+
 - **反向约束**：内核 note 版式工具条项若用 `note-image` / `notetaskList` 等**语雀私有图标**项，本地会渲染成空白
   （见 §5.11 三）；白名单里除 `note-file`（file 插件唯一工具项，自补 symbol）外全部用标准项。
 - **展开（fullscreen）必须限定在我们的内容区**（260919 用户报「盖住红绿灯、顶栏也看不到、收起不了」）：
@@ -1117,6 +1121,7 @@ PY
   ② **捕获阶段 keydown** 命中 mod+C（⌘C / Ctrl+C）且**无文字选区**时 `preventDefault + stopPropagation`，拦截内核键盘复制。
   实测两条路径剪贴板都由 `ne-clipboard` 变成 `image/png`；**文字选区 / 外链 / data URL 图不接管**、交回内核（指针落回正文会清除「当前图片卡」）。
 - ⚠️ 该 bridge 只装在**桌面入口** `src/main.tsx`（移动端未装，移动端是另一套复制链路）。
+- **小记图卡（261218 修）**：小记已存 URL 是 `/quick-notes/{uuid}/{file}`、编辑中新图是 `/quick-notes/staging/{draftId}/{file}`；旧 `parseAssetRef` 的 UUID 正则把前缀丢掉 ⇒ `copy_asset_image` 去 `note-assets/<uuid>/` 找文件，报「附件文件不存在」。现在 `parseAssetRef` 委托 `core/assetUrl.parseLocalAssetUrl`，`assetIpcSpace(ref)` 映射为 `quickNotes` / `quickNotesStaging`；`copy_asset_image` 第 3 参 `space`，`copy_asset_path` / `show_attachment_in_folder` / `open_attachment` / `save_asset_as` 同口径支持 staging。`QuickNoteEditor` 桌面还复用 `useEditorContextMenu`（CardContextMenu / TextContextMenu，与 EditorTab 同一份）；`floatingToolbar` 暂未接（AI 资产引用仍写死 note-assets）。
 
 ### 5.15 粘贴内容的样式处理：内核会剥离字体族（260924 实测）
 

@@ -84,7 +84,7 @@ const activeSpace = (): string => (host.querySelector(".mb-segment[aria-label='�
 const rowTitles = (): string[] => [...host.querySelectorAll("button.mobile-doc-row .mobile-search-title")].map((el) => (el.textContent ?? "").trim());
 
 describe("移动端搜索：5 个空间（261217 二改）", () => {
-  it("空间顺序 = 知识库 / 小记 / 标签 / AI 写作 / 日记（底部 Dock 顺序）；默认空间来自 initialSpace", async () => {
+  it("空间顺序 = 小记 / 知识库 / 标签 / AI 写作 / 日记（与 261218 底部 Dock 顺序一致）；默认空间来自 initialSpace", async () => {
     await render();
     expect(spaceTabs()).toEqual(["小记", "知识库", "标签", "AI 写作", "日记"]);
     expect(activeSpace()).toBe("知识库");
