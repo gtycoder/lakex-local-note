@@ -57,14 +57,30 @@ describe("窗口状态恢复（261127 macOS 空白窗口 / 偶发多窗口）", 
     expect(ENTRY).toContain('app.on("activate", focusOrCreateMainWindow);');
   });
 
-  it("macOS 红叉只隐藏主窗口（后台常驻）；before-quit 才允许销毁；Dock 激活会 show 隐藏窗", () => {
+  it("关闭按钮对齐思源 closeButtonBehavior=1（mac hide；Win/Linux 隐藏到托盘），before-quit 才允许销毁", () => {
     expect(MAIN_WINDOW).toContain("let appIsQuitting = false;");
     expect(MAIN_WINDOW).toContain('app.on("before-quit", markAppQuitting);');
-    expect(MAIN_WINDOW).toContain("if (process.platform === \"darwin\" && !appIsQuitting) {");
+    expect(MAIN_WINDOW).toContain("if (appIsQuitting) return;");
+    expect(MAIN_WINDOW).toContain("if (process.platform === \"darwin\") {");
     expect(MAIN_WINDOW).toContain("event.preventDefault();");
     expect(MAIN_WINDOW).toContain("win.once(\"leave-full-screen\", () => { if (!win.isDestroyed()) win.hide(); });");
     expect(MAIN_WINDOW).toContain("win.setFullScreen(false);");
+    expect(MAIN_WINDOW).toContain("if (windowTray) {");
+    expect(MAIN_WINDOW).toContain("win.minimize();\n      win.hide();");
+    expect(MAIN_WINDOW).toContain("windowTray = createWindowTray(win);");
     expect(MAIN_WINDOW).toContain("if (!existing.isVisible()) existing.show();");
     expect(ENTRY).toContain("if (!win.isVisible()) win.show();");
+  });
+
+  it("Windows/Linux 复用已打包图标创建托盘；点击显示/隐藏、菜单可退出；销毁时不残留", () => {
+    const TRAY = readFileSync(new URL("./window/appTray.ts", import.meta.url), "utf8");
+    expect(TRAY).toContain("platform === \"win32\" || platform === \"linux\"");
+    expect(TRAY).toContain("electron/boot-poster.png");
+    expect(TRAY).toContain("new Tray(icon)");
+    expect(TRAY).toContain('tray.on("click", toggle)');
+    expect(TRAY).toContain('label: mainWindow.isVisible() ? "隐藏主窗口" : "显示主窗口"');
+    expect(TRAY).toContain('label: "退出 LakexLocalNote", click: () => app.quit()');
+    expect(TRAY).toContain('mainWindow.on("show", refreshMenu)');
+    expect(TRAY).toContain("tray.destroy()");
   });
 });

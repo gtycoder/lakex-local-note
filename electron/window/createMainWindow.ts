@@ -17,6 +17,7 @@ import { DEV_SERVER_URL, rendererMode, windowStatePath } from "../boot/paths.js"
 import { preloadPath } from "../buildTarget.js";
 import { assertAppDistServed } from "../boot/startupOrder.js";
 import { createBootWindow, type BootSplashDeps } from "./bootSplash.js";
+import { createWindowTray, type WindowTrayHandle } from "./appTray.js";
 import { installWindowSecurity } from "./windowSecurity.js";
 
 export interface MainWindowDeps {
@@ -65,6 +66,7 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   if (shouldHideMenuBar(process.platform)) win.setMenuBarVisibility(false);
 
   deps.setMainWindow(win);
+  let windowTray: WindowTrayHandle | null = null;
   let mainWindowRevealed = false;
   let bootFallback: NodeJS.Timeout | null = null;
   const revealMainWindow = (reason: string) => {
@@ -106,6 +108,8 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   bootFallback = setTimeout(() => revealMainWindow("fallback-timeout"), 8_000);
   win.once("closed", () => {
     app.removeListener("before-quit", markAppQuitting);
+    windowTray?.destroy();
+    windowTray = null;
     if (deps.getMainWindow() === win) deps.setMainWindow(null);
     if (bootFallback) { clearTimeout(bootFallback); bootFallback = null; }
     ipcMain.removeListener("renderer-ready", onRendererReady);
@@ -142,15 +146,16 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
       if (fs !== lastFullScreen) { lastFullScreen = fs; sendWindowFullscreen(); }
     });
   }
-  // 261217 用户反馈：macOS 点红叉后应留在后台（Dock 仍有运行点），不是关窗即退。
-  // 关窗 = hide 主窗口（保留 tab/编辑态）；只有 ⌘Q / 菜单退出（before-quit）才允许销毁窗口真正退出。
-  // Windows/Linux 维持原来的 window-all-closed → app.quit()。
+  // 261217/261218 用户反馈 + 对齐思源 closeButtonBehavior=1：点红叉后应留在后台，不是关窗即退。
+  // macOS → hide（Dock 可唤回）；Windows/Linux → 最小化并隐藏到系统托盘（托盘点回 / 菜单退出）。
+  // 只有 ⌘Q / 菜单退出（before-quit）才允许销毁窗口真正退出。
   let appIsQuitting = false;
   const markAppQuitting = () => { appIsQuitting = true; };
   app.on("before-quit", markAppQuitting);
   win.on("close", (event) => {
     persistWindowState();
-    if (process.platform === "darwin" && !appIsQuitting) {
+    if (appIsQuitting) return;
+    if (process.platform === "darwin") {
       event.preventDefault();
       // 与思源「关闭按钮行为=最小化到系统托盘」同招：全屏里先退全屏再 hide，
       // 否则会在 Space 里留下一个隐形的全屏窗口（SiYuan closeButtonBehavior 分支同口径）。
@@ -160,6 +165,13 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
       } else {
         win.hide();
       }
+      return;
+    }
+    // Win/Linux 托盘创建失败时回退到原 window-all-closed → app.quit()，不把窗口藏成失踪。
+    if (windowTray) {
+      event.preventDefault();
+      win.minimize();
+      win.hide();
     }
   });
   // 窗口状态恢复：maximize 是普通 zoom（workArea），可以安全地在隐藏窗口上做；
@@ -169,6 +181,7 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   if (restored.fullscreen) win.setFullScreen(true);
 
   installWindowSecurity(win, { trustedWebContents: deps.trustedWebContents });
+  windowTray = createWindowTray(win);
 
   // 崩溃自动恢复：渲染进程异常退出（非 clean-exit）短暂延迟后 reload；
   // 30s 内连续崩溃超过 3 次则停止自动恢复（避免崩溃循环），留档待查。
