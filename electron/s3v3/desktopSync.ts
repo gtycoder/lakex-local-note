@@ -405,10 +405,11 @@ export async function probeRemoteAhead(store: Store, deps: { remote?: S3v3Remote
       pointer = parsed.pointer;
     } catch { return null; }
     if (!baseline || baseline.bootstrap) return { remoteAhead: true, generation: pointer.generation, baselineGeneration };
+    // generation 可能只因 no-op 发布空涨（两个 commit 与 baseline 完全相同）：内容没变就不是「云端有变更」，
+    // 否则点同步也拉不到东西、baseline 也未必前进 ⇒ 顶栏永久变蓝 / 显示有待拉数据。
+    const sameCommits = pointer.lake.commit === baseline.lakeCommit && pointer.quickNotes.commit === baseline.quickNotesCommit;
     const remoteAhead = pointer.epoch !== baseline.epoch
-      || pointer.generation > baseline.generation
-      || (pointer.generation === baseline.generation
-        && (pointer.lake.commit !== baseline.lakeCommit || pointer.quickNotes.commit !== baseline.quickNotesCommit));
+      || (!sameCommits && pointer.generation >= baseline.generation);
     return { remoteAhead, generation: pointer.generation, baselineGeneration };
   } catch {
     return null;

@@ -190,6 +190,10 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
     this.quickNotes?.pruneExpiredPurgedQuickNotes(cutoffIso);
   }
 
+  async retireRestoredTombstones(ids: string[]): Promise<void> {
+    if (ids.length > 0) this.store.syncState.pruneTombstones(ids);
+  }
+
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     await this.writeAtomic(this.baselineFile, gzipSync(Buffer.from(JSON.stringify(baseline)), { level: 1 }));
     // baseline 只在发布成功后写 ⇒ 这里清 UI dirty；但必须守卫：只清本地 updated_at 仍等于基线快照的行，

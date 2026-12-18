@@ -724,6 +724,12 @@ export class S3v3SyncEngine {
     if (pendingLakeIntents.length > 0) {
       for (const entry of [...baseline.lake.notes, ...baseline.lake.folders]) knownRestores.set(entry.id, entry);
     }
+    // 本地已活跃的 id 不再需要一个旧的 purge 意图：远端显式恢复（或上一次同步已应用恢复）后
+    // deleted_notes 行还在 ⇒ loadState 每轮都把它重新当 purge 意图；它既让 hasPendingUploads
+    // 永久误报「待上传」，也被 plan 的 purgeIntents 带着空转。退役它（与恢复同一判据，幂等）。
+    const liveLocalIds = new Set(
+      [...state.lake.notes, ...state.lake.folders].filter((entry) => !entry.trashedAt).map((entry) => entry.id),
+    );
     const lockBusyDeadline = Date.now() + PUBLISH_LOCK_BUSY_BUDGET_MS;
     for (let attempt = 0; attempt < 3; attempt++) {
       const currentPointer = attempt === 0 ? pointer : await this.readPointer();
@@ -738,7 +744,14 @@ export class S3v3SyncEngine {
         const remoteRestores = new Set([...remoteLake.notes, ...remoteLake.folders]
           .filter((entry) => hasExplicitRestoreSince(entry, knownRestores.get(entry.id)))
           .map((entry) => entry.id));
-        state.intents = pendingLakeIntents.filter((intent) => !remoteRestores.has(intent.noteId));
+        const supersededPurges = pendingLakeIntents
+          .filter((intent) => remoteRestores.has(intent.noteId) || liveLocalIds.has(intent.noteId))
+          .map((intent) => intent.noteId);
+        state.intents = pendingLakeIntents.filter((intent) => !remoteRestores.has(intent.noteId) && !liveLocalIds.has(intent.noteId));
+        if (supersededPurges.length > 0) {
+          try { await this.device.retireRestoredTombstones?.(supersededPurges); }
+          catch (error) { this.warn("退役已恢复的 purge 墓碑失败: " + (error instanceof Error ? error.message : String(error)), { kind: "remote_incomplete" }); }
+        }
       }
       // 他端墓碑（不可恢复删除）：本端不留副本（小记不备份语义），只记 purged 墓碑继续传播。
       if ((remoteQuick.purged ?? []).length > 0) {
@@ -860,7 +873,8 @@ export class S3v3SyncEngine {
     // bootstrap 底稿（261123）：无论 pointer 是否动过，本轮结束都必须推进成真基线——否则下一轮仍拿
     // 「导出时刻快照」当 base，把已应用的远端内容反复判成「两边都改」重复下载/留假历史。
     if (round.commit.status !== "published" && lastRemoteLake && lastRemoteQuick
-      && (baseline.bootstrap === true || round.nextPointer.lake.commit !== baseline.lakeCommit || round.nextPointer.quickNotes.commit !== baseline.quickNotesCommit)) {
+      && (baseline.bootstrap === true || round.nextPointer.lake.commit !== baseline.lakeCommit
+        || round.nextPointer.quickNotes.commit !== baseline.quickNotesCommit || round.nextPointer.generation !== baseline.generation)) {
       await this.device.saveBaseline({
         epoch: round.nextPointer.epoch,
         generation: round.nextPointer.generation,

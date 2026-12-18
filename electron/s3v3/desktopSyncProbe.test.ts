@@ -42,15 +42,20 @@ function fakeRemote(bytes: Uint8Array | null | Error): S3v3Remote {
 const enc = (p: unknown) => new TextEncoder().encode(JSON.stringify(p));
 
 describe("261217 probeRemoteAhead：轻量探测云端是否有未拉取变更", () => {
-  it("pointer.generation 比 baseline 新 ⇒ remoteAhead=true", async () => {
+  it("pointer.generation 比 baseline 新且 commit 变 ⇒ remoteAhead=true", async () => {
     const store = fakeStore({ epoch: EPOCH, generation: 79, lakeCommit: H1, quickNotesCommit: H2 });
-    const r = await probeRemoteAhead(store, { remote: fakeRemote(enc(pointer(80))) });
+    const r = await probeRemoteAhead(store, { remote: fakeRemote(enc(pointer(80, H3, H2))) });
     expect(r).toEqual({ remoteAhead: true, generation: 80, baselineGeneration: 79 });
   });
   it("generation/commits 全同 ⇒ false；generation 相同但 commit 变 ⇒ true", async () => {
     const store = fakeStore({ epoch: EPOCH, generation: 80, lakeCommit: H1, quickNotesCommit: H2 });
     expect((await probeRemoteAhead(store, { remote: fakeRemote(enc(pointer(80))) }))?.remoteAhead).toBe(false);
     expect((await probeRemoteAhead(store, { remote: fakeRemote(enc(pointer(80, H1, H3))) }))?.remoteAhead).toBe(true);
+  });
+  it("generation 空涨但双 commit 与 baseline 全同（no-op 发布）⇒ 不算云端有变更", async () => {
+    const store = fakeStore({ epoch: EPOCH, generation: 86, lakeCommit: H1, quickNotesCommit: H2 });
+    expect((await probeRemoteAhead(store, { remote: fakeRemote(enc(pointer(88, H1, H2))) })))
+      .toEqual({ remoteAhead: false, generation: 88, baselineGeneration: 86 });
   });
   it("无 baseline / 无 pointer / 坏 pointer / 网络失败 / 关闭云同步 的边界", async () => {
     expect((await probeRemoteAhead(fakeStore(null), { remote: fakeRemote(enc(pointer(1))) }))?.remoteAhead).toBe(true);

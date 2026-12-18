@@ -238,6 +238,15 @@ export class MobileDeviceStore implements S3v3DeviceStore {
     await this.db.prepare("DELETE FROM quick_note_deleted WHERE purged_at IS NOT NULL AND purged_at < ?").run(cutoffIso);
   }
 
+  async retireRestoredTombstones(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    for (let i = 0; i < ids.length; i += 400) {
+      const part = ids.slice(i, i + 400);
+      const placeholders = part.map(() => "?").join(",");
+      await this.db.prepare("DELETE FROM deleted_notes WHERE id IN (" + placeholders + ")").run(...part);
+    }
+  }
+
   async saveBaseline(baseline: DeviceBaseline): Promise<void> {
     // 261113（D1-C）：baseline 落文件（gzip + BodyStore 原子写），sync_v3_state 行不再内嵌基线。
     // 先写文件、再守卫式归位：写失败 ⇒ 不标 synced（旧文件仍在，下一轮重试）；成功 ⇒ 过桥只剩压缩字节。

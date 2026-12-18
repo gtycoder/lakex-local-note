@@ -25,6 +25,7 @@ vi.mock("../../src/mobile/native/assetFs", () => ({
 }));
 
 import { describe, expect, it } from "vitest";
+import { gunzipSync } from "node:zlib";
 import { MemoryRemote } from "./deviceConformance.js";
 import { Store } from "../store.js";
 import { QuickNotesStore } from "../quickNotes.js";
@@ -43,6 +44,8 @@ import { applyMobileSchema } from "../../src/mobile/data/schema.js";
 import { createNote, readNote, saveNote } from "../../src/mobile/data/noteRepository.js";
 import { setBodyStoreBackendForTest, type BodyStoreBackend } from "../../src/mobile/native/bodyStore.js";
 import { MobileDeviceStore } from "../../src/mobile/v3/mobileDeviceStore.js";
+import { hasPendingUploads } from "../../src/mobile/data/pendingUploadRepository.js";
+import { probeRemoteAhead } from "./desktopSync.js";
 
 interface MixedDevice {
   sync(opts?: S3v3SyncOptions): Promise<Awaited<ReturnType<S3v3SyncEngine["sync"]>>>;
@@ -692,5 +695,56 @@ describe("shared recoverable trash lifecycle", () => {
       expect(selectExpiredTrashRoots(await mobile.folderTrash(), { now: Date.now(), days: 90 })).toEqual([]);
       expect(desktop.store.trashLifecycle.autoPurgeExpiredTrash(90).purged).toBe(0);
     } finally { vi.useRealTimers(); await desktop.close(); await mobile.close(); }
+  });
+
+  it("远端显式恢复后退役本地 purge 墓碑：移动端不再永久显示待上传", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    const mobile = await mobileDevice(remote);
+    try {
+      const notebook = desktop.store.createNotebook("01-生活");
+      desktop.store.createNoteInAtTopWithContent(notebook.id, "子文档", "<p>正文</p>", [], "restore-tombstone-child");
+      await desktop.sync({ onEmptyCloud: "upload", targetKey });
+      await mobile.sync({ targetKey });
+      desktop.store.deleteTreeNode(notebook.id);
+      await desktop.sync({ targetKey });
+      await mobile.sync({ targetKey });
+      // 移动端彻底删除 → deleted_notes 留下 purged_at 墓碑
+      await purgeTreeItem(mobile.db, notebook.id, "folder", {});
+      await mobile.sync({ targetKey });
+      await desktop.sync({ targetKey });
+      expect(await hasPendingUploads(mobile.db, targetKey)).toBe(false);
+
+      // 桌面端把这棵「云端已删除·仅本地」的树恢复并发布 → 移动端拉到显式恢复
+      desktop.store.trashLifecycle.restoreTrashItem(notebook.id);
+      expect((await desktop.sync({ targetKey })).published).toBe(true);
+      await mobile.sync({ targetKey });
+
+      const tombstones = await mobile.db.prepare("SELECT COUNT(*) AS c FROM deleted_notes").get() as { c: number };
+      expect(tombstones.c).toBe(0);
+      expect(await hasPendingUploads(mobile.db, targetKey)).toBe(false);
+      expect((await mobile.sync({ targetKey })).published).toBe(false);
+    } finally { await desktop.close(); await mobile.close(); }
+  });
+
+  it("pointer generation 空涨但 commits 相同：探针不报云端变更，同步后 baseline 追上 generation", async () => {
+    const remote = new MemoryRemote();
+    const desktop = await desktopDevice(remote);
+    try {
+      desktop.store.settingsRepository.saveS3Settings(s3);
+      await desktop.seedNote("generation-bump", "标题", "<p>正文</p>");
+      await desktop.sync({ onEmptyCloud: "upload", targetKey });
+      const pointer = JSON.parse(new TextDecoder().decode((await remote.get(S3V3_POINTER_KEY))!));
+      await remote.put(S3V3_POINTER_KEY, new TextEncoder().encode(JSON.stringify({
+        ...pointer, generation: pointer.generation + 1, createdAt: new Date().toISOString(), deviceId: "noop-publisher",
+      })));
+      expect((await probeRemoteAhead(desktop.store, { remote }))?.remoteAhead).toBe(false);
+
+      const idle = await desktop.sync({ targetKey });
+      expect(idle.published).toBe(false);
+      const baseline = JSON.parse(gunzipSync(await fs.readFile(path.join(desktop.store.rootPath, "sync-v3", "baseline.json.gz"))).toString()) as { generation: number };
+      expect(baseline.generation).toBe(pointer.generation + 1);
+      expect((await probeRemoteAhead(desktop.store, { remote }))?.remoteAhead).toBe(false);
+    } finally { await desktop.close(); }
   });
 });

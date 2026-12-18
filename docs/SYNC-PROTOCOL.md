@@ -488,6 +488,7 @@ Lake 索引可以带 `trashRetention`，包含保留天数和策略版本。桌�
    - Lake 删除意图让位：远端同 id 条目 `updatedAt > intent.purgedAt` ⇒ 视为他端显式恢复，本端删除意图让位。
    - 小记：远端出现同 id 且 `updatedAt > quickPurgeTimes[id]` ⇒ 本端 purged 墓碑作废、跟随下载；
      只有「远端恢复时间晚于本地 purge 时间」才算恢复，避免把本端尚未发布的 purge 直接让位掉。
+   - **恢复必须退役本地 purge 墓碑**：远端显式恢复（`hasExplicitRestoreSince`）或同步后本地已活跃的 id，其 `deleted_notes` 行要清（`S3v3DeviceStore.retireRestoredTombstones`）。`hasPendingUploads` 拿 `deleted_notes.purged_at` 对照 baseline：墓碑没退役而 id 已回到 baseline ⇒ 移动云图标永久显示「待上传」（is_dirty 全 0 也会），`loadState` 还会每轮重新把墓碑当 purge intent。
 5. 目录：恢复后 `updatedAt` 晚于基线且不在回收站 ⇒ 重新发布（否则下一轮又被打回回收站）。
 
 ## 12. 发布协议

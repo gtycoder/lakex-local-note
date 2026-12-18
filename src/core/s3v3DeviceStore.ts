@@ -124,6 +124,8 @@ export interface S3v3DeviceStore {
   observeTrashRetention?(targetKey: string, policy: TrashRetentionPolicy | undefined, attempted?: TrashRetentionProposal): Promise<void>;
   /** 按同步安全窗口淘汰早于 cutoff 的本地 purge 墓碑（deleted_notes / quick_note_deleted）；缺省 = 不支持。 */
   pruneExpiredTombstones?(cutoffIso: string): Promise<void>;
+  /** 远端显式恢复（或本地已活跃）已经推翻了本地 purge：退役对应墓碑，别让 hasPendingUploads 永久把它当待上传。 */
+  retireRestoredTombstones?(ids: string[]): Promise<void>;
   /** 261215：渐进首拉（pullAll）已把部分远端正文落库但整轮未完成时，记下续拉目标身份。
    *  中断后 resume 进来：无基线 + 本地已有远端文档时据此免重复「首次相遇」，直接接着拉。 */
   markPartialPull?(targetKey: string | undefined): Promise<void>;
