@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近 3 个批次；更早的见 git）
 
+- **261219 · 修复退出被 beforeunload 取消后退出闸残留（不 bump 版本、不发版）。** `main.ts` 监听 `app.on("web-contents-created")` → 每个 `webContents` 的 `will-prevent-unload` 调 `resetQuitGuardsAfterUnloadCancel()`：复位 `quittingForSync` / `quitAfterSync` / `forceQuit` 并 `clearQuitDeadline()`；`createMainWindow` 同时把 `appIsQuitting` 复位（否则下次点红叉会真关窗）。这样退出取消后再退出，仍会正常走「开/关应用」的 before-quit 同步。护栏：`windowBootTransition.test.ts` 新增 1 例（10 项）；`tsc -p tsconfig.electron.json --noEmit` 0。已推 master，未 bump 版本。
 - **261218 · v2.0.7 已发布。** feat 提交 `745bd67b` / release 提交 `dc8bdbeb` / 注解 tag `v2.0.7` 已推 Gitee+GitHub；GitHub Actions Release run `50332096622` success（macOS / Windows / Android / Publish 四 job 全 success）+ Budget gate run `50332098784` success。2026-12-19 00:09 CST 发布，8 个资产（mac arm64/x64 dmg+zip、Windows exe、Android APK、latest.json、release-body.md）；latest.json = version 2.0.7 / versionCode 21007。发版前 4 路 review 见下条；全量 Vitest 1,218 文件 / 8,049 项通过（35 跳过），双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics 全过；发版前 review 无代码 blocker。
 - **261218 · 发版前 review 查漏补缺。** 4 路只读 review（同步/回收站/生命周期、移动+小记、桌面 UI/数据表、发版就绪）均无代码 blocker，采纳并修：① 移动端编辑态画册不挂桌面右键菜单（移动端不加载 overlay.css/kit.css，菜单会裸样式）→ `ViewBody` 透传 `mobile`、`GalleryView` 的 `canContextMenu` 加 `!mobile`，新增回归；② `appIsQuitting` 改为 `!event.defaultPrevented` 才置位（main 的 before-quit 等同步 preventDefault 后不再被误当成可退出）+ Windows `query-session-end` 放行系统关机，补 windowGuard；③ 文档修正：LOCAL-CHANGES `200→150`、guide/AGENTS/MOBILE-DESIGN 的移动 Dock 顺序改小记第一、v2.0.6 Release 结果核为 success。仍遗留：退出被 beforeunload 取消后 `quittingForSync` 未复位（记 §3）；stylesnap 42 态未重烤。
 
@@ -184,7 +185,6 @@
 
 **261218 review 待办**
 
-- **退出取消后的同步闸未复位**：`quittingForSync` 在 `before-quit` → 等同步 → `beforeunload` 被用户取消后仍为 true（`appIsQuitting` 已修，不再真关窗）；再次退出会跳过「开/关应用」那次 before-quit 同步。需接 `webContents` 的 `will-prevent-unload`（或 quit-cancel 钩子）复位 `quittingForSync`/`quitAfterDeadline`。
 - **桌面 stylesnap 42 态未重烤**：本轮改过顶栏云图标（所有空间）与活动轨选中态；需在干净同构实例+合成夹具上 `check-stylesnap --write-baseline` 并核对差异。
 - **移动端真机未验**：本轮先后改过预览解析/虚拟列表/自动同步/Dock 顺序；无 Android 设备（adb 为空）⇒ 仅有单测、Chrome headless harness、构建与全量 Vitest。
 

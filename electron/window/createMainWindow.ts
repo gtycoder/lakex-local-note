@@ -158,6 +158,9 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
   if (process.platform === "win32") {
     win.on("query-session-end", () => { appIsQuitting = true; });
   }
+  // 261219：beforeunload 取消退出（用户选留页）后，连已放行的 appIsQuitting 也要回退；
+  // 否则下次点红叉会按「正在退出」真关窗，而不是 hide / 托盘。
+  win.webContents.on("will-prevent-unload", () => { appIsQuitting = false; });
   win.on("close", (event) => {
     persistWindowState();
     if (appIsQuitting) return;

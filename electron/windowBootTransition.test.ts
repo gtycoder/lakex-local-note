@@ -74,6 +74,14 @@ describe("窗口状态恢复（261127 macOS 空白窗口 / 偶发多窗口）", 
     expect(ENTRY).toContain("if (!win.isVisible()) win.show();");
   });
 
+  it("beforeunload 取消退出后复位退出闸（261219）：quittingForSync / forceQuit / appIsQuitting 不残留", () => {
+    const hookAt = ENTRY.indexOf('app.on("web-contents-created"');
+    expect(hookAt).toBeGreaterThan(-1);
+    expect(ENTRY.slice(hookAt, hookAt + 250)).toContain('contents.on("will-prevent-unload", resetQuitGuardsAfterUnloadCancel);');
+    expect(ENTRY).toMatch(/function resetQuitGuardsAfterUnloadCancel\(\): void \{[\s\S]*?quittingForSync = false;[\s\S]*?quitAfterSync = false;[\s\S]*?forceQuit = false;[\s\S]*?clearQuitDeadline\(\);/);
+    expect(MAIN_WINDOW).toContain('win.webContents.on("will-prevent-unload", () => { appIsQuitting = false; });');
+  });
+
   it("Windows/Linux 复用已打包图标创建托盘；点击显示/隐藏、菜单可退出；销毁时不残留", () => {
     const TRAY = readFileSync(new URL("./window/appTray.ts", import.meta.url), "utf8");
     expect(TRAY).toContain("platform === \"win32\" || platform === \"linux\"");

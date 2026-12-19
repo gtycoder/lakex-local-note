@@ -484,6 +484,25 @@ app.on("before-quit", (event) => {
   }
 });
 
+/**
+ * 261219：退出被 beforeunload 取消（渲染层有脏标签、用户选「留在此页」）后，必须复位退出闸。
+ * 否则 quittingForSync 永为 true ⇒ 下一次 before-quit 直接 return，跳过「开/关应用」的退出前同步；
+ * 同一路径下 forceQuit / quitAfterSync 也可能残留。webContents 的 will-prevent-unload 是 Electron 给
+ * 「beforeunload 取消了卸载」的专用通知；不 preventDefault，只借它清理本进程的闸。
+ */
+function resetQuitGuardsAfterUnloadCancel(): void {
+  if (quittingForSync || quitAfterSync || forceQuit) {
+    log.app.info("[quit] beforeunload 取消退出，复位退出闸");
+  }
+  quittingForSync = false;
+  quitAfterSync = false;
+  forceQuit = false;
+  clearQuitDeadline();
+}
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("will-prevent-unload", resetQuitGuardsAfterUnloadCancel);
+});
+
 app.on("will-quit", () => {
   log.app.info("[quit] will-quit" + formatLogFields({ upMs: Date.now() - BOOT_STARTED_AT }));
   // 261105 P2-B：正常退出 ⇒ 记「上次 OK」（下次启动走轻量检查）；恢复模式退出不写，保持 dirty ⇒ 下次深检。
