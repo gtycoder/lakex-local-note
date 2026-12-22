@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+
+- **261222 v2.1.0：画板思维导图批发布。** 2.0.7→2.1.0，B19+review commit `3c1ecfb7`，release commit `5b64adca0`，注解 tag `v2.1.0` 已双推。GitHub Actions Release run `51072225441`：Android 3m25s success / Windows 4m56s success；截至 22:15 macOS 仍 queued（Publish 待 macOS 成功）。RELEASE-NOTES 已加 `# LakexLocalNote v2.1.0`。
 - **261222 B19 · 字号步进时浮条闪帧修复。** 改 placeMindPopup 写 CSS 变量 --lakex-mind-popup-transform + data-lakex-popup-placed，CSS !important 压住 Drawnix 重写的 inline transform；trace x unique [610,612]，不再闪到308。契约 §5.81 / LOCAL #60；复核清理见 §5.82。
 
 - **261222 B18 · 浮条左右再压缩。** 恢复字号/字色后 360→312×40：自建按钮28宽、原 property button30宽、字号input22、stepper10、padding2；gap0。契约 §5.80 / LOCAL #59。
@@ -155,6 +157,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 v2.1.0 已发 tag（release 5b64adca0 / tag v2.1.0 / Actions 51072225441，Android+Windows success，macOS queued）：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B19 字号调整浮条闪帧修复：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B18 浮条横向压缩至312×40：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B17 字号颜色回原条+T只留标记/T边缘/间隙压缩：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
