@@ -22,7 +22,7 @@ import {
   getDefaultFontSizeForMindElement,
 } from "@plait/mind";
 import type { MindElement } from "@plait/mind";
-import { getTextEditorsByElement } from "@plait/common";
+import { getTextEditorsByElement, PropertyTransforms } from "@plait/common";
 import { MarkTypes, PlaitMarkEditor, TextTransforms, type FontSizes } from "@plait/text-plugins";
 import {
   MIND_LAYOUT_OPTIONS,
@@ -322,4 +322,14 @@ export function toggleMindTextMark(board: PlaitBoard, elements: MindElement[], m
   ensureMindElementsSelected(board, elements);
   const editors = mindEditors(elements) as never[];
   TextTransforms.setTextMarks(board, MarkTypes[mark], editors.length ? editors : undefined);
+}
+/** 261222 B6：会包括在新「外观」按钮里的边框色/背景色（原 Drawnix 三条按钮合并）。 */
+export function applyMindFillColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
+  ensureMindElementsSelected(board, elements);
+  PropertyTransforms.setFillColor(board, color, {});
+}
+
+export function applyMindStrokeColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
+  ensureMindElementsSelected(board, elements);
+  PropertyTransforms.setStrokeColor(board, color, {});
 }

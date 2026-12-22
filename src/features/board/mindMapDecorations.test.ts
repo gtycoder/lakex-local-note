@@ -43,10 +43,9 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(MENU).not.toContain("LakexMindMapMenu");
     expect(MENU).not.toContain("data-mind-entry");
     expect(FLOAT).toContain("data-lakex-mind-toolbar");
-    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "text-style", "markers", "appearance", "abstract"]) {
       expect(FLOAT).toContain(`data-mind-toolbar-action="${action}"`);
     }
-    expect(FLOAT).not.toContain('data-mind-toolbar-action="text-style"');
     expect(FLOAT).toContain(".popup-toolbar .stack_horizontal");
     expect(CSS).toContain('[data-lakex-mind-context="true"] .popup-toolbar');
     expect(FLOAT).toContain("data-lakex-mind-context");
@@ -63,8 +62,6 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CSS).toContain("column-gap: 1px;");
     expect(CSS).toContain("data-tooltip");
     expect(CSS).not.toContain(' .popup-toolbar {\n  display: none;');
-    expect(FLOAT).not.toContain("data-mind-text-size");
-    expect(FLOAT).not.toContain("TextStylePanel");
   });
 
   it("261222 B2：标记走 plait 原生 data.emojis + renderEmoji（自动内联，不画 SVG overlay）", () => {
@@ -104,6 +101,23 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(PANEL).toContain("M4 12C9 12 9.2 5 20 5");
     expect(PANEL).toContain("M10 5V19");
     expect(PANEL).not.toContain("M2 12C10 12 10 4 22 4");
+  });
+
+  it("261222 B6：T（字号/样式/文字色）取代原字号+字色；边框/背景/链接融合成外观面板", () => {
+    expect(FLOAT).toContain('data-mind-toolbar-action="text-style"');
+    expect(FLOAT).toContain('data-mind-toolbar-action="appearance"');
+    expect(FLOAT).toContain("data-mind-stroke-color");
+    expect(FLOAT).toContain("data-mind-fill-color");
+    expect(FLOAT).toContain("data-mind-appearance-link");
+    expect(ACTIONS).toContain("PropertyTransforms.setFillColor");
+    expect(ACTIONS).toContain("PropertyTransforms.setStrokeColor");
+    expect(CSS).toContain(".lakex-mind-textstyle {");
+    expect(CSS).toContain(".lakex-mind-appearance {");
+    expect(CSS).toContain(".popup-toolbar .popup-font-size,");
+    expect(CSS).toContain('[aria-label="字体颜色"]');
+    expect(CSS).toContain('[aria-label="边框"]');
+    expect(CSS).toContain('[aria-label="填充颜色"]');
+    expect(CSS).toContain('[aria-label="链接"]');
   });
 
   it("根下划线：data-root-shape + 根文字 CSS 补下划线（不是改正文）", () => {

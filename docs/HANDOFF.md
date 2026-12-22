@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B6 · T 文字样式回归 + 外观按钮（边框色/背景色/链接）。** 用户截图：自建 T 加回来带 字号/样式/文字色、删原字号+字色；把原边框/填充/链接三个按钮融合成「外观」一个面板。恢复 TextGlyph/TextStylePanel；新增 AppearancePanel 用 PropertyTransforms.setStrokeColor/setFillColor + 链接项派发 pointerup 原隐藏 link 按钮打开 .link-popup。CSS 仅隐藏原五控件（中英 aria-label 覆盖），保留更多选项；合并条 215×36。实测字号16、边框红、link-popup；全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
+
 - **261222 B5 · 回滚独立条：基于 Drawnix 原 popup-toolbar 合并 + 改小 + 重新居中 + 删返回。** 用户：不能替身条，原条还能改字号/字色/边框/填充/链接，功能不能少。恢复把结构/分支/形状/标记/摘要(28px) portal 进 .popup-toolbar .stack_horizontal 前；CSS 紧凑化 30/16/gap1/字号26 → 332×36；原6控件保留且 hit true。**加宽后 floating-ui x=-58→287 被 .drawnix overflow hidden 裁掉** → placeMindPopup 用 text bbox 重设 transform 到 node 上方居中 (x523)。删掉子面板返回按钮。新建节点时 getMindSelection 仍返回空 child（B4 不再因 hasBeenTextEditing 置 null）→5 actions+原条都在。全量 8129 pass。契约 §5.70；LOCAL #49。
 
 - **261222 B3 · 悬浮条点击无效修复 + 分支图标照语雀重画。** 根因：独立悬浮条 portal 在 body，Plait 全局 pointerup 先 clearSelectedElement（React onPointerDown 根委托太晚，读到的选区为空）⇒ 点「结构」bar 消失无面板；修法 window capture 对 toolbar/panel/marker-edit 的 pointerdown/up/mousedown/up stopPropagation（不 preventDefault/不拦 click）+ 命中 pointerdown 时 setPinned。实测 normal select→结构→3 项→right-top-indented 生效。`BranchGlyph` bight 改语雀三叉、polyline 改竖脊+三横，删单弧。契约 §5.69；LOCAL #48。
@@ -133,8 +135,9 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B6 T 文字样式回归 + 外观面板：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
 - 2026-12-22 B5 回原条合并（未发版）：原 .popup-toolbar 控全部保留 + 5 个导图按钮；改小 332×36；placeMindPopup 重定中心；删返回。全量 Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、gates 过。
-- 2026-12-22 B3 悬浮条点击修复（window capture pointer stop）+ 分支图标三叉：全量 Vitest 1,231 files / 8,130 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。
+- 2026-12-22 B3 悬浮条点击修复（window capture pointer stop）+ 分支图标三叉：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。
 - 2026-12-22 B2 语雀对照改版（未发版）：独立 40px contextual toolbar（6 按钮，含文字样式）+ data.emojis 原生内联标记 + 旧标记延迟迁移。全量 Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。
 - 2026-12-22 B 菜单重新布局（上一版，已被 B2 取代）。全量 Vitest 1,231 files / 8,130 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。详见 §0。
 - 2026-12-22 画板思维导图重做（未发版）。全量 Vitest 1,230 files / 8,123 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics 通过。详见 §0。

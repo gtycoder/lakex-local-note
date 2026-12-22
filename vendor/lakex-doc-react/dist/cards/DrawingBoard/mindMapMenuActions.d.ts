@@ -56,3 +56,6 @@ export declare function getCommonMindTextMark(elements: MindElement[], mark: Min
 export declare function applyMindFontSize(board: PlaitBoard, elements: MindElement[], size: number): void;
 export declare function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string): void;
 export declare function toggleMindTextMark(board: PlaitBoard, elements: MindElement[], mark: MindTextMark): void;
+/** 261222 B6：会包括在新「外观」按钮里的边框色/背景色（原 Drawnix 三条按钮合并）。 */
+export declare function applyMindFillColor(board: PlaitBoard, elements: MindElement[], color: string | null): void;
+export declare function applyMindStrokeColor(board: PlaitBoard, elements: MindElement[], color: string | null): void;

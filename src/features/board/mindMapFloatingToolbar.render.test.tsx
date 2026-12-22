@@ -127,7 +127,7 @@ describe("思维导图悬浮条", () => {
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(container.getAttribute("data-lakex-mind-context")).toBe("true");
     expect(host.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
-    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "text-style", "markers", "appearance", "abstract"]) {
       expect(host.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
     }
     // 原条控件还在（背景/边框/链接/字号/字体色/更多），没被隐藏/替换掉。
@@ -135,7 +135,6 @@ describe("思维导图悬浮条", () => {
     for (const label of ["字体颜色", "边框", "填充颜色", "链接", "更多选项"]) {
       expect(host.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
     }
-    expect(document.querySelector('[data-mind-toolbar-action="text-style"]')).toBeNull();
   });
 
   it("点结构悬浮按钮 → 直接打开布局面板（9 项）→ 点 standard → setLayout 调用", () => {
@@ -156,6 +155,29 @@ describe("思维导图悬浮条", () => {
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(document.querySelector('[data-mind-toolbar-action="abstract"]')).toBeNull();
-    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(6);
+  });
+
+  it("T 按钮：文字样式的字号/样式/文字颜色 面板；点击字号调用 TextTransforms.setFontSize", () => {
+    const { mount, ref } = makeHost();
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
+    expect(document.querySelector('[data-mind-text-size]')).not.toBeNull();
+    expect(document.querySelectorAll("[data-mind-text-size]")).toHaveLength(8);
+    expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(3);
+    expect(document.querySelectorAll("[data-mind-text-color]")).toHaveLength(7);
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size="16"]')!.click());
+    expect(mocks.setFontSize).toHaveBeenCalled();
+  });
+
+  it("外观按钮：边框色/背景色色板 + 链接入口都在一个面板里", () => {
+    const { mount, ref } = makeHost();
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="appearance"]')!.click());
+    expect(document.querySelectorAll("[data-mind-stroke-color]").length).toBeGreaterThanOrEqual(7);
+    expect(document.querySelectorAll("[data-mind-fill-color]").length).toBeGreaterThanOrEqual(7);
+    expect(document.querySelector("[data-mind-appearance-link]")).not.toBeNull();
   });
 });

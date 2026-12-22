@@ -2210,3 +2210,94 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 .lakex-mind-marker-edit[data-theme="dark"] .lakex-mind-marker-edit__delete:hover {
   background: #363636;
 }
+
+/* 261222 B6：恢复自建 T（字号/B·I·U/文字色），并把原「边框/填充/链接」融合成「外观」按钮。 */
+.lakex-mind-toolbar-panel[data-panel-view="text-style"],
+.lakex-mind-toolbar-panel[data-panel-view="appearance"] {
+  width: 252px;
+}
+.lakex-mind-textstyle {
+  padding: 5px 3px;
+}
+.lakex-mind-textstyle__label {
+  padding: 4px 6px 3px;
+  color: #9299a3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.lakex-mind-textstyle__sizes {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 0 4px 3px;
+}
+.lakex-mind-textstyle__sizes button {
+  justify-content: center;
+  min-height: 30px;
+  padding: 0;
+}
+.lakex-mind-textstyle__marks,
+.lakex-mind-textstyle__colors {
+  display: flex;
+  gap: 4px;
+  padding: 0 4px 3px;
+}
+.lakex-mind-textstyle__mark {
+  justify-content: center;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  font-weight: 600;
+}
+.lakex-mind-textstyle__mark[data-mind-text-mark="italic"] {
+  font-style: italic;
+}
+.lakex-mind-textstyle__mark[data-mind-text-mark="underline"] {
+  text-decoration: underline;
+}
+.lakex-mind-textstyle__color {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  position: relative;
+}
+.lakex-mind-textstyle__color[data-active="true"] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #3370ff;
+}
+.lakex-mind-textstyle__color--none {
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #c5c9d0;
+  background: transparent !important;
+  color: #8a8f99;
+  font-size: 14px;
+}
+.lakex-mind-appearance {
+  padding: 5px 3px;
+}
+.lakex-mind-appearance__divider {
+  height: 1px;
+  margin: 6px 4px 4px;
+  background: #e8eaed;
+}
+.lakex-mind-appearance__link {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 32px;
+}
+
+/* B6：原条上的字号/字体色（第一红框）→ 由自建 T 接替；边框/填充/链接（第二红框）→ 由外观按钮接替。 */
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size,
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="字体颜色"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Font Color"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="边框"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Stroke"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="填充颜色"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Fill Color"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="链接"],
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Insert Link"] {
+  display: none;
+}

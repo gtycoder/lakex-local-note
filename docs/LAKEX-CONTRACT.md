@@ -2442,3 +2442,14 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **新建节点**（B4）：不再 hasBeenTextEditing→null；新建时空 `mind_child` 的 getMindSelection 仍在（`[{type:'mind_child',text:''}]`），`data-lakex-mind-context` 保留，5 个 action (layout/branch/shape/markers/abstract) + 原条 14/A/link 等也在。实测 add → 新空节点不会只剩原条。
 - **返回**：四个子面板（layout/branch/shape/markers）删掉「‹ 返回」按钮+顶部 divider，`onBack` prop 删除；仍可 Esc/外点关闭。
 - 验证：full Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、check:bundle/core/mobileui/ui-metrics/diff-check 全过；隔离 Electron：normal select → 合并条 → 点结构 → 3 项面板(back=0) → action 生效；原条 6 个 aria-label hit-test true；add node → actions 5 且 popup 仍 true。
+
+## 5.71 261222 B6：T 文字样式回归（字号/样式/文字色）+「外观」一个按钮合并边框/背景/链接
+
+- 用户（截图红框）：① 把之前自建的 T 加回来（字号、文字颜色、样式），删掉原条第一红框的「14 字号」+「A 字体颜色」；② 第二红框的「边框颜色、背景色、链接」融合成一个按钮，点击与 T 类似弹面板。
+- 实现：
+  - `TextGlyph` + `TextStylePanel` 从 B2 版本恢复：8 档字号、B/I/U、7 个文字色（`TextTransforms.setFontSize/setTextMarks/setTextColor`），`data-mind-toolbar-action="text-style"`。
+  - 新增 `AppearanceGlyph` + `AppearancePanel`（`data-mind-toolbar-action="appearance"`，面板 `.lakex-mind-appearance`）：边框颜色 7 色+∅、背景颜色 7 色+∅（`PropertyTransforms.setStrokeColor / setFillColor`，actions `applyMindStrokeColor/applyMindFillColor`），下面「链接」一行点击派发 PointerEvent('pointerup') 给原隐藏的 Drawnix link 按钮（aria-label 链接 / Insert Link）→ 原链路输入面板 `.link-popup` 打开（实测 linkPopup=true）。
+  - CSS：`[data-lakex-mind-context=true] .popup-toolbar` 里 `display:none` 原 `.popup-font-size`、字体颜色、边框、填充颜色、链接 (中英文 aria-label 都匹配)，**更多选项** 保留。其余 `--lg-button-size30` / 28px 按钮等 B5 紧凑化不动。
+  - 隐藏后条宽 215×36（B5 332×36；B1 420 宽）；actions 6个（有 abstract 时 7）。
+- 实测（隔离 9231，view 1445）：选子节点→合并条215×36；T→面板 8字号/3 mark/7 颜色→点16→node font-size=16；外观→界/背 8+8、link；点边框#d83931→节点边框变红（截图）；点链接→原 `.link-popup` 出现（空 input + trash）；旧 aria-label 控件 visibleOld=[]。
+- 护栏：`mindMapFloatingToolbar.render.test.tsx` 加 T/外观 panels；`mindMapDecorations.test.ts` 加 B6 source asserts。
