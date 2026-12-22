@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B7 · 颜色改回原 ColorPicker + 链接进更多 + 标记放大。** T 文字颜色/外观 边框色/背景色三 triggers 临时露出原隐藏按钮做锚并 pointerup 开原 ColorPicker（15色盘+能调深浅的不透明度 sliders）；picker 关后 check 恢复隐藏/215宽；injectMoreMenuLink 给原更多菜单 append 链接→关菜单→原 .link-popup；stopper 加 more 菜单。标记色板 24→26/svg22。全量 8132 pass；契约 §5.72 / LOCAL #51。
+
 - **261222 B6 · T 文字样式回归 + 外观按钮（边框色/背景色/链接）。** 用户截图：自建 T 加回来带 字号/样式/文字色、删原字号+字色；把原边框/填充/链接三个按钮融合成「外观」一个面板。恢复 TextGlyph/TextStylePanel；新增 AppearancePanel 用 PropertyTransforms.setStrokeColor/setFillColor + 链接项派发 pointerup 原隐藏 link 按钮打开 .link-popup。CSS 仅隐藏原五控件（中英 aria-label 覆盖），保留更多选项；合并条 215×36。实测字号16、边框红、link-popup；全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 
 - **261222 B5 · 回滚独立条：基于 Drawnix 原 popup-toolbar 合并 + 改小 + 重新居中 + 删返回。** 用户：不能替身条，原条还能改字号/字色/边框/填充/链接，功能不能少。恢复把结构/分支/形状/标记/摘要(28px) portal 进 .popup-toolbar .stack_horizontal 前；CSS 紧凑化 30/16/gap1/字号26 → 332×36；原6控件保留且 hit true。**加宽后 floating-ui x=-58→287 被 .drawnix overflow hidden 裁掉** → placeMindPopup 用 text bbox 重设 transform 到 node 上方居中 (x523)。删掉子面板返回按钮。新建节点时 getMindSelection 仍返回空 child（B4 不再因 hasBeenTextEditing 置 null）→5 actions+原条都在。全量 8129 pass。契约 §5.70；LOCAL #49。
@@ -135,6 +137,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B7 原 ColorPicker 复用/链接进更多/标记放大：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 - 2026-12-22 B6 T 文字样式回归 + 外观面板：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
 - 2026-12-22 B5 回原条合并（未发版）：原 .popup-toolbar 控全部保留 + 5 个导图按钮；改小 332×36；placeMindPopup 重定中心；删返回。全量 Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、gates 过。
 - 2026-12-22 B3 悬浮条点击修复（window capture pointer stop）+ 分支图标三叉：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。

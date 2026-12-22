@@ -10,20 +10,15 @@ import LakexMindMapMenu, {
   type MindMenuView,
 } from "./LakexMindMapMenu";
 import {
-  MIND_TEXT_COLORS,
   MIND_TEXT_SIZES,
   addMindAbstract,
-  applyMindFillColor,
   applyMindFontSize,
   applyMindMarker,
-  applyMindStrokeColor,
-  applyMindTextColor,
   canAddMindAbstract,
   getCommonMindBranchShape,
   getCommonMindFontSize,
   getCommonMindLayout,
   getCommonMindShape,
-  getCommonMindTextColor,
   getCommonMindTextMark,
   getMindSelection,
   toggleMindTextMark,
@@ -112,7 +107,6 @@ function TextStylePanel({
   onClose: () => void;
 }) {
   const size = getCommonMindFontSize(elements);
-  const color = getCommonMindTextColor(elements);
   const marks: MindTextMark[] = ["bold", "italic", "underline"];
   const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", underline: "U" };
   return (
@@ -143,28 +137,20 @@ function TextStylePanel({
           >{labels[mark]}</button>
         ))}
       </div>
-      <div className="lakex-mind-textstyle__label">{isZh ? "文字颜色" : "Text color"}</div>
-      <div className="lakex-mind-textstyle__colors">
-        {MIND_TEXT_COLORS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className="lakex-mind-textstyle__color"
-            style={{ backgroundColor: value }}
-            data-mind-text-color={value}
-            data-active={color === value ? "true" : undefined}
-            aria-label={`${isZh ? "文字颜色" : "Text color"} ${value}`}
-            onClick={() => { applyMindTextColor(board, elements, value); onClose(); }}
-          />
-        ))}
-      </div>
+      <button
+        type="button"
+        className="lakex-mind-textstyle__color-trigger"
+        data-mind-text-color-trigger="true"
+        onClick={() => { revealNativeColorPicker("font", isZh); onClose(); }}
+      >
+        <span>{isZh ? "文字颜色" : "Text color"}</span>
+        <span aria-hidden="true">›</span>
+      </button>
     </div>
   );
 }
 
 function AppearancePanel({
-  board,
-  elements,
   isZh,
   onClose,
 }: {
@@ -173,64 +159,80 @@ function AppearancePanel({
   isZh: boolean;
   onClose: () => void;
 }) {
-  const linkLabel = isZh ? "链接" : "Insert Link";
   return (
     <div className="lakex-mind-appearance" role="menu" aria-label={isZh ? "外观" : "Appearance"}>
-      <div className="lakex-mind-textstyle__label">{isZh ? "边框颜色" : "Border color"}</div>
-      <div className="lakex-mind-textstyle__colors">
-        <button
-          type="button"
-          className="lakex-mind-textstyle__color lakex-mind-textstyle__color--none"
-          data-mind-stroke-color="default"
-          aria-label={isZh ? "默认边框颜色" : "Default border color"}
-          onClick={() => { applyMindStrokeColor(board, elements, null); onClose(); }}
-        >∅</button>
-        {MIND_TEXT_COLORS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className="lakex-mind-textstyle__color"
-            style={{ backgroundColor: value }}
-            data-mind-stroke-color={value}
-            aria-label={`${isZh ? "边框颜色" : "Border color"} ${value}`}
-            onClick={() => { applyMindStrokeColor(board, elements, value); onClose(); }}
-          />
-        ))}
-      </div>
-      <div className="lakex-mind-textstyle__label">{isZh ? "背景颜色" : "Background"}</div>
-      <div className="lakex-mind-textstyle__colors">
-        <button
-          type="button"
-          className="lakex-mind-textstyle__color lakex-mind-textstyle__color--none"
-          data-mind-fill-color="default"
-          aria-label={isZh ? "默认背景颜色" : "Default background"}
-          onClick={() => { applyMindFillColor(board, elements, null); onClose(); }}
-        >∅</button>
-        {MIND_TEXT_COLORS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className="lakex-mind-textstyle__color"
-            style={{ backgroundColor: value }}
-            data-mind-fill-color={value}
-            aria-label={`${isZh ? "背景颜色" : "Background"} ${value}`}
-            onClick={() => { applyMindFillColor(board, elements, value); onClose(); }}
-          />
-        ))}
-      </div>
-      <div className="lakex-mind-appearance__divider" aria-hidden="true" />
       <button
         type="button"
-        className="lakex-mind-appearance__link"
-        data-mind-appearance-link="true"
-        onClick={() => {
-          const button = document.querySelector<HTMLButtonElement>(`.popup-toolbar .property-button[aria-label="${linkLabel}"]`);
-          if (button) button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-          onClose();
-        }}
-      >{isZh ? "链接" : "Link"}</button>
+        className="lakex-mind-appearance__row"
+        data-mind-stroke-color-trigger="true"
+        onClick={() => { revealNativeColorPicker("stroke", isZh); onClose(); }}
+      ><span>{isZh ? "边框颜色" : "Border color"}</span><span aria-hidden="true">›</span></button>
+      <button
+        type="button"
+        className="lakex-mind-appearance__row"
+        data-mind-fill-color-trigger="true"
+        onClick={() => { revealNativeColorPicker("fill", isZh); onClose(); }}
+      ><span>{isZh ? "背景颜色" : "Background color"}</span><span aria-hidden="true">›</span></button>
     </div>
   );
+}
+
+type NativeColorKind = "font" | "stroke" | "fill";
+let lastNativeColorTriggerAt = 0;
+const NATIVE_COLOR_LABELS: Record<NativeColorKind, [string, string]> = {
+  font: ["字体颜色", "Font Color"],
+  stroke: ["边框", "Stroke"],
+  fill: ["填充颜色", "Fill Color"],
+};
+
+function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
+  const all = document.querySelectorAll<HTMLButtonElement>(".popup-toolbar .property-button");
+  for (const button of all) {
+    if (labels.includes(button.getAttribute("aria-label") ?? "")) return button;
+  }
+  return null;
+}
+
+/**
+ * 261222 B7：复用 Drawnix 原 ColorPicker（含 色号盘 + 不透明度拖动条）——
+ * 把被 CSS 隐藏的原字体色/边框/填充按钮临时 display:inline-flex 做 popover 锚点，
+ * 再 dispatch pointerup 走它自己的 onPointerUp。打开后由 check 在 picker 关闭时重新隐藏。
+ */
+function revealNativeColorPicker(kind: NativeColorKind, isZh: boolean): void {
+  const labels = NATIVE_COLOR_LABELS[kind];
+  const button = findPopupPropertyButton([isZh ? labels[0] : labels[1]]) ?? findPopupPropertyButton(labels);
+  if (!button) return;
+  lastNativeColorTriggerAt = Date.now();
+  button.dataset.lakexColorTrigger = "1";
+  button.style.display = "inline-flex";
+  button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+}
+
+/** 把「链接」加进 Drawnix 原生更多菜单（不是新的按钮）：菜单出现后 append 一个同 class 的 item。 */
+function injectMoreMenuLink(isZh: boolean): void {
+  const menu = document.querySelector(".popup-toolbar-more-options-menu");
+  if (!menu || menu.querySelector("[data-lakex-mind-more-link]")) return;
+  const container = menu.querySelector(".menu-container") ?? menu;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "menu-item menu-item-base";
+  button.setAttribute("aria-label", isZh ? "链接" : "Link");
+  button.title = isZh ? "链接" : "Link";
+  button.dataset.lakexMindMoreLink = "true";
+  const text = document.createElement("div");
+  text.className = "menu-item__text";
+  text.textContent = isZh ? "链接" : "Link";
+  button.append(text);
+  button.addEventListener("click", () => {
+    const more = findPopupPropertyButton(["更多选项", "More Options"]);
+    more?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    window.setTimeout(() => {
+      const link = findPopupPropertyButton(["链接", "Insert Link"]);
+      link?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      window.setTimeout(() => link?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })), 80);
+    }, 60);
+  });
+  container.appendChild(button);
 }
 
 type MindAnchor = { cx: number; top: number; bottom: number };
@@ -326,6 +328,14 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
         const popup = nextHost?.closest(".popup-toolbar") as HTMLElement | null;
         if (popup) placeMindPopup(popup, root, live);
       }
+      // B7：更多菜单里加「链接」；原 ColorPicker 关闭后再把临时露出的原色按钮隐藏。
+      injectMoreMenuLink(isZh);
+      if (!document.querySelector(".color-select-item") && Date.now() - lastNativeColorTriggerAt > 500) {
+        document.querySelectorAll<HTMLElement>('[data-lakex-color-trigger="1"]').forEach((node) => {
+          node.style.removeProperty("display");
+          delete node.dataset.lakexColorTrigger;
+        });
+      }
     };
     const observer = new MutationObserver(check);
     if (rootRef.current) observer.observe(rootRef.current, { childList: true, subtree: true });
@@ -335,7 +345,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
       observer.disconnect();
       window.clearInterval(timer);
     };
-  }, [board, rootRef]);
+  }, [board, rootRef, isZh]);
 
   React.useEffect(() => {
     const root = rootRef.current;
@@ -359,7 +369,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!board) return;
     const stop = (event: Event) => {
       const target = event.target as Element | null;
-      if (!target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit")) return;
+      if (!target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit, .popup-toolbar-more-options-menu")) return;
       if (event.type === "pointerdown" || event.type === "mousedown") {
         const fresh = getMindSelection(board);
         if (fresh && fresh.length) setPinned(fresh);

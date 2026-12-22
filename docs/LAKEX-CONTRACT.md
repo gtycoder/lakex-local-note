@@ -2453,3 +2453,17 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
   - 隐藏后条宽 215×36（B5 332×36；B1 420 宽）；actions 6个（有 abstract 时 7）。
 - 实测（隔离 9231，view 1445）：选子节点→合并条215×36；T→面板 8字号/3 mark/7 颜色→点16→node font-size=16；外观→界/背 8+8、link；点边框#d83931→节点边框变红（截图）；点链接→原 `.link-popup` 出现（空 input + trash）；旧 aria-label 控件 visibleOld=[]。
 - 护栏：`mindMapFloatingToolbar.render.test.tsx` 加 T/外观 panels；`mindMapDecorations.test.ts` 加 B6 source asserts。
+
+## 5.72 261222 B7：颜色改回 Drawnix 原 ColorPicker（色盘+不透明度滑条）；链接移入「更多」；标记放大
+
+- 用户反馈：色号盘应该有对应组件，能否复用；边框/背景两色原来还能调深浅（拖动条）也要保留；链接放到「更多」里；标记放大一点。
+- **复用原 ColorPicker**：`revealNativeColorPicker(kind,isZh)`——原被 CSS 隐藏的字体色/边框/填充 `.property-button` 临时 `display:inline-flex` 做 Popover 锚点，dispatch `pointerup` 调它自己的 onPointerUp；于是用的是**原 ColorPicker 组件**（15 个色盘 + 顶部「不透明度」slider，`color-select-item` / `.slider-range` 实测存在），不再是手绘 swatch。
+  - T 面板「文字颜色」button + code `data-mind-text-color-trigger`；外观面板改两个 row: 边框颜色 `data-mind-stroke-color-trigger` / 背景颜色 `data-mind-fill-color-trigger`（删掉原来的 7+∅ swatches 和 链接 行）。
+  - `check` 的 150ms tick：当 `.color-select-item` 不在（picker 关了）且距离触发 >500ms → 把临时 button 的 inline display 移除 + 删 data-lakex-color-trigger（恢复紧凑 215 宽）。实测打开时 font-color 按钮 display inline-flex（出现锚点）、Esc 关后变 none、宽回 215；`不透明度`滑条存在。
+  - 关闭 picker 后 (Esc/外点) 恢复原样；ColorPicker 本身可调深浅/透明度。
+- **链接移入更多**：`injectMoreMenuLink(isZh)` 在 check 里发现 `.popup-toolbar-more-options-menu` 无 `data-lakex-mind-more-link` 时往 `.menu-container` append 一个同 class 的 `button.menu-item`（文字「链接」）。点击：
+  - 对「更多选项」按钮 dispatch pointerdown（它的 handler 会把原菜单关掉）；60ms 后对原隐藏 link button dispatch pointerup，再 80ms 补一次（第一次可能被时序吞）→ 原 `.link-popup`（空 input + 铅笔/垃圾桶）打开（实测）。
+  - window capture stopper 的 selector 加上 `.popup-toolbar-more-options-menu`，让菜单项 pointerdown 不先清选区。外观面板不再有链接。
+- **标记放大**：`.lakex-mind-marker-grid button` 24→**26**，svg 18→**22**；7 个共 204px，仍在 216 面板内（scrollWidth=204，无溢出）。
+- 实测（隔离 9231）：T→文字颜色→原 ColorPicker 15 色+slider（选中色有效）；外观→边框色→同原 picker（改边框色）；Esc 后 csi=0、字体色按钮 display none、bar 215；更多菜单 4 项含「链接」→点它 menu false→link-popup true；标记 21 个 26px 无溢出。
+- 全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。

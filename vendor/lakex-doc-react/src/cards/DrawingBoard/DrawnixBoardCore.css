@@ -2301,3 +2301,36 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Insert Link"] {
   display: none;
 }
+
+/* 261222 B7：颜色项不再自绘色板，改为唤起原 Drawnix ColorPicker（自带色盘+不透明度滑条）。 */
+.lakex-mind-textstyle__color-trigger,
+.lakex-mind-appearance__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+}
+.lakex-mind-textstyle__color-trigger:hover,
+.lakex-mind-appearance__row:hover {
+  background: var(--color-surface-mid, #f1f3f5);
+}
+.lakex-mind-appearance {
+  padding: 5px 3px;
+}
+
+/* 261222 B7：标记色板稍放大（24→26，svg 18→22），菜单仍 216 宽可容纳 7 个。 */
+.lakex-board-context-menu .lakex-mind-marker-grid button {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+}
+.lakex-mind-marker-grid button svg {
+  width: 22px;
+  height: 22px;
+}
