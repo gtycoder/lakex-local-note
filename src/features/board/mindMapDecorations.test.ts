@@ -93,6 +93,15 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(MENU).toContain("selectionSnapshot");
   });
 
+  it("261222 B3：window 捕获拦截 pointerdown/up（防 Plait 清选区→点条没效果）；分支图标照语雀三叉", () => {
+    expect(FLOAT).toContain("window.addEventListener(type, stop, true)");
+    expect(FLOAT).toContain("event.stopPropagation()");
+    expect(FLOAT).toContain('["pointerdown", "pointerup", "mousedown", "mouseup"]');
+    expect(PANEL).toContain("M4 12C9 12 9.2 5 20 5");
+    expect(PANEL).toContain("M10 5V19");
+    expect(PANEL).not.toContain("M2 12C10 12 10 4 22 4");
+  });
+
   it("根下划线：data-root-shape + 根文字 CSS 补下划线（不是改正文）", () => {
     expect(DECOR).toContain("rootEl.dataset.rootShape");
     expect(CSS).toContain('.lakex-drawnix-core[data-root-shape="underline"] svg g.root .plait-text-container');

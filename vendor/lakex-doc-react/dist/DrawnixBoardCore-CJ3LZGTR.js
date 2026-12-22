@@ -1391,7 +1391,17 @@ function _t({ kind: e }) {
 		stroke: "currentColor",
 		strokeWidth: 1.8,
 		strokeLinecap: "round",
-		children: e === "bight" ? /* @__PURE__ */ V("path", { d: "M2 12C10 12 10 4 22 4" }) : /* @__PURE__ */ V("path", { d: "M2 12H12V4H22" })
+		strokeLinejoin: "round",
+		children: e === "bight" ? /* @__PURE__ */ H(B, { children: [
+			/* @__PURE__ */ V("path", { d: "M4 12C9 12 9.2 5 20 5" }),
+			/* @__PURE__ */ V("path", { d: "M4 12H20" }),
+			/* @__PURE__ */ V("path", { d: "M4 12C9 12 9.2 19 20 19" })
+		] }) : /* @__PURE__ */ H(B, { children: [
+			/* @__PURE__ */ V("path", { d: "M10 5V19" }),
+			/* @__PURE__ */ V("path", { d: "M10 5H20" }),
+			/* @__PURE__ */ V("path", { d: "M4 12H20" }),
+			/* @__PURE__ */ V("path", { d: "M10 19H20" })
+		] })
 	});
 }
 function vt({ kind: e }) {
@@ -1911,6 +1921,26 @@ function Ot({ board: t, isZh: n, dark: r, rootRef: i }) {
 		m(null), f(null);
 	}, []);
 	if (e.useEffect(() => {
+		if (!t) return;
+		let e = (e) => {
+			if (e.target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit")) {
+				if (e.type === "pointerdown" || e.type === "mousedown") {
+					let e = ze(t);
+					e && e.length && f(e);
+				}
+				e.stopPropagation();
+			}
+		}, n = [
+			"pointerdown",
+			"pointerup",
+			"mousedown",
+			"mouseup"
+		];
+		for (let t of n) window.addEventListener(t, e, !0);
+		return () => {
+			for (let t of n) window.removeEventListener(t, e, !0);
+		};
+	}, [t]), e.useEffect(() => {
 		if (!t) return;
 		let e = (e) => {
 			let n = e.detail;

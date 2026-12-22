@@ -114,12 +114,23 @@ export function LayoutGlyph({ kind }: { kind: MindLayoutKey }) {
 }
 
 export function BranchGlyph({ kind }: { kind: MindBranchShapeKey }) {
+  // 261222 B3：照语雀的 branch 图标——bight = 左顶点向右的三叉（上/中/下三条），
+  // polyline = 左侧竖脊 + 三条水平线（顶部/中部/底部）。不再是一根单弧“一撇”。
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
       {kind === "bight" ? (
-        <path d="M2 12C10 12 10 4 22 4" />
+        <>
+          <path d="M4 12C9 12 9.2 5 20 5" />
+          <path d="M4 12H20" />
+          <path d="M4 12C9 12 9.2 19 20 19" />
+        </>
       ) : (
-        <path d="M2 12H12V4H22" />
+        <>
+          <path d="M10 5V19" />
+          <path d="M10 5H20" />
+          <path d="M4 12H20" />
+          <path d="M10 19H20" />
+        </>
       )}
     </svg>
   );

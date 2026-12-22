@@ -244,6 +244,30 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     setPinned(null);
   }, []);
 
+  /**
+   * 关键：这条浮动条在 document.body 里，pointerdown/up 会冒泡给 Plait 的全局手势
+   * → 它先把选区 clearSelectedElement（用户就“点悬浮条没反应”）。
+   * 在 window 捕获阶段拦住（早于 document 上的 Plait listener）；只 stopPropagation，
+   * 不阻止 click 的默认分发 ⇒ React onClick 仍在后面的 click 事件里正常触发。
+   */
+  React.useEffect(() => {
+    if (!board) return;
+    const stop = (event: Event) => {
+      const target = event.target as Element | null;
+      if (!target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit")) return;
+      if (event.type === "pointerdown" || event.type === "mousedown") {
+        const fresh = getMindSelection(board);
+        if (fresh && fresh.length) setPinned(fresh);
+      }
+      event.stopPropagation();
+    };
+    const types = ["pointerdown", "pointerup", "mousedown", "mouseup"] as const;
+    for (const type of types) window.addEventListener(type, stop, true);
+    return () => {
+      for (const type of types) window.removeEventListener(type, stop, true);
+    };
+  }, [board]);
+
   // 点 node 内联标记（mindMapMarkerEmoji 派发的 CustomEvent）→ 节点下方弹「同类型 1-7 + 删除」。
   React.useEffect(() => {
     if (!board) return;

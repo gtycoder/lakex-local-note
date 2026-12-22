@@ -2420,3 +2420,12 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
   - marker click：`renderEmoji` 的 span 上 `pointerdown` 捕获 stopPropagation（防 clearing selection）+ `click` 抛 `MIND_MARKER_CLICK_EVENT`(detail {board,element,kind,value,rect})；FloatingToolbar 接到后把 `.lakex-mind-marker-edit` 放在**节点中心下方**（left=节点中心、translateX(-50%)，top=node.bottom+8），7 个同类 swatch + 垃圾桶。
 - **实测**（隔离 Electron 9231，可见窗口）：迁移后旧 progress7/flag2 变成 `.lakex-mind-marker-emoji`（2 个，16px，位于文字左；节点宽度自动为 emoji 留位）；选常规节点→独立条（`data-lakex-mind-context=true`，native popup display none）；点结构→9 项面板→仍 setLayout；文字样式点 16→node.topic.children[0]['font-size']=16；直接触发 marker click→7 项条→选 5（data.emojis progress:5）、再开再点 trash（要真点请等选中布局不遮挡）→ emoji 变少。
 - **注意/未做**：`link` 按钮、结构菜单 9 项 vs 语雀 4 项、形状 2 项 vs 语雀 3 项（@plait/mind 原生只支持 2 个 shape）；右击菜单的其它项；摘要 node 的 toolbar 区别 —— 均语雀上游功能但 plait 无对应能力/不是用户本轮点单，先不做。
+
+## 5.69 261222 B3：导图悬浮条「点了没效果」的根因 = Plait pointerup 先清选区；分支图标照语雀重画
+
+- **复现（用户报「点击悬浮框没效果」，附 GIF）**：正常单击选 `子节点A` → bar 出现（5 按钮）→ 点「结构」→ bar 消失、没有面板（之前用 `applyMindLayout` 后（ensure 选区）再点又能开，所以上一轮验收漏了）。
+- **根因**：`LakexMindMapFloatingToolbar` portal 在 `document.body`，`pointerdown/pointerup` 会冒泡到 Plait 的全局 pointer handler → 在事件到达 React `onClick` 前先 `clearSelectedElement`。我们 `onPointerDown={rememberSelection}` 是 React 的根委托（比 document capture 晚），读到的选区已空 ⇒ `pinned` 空 ⇒ `openPanel` 的 `getMindSelection() ?? selectionRef.current ?? pinned` 全 null ⇒ 直接 return。
+- **修法**：在 `window` 的 **capture** 阶段给 `.lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit` 内的 `pointerdown/pointerup/mousedown/mouseup` 调 `stopPropagation()`（压在 Plait 的 document listener 之前）；pointerdown/mousedown 顺手 `getMindSelection(board)` 存 `setPinned`。**只 stopPropagation、不 preventDefault，也不拦 click** ⇒ React onClick 照常触发。不要挂在 React 的 onPointerDown 上（太晚）。
+- **实测**：修后 正常单击选 A → 点结构 → 面板出现（3 个 child 结构）→ 点 `right-top-indented` → 关闭、布局已改（toolbar 的分支 icon 也变 polyline 的 `E` 状）。
+- **分支图标**：`BranchGlyph` 重画成云端同款——`bight` = 左顶点出发的 3 条三叉（上弧/中横/下弧）；`polyline` = 左竖脊 + 上中下三条横（`M10 5V19` + `M4 12H20` 等）。旧的一根 `M2 12C10 12 10 4 22 4` 单弧已删除。
+- 回归护栏：`mindMapDecorations.test.ts` 加 `window.addEventListener(type, stop, true)`／旧 path 不得存在等源码断言；聚焦 4 files / 27 tests 通过。

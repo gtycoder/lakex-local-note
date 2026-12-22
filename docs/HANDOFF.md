@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B3 · 悬浮条点击无效修复 + 分支图标照语雀重画。** 根因：独立悬浮条 portal 在 body，Plait 全局 pointerup 先 clearSelectedElement（React onPointerDown 根委托太晚，读到的选区为空）⇒ 点「结构」bar 消失无面板；修法 window capture 对 toolbar/panel/marker-edit 的 pointerdown/up/mousedown/up stopPropagation（不 preventDefault/不拦 click）+ 命中 pointerdown 时 setPinned。实测 normal select→结构→3 项→right-top-indented 生效。`BranchGlyph` bight 改语雀三叉、polyline 改竖脊+三横，删单弧。契约 §5.69；LOCAL #48。
+
 - **261222 B2 · 照云端语雀复刻思维导图 contextual toolbar（261222 B 的再改版）。** 通过 browser-skill 在 Edge 的语雀「测试」文档实测：选区条是**独立浮层**（height40 / padding0 6 / 白底 8px 圆角 / 1px 浅边 shadow，按钮 32、只有 hover 才出黑 tooltip）、结构→图标网格、分支→线型+线宽+颜色、形状→3 项、添加标记=优先级/进度/旗帜（21 swatch 同上一轮）、点 marker→节点下方同类型 7+垃圾桶、标记是文字前内联 foreignObject（节点自动变宽）、hover 才有 + 等。我们的改法：① 删除 portal 到 Drawnix `.popup-toolbar` 的 5 按钮（长且会被左侧工具条盖住）→ `LakexMindMapFloatingToolbar` 独立 fixed 40px 条，按元素 g 的 union 中心 top−52/clamp；选中时 root dataset.data-lakex-mind-context=true → CSS 隐藏 native popup，hasBeenTextEditing 时隐藏。② 条 = 结构/分支｜形状｜文字样式/添加标记｜添加概要（canAddAbstract 才显示，不再 disabled）。文字样式=8 字号+B/I/U+7 颜色（TextTransforms 实测 14→16）。③ 标记走 plait **data.emojis + 覆盖 board.renderEmoji**（lakex-mind-marker:kind:value；NodeSpace 自动留白，节点自动变宽），旧 data.mindMarkers 由 deferred 250ms 的 migrateMindMarkersToEmojis 补 data.emojis（**不能放 afterInit 同步**：会弄坏 MIND_ELEMENT_TO_NODE 导致整卡 `can not get node from …`）；旧 SVG overlay 删。④ marker click→节点下方居中 7+trash。验证：独立条出现/native popup display:none/结构9项/字号16/emoji 迁移2个/点 marker 选5→data.emojis progress:5；全量 Vitest + 双 tsc + 双 build + 各 gate 均过。契约 §5.68，LOCAL #46-47。
 
 - **261222 B · 菜单重新布局（用户点单）：悬浮条 / 顶部缩放按钮 / 右键删除 / 内联标记。** ① 导图专属工作从右键菜单移到 Drawnix `.popup-toolbar` 内的悬浮条（`LakexMindMapFloatingToolbar` portal，5 按钮：结构/分支/形状/标记/添加概要；28px、gap 0，`stack_horizontal:has(.lakex-mind-toolbar)` 的 4→2 gap；点按钮开 `.lakex-mind-toolbar-panel`）。② `LakexBoardZoomActions` 把「实际尺寸」「自适应」放右上 zoom 左侧（portal `.zoom-toolbar .stack_horizontal`，order -1，36px）；右键只剩 添加文字/图形/连线、创建副本、添加到素材库、删除。③ 删除 = `board.deleteFragment(actionSelection)`，实测 leaf 节点 / geometry / arrow-line 都删；右键 `selectionSnapshot` 修 pointerup 清选区。④ 标记不再浮在节点上沿：按 `getTopicRectangleByElement` 文字框左侧留白内联（单 16px / 多类竖列），点击 marker 弹 `.lakex-mind-marker-edit`（同类型 1-7 + trash；Delete 键），实测 priority 3→5→删。⑤ 依赖评估：@plait/mind 0.94.0-0.94.2 与 0.93.4 逐字节相同，全套 0.94.2 改 core/common/draw 且 draw 与 0.93.4 patch 冲突 → 不升。验证：全量 Vitest 1,231 files / 8,130 passed / 35 skipped；双 tsc、双 build、check:bundle/core/mobileui/ui-metrics/diff-check 过；隔离 Electron 可见窗口逐项 verify 后 reload 持久。契约 §5.66-5.67；LOCAL-CHANGES #44-45。
@@ -129,6 +131,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B3 悬浮条点击修复（window capture pointer stop）+ 分支图标三叉：全量 Vitest 1,231 files / 8,130 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。
 - 2026-12-22 B2 语雀对照改版（未发版）：独立 40px contextual toolbar（6 按钮，含文字样式）+ data.emojis 原生内联标记 + 旧标记延迟迁移。全量 Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。
 - 2026-12-22 B 菜单重新布局（上一版，已被 B2 取代）。全量 Vitest 1,231 files / 8,130 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics/diff-check 过。详见 §0。
 - 2026-12-22 画板思维导图重做（未发版）。全量 Vitest 1,230 files / 8,123 passed / 35 skipped；双 tsc、双 build、check:bundle/check:core/check:mobileui/ui-metrics 通过。详见 §0。
