@@ -43,7 +43,7 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(MENU).not.toContain("LakexMindMapMenu");
     expect(MENU).not.toContain("data-mind-entry");
     expect(FLOAT).toContain("data-lakex-mind-toolbar");
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "appearance", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
       expect(FLOAT).toContain(`data-mind-toolbar-action="${action}"`);
     }
     expect(FLOAT).toContain(".popup-toolbar .stack_horizontal");
@@ -104,24 +104,23 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(PANEL).not.toContain("M2 12C10 12 10 4 22 4");
   });
 
-  it("261222 B6：T（字号/样式/文字色）取代原字号+字色；边框/背景/链接融合成外观面板", () => {
+  it("261222 B11：T 文字色仍用原 ColorPicker；边框/填充颜色回到原条 2 个原按钮（不再合并外观）", () => {
     expect(FLOAT).toContain('data-mind-toolbar-action="text-style"');
-    expect(FLOAT).toContain('data-mind-toolbar-action="appearance"');
-    expect(FLOAT).toContain("MindFlatColorPicker");
-    expect(FLOAT).toContain("data-mind-color-kind");
-    expect(FLOAT).toContain("data-mind-color-value");
-    expect(FLOAT).toContain("data-mind-opacity-slider");
-    expect(FLOAT).toContain("MIND_FLAT_COLORS");
-    expect(FLOAT).not.toContain("revealNativeColorPicker");
+    expect(FLOAT).not.toContain('data-mind-toolbar-action="appearance"');
+    expect(FLOAT).not.toContain("data-mind-stroke-color-trigger");
+    expect(FLOAT).not.toContain("data-mind-fill-color-trigger");
+    expect(FLOAT).toContain("data-mind-text-color-trigger");
+    expect(FLOAT).toContain("revealNativeColorPicker");
+    expect(FLOAT).toContain(".color-select-item");
     expect(FLOAT).toContain("injectMoreMenuLink");
     expect(FLOAT).toContain("data-lakex-mind-more-link");
     expect(FLOAT).not.toContain("data-mind-appearance-link");
     expect(CSS).toContain(".lakex-mind-textstyle {");
-    expect(CSS).toContain(".lakex-mind-appearance {");
+    expect(CSS).not.toContain(".lakex-mind-appearance {");
     expect(CSS).toContain(".popup-toolbar .popup-font-size,");
     expect(CSS).toContain('[aria-label="字体颜色"]');
-    expect(CSS).toContain('[aria-label="边框"]');
-    expect(CSS).toContain('[aria-label="填充颜色"]');
+    expect(CSS).not.toContain('[aria-label="边框"]');
+    expect(CSS).not.toContain('[aria-label="填充颜色"]');
     expect(CSS).toContain('[aria-label="链接"]');
   });
 

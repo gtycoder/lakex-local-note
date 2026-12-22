@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => {
   return {
     state,
     isMind,
-    setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(),
+    setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(), setTextAlign: vi.fn(),
     setLayout: vi.fn(), setShape: vi.fn(), setBranchShape: vi.fn(), insertAbstract: vi.fn(),
     setNode: vi.fn(), updateZoom: vi.fn(), fitViewport: vi.fn(), getTextManages: vi.fn(),
     getSelectedMindElements: vi.fn((_b: any, list?: any[]) => (list ?? state.selected).filter(isMind)),
@@ -57,7 +57,7 @@ vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [], getTextMana
 vi.mock("@plait/text-plugins", () => ({
   MarkTypes: { bold: "bold", italic: "italic", underline: "underlined", color: "color", fontSize: "font-size" },
   PlaitMarkEditor: { getMarksByElement: () => ({}) },
-  TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks },
+  TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks, setTextAlign: mocks.setTextAlign },
 }));
 
 const floatingModule = await vi.importActual<
@@ -94,7 +94,7 @@ beforeEach(() => {
   mocks.getTextManages.mockImplementation(() => mocks.state.textManages);
   for (const fn of [mocks.setLayout, mocks.setShape, mocks.setBranchShape, mocks.insertAbstract,
     mocks.setNode, mocks.updateZoom, mocks.fitViewport, mocks.getSelectedMindElements, mocks.setFontSize,
-    mocks.setTextColor, mocks.setTextMarks,
+    mocks.setTextColor, mocks.setTextMarks, mocks.setTextAlign,
     mocks.canSetAbstract, mocks.getShapeByElement, mocks.getCorrectLayoutByElement,
     mocks.getAvailableSubLayoutsByElement, mocks.addSelectedElement, mocks.clearSelectedElement]) fn.mockReset();
   mocks.canSetAbstract.mockReturnValue(true);
@@ -133,7 +133,7 @@ describe("思维导图悬浮条", () => {
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(container.getAttribute("data-lakex-mind-context")).toBe("true");
     expect(host.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "appearance", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
       expect(host.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
     }
     // 原条控件还在（背景/边框/链接/字号/字体色/更多），没被隐藏/替换掉。
@@ -161,35 +161,37 @@ describe("思维导图悬浮条", () => {
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(document.querySelector('[data-mind-toolbar-action="abstract"]')).toBeNull();
-    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(6);
+    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(5);
   });
 
-  it("T 按钮：文字样式的字号/样式/文字颜色 面板；点击字号调用 TextTransforms.setFontSize", () => {
+  it("T 按钮：语雀式两行面板（B/I/S/U + 字号步进 + 文字色 + 对齐）", () => {
     const { mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
-    expect(document.querySelector('[data-mind-text-size]')).not.toBeNull();
-    expect(document.querySelectorAll("[data-mind-text-size]")).toHaveLength(8);
-    expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(3);
-    expect(document.querySelectorAll('[data-mind-color-kind="text"] [data-mind-color-value]')).toHaveLength(15);
-    expect(document.querySelector('[data-mind-opacity-slider="text"]')).not.toBeNull();
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size="16"]')!.click());
+    expect(document.querySelector('[data-mind-text-size-input]')).not.toBeNull();
+    expect(document.querySelectorAll("[data-mind-text-size-step]")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(4);
+    expect(document.querySelector('[data-mind-text-mark="strike"]')).not.toBeNull();
+    expect(document.querySelector("[data-mind-text-color-trigger]")).not.toBeNull();
+    expect(document.querySelector("[data-mind-text-align-cycle]")).not.toBeNull();
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size-step="up"]')!.click());
     expect(mocks.setFontSize).toHaveBeenCalled();
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-align-cycle]')!.click());
+    expect(mocks.setTextAlign).toHaveBeenCalledWith(expect.anything(), "center", undefined);
   });
 
-  it("外观按钮：边框色/背景色平铺色板+不透明度滑条，链接已不在外观面板", () => {
-    const { mount, ref } = makeHost();
+  it("261222 B11：回到原条「边框」「填充颜色」两个原按钮，不再有自建外观按钮/面板", () => {
+    const { container, mount, ref } = makeHost();
+    const host = container.querySelector(".popup-toolbar .stack_horizontal")!;
+    host.innerHTML = '<button class="property-button" aria-label="边框">□</button><button class="property-button" aria-label="填充颜色">●</button>';
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="appearance"]')!.click());
-    expect(document.querySelectorAll('[data-mind-color-kind="stroke"] [data-mind-color-value]')).toHaveLength(15);
-    expect(document.querySelectorAll('[data-mind-color-kind="fill"] [data-mind-color-value]')).toHaveLength(15);
-    expect(document.querySelector('[data-mind-opacity-slider="stroke"]')).not.toBeNull();
-    expect(document.querySelector('[data-mind-opacity-slider="fill"]')).not.toBeNull();
-    expect(document.querySelector("[data-mind-appearance-link]")).toBeNull();
+    expect(host.querySelector('[aria-label="边框"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="填充颜色"]')).not.toBeNull();
+    expect(document.querySelector('[data-mind-toolbar-action="appearance"]')).toBeNull();
+    expect(document.querySelectorAll("[data-mind-toolbar-action]")).toHaveLength(6);
   });
-
   it("Enter 编辑时退出编辑（不换行）；Cmd/Ctrl+Enter 调 editor.insertBreak 换行", () => {
     const exitCallback = vi.fn();
     const insertBreak = vi.fn();
@@ -206,4 +208,5 @@ describe("思维导图悬浮条", () => {
     expect(insertBreak).toHaveBeenCalledTimes(1);
     expect(exitCallback).toHaveBeenCalledTimes(1);
   });
+
 });

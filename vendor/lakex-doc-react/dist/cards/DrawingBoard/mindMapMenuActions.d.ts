@@ -49,7 +49,8 @@ export declare function addMindAbstract(board: PlaitBoard, elements: MindElement
 /** 文字样式：字号 / 颜色 / B I U（从 mind topic 的 marks 读取，按语雀式菜单用）。 */
 export declare const MIND_TEXT_SIZES: readonly [12, 14, 16, 18, 20, 24, 28, 32];
 export declare const MIND_TEXT_COLORS: readonly ["#1f2329", "#d83931", "#de7802", "#2aa257", "#3370ff", "#8f43c8", "#8a8f99"];
-export type MindTextMark = "bold" | "italic" | "underline";
+export type MindTextMark = "bold" | "italic" | "strike" | "underline";
+export type MindTextAlign = "left" | "center" | "right";
 export declare function getCommonMindFontSize(elements: MindElement[]): number | null;
 export declare function getCommonMindTextColor(elements: MindElement[]): string | null;
 export declare function getCommonMindTextMark(elements: MindElement[], mark: MindTextMark): boolean;
@@ -59,3 +60,5 @@ export declare function toggleMindTextMark(board: PlaitBoard, elements: MindElem
 /** 261222 B6：会包括在新「外观」按钮里的边框色/背景色（原 Drawnix 三条按钮合并）。 */
 export declare function applyMindFillColor(board: PlaitBoard, elements: MindElement[], color: string | null): void;
 export declare function applyMindStrokeColor(board: PlaitBoard, elements: MindElement[], color: string | null): void;
+export declare function getCommonMindTextAlign(elements: MindElement[]): MindTextAlign;
+export declare function applyMindTextAlign(board: PlaitBoard, elements: MindElement[], align: MindTextAlign): void;

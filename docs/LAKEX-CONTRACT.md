@@ -2490,3 +2490,15 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
   - 退出编辑后再按 Enter：由 Drawnix board.keyDown 原逻辑走 `MindTransforms.insertSiblingNode` → 实测 n 16→17、新同级节点进入编辑。
 - 实测（隔离 9231，1280×820）：双击子节点 A 进入编辑 contenteditable=true → Enter → contenteditable=false、节点数不变、文本仍在 → 再 Enter → n+1 新同级节点编辑；编辑中 ABC + Cmd+Enter → text 含换行且仍 contenteditable=true。
 - 测试：floating render 增 Enter/Cmd+Enter handler 单测（mock getTextManages）；旧 `hasBeenTextEditing` 源码断言改为允许 B10 守卫（总出现2次）。全量 Vitest 1,231 files / 8,133 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.75 261222 B11/B12：回原单独选色卡 + 原「边框」「填充颜色」两原按钮；T 改语雀两行（B/I/S/U + 字号步进 + A + 对齐）并侧放不遮挡
+
+- 用户最终裁决：①「还是使用单独的选色卡，也使用原始样式；边框背景分开，用最原始的 2 个按钮」；②「点击 T 使用和图中云端语雀一模一样的样式，不遮挡改变的文字和节点节点样式；字号右边放上下按钮，原始栏里就有」。
+- **回退**：删掉 B6 的 appearance 合并按钮、AppearanceGlyph/AppearancePanel/`PanelView "appearance"`、B8 的 MindFlatColorPicker 及其整块 CSS；`PanelView` 回到 `MindMenuView | "text-style"`。CSS 隐藏列表回到只隐藏 `popup-font-size`、字体颜色（中英）、链接（中英）——原 `.property-button[aria-label="边框"]` 与 `[aria-label="填充颜色"]` 恢复显示，点击就是 Drawnix 原 ColorPicker（15 色盘 + 不透明度滑条，`color-select-item`/`slider-range`）。链接仍在原「更多」菜单。T 的「文字颜色」按钮仍用 `revealNativeColorPicker("font")` 调原 ColorPicker。条宽 249。
+- **T 面板（语雀式）**：改 `TextStylePanel` 为 316×90 两行：
+  - 上排 `B I S U` — `MindTextMark` 增加 `strike`；顺序按语雀截图；开启用 `data-mind-text-mark` + `data-active`（active 浅蓝底），S 加 line-through。
+  - 下排：数值输入 `16px`（min8 max78，`data-mind-text-size-input`）紧跟上下步进箭头（`.lakex-mind-textstyle__stepper-button`，aria-label 字号 +/-，`data-mind-text-size-step=up/down`）；`A` 文字色（原 ColorPicker）；切换对齐（`data-mind-text-align-cycle`，读 `data.topic.align`，点击循环 left→center→right；新 actions：getCommonMindTextAlign/applyMindTextAlign，调用 TextTransforms.setTextAlign）。
+  - 覆盖 base `.lakex-board-context-menu button` 的 34px min-height 后，步进按钮实测 16×15、色块 30×28、字样式 32×30。
+- **不遮挡**：`selectionAnchor` 增加 left/right；openPanel 对 text-style 以 12px gap 试候选：节点右 → 节点左 → 下方 → 上方（816 宽高的 316×104 候选全部在视口内才用）。实测 1280×820：panel x=734.9,top=372.4,w316,h90；anchor (663.9..722.9, 376..400)，交集面积 = 0。
+- **改完立即可见（修 stale selection）**：Plait 的 selected-elements WeakMap 在 Transforms 替换 element 对象后仍握旧引用 → 字号/对齐/删除线改完面板读旧数据（关闭重开才回旧值）。`refreshSelection` 现按 id 从 board.children 递归找新 element，clear+addSelectedElement 重塞选区；T 里 transform 后 `refreshSoon` 用 0/60ms 两次 onRefresh 等 board onChange 落定。实测 before align right → click → left immediate；size 18→19；A → csi15+slider。
+- 测试：floating T test 改断言 4 marks（含 strike）+ 2 size steps + size input + color trigger + align cycle（mock setTextAlign 调用）；`getCommonMindTextAlign`/apply 新 helper；全量 Vitest 1,231 files / 8,133 passed / 35 skipped（其中一次 perf.integration noop 计时比值偶发 fail，重跑全量通过）；双 tsc、双 build、gates 过。

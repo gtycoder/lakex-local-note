@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { PlaitBoard, PlaitElement } from "@plait/core";
+import { addSelectedElement, clearSelectedElement, PlaitBoard, PlaitElement } from "@plait/core";
 import type { MindElement } from "@plait/mind";
 import { getTextManages } from "@plait/common";
 import LakexMindMapMenu, {
@@ -11,22 +11,21 @@ import LakexMindMapMenu, {
   type MindMenuView,
 } from "./LakexMindMapMenu";
 import {
-  MIND_TEXT_SIZES,
   addMindAbstract,
-  applyMindFillColor,
   applyMindFontSize,
-  applyMindStrokeColor,
-  applyMindTextColor,
   applyMindMarker,
+  applyMindTextAlign,
   canAddMindAbstract,
   getCommonMindBranchShape,
   getCommonMindFontSize,
   getCommonMindLayout,
   getCommonMindShape,
+  getCommonMindTextAlign,
   getCommonMindTextColor,
   getCommonMindTextMark,
   getMindSelection,
   toggleMindTextMark,
+  type MindTextAlign,
   type MindTextMark,
 } from "./mindMapMenuActions";
 import { MIND_MARKER_CLICK_EVENT } from "./mindMapDecorations";
@@ -50,7 +49,7 @@ interface Props {
   rootRef: React.RefObject<HTMLDivElement | null>;
 }
 
-type PanelView = MindMenuView | "text-style" | "appearance";
+type PanelView = MindMenuView | "text-style";
 
 function TrashGlyph() {
   return (
@@ -77,17 +76,6 @@ function TextGlyph() {
   );
 }
 
-function AppearanceGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4" y="5" width="16" height="14" rx="3" />
-      <path d="M4 11h16" />
-      <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" />
-      <circle cx="11.5" cy="8" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 function AddIconGlyph() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
@@ -100,129 +88,19 @@ function AddIconGlyph() {
   );
 }
 
-const MIND_FLAT_COLORS: readonly (string | null)[] = [
-  null,
-  "#000000",
-  "#FFFFFF",
-  "#808080",
-  "#1E90FF",
-  "#FF4500",
-  "#2ECC71",
-  "#FFD700",
-  "#8A2BE2",
-  "#FFA500",
-  "#FFB3BA",
-  "#00CED1",
-  "#8B4513",
-  "#228B22",
-  "#D3D3D3",
-];
-
-function mindColorBase(raw: string | null): string | null {
-  if (!raw) return null;
-  const hex = raw.trim().replace(/^#/, "");
-  if (/^[0-9a-fA-F]{8}$/.test(hex)) return `#${hex.slice(0, 6)}`;
-  if (/^[0-9a-fA-F]{6}$/.test(hex)) return `#${hex}`;
-  return null;
-}
-
-function mindColorOpacity(raw: string | null): number {
-  if (!raw) return 100;
-  const hex = raw.trim().replace(/^#/, "");
-  if (/^[0-9a-fA-F]{8}$/.test(hex)) return Math.round((parseInt(hex.slice(6, 8), 16) / 255) * 100);
-  return 100;
-}
-
-/** 261222 B8：颜色平铺（不再弹原 ColorPicker 子菜单）。15 色取自 Drawnix 原语雀式色盘；含拖条“不透明度”。 */
-function MindFlatColorPicker({
-  board,
-  elements,
-  kind,
-  isZh,
-  onRefresh,
-}: {
-  board: PlaitBoard;
-  elements: MindElement[];
-  kind: "text" | "stroke" | "fill";
-  isZh: boolean;
-  onRefresh: () => void;
-}) {
-  const raw = kind === "text"
-    ? getCommonMindTextColor(elements)
-    : kind === "stroke"
-      ? ((elements[0] as unknown as { strokeColor?: string })?.strokeColor ?? null)
-      : ((elements[0] as unknown as { fill?: string })?.fill ?? null);
-  const [base, setBase] = React.useState(() => mindColorBase(raw) ?? "#000000");
-  const [opacity, setOpacity] = React.useState(() => mindColorOpacity(raw));
-  const apply = (color: string | null) => {
-    if (kind === "text") applyMindTextColor(board, elements, color);
-    else if (kind === "stroke") applyMindStrokeColor(board, elements, color);
-    else applyMindFillColor(board, elements, color);
-    onRefresh();
-  };
-  const applyHex = (hex: string, alphaPct: number) => {
-    if (alphaPct >= 100) { apply(hex); return; }
-    const alpha = Math.round((alphaPct / 100) * 255).toString(16).padStart(2, "0");
-    apply(`${hex}${alpha}`);
-  };
+function TextAlignGlyph({ align }: { align: MindTextAlign }) {
   return (
-    <div className="lakex-mind-flat-color" data-mind-color-kind={kind}>
-      <div className="lakex-mind-flat-color__opacity">
-        <span>{isZh ? "不透明度" : "Opacity"}</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={opacity}
-          aria-label={isZh ? "不透明度" : "Opacity"}
-          data-mind-opacity-slider={kind}
-          onChange={(event) => {
-            const next = Number(event.target.value);
-            setOpacity(next);
-            applyHex(base, next);
-          }}
-        />
-        <span>{opacity}%</span>
-      </div>
-      <div className="lakex-mind-flat-color__grid">
-        {MIND_FLAT_COLORS.map((value) => {
-          if (value === null) {
-            return (
-              <button
-                key="none"
-                type="button"
-                className="lakex-mind-flat-color__none"
-                data-mind-color-kind={kind}
-                data-mind-color-value="none"
-                aria-label={isZh ? "无颜色" : "No color"}
-                onClick={() => apply(null)}
-              >∅</button>
-            );
-          }
-          const active = base.toLowerCase() === value.toLowerCase();
-          return (
-            <button
-              key={value}
-              type="button"
-              className="lakex-mind-flat-color__swatch"
-              style={{ backgroundColor: value }}
-              data-mind-color-kind={kind}
-              data-mind-color-value={value}
-              data-active={active ? "true" : undefined}
-              aria-label={value}
-              onClick={() => {
-                setBase(value);
-                applyHex(value, opacity);
-              }}
-            />
-          );
-        })}
-      </div>
-    </div>
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+      {align === "center"
+        ? <path d="M4 6h16M7 12h10M5.5 18h13" />
+        : align === "right"
+          ? <path d="M4 6h16M8 12h12M6 18h14" />
+          : <path d="M4 6h16M4 12h12M4 18h14" />}
+    </svg>
   );
 }
 
+/** 261222 B12：照语雀云端思维导图 T 面板 —— 上排 B/I/S/U，下排 字号步进 + A 文字色 + 对齐。 */
 function TextStylePanel({
   board,
   elements,
@@ -236,25 +114,32 @@ function TextStylePanel({
   onClose: () => void;
   onRefresh: () => void;
 }) {
-  const size = getCommonMindFontSize(elements);
-  const marks: MindTextMark[] = ["bold", "italic", "underline"];
-  const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", underline: "U" };
+  const size = getCommonMindFontSize(elements) ?? 14;
+  const [sizeDraft, setSizeDraft] = React.useState(String(size));
+  React.useEffect(() => { setSizeDraft(String(size)); }, [size]);
+  const refreshSoon = () => { window.setTimeout(onRefresh, 0); window.setTimeout(onRefresh, 60); };
+  const color = getCommonMindTextColor(elements);
+  const align = getCommonMindTextAlign(elements);
+  const marks: MindTextMark[] = ["bold", "italic", "strike", "underline"];
+  const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", strike: "S", underline: "U" };
+  const applySize = (raw: number) => {
+    const next = Math.max(8, Math.min(78, Math.round(raw)));
+    setSizeDraft(String(next));
+    applyMindFontSize(board, elements, next);
+    refreshSoon();
+  };
+  const commitDraftSize = () => {
+    const next = Number(sizeDraft);
+    if (Number.isFinite(next) && next >= 8 && next <= 78) applySize(next);
+    else setSizeDraft(String(size));
+  };
+  const cycleAlign = () => {
+    const next: MindTextAlign = align === "left" ? "center" : align === "center" ? "right" : "left";
+    applyMindTextAlign(board, elements, next);
+    refreshSoon();
+  };
   return (
     <div className="lakex-mind-textstyle" role="menu" aria-label={isZh ? "文字样式" : "Text style"}>
-      <div className="lakex-mind-textstyle__label">{isZh ? "字号" : "Font size"}</div>
-      <div className="lakex-mind-textstyle__sizes">
-        {MIND_TEXT_SIZES.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className="lakex-mind-textstyle__size"
-            data-mind-text-size={value}
-            data-active={size === value ? "true" : undefined}
-            onClick={() => { applyMindFontSize(board, elements, value); onClose(); }}
-          >{value}</button>
-        ))}
-      </div>
-      <div className="lakex-mind-textstyle__label">{isZh ? "样式" : "Style"}</div>
       <div className="lakex-mind-textstyle__marks">
         {marks.map((mark) => (
           <button
@@ -263,36 +148,80 @@ function TextStylePanel({
             className="lakex-mind-textstyle__mark"
             data-mind-text-mark={mark}
             data-active={getCommonMindTextMark(elements, mark) ? "true" : undefined}
-            onClick={() => { toggleMindTextMark(board, elements, mark); onClose(); }}
+            aria-label={mark === "bold" ? (isZh ? "加粗" : "Bold") : mark === "italic" ? (isZh ? "斜体" : "Italic") : mark === "strike" ? (isZh ? "删除线" : "Strikethrough") : (isZh ? "下划线" : "Underline")}
+            onClick={() => { toggleMindTextMark(board, elements, mark); refreshSoon(); }}
           >{labels[mark]}</button>
         ))}
       </div>
-      <div className="lakex-mind-textstyle__label">{isZh ? "文字颜色" : "Text color"}</div>
-      <MindFlatColorPicker board={board} elements={elements} kind="text" isZh={isZh} onRefresh={onRefresh} />
+      <div className="lakex-mind-textstyle__divider" aria-hidden="true" />
+      <div className="lakex-mind-textstyle__controls">
+        <div className="lakex-mind-textstyle__size">
+          <input
+            className="lakex-mind-textstyle__size-input"
+            type="number"
+            min={8}
+            max={78}
+            step={1}
+            value={sizeDraft}
+            aria-label={isZh ? "字号" : "Font size"}
+            data-mind-text-size-input="true"
+            onChange={(event) => {
+              const raw = event.target.value;
+              setSizeDraft(raw);
+              const next = Number(raw);
+              if (raw !== "" && Number.isFinite(next) && next >= 8 && next <= 78) {
+                applyMindFontSize(board, elements, next);
+                refreshSoon();
+              }
+            }}
+            onBlur={commitDraftSize}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); commitDraftSize(); event.currentTarget.blur(); }
+            }}
+          />
+          <span className="lakex-mind-textstyle__size-unit">px</span>
+          <div className="lakex-mind-textstyle__stepper">
+            <button type="button" className="lakex-mind-textstyle__stepper-button" aria-label="字号 +" data-mind-text-size-step="up" onClick={() => applySize(size + 1)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10L8 6L12 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button type="button" className="lakex-mind-textstyle__stepper-button" aria-label="字号 -" data-mind-text-size-step="down" onClick={() => applySize(size - 1)}>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6L8 10L12 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="lakex-mind-textstyle__text-color"
+          data-mind-text-color-trigger="true"
+          aria-label={isZh ? "文字颜色" : "Text color"}
+          title={isZh ? "文字颜色" : "Text color"}
+          onClick={() => { revealNativeColorPicker("font", isZh); onClose(); }}
+        >
+          <span className="lakex-mind-textstyle__text-color-glyph" style={{ color: color ?? undefined }}>A</span>
+        </button>
+        <button
+          type="button"
+          className="lakex-mind-textstyle__align"
+          data-mind-text-align-cycle="true"
+          data-mind-text-align={align}
+          aria-label={isZh ? `对齐：${align === "left" ? "左对齐" : align === "center" ? "居中" : "右对齐"}` : `Align: ${align}`}
+          title={isZh ? "切换对齐" : "Toggle alignment"}
+          onClick={cycleAlign}
+        >
+          <TextAlignGlyph align={align} />
+        </button>
+      </div>
     </div>
   );
 }
 
-function AppearancePanel({
-  board,
-  elements,
-  isZh,
-  onRefresh,
-}: {
-  board: PlaitBoard;
-  elements: MindElement[];
-  isZh: boolean;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="lakex-mind-appearance" role="menu" aria-label={isZh ? "外观" : "Appearance"}>
-      <div className="lakex-mind-textstyle__label">{isZh ? "边框颜色" : "Border color"}</div>
-      <MindFlatColorPicker board={board} elements={elements} kind="stroke" isZh={isZh} onRefresh={onRefresh} />
-      <div className="lakex-mind-textstyle__label">{isZh ? "背景颜色" : "Background color"}</div>
-      <MindFlatColorPicker board={board} elements={elements} kind="fill" isZh={isZh} onRefresh={onRefresh} />
-    </div>
-  );
-}
+type NativeColorKind = "font" | "stroke" | "fill";
+let lastNativeColorTriggerAt = 0;
+const NATIVE_COLOR_LABELS: Record<NativeColorKind, [string, string]> = {
+  font: ["字体颜色", "Font Color"],
+  stroke: ["边框", "Stroke"],
+  fill: ["填充颜色", "Fill Color"],
+};
 
 function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
   const all = document.querySelectorAll<HTMLButtonElement>(".popup-toolbar .property-button");
@@ -300,6 +229,21 @@ function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
     if (labels.includes(button.getAttribute("aria-label") ?? "")) return button;
   }
   return null;
+}
+
+/**
+ * 261222 B7：复用 Drawnix 原 ColorPicker（含 色号盘 + 不透明度拖动条）——
+ * 把被 CSS 隐藏的原字体色/边框/填充按钮临时 display:inline-flex 做 popover 锚点，
+ * 再 dispatch pointerup 走它自己的 onPointerUp。打开后由 check 在 picker 关闭时重新隐藏。
+ */
+function revealNativeColorPicker(kind: NativeColorKind, isZh: boolean): void {
+  const labels = NATIVE_COLOR_LABELS[kind];
+  const button = findPopupPropertyButton([isZh ? labels[0] : labels[1]]) ?? findPopupPropertyButton(labels);
+  if (!button) return;
+  lastNativeColorTriggerAt = Date.now();
+  button.dataset.lakexColorTrigger = "1";
+  button.style.display = "inline-flex";
+  button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
 }
 
 /** 把「链接」加进 Drawnix 原生更多菜单（不是新的按钮）：菜单出现后 append 一个同 class 的 item。 */
@@ -350,7 +294,8 @@ export function handleMindTextEditingEnter(board: PlaitBoard, event: KeyboardEve
   editing.exitCallback?.();
   return true;
 }
-type MindAnchor = { cx: number; top: number; bottom: number };
+
+type MindAnchor = { cx: number; top: number; bottom: number; left: number; right: number };
 
 /** 261222 B5：用本节点 .plait-text-container 的包围盒定 anchor（getElementG 的 bbox 含整棵子树，太远）。 */
 function selectionAnchor(elements: MindElement[]): MindAnchor | null {
@@ -373,7 +318,7 @@ function selectionAnchor(elements: MindElement[]): MindAnchor | null {
     }
   }
   if (!Number.isFinite(left) || !Number.isFinite(top)) return null;
-  return { cx: (left + right) / 2, top, bottom };
+  return { cx: (left + right) / 2, top, bottom, left, right };
 }
 
 /**
@@ -414,7 +359,27 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
 
   const refreshSelection = React.useCallback(() => {
     if (!board) return;
-    const live = getMindSelection(board);
+    let live = getMindSelection(board);
+    if (live) {
+      // Transforms 会替换 element 新对象，但 Plait 的 selected-elements 缓存仍是旧引用（id 相同，数据已旧）。
+      // 不改的话：字号/对齐/删除线改完面板不会看到新状态。按 id 从 board.children 找回新对象并重塞选区。
+      const freshById = new Map<string, MindElement>();
+      const walk = (nodes: readonly unknown[]) => {
+        for (const raw of nodes) {
+          const node = raw as MindElement & { children?: MindElement[] };
+          if (node && typeof node.id === "string") freshById.set(node.id, node);
+          if (Array.isArray(node?.children)) walk(node.children);
+        }
+      };
+      walk((board.children as unknown[]) ?? []);
+      const current = live;
+      const fresh = current.map((element) => freshById.get(element.id) ?? element);
+      if (fresh.some((element, index) => element !== current[index])) {
+        clearSelectedElement(board);
+        addSelectedElement(board, fresh as never);
+        live = fresh;
+      }
+    }
     selectionRef.current = live;
     setSelection(live);
     setPinned((previous) => (previous && previous.length ? live : previous));
@@ -444,8 +409,14 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
         const popup = nextHost?.closest(".popup-toolbar") as HTMLElement | null;
         if (popup) placeMindPopup(popup, root, live);
       }
-      // B7：更多菜单里加「链接」
+      // B7：更多菜单里加「链接」；原 ColorPicker 关闭后再把临时露出的原色按钮隐藏。
       injectMoreMenuLink(isZh);
+      if (!document.querySelector(".color-select-item") && Date.now() - lastNativeColorTriggerAt > 500) {
+        document.querySelectorAll<HTMLElement>('[data-lakex-color-trigger="1"]').forEach((node) => {
+          node.style.removeProperty("display");
+          delete node.dataset.lakexColorTrigger;
+        });
+      }
     };
     const observer = new MutationObserver(check);
     if (rootRef.current) observer.observe(rootRef.current, { childList: true, subtree: true });
@@ -573,16 +544,6 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     };
   }, [panel, closePanel]);
 
-  const panelRef = React.useRef<HTMLDivElement | null>(null);
-  React.useLayoutEffect(() => {
-    if (!panel || !panelRef.current) return;
-    const rect = panelRef.current.getBoundingClientRect();
-    const overflow = rect.bottom - (window.innerHeight - 8);
-    if (overflow > 1) {
-      setPanel((previous) => previous ? { ...previous, top: Math.max(8, previous.top - overflow) } : previous);
-    }
-  }, [panel]);
-
   React.useEffect(() => {
     if (!board) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -591,6 +552,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [board]);
+
   if (!board) return null;
   const live = selection && selection.length ? selection : null;
   const activeElements = pinned ?? live;
@@ -607,12 +569,26 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!chosen || !chosen.length) return;
     setPinned(chosen);
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = view === "text-style" || view === "appearance" ? 252 : 216;
-    setPanel({
-      view,
-      left: Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)),
-      top: Math.min(window.innerHeight - 320, rect.bottom + 6),
-    });
+    const width = view === "text-style" ? 316 : 216;
+    let left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
+    let top = Math.min(window.innerHeight - 320, rect.bottom + 6);
+    if (view === "text-style") {
+      const anchor = selectionAnchor(chosen);
+      if (anchor) {
+        const gap = 12;
+        const approxHeight = 104;
+        const centerLeft = Math.max(8, Math.min(anchor.cx - width / 2, window.innerWidth - width - 8));
+        const candidates = [
+          { left: anchor.right + gap, top: anchor.top - 4 },
+          { left: anchor.left - width - gap, top: anchor.top - 4 },
+          { left: centerLeft, top: anchor.bottom + gap },
+          { left: centerLeft, top: anchor.top - approxHeight - gap },
+        ];
+        const hit = candidates.find((candidate) => candidate.left >= 8 && candidate.left + width <= window.innerWidth - 8 && candidate.top >= 8 && candidate.top + approxHeight <= window.innerHeight - 8);
+        if (hit) { left = hit.left; top = hit.top; }
+      }
+    }
+    setPanel({ view, left, top });
   };
 
   const layout = live ? getCommonMindLayout(board, live) : null;
@@ -675,15 +651,6 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("markers", event)}
           ><AddIconGlyph /></button>
-          <button
-            type="button"
-            className="lakex-mind-toolbar__btn"
-            data-mind-toolbar-action="appearance"
-            data-tooltip={isZhLabel("边框 / 背景 / 链接", "Border / fill / link")}
-            aria-label={isZhLabel("边框 / 背景 / 链接", "Border / fill / link")}
-            onPointerDown={rememberSelection}
-            onClick={(event) => openPanel("appearance", event)}
-          ><AppearanceGlyph /></button>
           {canAbstract && (
             <>
               <span className="lakex-mind-toolbar__sep" aria-hidden="true" />
@@ -767,15 +734,12 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
           role="menu"
           aria-label={isZhLabel("思维导图", "Mind map")}
           data-theme={dark ? "dark" : "light"}
-          ref={panelRef}
           style={{ left: panel.left, top: panel.top }}
           data-panel-view={panel.view}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
         >
           {panel.view === "text-style" ? (
             <TextStylePanel board={board} elements={activeElements} isZh={isZh} onClose={closePanel} onRefresh={refreshSelection} />
-          ) : panel.view === "appearance" ? (
-            <AppearancePanel board={board} elements={activeElements} isZh={isZh} onRefresh={refreshSelection} />
           ) : (
             <LakexMindMapMenu
               key={panel.view}
