@@ -7,6 +7,10 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B18 · 浮条左右再压缩。** 恢复字号/字色后 360→312×40：自建按钮28宽、原 property button30宽、字号input22、stepper10、padding2；gap0。契约 §5.80 / LOCAL #59。
+
+- **261222 B17 · 字号/字色回原条 + T 只剩 B/I/S/U + T 边缘收 + 压 button 间隙。** CSS 仅隐藏 link；原字号/字体色回浮条；TextStylePanel 只剩 marks（168×46）；删 revealNativeColorPicker/对齐；恢复后 376→360×42 via column-gap0 + margin0 + sep1。契约 §5.79 / LOCAL #58。
+
 - **261222 B16 · 浮条放大 + T 行距 + 侧弹范围/ColorPicker 修 + 去对齐。** 浮条 32/34 → 286×42；T marks center gap8；侧弹只 text-style/markers，layout/branch/shape 回正常居中；ColorPicker 改 position:fixed+translate（CSS transform:none!important 压 floating-ui 重写，否则 translate 把 .plait-board-container scrollLeft 顶到430）；删对齐。契约 §5.78 / LOCAL #57。
 
 - **261222 B15 · 多标记间距/文字距离恒定。** span = props.fontSize (根20/子16) 填满 NodeSpace 槽；`.node-emojis-container gap:4px` 用掉 spaceBetweenEmojis；修掉固定16 + 无gap 导致标记互贴、文字前累积空余。实测 root 20×20 gap4→text8；child16×16 gaps[4,4]→text6。契约 §5.77 / LOCAL #56。
@@ -149,6 +153,8 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B18 浮条横向压缩至312×40：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
+- 2026-12-22 B17 字号颜色回原条+T只留标记/T边缘/间隙压缩：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B16 浮条放大/T行距/仅T标记侧弹/ColorPicker固定/去对齐：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B15 多标记间距+文字距离恒定：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B13/B14 二级菜单缩小侧弹+手形右上角：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。

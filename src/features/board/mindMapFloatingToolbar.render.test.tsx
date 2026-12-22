@@ -197,19 +197,19 @@ describe("思维导图悬浮条", () => {
     expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(5);
   });
 
-  it("T 按钮：语雀式两行面板（B/I/S/U + 字号步进 + 文字色 + 对齐）", () => {
+  it("T 按钮：只保留 B / I / S / U 四个文字样式，字号和文字色回一级原条", () => {
     const { mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
-    expect(document.querySelector('[data-mind-text-size-input]')).not.toBeNull();
-    expect(document.querySelectorAll("[data-mind-text-size-step]")).toHaveLength(2);
     expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(4);
     expect(document.querySelector('[data-mind-text-mark="strike"]')).not.toBeNull();
-    expect(document.querySelector("[data-mind-text-color-trigger]")).not.toBeNull();
+    expect(document.querySelector("[data-mind-text-size-input]")).toBeNull();
+    expect(document.querySelector("[data-mind-text-size-step]")).toBeNull();
+    expect(document.querySelector("[data-mind-text-color-trigger]")).toBeNull();
     expect(document.querySelector("[data-mind-text-align-cycle]")).toBeNull();
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size-step="up"]')!.click());
-    expect(mocks.setFontSize).toHaveBeenCalled();
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-mark="bold"]')!.click());
+    expect(mocks.setTextMarks).toHaveBeenCalled();
   });
 
   it("261222 B11：回到原条「边框」「填充颜色」两个原按钮，不再有自建外观按钮/面板", () => {

@@ -2530,3 +2530,19 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **去掉对齐**：删 `TextAlignGlyph`、`getCommonMindTextAlign/applyMindTextAlign` imports、cycleAlign、`.lakex-mind-textstyle__align` 按钮；T 底部只剩字号步进 + A 文字色。相关测试带 `setTextAlign` mock/断言一并删。
 - **ColorPicker 侧弹定位根因+修**：上一版在 floating-ui 的 absolute 浮层上叠 `style.translate`，这个浮层在 `.plait-board-container` 的可滚动溢出内 ⇒ 一 translate 就把整个画布 `scrollLeft` 从 0 顶到 430.5、节点左移 430px（侧弹飞到极右外）。改为：浮层 `position:fixed; left:0; top:0; z-index:1400`，用 translate=side 绝对视口坐标；**并在 CSS 里 `[data-lakex-side-placed="1"]{transform:none!important}`**（floating-ui autoUpdate 会重写 inline `style.transform` 并吞掉 inline !important，只靠 inline 不够）。position:fixed 不进入 scroll 溢出；实测 border: anchor right795.9 → picker left807.9 top369.9，overlap0，scrollLeft 仍 0；fill 同理（186×222）。点击色盘仍生效。
 - 测试：B5 紧凑测试改按 32/34/2gap；render T 测试断言无 `data-mind-text-align-cycle`；source 断言仅 T+markers 侧弹、fixed 定位。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc/build/gates 过。
+
+## 5.79 261222 B17：字号/文字色回一级原条；T 只留 B/I/S/U；T 边缘收缩；恢复后左右压紧
+
+- 用户：① 把字号和颜色也放回一级 → 相当于恢复最原始的浮动工具栏；② 点击 T 只保留 加粗/倾斜/删除线/下划线；③ 同时收缩 T 展开二级菜单的边缘；④ 这条加了 2 个之后一定变长，所以左右空间压缩、收缩两个按钮之间的间隙。
+- **一级恢复**：CSS 隐藏列表删掉 `.popup-font-size`、`[aria-label=字体颜色]`、`[aria-label=Font Color]`，只保留 link 隐藏（链接仍在更多）。Drawnix 原字号数字+上下步进控件、原字体颜色按钮（原 ColorPicker）回到原条（顺序：自建工具条 → 字号 → 字体色 → 边框 → 填充颜色 → 更多）；B5/B16 对字号 input 的 28/13、stepper 14 和 `--lg-button-size34` 继续生效。
+- **T 精简**：删 TextStylePanel 的字号 state/input/步进、文字色 trigger、divider/controls（B16 已删对齐），只保留 `MIND_TEXT_MARKS` B/I/S/U（strike 在 B12 加）；删 applyMindFontSize/getCommonMindFontSize/getCommonMindTextColor imports 和 `revealNativeColorPicker` 及其调用/check reset 块（字体色回原按钮后不再有临时显示触发器）。T 面板点一下 mark 后仍用 refreshSoon（0/60ms）刷新 active。
+- **T 边缘收缩**：`[data-panel-view=text-style]` 252→**168**，`.lakex-mind-textstyle` padding 4/3/2→3/2/2，marks padding 0 4 2→0 2 1。实测 T 168×46（原 252×80），4 个 mark 仍 gap8 居中，仍侧边 overlap0。openPanel text-style width 同步 168。
+- **加2个后压缩**：未压时 toolbar 376 宽（font-size52 + 4×34 原按钮 + 168 own + gaps2）；改 `.stack_horizontal column-gap 2→0`、`.lakex-mind-toolbar` padding/margin right 2→0、separator margin 0 2→0 1。实测 **360×42**，buttons 首尾相接（gap=0），无重叠；整体仍比 B16 未恢复时 286 宽（这是用户预期：加了两个必变长，所以压缩 gap 已做满）。
+- 测试：T test 改为只断言 4 marks，无 size/color/align；B11 source test 改 B17：not contain revealNativeColorPicker/data-mind-text-color-trigger、not hidden font-size/font-color CSS、contain data-mind-text-mark；width 252→168；B16 gap test 改 column-gap 0。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.80 261222 B18：恢复字号/字色后浮条 360 太长 → 仅左右压缩到 312（按钮更窄，高度 40）
+
+- 用户：恢复字号/字色后浮条太长，「做好左右空间压缩，缩短一点浮动条」。
+- 在 B17 已把 column-gap 压到0 的基础上再收横向：`.lakex-mind-toolbar__btn` 宽 32→**28**（高 32 保留）、原 `.property-button` 宽 34→**30**（高34保留，加 mind-context scoped width），字号 input 28→22/font13→12、stepper 14→10；popup padding 3→2。高度 42→40（仍比 B5 的36大）。
+- 实测：总宽 376（未压）→360（B17 gap0）→**312×40**（stack 306）。children：字号42 + 字体色30 + 边框30 + 填充30 + 更多30 + 自建 toolbar 144；gap均0；图标18/19不变。
+- 全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc/build/gates 过。

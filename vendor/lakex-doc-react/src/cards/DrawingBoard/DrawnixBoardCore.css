@@ -2039,8 +2039,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   display: flex;
   align-items: center;
   gap: 0;
-  padding-right: 2px;
-  margin-right: 2px;
+  padding-right: 0;
+  margin-right: 0;
   border-right: 1px solid #e5e6eb;
 }
 .lakex-mind-toolbar[data-theme="dark"] {
@@ -2051,7 +2051,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
+  width: 28px;
   height: 32px;
   padding: 0;
   border: 0;
@@ -2099,7 +2099,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   display: block;
   width: 1px;
   height: 18px;
-  margin: 0 2px;
+  margin: 0 1px;
   background: #e5e6eb;
 }
 .lakex-mind-toolbar[data-theme="dark"] .lakex-mind-toolbar__sep {
@@ -2108,20 +2108,20 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 
 /* 261222 B5：把 Drew 原条整体压缩（仍保留字号/字体色/边框/填充/链接/更多，不砍功能）。 */
 .lakex-drawnix-core.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar {
-  padding: 3px;
+  padding: 2px;
   border-radius: 9px;
   --lg-button-size: 34px;
   --lg-icon-size: 18px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .stack_horizontal {
-  column-gap: 2px;
+  column-gap: 0px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__input {
-  width: 28px;
-  font-size: 13px;
+  width: 22px;
+  font-size: 12px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__stepper {
-  width: 14px;
+  width: 10px;
 }
 
 .lakex-mind-toolbar-panel {
@@ -2213,7 +2213,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 
 /* 261222 B6：恢复自建 T（字号/B·I·U/文字色），并把原「边框/填充/链接」融合成「外观」按钮。 */
 .lakex-mind-toolbar-panel[data-panel-view="text-style"] {
-  width: 252px;
+  width: 168px;
 }
 .lakex-mind-textstyle {
   padding: 5px 3px;
@@ -2275,10 +2275,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   font-size: 14px;
 }
 
-/* 261222 B11：T 接替字号/字体色；原「边框」「填充颜色」两按钮恢复原样（原 ColorPicker）；链接仍在更多菜单。 */
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size,
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="字体颜色"],
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Font Color"],
+/* 261222 B17：字号/字体色也回原条（原 Drawnix 控件）；仅「链接」留藏在更多菜单。 */
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="链接"],
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Insert Link"] {
   display: none;
@@ -2477,8 +2474,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 .lakex-mind-marker-group { padding-bottom: 0; }
 
 /* T 面板 316→252，间距/控件同步缩小。 */
-.lakex-mind-textstyle { padding: 4px 3px 2px; }
-.lakex-mind-textstyle__marks { gap: 4px; padding: 0 6px 2px; }
+.lakex-mind-textstyle { padding: 3px 2px 2px; }
+.lakex-mind-textstyle__marks { gap: 4px; padding: 0 2px 1px; }
 .lakex-board-context-menu .lakex-mind-textstyle__mark { width: 30px; min-width: 30px; height: 28px; min-height: 28px; font-size: 16px; }
 .lakex-mind-textstyle__controls { gap: 8px; padding: 3px 4px 0; }
 .lakex-mind-textstyle__size-input { width: 24px; font-size: 13px; }
@@ -2516,4 +2513,16 @@ ne-card-root:has(.lakex-material-library__backdrop) {
    用样式表 !important 压住它；位置由同一元素的 CSS translate 给出（position:fixed，零滚动溢出）。 */
 [data-lakex-side-placed="1"] {
   transform: none !important;
+}
+
+/* 261222 B17：T 只剩 B/I/S/U，面板收缩边缘（252→168，marks 左右 padding 4→2 / 底 2→1）。 */
+.lakex-mind-textstyle__marks {
+  justify-content: center;
+  gap: 8px;
+  padding: 0 2px 1px;
+}
+
+/* 261222 B18：恢复字号/字体色后浮条 360 太长 → 只压左右：自家按钮 32→28 宽、原 property-button 34→30 宽（高度仍 34）、字号 input/net步进收窄；高度 42 不变。 */
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button {
+  width: 30px;
 }

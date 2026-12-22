@@ -12,14 +12,11 @@ import LakexMindMapMenu, {
 } from "./LakexMindMapMenu";
 import {
   addMindAbstract,
-  applyMindFontSize,
   applyMindMarker,
   canAddMindAbstract,
   getCommonMindBranchShape,
-  getCommonMindFontSize,
   getCommonMindLayout,
   getCommonMindShape,
-  getCommonMindTextColor,
   getCommonMindTextMark,
   getMindSelection,
   toggleMindTextMark,
@@ -85,38 +82,21 @@ function AddIconGlyph() {
   );
 }
 
-/** 261222 B12：照语雀云端思维导图 T 面板 —— 上排 B/I/S/U，下排 字号步进 + A 文字色。 */
+/** 261222 B17：T 只保留 B/I/S/U；字号与原文字颜色已恢复到一级 popup-toolbar（Drawnix 原控件）。 */
 function TextStylePanel({
   board,
   elements,
   isZh,
-  onClose,
   onRefresh,
 }: {
   board: PlaitBoard;
   elements: MindElement[];
   isZh: boolean;
-  onClose: () => void;
   onRefresh: () => void;
 }) {
-  const size = getCommonMindFontSize(elements) ?? 14;
-  const [sizeDraft, setSizeDraft] = React.useState(String(size));
-  React.useEffect(() => { setSizeDraft(String(size)); }, [size]);
-  const refreshSoon = () => { window.setTimeout(onRefresh, 0); window.setTimeout(onRefresh, 60); };
-  const color = getCommonMindTextColor(elements);
   const marks: MindTextMark[] = ["bold", "italic", "strike", "underline"];
   const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", strike: "S", underline: "U" };
-  const applySize = (raw: number) => {
-    const next = Math.max(8, Math.min(78, Math.round(raw)));
-    setSizeDraft(String(next));
-    applyMindFontSize(board, elements, next);
-    refreshSoon();
-  };
-  const commitDraftSize = () => {
-    const next = Number(sizeDraft);
-    if (Number.isFinite(next) && next >= 8 && next <= 78) applySize(next);
-    else setSizeDraft(String(size));
-  };
+  const refreshSoon = () => { window.setTimeout(onRefresh, 0); window.setTimeout(onRefresh, 60); };
   return (
     <div className="lakex-mind-textstyle" role="menu" aria-label={isZh ? "文字样式" : "Text style"}>
       <div className="lakex-mind-textstyle__marks">
@@ -132,64 +112,9 @@ function TextStylePanel({
           >{labels[mark]}</button>
         ))}
       </div>
-      <div className="lakex-mind-textstyle__divider" aria-hidden="true" />
-      <div className="lakex-mind-textstyle__controls">
-        <div className="lakex-mind-textstyle__size">
-          <input
-            className="lakex-mind-textstyle__size-input"
-            type="number"
-            min={8}
-            max={78}
-            step={1}
-            value={sizeDraft}
-            aria-label={isZh ? "字号" : "Font size"}
-            data-mind-text-size-input="true"
-            onChange={(event) => {
-              const raw = event.target.value;
-              setSizeDraft(raw);
-              const next = Number(raw);
-              if (raw !== "" && Number.isFinite(next) && next >= 8 && next <= 78) {
-                applyMindFontSize(board, elements, next);
-                refreshSoon();
-              }
-            }}
-            onBlur={commitDraftSize}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); commitDraftSize(); event.currentTarget.blur(); }
-            }}
-          />
-          <span className="lakex-mind-textstyle__size-unit">px</span>
-          <div className="lakex-mind-textstyle__stepper">
-            <button type="button" className="lakex-mind-textstyle__stepper-button" aria-label="字号 +" data-mind-text-size-step="up" onClick={() => applySize(size + 1)}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10L8 6L12 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </button>
-            <button type="button" className="lakex-mind-textstyle__stepper-button" aria-label="字号 -" data-mind-text-size-step="down" onClick={() => applySize(size - 1)}>
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6L8 10L12 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </button>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="lakex-mind-textstyle__text-color"
-          data-mind-text-color-trigger="true"
-          aria-label={isZh ? "文字颜色" : "Text color"}
-          title={isZh ? "文字颜色" : "Text color"}
-          onClick={() => { revealNativeColorPicker("font", isZh); onClose(); }}
-        >
-          <span className="lakex-mind-textstyle__text-color-glyph" style={{ color: color ?? undefined }}>A</span>
-        </button>
-      </div>
     </div>
   );
 }
-
-type NativeColorKind = "font" | "stroke" | "fill";
-let lastNativeColorTriggerAt = 0;
-const NATIVE_COLOR_LABELS: Record<NativeColorKind, [string, string]> = {
-  font: ["字体颜色", "Font Color"],
-  stroke: ["边框", "Stroke"],
-  fill: ["填充颜色", "Fill Color"],
-};
 
 function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
   const all = document.querySelectorAll<HTMLButtonElement>(".popup-toolbar .property-button");
@@ -197,21 +122,6 @@ function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
     if (labels.includes(button.getAttribute("aria-label") ?? "")) return button;
   }
   return null;
-}
-
-/**
- * 261222 B7：复用 Drawnix 原 ColorPicker（含 色号盘 + 不透明度拖动条）——
- * 把被 CSS 隐藏的原字体色/边框/填充按钮临时 display:inline-flex 做 popover 锚点，
- * 再 dispatch pointerup 走它自己的 onPointerUp。打开后由 check 在 picker 关闭时重新隐藏。
- */
-function revealNativeColorPicker(kind: NativeColorKind, isZh: boolean): void {
-  const labels = NATIVE_COLOR_LABELS[kind];
-  const button = findPopupPropertyButton([isZh ? labels[0] : labels[1]]) ?? findPopupPropertyButton(labels);
-  if (!button) return;
-  lastNativeColorTriggerAt = Date.now();
-  button.dataset.lakexColorTrigger = "1";
-  button.style.display = "inline-flex";
-  button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
 }
 
 /** 把「链接」加进 Drawnix 原生更多菜单（不是新的按钮）：菜单出现后 append 一个同 class 的 item。 */
@@ -415,15 +325,9 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
         const popup = nextHost?.closest(".popup-toolbar") as HTMLElement | null;
         if (popup) placeMindPopup(popup, root, live);
       }
-      // B7：更多菜单里加「链接」；原 ColorPicker 关闭后再把临时露出的原色按钮隐藏。
+      // B7：更多菜单里加「链接」
       injectMoreMenuLink(isZh);
       if (live && live.length) placeNativeColorPickerBesideMind(live);
-      if (!document.querySelector(".color-select-item") && Date.now() - lastNativeColorTriggerAt > 500) {
-        document.querySelectorAll<HTMLElement>('[data-lakex-color-trigger="1"]').forEach((node) => {
-          node.style.removeProperty("display");
-          delete node.dataset.lakexColorTrigger;
-        });
-      }
     };
     const observer = new MutationObserver(check);
     if (rootRef.current) observer.observe(rootRef.current, { childList: true, subtree: true });
@@ -576,7 +480,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!chosen || !chosen.length) return;
     setPinned(chosen);
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = view === "text-style" ? 252 : 208;
+    const width = view === "text-style" ? 168 : 208;
     let left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
     let top = Math.min(window.innerHeight - 320, rect.bottom + 6);
     if (view === "text-style" || view === "markers") {
@@ -735,7 +639,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
         >
           {panel.view === "text-style" ? (
-            <TextStylePanel board={board} elements={activeElements} isZh={isZh} onClose={closePanel} onRefresh={refreshSelection} />
+            <TextStylePanel board={board} elements={activeElements} isZh={isZh} onRefresh={refreshSelection} />
           ) : (
             <LakexMindMapMenu
               key={panel.view}
