@@ -2009,3 +2009,146 @@ ne-card-root:has(.lakex-material-library__backdrop) {
     max-width: 110px;
   }
 }
+
+/* 261222 B：右上角缩放控件左侧的 实际尺寸 / 自适应（portal 进 .zoom-toolbar .stack_horizontal） */
+.lakex-board-zoom-action {
+  order: -1;
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: var(--border-radius-sm);
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+.lakex-board-zoom-action:hover {
+  background: var(--color-surface-primary-container);
+}
+.lakex-board-zoom-action svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+/* 261222 B：思维导图悬浮条（挂到 Drawnix 的 popup-toolbar 里） */
+.lakex-mind-toolbar {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding-right: 2px;
+  margin-right: 2px;
+  border-right: 1px solid var(--color-gray-20);
+}
+.lakex-mind-toolbar__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--border-radius-sm);
+  background: transparent;
+  color: var(--color-on-surface);
+  cursor: pointer;
+}
+.lakex-mind-toolbar__btn:hover:not(:disabled) {
+  background: var(--color-surface-primary-container);
+}
+.lakex-mind-toolbar__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lakex-mind-toolbar__btn svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.lakex-drawnix-core .popup-toolbar .stack_horizontal:has(> .lakex-mind-toolbar) {
+  column-gap: 2px;
+}
+.lakex-mind-toolbar-panel {
+  position: fixed;
+  z-index: 1400;
+}
+
+
+/* 261222 B：内联标记可点击 → 同类型 1-7 更换条 + 删除 */
+.lakex-mind-marker {
+  cursor: pointer;
+}
+.lakex-mind-marker:hover {
+  filter: brightness(1.08);
+}
+.lakex-mind-marker-edit {
+  position: fixed;
+  z-index: 1500;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 7px;
+  border: 1px solid var(--island-border-color, #e1e4e8);
+  border-radius: 10px;
+  background: var(--island-bg-color, #fff);
+  box-shadow: 0 8px 20px rgba(27, 39, 57, 0.16);
+  color: var(--color-on-surface, #252b36);
+}
+.lakex-mind-marker-edit__choice,
+.lakex-mind-marker-edit__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.lakex-mind-marker-edit__choice {
+  width: 26px;
+  height: 26px;
+}
+.lakex-mind-marker-edit__choice svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.lakex-mind-marker-edit__choice:hover,
+.lakex-mind-marker-edit__delete:hover {
+  background: var(--color-surface-mid, #f1f3f5);
+}
+.lakex-mind-marker-edit__choice[data-active="true"] {
+  box-shadow: inset 0 0 0 2px var(--lake-accent, #3370ff);
+}
+.lakex-mind-marker-edit__divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--color-gray-20, #e8eaed);
+}
+.lakex-mind-marker-edit__delete {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.lakex-mind-marker-edit__delete svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+.lakex-mind-marker-edit[data-theme="dark"] {
+  background: #242424;
+  border-color: #3d3d3d;
+  color: #e2e2e2;
+}
+.lakex-mind-marker-edit[data-theme="dark"] .lakex-mind-marker-edit__divider {
+  background: #3d3d3d;
+}
+.lakex-mind-marker-edit[data-theme="dark"] .lakex-mind-marker-edit__choice:hover,
+.lakex-mind-marker-edit[data-theme="dark"] .lakex-mind-marker-edit__delete:hover {
+  background: #363636;
+}

@@ -32,7 +32,7 @@ export declare function applyMindShape(board: PlaitBoard, elements: MindElement[
  * 所以选中的节点自己 = 这一支的样式；原生 MindTransforms.setBranchShape 本来就是
  * 把属性写到选中元素上的，这里只负责把菜单捕获的选区恢复回来再调用。
  */
-export declare function getCommonMindBranchShape(board: PlaitBoard, elements: MindElement[]): MindBranchShapeKey | null;
+export declare function getCommonMindBranchShape(_board: PlaitBoard, elements: MindElement[]): MindBranchShapeKey | null;
 export declare function applyMindBranchShape(board: PlaitBoard, elements: MindElement[], branchShape: MindBranchShapeKey): void;
 /** 选区里所有元素都已有这个值 → 点它取消；否则把它统一设上去（同类替换）。 */
 export declare function getCommonMindMarker(elements: MindElement[], kind: MindMarkerKind): number | null;

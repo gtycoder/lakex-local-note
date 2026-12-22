@@ -41,17 +41,19 @@ import {
   getMindLayoutChoices,
 } from "./mindMapMenuActions";
 
-type MindMenuView = "root" | "layout" | "branch" | "shape" | "markers";
+export type MindMenuView = "root" | "layout" | "branch" | "shape" | "markers";
 
 interface Props {
   board: PlaitBoard;
   elements: MindElement[];
   isZh: boolean;
+  /** 悬浮条直接打开某一类（结构 / 分支 / 形状 / 标记）；默认 root 列表。 */
+  initialView?: MindMenuView;
   onBack: () => void;
   onClose: () => void;
 }
 
-function LayoutGlyph({ kind }: { kind: MindLayoutKey }) {
+export function LayoutGlyph({ kind }: { kind: MindLayoutKey }) {
   const props = {
     fill: "none",
     stroke: "currentColor",
@@ -111,7 +113,7 @@ function LayoutGlyph({ kind }: { kind: MindLayoutKey }) {
   );
 }
 
-function BranchGlyph({ kind }: { kind: MindBranchShapeKey }) {
+export function BranchGlyph({ kind }: { kind: MindBranchShapeKey }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
       {kind === "bight" ? (
@@ -123,7 +125,7 @@ function BranchGlyph({ kind }: { kind: MindBranchShapeKey }) {
   );
 }
 
-function ShapeGlyph({ kind }: { kind: MindNodeShapeKey }) {
+export function ShapeGlyph({ kind }: { kind: MindNodeShapeKey }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
       {kind === "round-rectangle" ? (
@@ -138,7 +140,7 @@ function ShapeGlyph({ kind }: { kind: MindNodeShapeKey }) {
   );
 }
 
-function MarkerGlyph({ kind, value }: { kind: MindMarkerKind; value: number }) {
+export function MarkerGlyph({ kind, value }: { kind: MindMarkerKind; value: number }) {
   if (kind === "priority") {
     return (
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -188,8 +190,8 @@ function MarkerGlyph({ kind, value }: { kind: MindMarkerKind; value: number }) {
   );
 }
 
-export default function LakexMindMapMenu({ board, elements, isZh, onBack, onClose }: Props) {
-  const [view, setView] = React.useState<MindMenuView>("root");
+export default function LakexMindMapMenu({ board, elements, isZh, initialView = "root", onBack, onClose }: Props) {
+  const [view, setView] = React.useState<MindMenuView>(initialView);
   const labels = isZh
     ? { back: "返回", mind: "思维导图", structure: "结构", branch: "分支", shape: "形状", markers: "标记", addAbstract: "添加概要", clearMarkers: "清除标记", current: "当前" }
     : { back: "Back", mind: "Mind map", structure: "Structure", branch: "Branch", shape: "Shape", markers: "Markers", addAbstract: "Add summary", clearMarkers: "Clear markers", current: "Current" };

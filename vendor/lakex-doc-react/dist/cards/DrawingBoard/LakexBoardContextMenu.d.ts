@@ -14,9 +14,7 @@ interface Props {
     onAddText: () => void;
     onAddShape: () => void;
     onAddLine: () => void;
-    onFitToCanvas: () => void;
-    onActualSize: () => void;
     onAddToMaterialLibrary: () => boolean;
 }
-export default function LakexBoardContextMenu({ board, locale, dark, hasContextSelection, position, onClose, onAddText, onAddShape, onAddLine, onFitToCanvas, onActualSize, onAddToMaterialLibrary, }: Props): React.ReactPortal;
+export default function LakexBoardContextMenu({ board, locale, dark, hasContextSelection, position, onClose, onAddText, onAddShape, onAddLine, onAddToMaterialLibrary, }: Props): React.ReactPortal;
 export {};

@@ -9,6 +9,8 @@
  */
 import { PlaitBoard } from "@plait/core";
 export declare const MIND_MARKER_LAYER_CLASS = "lakex-mind-markers";
+/** 标记被点击 → 悬浮条弹「同类型 1-7 + 删除」的更换条。 */
+export declare const MIND_MARKER_CLICK_EVENT = "lakex:mind-marker-click";
 /**
  * 全量重画（幂等）。调用点在 DrawnixBoardCore 的 board/scene effect（rAF 后），
  * 每次 scene 变化都会跑到；标记只占少数节点，成本可忽略。

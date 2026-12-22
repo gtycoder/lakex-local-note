@@ -79,7 +79,14 @@ export function getMindLayoutChoices(board: PlaitBoard, elements: MindElement[])
         allowed = null;
         break;
       }
-      allowed = allowed ? new Set([...allowed].filter((key) => list.includes(key as never))) : new Set(list as string[]);
+      const current = new Set<string>(list as string[]);
+      if (allowed === null) {
+        allowed = current;
+      } else {
+        const intersection = new Set<string>();
+        for (const key of allowed) if (current.has(key)) intersection.add(key);
+        allowed = intersection;
+      }
     }
   } catch {
     allowed = null;
@@ -113,7 +120,7 @@ export function applyMindShape(board: PlaitBoard, elements: MindElement[], shape
  * 把属性写到选中元素上的，这里只负责把菜单捕获的选区恢复回来再调用。
  */
 export function getCommonMindBranchShape(
-  board: PlaitBoard,
+  _board: PlaitBoard,
   elements: MindElement[],
 ): MindBranchShapeKey | null {
   if (!elements.length) return null;
@@ -147,6 +154,7 @@ export function applyMindMarker(
 ): void {
   const allHaveValue =
     elements.length > 0 && elements.every((element) => readMindMarkers(element)[kind] === value);
+  ensureMindElementsSelected(board, elements);
   const paths = elements.map((element) => PlaitBoard.findPath(board, element));
   PlaitHistoryBoard.withNewBatch(board, () => {
     elements.forEach((element, index) => {
@@ -162,6 +170,7 @@ export function applyMindMarker(
 }
 
 export function clearMindMarkers(board: PlaitBoard, elements: MindElement[]): void {
+  ensureMindElementsSelected(board, elements);
   const paths = elements.map((element) => PlaitBoard.findPath(board, element));
   PlaitHistoryBoard.withNewBatch(board, () => {
     paths.forEach((path, index) => {

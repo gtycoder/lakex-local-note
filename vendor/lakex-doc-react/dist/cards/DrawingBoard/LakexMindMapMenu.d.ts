@@ -9,12 +9,29 @@
 import React from "react";
 import type { PlaitBoard } from "@plait/core";
 import type { MindElement } from "@plait/mind";
+import { type MindBranchShapeKey, type MindLayoutKey, type MindMarkerKind, type MindNodeShapeKey } from "./mindMapMenuModel";
+export type MindMenuView = "root" | "layout" | "branch" | "shape" | "markers";
 interface Props {
     board: PlaitBoard;
     elements: MindElement[];
     isZh: boolean;
+    /** 悬浮条直接打开某一类（结构 / 分支 / 形状 / 标记）；默认 root 列表。 */
+    initialView?: MindMenuView;
     onBack: () => void;
     onClose: () => void;
 }
-export default function LakexMindMapMenu({ board, elements, isZh, onBack, onClose }: Props): React.JSX.Element;
+export declare function LayoutGlyph({ kind }: {
+    kind: MindLayoutKey;
+}): React.JSX.Element;
+export declare function BranchGlyph({ kind }: {
+    kind: MindBranchShapeKey;
+}): React.JSX.Element;
+export declare function ShapeGlyph({ kind }: {
+    kind: MindNodeShapeKey;
+}): React.JSX.Element;
+export declare function MarkerGlyph({ kind, value }: {
+    kind: MindMarkerKind;
+    value: number;
+}): React.JSX.Element;
+export default function LakexMindMapMenu({ board, elements, isZh, initialView, onBack, onClose }: Props): React.JSX.Element;
 export {};

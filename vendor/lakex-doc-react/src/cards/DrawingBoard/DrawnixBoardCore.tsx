@@ -63,6 +63,8 @@ import {
 } from "@plait/text-plugins";
 import LakexShapeCatalog from "./LakexShapeCatalog";
 import LakexExportMenu from "./LakexExportMenu";
+import LakexBoardZoomActions from "./LakexBoardZoomActions";
+import LakexMindMapFloatingToolbar from "./LakexMindMapFloatingToolbar";
 import LakexMaterialLibrary, {
   type LakexMaterialLibraryHandle,
   type MaterialLibraryStorage,
@@ -979,16 +981,6 @@ export default function DrawnixBoardCore({
     insertArrow(targetBoard, point, [point[0] + 180, point[1]]);
   };
 
-  const setContextActualSize = () => {
-    const targetBoard = boardRef.current;
-    if (!targetBoard) return;
-    BoardTransforms.updateViewport(
-      targetBoard,
-      getViewportOrigination(targetBoard) ?? [0, 0],
-      1,
-    );
-  };
-
   const preserveContextSelection = (clientX: number, clientY: number) => {
     const targetBoard = boardRef.current;
     const point = getBoardPointAt(clientX, clientY);
@@ -1372,8 +1364,10 @@ export default function DrawnixBoardCore({
           onViewportPersist?.(next);
         }}
       />
+      <LakexBoardZoomActions board={board} isZh={locale === "zh-CN"} rootRef={rootRef} />
       {!readOnly && (
         <>
+          <LakexMindMapFloatingToolbar board={board} isZh={locale === "zh-CN"} dark={isDark} rootRef={rootRef} />
           <LakexShapeCatalog
             board={board}
             locale={locale}
@@ -1423,10 +1417,6 @@ export default function DrawnixBoardCore({
             onAddText={insertContextText}
             onAddShape={insertContextShape}
             onAddLine={insertContextLine}
-            onFitToCanvas={() => {
-              if (boardRef.current) BoardTransforms.fitViewport(boardRef.current);
-            }}
-            onActualSize={setContextActualSize}
             onAddToMaterialLibrary={() =>
               materialLibraryRef.current?.addSelectionToLibrary() ?? false
             }
