@@ -1913,7 +1913,7 @@ function Ot(e, t, n) {
 	let c = r.top - i.height - 16;
 	o && c < o.top + 4 && (c = r.bottom + 12), o && (c = Math.min(c, Math.max(o.top + 4, o.bottom - i.height - 4)));
 	let l = `translate(${(s - a.left).toFixed(2)}px, ${(c - a.top).toFixed(2)}px)`;
-	e.style.transform !== l && (e.style.transform = l);
+	e.style.getPropertyValue("--lakex-mind-popup-transform") !== l && e.style.setProperty("--lakex-mind-popup-transform", l), e.dataset.lakexPopupPlaced = "true";
 }
 function kt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	let [a, s] = e.useState(null), [c, l] = e.useState(null), [u, d] = e.useState(null), [m, h] = e.useState(null), [g, _] = e.useState(null), v = e.useRef(null);

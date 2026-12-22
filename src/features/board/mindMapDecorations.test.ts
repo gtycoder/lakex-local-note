@@ -136,6 +136,9 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).toContain('view === "text-style" ? 168 : 208');
     expect(FLOAT).toContain('view === "text-style" || view === "markers"');
     expect(FLOAT).toContain('outer.style.position = "fixed"');
+    expect(FLOAT).toContain("--lakex-mind-popup-transform");
+    expect(FLOAT).toContain("lakexPopupPlaced");
+    expect(CSS).toContain('[data-lakex-popup-placed="true"]');
     expect(FLOAT).not.toContain("data-mind-text-align-cycle");
     expect(ZOOM).toContain('data-lakex-zoom-action="hand"');
     expect(ZOOM).toContain("activateDrawTool");

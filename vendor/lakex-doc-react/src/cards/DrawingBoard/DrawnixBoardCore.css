@@ -2526,3 +2526,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button {
   width: 30px;
 }
+
+/* 261222 B19：浮条位置由 placeMindPopup 写入 CSS 变量，用 !important 压住 Drawnix 字号变化时重写的 inline transform（之前会一帧闪回默认左侧位）。 */
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar[data-lakex-popup-placed="true"] {
+  transform: var(--lakex-mind-popup-transform) !important;
+}

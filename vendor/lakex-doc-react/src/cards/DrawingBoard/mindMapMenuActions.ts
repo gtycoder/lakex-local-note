@@ -19,11 +19,10 @@ import {
   canSetAbstract,
   getSelectedMindElements,
   getShapeByElement,
-  getDefaultFontSizeForMindElement,
 } from "@plait/mind";
 import type { MindElement } from "@plait/mind";
-import { getTextEditorsByElement, PropertyTransforms } from "@plait/common";
-import { MarkTypes, PlaitMarkEditor, TextTransforms, type FontSizes } from "@plait/text-plugins";
+import { getTextEditorsByElement } from "@plait/common";
+import { MarkTypes, PlaitMarkEditor, TextTransforms } from "@plait/text-plugins";
 import {
   MIND_LAYOUT_OPTIONS,
   mindMarkerEmojiName,
@@ -249,11 +248,8 @@ export function canAddMindAbstract(elements: MindElement[]): boolean {
 export function addMindAbstract(board: PlaitBoard, elements: MindElement[]): void {
   MindTransforms.insertAbstract(board, elements as never);
 }
-/** 文字样式：字号 / 颜色 / B I U（从 mind topic 的 marks 读取，按语雀式菜单用）。 */
-export const MIND_TEXT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32] as const;
-export const MIND_TEXT_COLORS = ["#1f2329", "#d83931", "#de7802", "#2aa257", "#3370ff", "#8f43c8", "#8a8f99"] as const;
+/** 文字样式：T 面板只剩 B/I/S/U（字号、颜色已回原条原控件）。 */
 export type MindTextMark = "bold" | "italic" | "strike" | "underline";
-export type MindTextAlign = "left" | "center" | "right";
 
 function mindTopicMarks(element: MindElement): Record<string, unknown> {
   try {
@@ -261,26 +257,6 @@ function mindTopicMarks(element: MindElement): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-export function getCommonMindFontSize(elements: MindElement[]): number | null {
-  if (!elements.length) return null;
-  const values = elements.map((element) => {
-    const raw = Number(mindTopicMarks(element)[MarkTypes.fontSize]);
-    if (Number.isFinite(raw) && raw > 0) return raw;
-    try {
-      return getDefaultFontSizeForMindElement(element as never) ?? 14;
-    } catch {
-      return 14;
-    }
-  });
-  return values.every((value) => value === values[0]) ? values[0] : null;
-}
-
-export function getCommonMindTextColor(elements: MindElement[]): string | null {
-  if (!elements.length) return null;
-  const colors = elements.map((element) => String(mindTopicMarks(element)[MarkTypes.color] ?? ""));
-  return colors.every((color) => color === colors[0]) ? colors[0] || null : null;
 }
 
 export function getCommonMindTextMark(elements: MindElement[], mark: MindTextMark): boolean {
@@ -301,51 +277,8 @@ function mindEditors(elements: MindElement[]): unknown[] {
   return editors;
 }
 
-export function applyMindFontSize(board: PlaitBoard, elements: MindElement[], size: number): void {
-  ensureMindElementsSelected(board, elements);
-  const editors = mindEditors(elements) as never[];
-  let defaultFontSize = 14;
-  try {
-    defaultFontSize = getDefaultFontSizeForMindElement(elements[0] as never) ?? 14;
-  } catch {
-    // use 14
-  }
-  TextTransforms.setFontSize(board, String(size) as FontSizes, defaultFontSize, editors.length ? editors : undefined);
-}
-
-export function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
-  ensureMindElementsSelected(board, elements);
-  const editors = mindEditors(elements) as never[];
-  TextTransforms.setTextColor(board, color, undefined, editors.length ? editors : undefined);
-}
-
 export function toggleMindTextMark(board: PlaitBoard, elements: MindElement[], mark: MindTextMark): void {
   ensureMindElementsSelected(board, elements);
   const editors = mindEditors(elements) as never[];
   TextTransforms.setTextMarks(board, MarkTypes[mark], editors.length ? editors : undefined);
-}
-/** 261222 B6：会包括在新「外观」按钮里的边框色/背景色（原 Drawnix 三条按钮合并）。 */
-export function applyMindFillColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
-  ensureMindElementsSelected(board, elements);
-  PropertyTransforms.setFillColor(board, color, {});
-}
-
-export function applyMindStrokeColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
-  ensureMindElementsSelected(board, elements);
-  PropertyTransforms.setStrokeColor(board, color, {});
-}
-
-export function getCommonMindTextAlign(elements: MindElement[]): MindTextAlign {
-  if (!elements.length) return "left";
-  const aligns = elements.map((element) => {
-    const topic = (element as unknown as { data?: { topic?: { align?: string } } }).data?.topic;
-    return topic?.align === "center" || topic?.align === "right" ? topic.align : "left";
-  });
-  return aligns.every((value) => value === aligns[0]) ? (aligns[0] as MindTextAlign) : "left";
-}
-
-export function applyMindTextAlign(board: PlaitBoard, elements: MindElement[], align: MindTextAlign): void {
-  ensureMindElementsSelected(board, elements);
-  const editors = mindEditors(elements) as never[];
-  TextTransforms.setTextAlign(board, align as never, editors.length ? editors : undefined);
 }

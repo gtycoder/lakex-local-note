@@ -129,4 +129,6 @@
 | 58 | `LakexMindMapFloatingToolbar.tsx` + `DrawnixBoardCore.css` + tests | **261222 B17：字号/字体色回一级原条，T 只留 B/I/S/U，T 宽252→168，新增控件后 gap2→0 压缩**：删 T 内字号/颜色/对齐并删 revealNativeColorPicker；CSS 只 hide link；字号 input/stepper & font color原按钮恢复；T 宽168/边缘padding缩；stack gap0 + toolbar margin0 + sep1，总宽 360×42。 | **261222 B17 用户：字号颜色回一级恢复原始浮条；T只留四个样式；缩T边缘；加两个变长要压button间隙** | 实测 360×42 (376未压); T 168×46, gaps8; font size/color visible; T no size/color. |
 
 | 59 | `DrawnixBoardCore.css` + test | **261222 B18：浮条恢复字号/字色后太长 → 横向再压到 312×40**：自建按钮宽32→28（高32）、原 property-button 宽34→30（高34）、字号 input28→22 font12、stepper14→10、popup padding3→2；gap已0。 | **261222 B18 用户：太长了，左右空间压缩，缩短一点浮动条** | 实测 376→360→312×40；sw306, children 42+30×4+144；height40. |
+
+| 60 | `LakexMindMapFloatingToolbar.tsx` + `DrawnixBoardCore.css` + test | **261222 B19：字体大小调整时浮条闪一下**：Drawnix 字号改变后重写 inline transform 到默认左侧位（x308），150ms check 才拉回 → 一帧闪。改 placeMindPopup 写 CSS 变量 `--lakex-mind-popup-transform` + data-lakex-popup-placed，CSS `transform: var(...) !important` 压住 inline。 | **261222 B19 用户 gif：调整文字大小浮动条闪烁** | trace x=608→308→610，修后 x unique [610,612]; 无308 |
 **重新构建**：`npm --prefix vendor/lakex-doc-react run build`（会整体重排 `dist/**` 的 chunk 哈希，属正常）。本次已重建并提交 `dist/`（`index.es.js` / `index.cjs.js` / `index.d.ts` / `style.css` / 懒加载 chunk）。

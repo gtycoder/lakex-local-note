@@ -1,10 +1,9 @@
 import React from "react";
 import { PlaitBoard } from "@plait/core";
 /**
- * 画板思维导图的「选区悬浮条」——照云端语雀的 mindmap contextual toolbar 复刻（261222 B2）：
- * 40px 高的独立白色圆角条，结构 / 分支 | 形状 | 文字样式 / 添加标记 | 添加概要。
- * 不挂在 Drawnix 的 .popup-toolbar 里（那条 bar 太长、会被左侧工具条盖住），
- * 自己按节点 DOM 的包围盒居中浮在节点上方。选择导图时隐藏 Drawnix 的通用条。
+ * 画板思维导图的「选区悬浮条」——叠加在 Drawnix 原 .popup-toolbar 内（261222 B5 起）：
+ * 原条里加 结构 / 分支 | 形状 | 文字样式 / 标记 | 概要，并保留原字号、字体色、边框、填充、更多。
+ * 整条按节点文本包围盒居中浮在节点上方；T 面板（B17 起）只剩 B/I/S/U 四样式，侧边弹出。
  * 所有菜单选中元素仍靠 pointerdown 时捕获的 pinned 选区（pointerup 会清选区）。
  */
 interface Props {

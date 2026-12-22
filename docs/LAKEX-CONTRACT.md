@@ -2546,3 +2546,17 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 在 B17 已把 column-gap 压到0 的基础上再收横向：`.lakex-mind-toolbar__btn` 宽 32→**28**（高 32 保留）、原 `.property-button` 宽 34→**30**（高34保留，加 mind-context scoped width），字号 input 28→22/font13→12、stepper 14→10；popup padding 3→2。高度 42→40（仍比 B5 的36大）。
 - 实测：总宽 376（未压）→360（B17 gap0）→**312×40**（stack 306）。children：字号42 + 字体色30 + 边框30 + 填充30 + 更多30 + 自建 toolbar 144；gap均0；图标18/19不变。
 - 全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc/build/gates 过。
+
+## 5.81 261222 B19：调整字号时浮动条闪一下（位置闪回默认左侧位）修复
+
+- 用户（gif）：「调整文字大小浮动条闪烁」。复现 trace：点字号步进后 x=608→**308**（一帧）→610；`tf` 从 translate(263.42px,92px)→translate(-37px,141.5px，Drawnix 自己的默认 left-start 位置)→回来。Drawnix 的 Popover autoUpdate/re-render 在字号改变后重写 `.popup-toolbar` 的 inline transform，我们的 check 下一次(150ms)才改回来 ⇒ 一帧闪。
+- 修：`placeMindPopup` 不再只写 `popup.style.transform`，改把计算出的 `translate(...)` 写进 CSS 自定义属性 `--lakex-mind-popup-transform` 并设 `popup.dataset.lakexPopupPlaced="true"`；CSS 加 `.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar[data-lakex-popup-placed="true"] { transform: var(--lakex-mind-popup-transform) !important; }` 压过 Drawnix 的 inline transform（即使它被重写，CSS 变量仍指我们中心位置）。
+- 实测 trace（20ms）：字号 22→23，x unique [610,612]（612 只是字号变大后重新居中 +2），不再出现 308；check 不再需要抢时间。
+- 全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc/build/gates 过。
+
+## 5.82 261222 B19 复核 cleanup（不改行为）
+
+- 按用户要求复核 B5→B19 全部改动代码（FloatingToolbar / Marker / ZoomActions / actions / CSS / tests）。
+- 清理已因 B17 还原原控件而不再使用的 helpers：`mindMapMenuActions` 删 `MIND_TEXT_SIZES`、`MIND_TEXT_COLORS`、`MindTextAlign`、`getCommonMindFontSize` / `applyMindFontSize`、`getCommonMindTextColor` / `applyMindTextColor`、`applyMindFillColor` / `applyMindStrokeColor`、`getCommonMindTextAlign` / `applyMindTextAlign`，以及随之未用的 `FontSizes` / `PropertyTransforms` / `getDefaultFontSizeForMindElement` import。只留实际用到的 `MindTextMark`、`getCommonMindTextMark`、`toggleMindTextMark`。
+- 修正 B5/B17 后失效的注释（旧「独立悬浮条/不在 popup-toolbar」与 pointerdown 位置说明）；确认 B19 CSS 变量 + `!important` 是压第三方 inline transform 的例外，有注释。
+- 复核后 `npx tsc --noEmit` 0、全量 1,231 files / 8,135 passed / 35 skipped、双 build、ui-metrics/check:core/check:mobileui/check:bundle/check:arch、git diff --check 全过。

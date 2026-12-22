@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B19 · 字号步进时浮条闪帧修复。** 改 placeMindPopup 写 CSS 变量 --lakex-mind-popup-transform + data-lakex-popup-placed，CSS !important 压住 Drawnix 重写的 inline transform；trace x unique [610,612]，不再闪到308。契约 §5.81 / LOCAL #60；复核清理见 §5.82。
+
 - **261222 B18 · 浮条左右再压缩。** 恢复字号/字色后 360→312×40：自建按钮28宽、原 property button30宽、字号input22、stepper10、padding2；gap0。契约 §5.80 / LOCAL #59。
 
 - **261222 B17 · 字号/字色回原条 + T 只剩 B/I/S/U + T 边缘收 + 压 button 间隙。** CSS 仅隐藏 link；原字号/字体色回浮条；TextStylePanel 只剩 marks（168×46）；删 revealNativeColorPicker/对齐；恢复后 376→360×42 via column-gap0 + margin0 + sep1。契约 §5.79 / LOCAL #58。
@@ -153,6 +155,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B19 字号调整浮条闪帧修复：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B18 浮条横向压缩至312×40：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B17 字号颜色回原条+T只留标记/T边缘/间隙压缩：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B16 浮条放大/T行距/仅T标记侧弹/ColorPicker固定/去对齐：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。

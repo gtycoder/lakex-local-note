@@ -30,10 +30,9 @@ import {
 } from "./mindMapMenuModel";
 
 /**
- * 画板思维导图的「选区悬浮条」——照云端语雀的 mindmap contextual toolbar 复刻（261222 B2）：
- * 40px 高的独立白色圆角条，结构 / 分支 | 形状 | 文字样式 / 添加标记 | 添加概要。
- * 不挂在 Drawnix 的 .popup-toolbar 里（那条 bar 太长、会被左侧工具条盖住），
- * 自己按节点 DOM 的包围盒居中浮在节点上方。选择导图时隐藏 Drawnix 的通用条。
+ * 画板思维导图的「选区悬浮条」——叠加在 Drawnix 原 .popup-toolbar 内（261222 B5 起）：
+ * 原条里加 结构 / 分支 | 形状 | 文字样式 / 标记 | 概要，并保留原字号、字体色、边框、填充、更多。
+ * 整条按节点文本包围盒居中浮在节点上方；T 面板（B17 起）只剩 B/I/S/U 四样式，侧边弹出。
  * 所有菜单选中元素仍靠 pointerdown 时捕获的 pinned 选区（pointerup 会清选区）。
  */
 interface Props {
@@ -199,7 +198,7 @@ function selectionAnchor(elements: MindElement[]): MindAnchor | null {
   return { cx: (left + right) / 2, top, bottom, left, right };
 }
 
-/** 261222 B13：二级菜单都优先放节点右侧，其次左侧，再到下方/上方 —— 必须整块在视口内。 */
+/** 261222 B13/B16：T 与标记二级菜单优先放节点右侧，其次左侧，再到下方/上方 —— 必须整块在视口内。 */
 function chooseMindSidePosition(anchor: MindAnchor, width: number, height: number): { left: number; top: number } | null {
   const gap = 12;
   const centerLeft = Math.max(8, Math.min(anchor.cx - width / 2, window.innerWidth - width - 8));
@@ -255,7 +254,12 @@ function placeMindPopup(popup: HTMLElement, rootEl: HTMLElement | null, elements
   if (bound && top < bound.top + 4) top = anchor.bottom + 12;
   if (bound) top = Math.min(top, Math.max(bound.top + 4, bound.bottom - popupRect.height - 4));
   const next = `translate(${(left - parentRect.left).toFixed(2)}px, ${(top - parentRect.top).toFixed(2)}px)`;
-  if (popup.style.transform !== next) popup.style.transform = next;
+  // 261222 B19：字号变化时 Drawnix 会把自己的 inline transform（默认左侧位）重写一遍，造成一帧闪跳。
+  // 把位置放到 CSS 自定义属性里并用样式表 !important 压住 inline transform，check 没跑也不会闪。
+  if (popup.style.getPropertyValue("--lakex-mind-popup-transform") !== next) {
+    popup.style.setProperty("--lakex-mind-popup-transform", next);
+  }
+  popup.dataset.lakexPopupPlaced = "true";
 }
 
 export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef }: Props) {
@@ -278,7 +282,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     let live = getMindSelection(board);
     if (live) {
       // Transforms 会替换 element 新对象，但 Plait 的 selected-elements 缓存仍是旧引用（id 相同，数据已旧）。
-      // 不改的话：字号/对齐/删除线改完面板不会看到新状态。按 id 从 board.children 找回新对象并重塞选区。
+      // 不改的话：字号/删除线改完面板不会看到新状态。按 id 从 board.children 找回新对象并重塞选区。
       const freshById = new Map<string, MindElement>();
       const walk = (nodes: readonly unknown[]) => {
         for (const raw of nodes) {
@@ -352,7 +356,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
   }, []);
 
   /**
-   * 关键：这条浮动条在 document.body 里，pointerdown/up 会冒泡给 Plait 的全局手势
+   * 关键：这些悬浮条/菜单按钮上，pointerdown/up 会冒泡给 Plait 的全局手势
    * → 它先把选区 clearSelectedElement（用户就“点悬浮条没反应”）。
    * 在 window 捕获阶段拦住（早于 document 上的 Plait listener）；只 stopPropagation，
    * 不阻止 click 的默认分发 ⇒ React onClick 仍在后面的 click 事件里正常触发。
