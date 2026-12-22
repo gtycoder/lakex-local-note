@@ -166,18 +166,21 @@ describe("思维导图悬浮条", () => {
     expect(document.querySelector('[data-mind-text-size]')).not.toBeNull();
     expect(document.querySelectorAll("[data-mind-text-size]")).toHaveLength(8);
     expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(3);
-    expect(document.querySelector("[data-mind-text-color-trigger]")).not.toBeNull();
+    expect(document.querySelectorAll('[data-mind-color-kind="text"] [data-mind-color-value]')).toHaveLength(15);
+    expect(document.querySelector('[data-mind-opacity-slider="text"]')).not.toBeNull();
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size="16"]')!.click());
     expect(mocks.setFontSize).toHaveBeenCalled();
   });
 
-  it("外观按钮：边框色/背景色两个入口（走原 ColorPicker），链接已不在外观面板", () => {
+  it("外观按钮：边框色/背景色平铺色板+不透明度滑条，链接已不在外观面板", () => {
     const { mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="appearance"]')!.click());
-    expect(document.querySelector("[data-mind-stroke-color-trigger]")).not.toBeNull();
-    expect(document.querySelector("[data-mind-fill-color-trigger]")).not.toBeNull();
+    expect(document.querySelectorAll('[data-mind-color-kind="stroke"] [data-mind-color-value]')).toHaveLength(15);
+    expect(document.querySelectorAll('[data-mind-color-kind="fill"] [data-mind-color-value]')).toHaveLength(15);
+    expect(document.querySelector('[data-mind-opacity-slider="stroke"]')).not.toBeNull();
+    expect(document.querySelector('[data-mind-opacity-slider="fill"]')).not.toBeNull();
     expect(document.querySelector("[data-mind-appearance-link]")).toBeNull();
   });
 });

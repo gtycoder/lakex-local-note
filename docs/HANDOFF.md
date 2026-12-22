@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B8/B9 · 颜色平铺 + 不透明度滑条。** T 文字颜色/外观 边框色/背景色 不再弹原 ColorPicker 子菜单：MindFlatColorPicker 直接平铺 15 色（取自原 ColorPicker 色盘），一行 13px 圆形+0-100 滑条（hex alpha）；apply 后 refreshSelection 刷新 pinned；panelRef 溢出自动上移（hook 必须在 early return 前，否则 hooks-count 崩）；链接仍在更多。面板高 ~141 不再遮 toolbar。契约 §5.73 / LOCAL #52。
+
 - **261222 B7 · 颜色改回原 ColorPicker + 链接进更多 + 标记放大。** T 文字颜色/外观 边框色/背景色三 triggers 临时露出原隐藏按钮做锚并 pointerup 开原 ColorPicker（15色盘+能调深浅的不透明度 sliders）；picker 关后 check 恢复隐藏/215宽；injectMoreMenuLink 给原更多菜单 append 链接→关菜单→原 .link-popup；stopper 加 more 菜单。标记色板 24→26/svg22。全量 8132 pass；契约 §5.72 / LOCAL #51。
 
 - **261222 B6 · T 文字样式回归 + 外观按钮（边框色/背景色/链接）。** 用户截图：自建 T 加回来带 字号/样式/文字色、删原字号+字色；把原边框/填充/链接三个按钮融合成「外观」一个面板。恢复 TextGlyph/TextStylePanel；新增 AppearancePanel 用 PropertyTransforms.setStrokeColor/setFillColor + 链接项派发 pointerup 原隐藏 link 按钮打开 .link-popup。CSS 仅隐藏原五控件（中英 aria-label 覆盖），保留更多选项；合并条 215×36。实测字号16、边框红、link-popup；全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
@@ -137,6 +139,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B8/B9 颜色平铺一行圆点+滑条：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 - 2026-12-22 B7 原 ColorPicker 复用/链接进更多/标记放大：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 - 2026-12-22 B6 T 文字样式回归 + 外观面板：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
 - 2026-12-22 B5 回原条合并（未发版）：原 .popup-toolbar 控全部保留 + 5 个导图按钮；改小 332×36；placeMindPopup 重定中心；删返回。全量 Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、gates 过。

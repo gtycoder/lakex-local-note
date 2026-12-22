@@ -312,7 +312,7 @@ export function applyMindFontSize(board: PlaitBoard, elements: MindElement[], si
   TextTransforms.setFontSize(board, String(size) as FontSizes, defaultFontSize, editors.length ? editors : undefined);
 }
 
-export function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string): void {
+export function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string | null): void {
   ensureMindElementsSelected(board, elements);
   const editors = mindEditors(elements) as never[];
   TextTransforms.setTextColor(board, color, undefined, editors.length ? editors : undefined);

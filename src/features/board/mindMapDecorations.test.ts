@@ -106,11 +106,12 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
   it("261222 B6：T（字号/样式/文字色）取代原字号+字色；边框/背景/链接融合成外观面板", () => {
     expect(FLOAT).toContain('data-mind-toolbar-action="text-style"');
     expect(FLOAT).toContain('data-mind-toolbar-action="appearance"');
-    expect(FLOAT).toContain("data-mind-stroke-color-trigger");
-    expect(FLOAT).toContain("data-mind-fill-color-trigger");
-    expect(FLOAT).toContain("data-mind-text-color-trigger");
-    expect(FLOAT).toContain("revealNativeColorPicker");
-    expect(FLOAT).toContain(".color-select-item");
+    expect(FLOAT).toContain("MindFlatColorPicker");
+    expect(FLOAT).toContain("data-mind-color-kind");
+    expect(FLOAT).toContain("data-mind-color-value");
+    expect(FLOAT).toContain("data-mind-opacity-slider");
+    expect(FLOAT).toContain("MIND_FLAT_COLORS");
+    expect(FLOAT).not.toContain("revealNativeColorPicker");
     expect(FLOAT).toContain("injectMoreMenuLink");
     expect(FLOAT).toContain("data-lakex-mind-more-link");
     expect(FLOAT).not.toContain("data-mind-appearance-link");

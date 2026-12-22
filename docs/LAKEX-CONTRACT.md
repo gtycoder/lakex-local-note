@@ -2467,3 +2467,14 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **标记放大**：`.lakex-mind-marker-grid button` 24→**26**，svg 18→**22**；7 个共 204px，仍在 216 面板内（scrollWidth=204，无溢出）。
 - 实测（隔离 9231）：T→文字颜色→原 ColorPicker 15 色+slider（选中色有效）；外观→边框色→同原 picker（改边框色）；Esc 后 csi=0、字体色按钮 display none、bar 215；更多菜单 4 项含「链接」→点它 menu false→link-popup true；标记 21 个 26px 无溢出。
 - 全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.73 261222 B8/B9：颜色平铺（15 个 13px 小圆点一行）+ 不透明度滑条，不再弹颜色子菜单
+
+- 用户反馈：上一版「文字颜色 / 边框颜色 / 背景颜色」是入口按钮、要再弹一层 ColorPicker 子菜单；「颜色就直接平铺就行了，不要再出子菜单了」；随后「稍小的圆形，一行下能放下就行了」。
+- `LakexMindMapFloatingToolbar.tsx` 新增 `MindFlatColorPicker`；T 面板（`kind="text"`）和 外观面板（`stroke` / `fill`）都直接嵌它：
+  - 15 色取自 Drawnix 原 ColorPicker 的 li 色盘（∅/黑/白/灰/深蓝/红/绿/黄/紫/橙/粉/青/棕/森绿/浅灰），按 `MIND_FLAT_COLORS` 顺序平铺；`data-mind-color-kind` + `data-mind-color-value` + `data-mind-opacity-slider=kind`。
+  - **一行 15 个 13px 圆形**（flex，gap 2，`border-radius:50%`；251 宽内可用 228，实测 scrollWidth=clientWidth=228 不溢出）；选中用 outline 环。之前 5 列 26px 方块（B8 初版）被用户否掉。
+  - 不透明度 range 0–100 step5，把 alpha 拼到 6 位 hex 后交给原 actions：文字色 `applyMindTextColor`（签名放宽为 `string | null`）、边框 `applyMindStrokeColor`、背景 `applyMindFillColor`；选色/拖条后 panel 保持打开：`refreshSelection` 同时刷新 selection 与 pinned，保证之后的操作引用最新元素。实测 #FF4500 + 50% → `rgba(255, 69, 0, 0.5)`。
+  - 删除 B7 的 `revealNativeColorPicker` 调用/trigger row；不再出原 ColorPicker popover；链接仍在「更多」（B7 注入）。
+- Panel 定位：新增 `panelRef` + `useLayoutEffect`，实测 bottom 超出 `innerHeight-8` 时自动上移 top（hook 必须在 `if (!board) return null` 之前，移错会造成 hooks-count 事故——实测修复）。压平后 appearance panel 高 141，落回 toolbar 下方无遮挡（top 494，bottom 636）。
+- 测试：floating render 断言 text/stroke/fill 各 15 `data-mind-color-value` + 各自 opacity slider；source 断言 `MindFlatColorPicker`、`data-mind-color-kind`、`data-mind-opacity-slider`、不含 `revealNativeColorPicker`。全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
