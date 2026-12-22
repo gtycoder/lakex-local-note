@@ -41,7 +41,18 @@ export declare const MIND_MARKER_GROUPS: readonly {
     en: string;
 }[];
 export declare function isValidMarkerValue(value: unknown): value is number;
-/** 从 element.data.mindMarkers 读出合法的三种标记（忽略坏数据）。 */
+/**
+ * 标记也镜像进 plait 原生 `data.emojis`（name 用 lakex 私有前缀）。
+ * 这样 plait 的 NodeSpace 会自动在文字前留出 emoji 宽度，节点自动撑宽——
+ * 不再用 DOM overlay 硬盖（语雀同款内联形态）。
+ */
+export declare const MIND_MARKER_EMOJI_PREFIX = "lakex-mind-marker:";
+export declare function mindMarkerEmojiName(kind: MindMarkerKind, value: number): string;
+export declare function parseMindMarkerEmojiName(name: unknown): {
+    kind: MindMarkerKind;
+    value: number;
+} | null;
+/** 从 element.data.mindMarkers（旧）或 data.emojis 里的 lakex 标记（新，优先）读合法三类标记。 */
 export declare function readMindMarkers(element: unknown): MindMarkerState;
 export declare function hasMindMarkers(element: unknown): boolean;
 /** 选同一个值 = 取消这个类的标记；选另一个值 = 替换（一类只有一个）。 */

@@ -2373,6 +2373,8 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 ## 5.66 画板思维导图：结构 / 分支 / 形状 / 标记 / 概要（261222 重做 + 261222 B 布局改版）
 
+> 注：261222 B2 已再改版（§5.68）：不再把按钮塞进 `.popup-toolbar`（那条 bar 过长、会被左侧工具条覆盖）；改独立 40px contextual toolbar，加文字样式，标记改 `data.emojis` 原生内联。本节其余 transform/模型/概要结论仍成立。
+
 > 对象是**画板内**的思维导图（`@plait/mind@0.93.4` + `lakex-drawnix`），不是 Lake 内核的 `ne-card` ⇒ 不改 `lakex.js`，也不存在 lakex 官方命令。全部走 plait 原生 `MindTransforms` / `MindQueries`（官方文档的“11 种结构 / 3 种形状”上游只有 9 / 2，先用原生的）。
 
 - **入口（261222 B 起）**：右键菜单不再有「思维导图」入口。选区全为导图节点时，`LakexMindMapFloatingToolbar` 用 portal 挂进 Drawnix 的 `.popup-toolbar .stack_horizontal`，显示 5 个紧凑按钮：结构 / 分支 / 形状 / 标记 / 添加概要（`data-mind-toolbar-action`，`order:-1` 排在文字工具前；28px 按钮、gap 0，host `:has(.lakex-mind-toolbar)` 把 stack 的列 gap 从 4 压到 2）。点按钮在按钮下方开固定定位的 `.lakex-mind-toolbar-panel`（内为 `LakexMindMapMenu`，`initialView=layout|branch|shape|markers`）。
@@ -2397,3 +2399,24 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 逐字节比对：`@plait/mind` 的 0.94.0 / 0.94.1 / 0.94.2 `plait-mind.mjs` 与 0.93.4 **完全相同**（类型、实现都相同；只有 package.json/source map）⇒ 升 @plait/mind 无任何能力/修复收益。
 - 全套 0.94.2：layouts / mind / text-plugins 的 JS 尺寸与内容相同；**core（+630B）、common（+303B）、draw（-2679B）有改动**（core `moveToCenter` 行为、common animate、draw 的 hover preview/auto-complete 等）。
 - 升级阻力：`patches/@plait+draw+0.93.4.patch`（蓝点快创 `setAutoCompleteCommitHost` 等本地补丁）在 0.94.2 的 draw 上已改动相关代码，必须整组 6 包同升 + 重做补丁 + 全量实测。**结论：为了思维导图能力升级 0.94.2 没有收益，先不升**；以后若为 bug 修/统一版本，按上述路径走。
+
+## 5.68 对照云端语雀复刻思维导图 contextual toolbar（261222 B2，用户给链接+2张导图）
+
+参考页：`https://www.yuque.com/higaotianyu/eykur8/tfpqu9rbftih83a8`（用户在 Edge 登录；用 browser-skill 在真页面试过 2 张导图，测完已把改的概要/标记删掉）。
+
+- **语雀真页观察（边聊边做）：**
+  - 选中导图节点 = `.lake-diagram-board-contextual-toolbar`：**独立浮层**，`display:flex; height:40px; padding:0 6px`，白底 `border-radius:8px`、极轻 1px 边 + shadow；**不是**塞进网页/通用的 popup bar。7 按钮（`data-testid`）：`contextual-mindmap-layout`（当前结构小图）→ `contextual-mindmap-tree-edge` → 竖线 → `contextual-mindmap-shape` → 竖线 → `font-style` → `add-icon` → `add-link` → 竖线 → `add-abstract`。无文字 label；hover 才在按钮上方出黑底 tooltip（如「结构」「分支」「节点形状」「添加标记」）。
+  - 菜单：结构 = 无 label 的图标网格（子节点可见 4 个 `standard-r` / `indent-br` / `indent-tr` / `timeline-r`）；分支 = 2 个线型 + 数字线宽 `3` + 颜色方块；形状 = 3 个（线 / 方 / 圆）；添加标记 = 优先级 1-7（红→橙→黄→灰 4-7）/ 进度 1-7（灰钟→绿环→✓7）/ 旗帜 1-7（红橙黄绿蓝紫灰）——和我们前一轮 21 个 swatch 的排序同。图标资源是 alipay CDN 的 21 个 svg（`insert-icon-priority-0..6` 等）。
+  - **标记是文字前的内联 icon**：`.lake-diagram-mindmap-icon-container` 是同一 node g 里的 `foreignObject x=6 y=4.5 width=20 height=20`，文字 `foreignObject x=28` —— 节点因有 emoji 自动变宽，文字自动右移；不是 overlay 量坐标画在文字上面。点标记 → 节点下方（离 8px 左右、居中）出现白色圆角条：同类型 7 个 + 竖线 + 垃圾桶。点当前值/别值时更换；点 delete 删除。
+  - **hover/选择**：hover 未选节点只出右侧浅灰 `+`（加子节点）；选中出现右上角小圆 resize handle、蓝色描边、上方 contextual toolbar；文字编辑时这一整条不显示。右键菜单：插入/添加概要/折叠/剪切/复制/复制为其它格式/粘贴/另存为图片/删除/删除单个节点（我们此次只做用户点名的「删除」）。加概要后选中抽象的 toolbar 会少掉结构/分支（我们未做细区分）。
+  - 顶部 zoom 条：手形、fit、− 100% +、sparkle、>>；`1:1`（实际尺寸）与 fit 来自用户上一轮点单，我们保留在 −100% 左边。
+- **我们的改法：**
+  - `LakexMindMapFloatingToolbar` 改为**独立 `position:fixed` 的 40px 高白色圆角条**（`.lakex-mind-toolbar`，z-index 1200），不再 portal 到 Drawnix `.popup-toolbar`；用 `PlaitElement.getElementG(el).getBoundingClientRect()` 的选区并集中心定位：`top=anchor.top−52`（顶部放不下则 `bottom+12`），水平 clamp 视口；按钮 32×32、hover 底色、`data-tooltip` 上方黑气泡。
+  - 选中导图节点时 `root.dataset.lakexMindContext='true'` ⇒ CSS `.lakex-drawnix-core[data-lakex-mind-context=true] .popup-toolbar{display:none}`：**隐藏原 Drawnix 长 popup-toolbar**（之前挂在里面 5 个按钮导致条太长、还会被左侧 draw-toolbar 盖住）；不再用 `:has` 压 gap。
+  - 新条 6 个按钮：结构/分支 | 形状 | **文字样式** / 添加标记 | （canAddAbstract 时）添加概要。根/被摘要覆盖的节点 **隐藏**「添加概要」（语雀同款，不再 disabled 占位）。`hasBeenTextEditing(board)` 时 `getMindSelection` 不返回 → 文字编辑期间不盖住。
+  - 文字样式 = 8 档字号（12..32，`TextTransforms.setFontSize`）+ B/I/U（`setTextMarks`）+ 7 个预设文字色（`setTextColor`）；走同一 `getTextEditorsByElement` 编辑器，实测把根 14→16。
+  - 标记：`element.data.emojis` 存 `{name:'lakex-mind-marker:priority:3'}`（新前缀，`mindMapMenuModel` 解析）；`mindMapMenuActions.applyMindMarker` 同时写 `data.mindMarkers` 与 `data.emojis`，清标记也清两端。`installMindMarkerEmojiRenderer(board)` 覆盖 `board.renderEmoji`：lakex 前缀画我们的 16px 标记 svg，其它 emoji 回原实现。`getEmojisWidthHeight` / `NodeSpace` 于是**原生给文字前留宽、节点自动变宽**（=语雀同款）；不再用 `mindMapDecorations` 的 SVG overlay 量 rect。
+  - 旧笔记：`migrateMindMarkersToEmojis(board)`（在 board 稳定后的 250ms setTimeout effect 里；**不能放 afterInit 同步**：会让 MIND_ELEMENT_TO_NODE 失效，卡片整张报 `can not get node from …`）把旧 `data.mindMarkers` 补成 `data.emojis`。`readMindMarkers` 两端都读（emojis 优先）。
+  - marker click：`renderEmoji` 的 span 上 `pointerdown` 捕获 stopPropagation（防 clearing selection）+ `click` 抛 `MIND_MARKER_CLICK_EVENT`(detail {board,element,kind,value,rect})；FloatingToolbar 接到后把 `.lakex-mind-marker-edit` 放在**节点中心下方**（left=节点中心、translateX(-50%)，top=node.bottom+8），7 个同类 swatch + 垃圾桶。
+- **实测**（隔离 Electron 9231，可见窗口）：迁移后旧 progress7/flag2 变成 `.lakex-mind-marker-emoji`（2 个，16px，位于文字左；节点宽度自动为 emoji 留位）；选常规节点→独立条（`data-lakex-mind-context=true`，native popup display none）；点结构→9 项面板→仍 setLayout；文字样式点 16→node.topic.children[0]['font-size']=16；直接触发 marker click→7 项条→选 5（data.emojis progress:5）、再开再点 trash（要真点请等选中布局不遮挡）→ emoji 变少。
+- **注意/未做**：`link` 按钮、结构菜单 9 项 vs 语雀 4 项、形状 2 项 vs 语雀 3 项（@plait/mind 原生只支持 2 个 shape）；右击菜单的其它项；摘要 node 的 toolbar 区别 —— 均语雀上游功能但 plait 无对应能力/不是用户本轮点单，先不做。

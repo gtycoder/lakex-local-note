@@ -19,11 +19,17 @@ import {
   canSetAbstract,
   getSelectedMindElements,
   getShapeByElement,
+  getDefaultFontSizeForMindElement,
 } from "@plait/mind";
 import type { MindElement } from "@plait/mind";
+import { getTextEditorsByElement } from "@plait/common";
+import { MarkTypes, PlaitMarkEditor, TextTransforms, type FontSizes } from "@plait/text-plugins";
 import {
   MIND_LAYOUT_OPTIONS,
+  mindMarkerEmojiName,
+  parseMindMarkerEmojiName,
   readMindMarkers,
+  type MindMarkerState,
   type MindBranchShapeKey,
   type MindLayoutKey,
   type MindMarkerKind,
@@ -146,6 +152,19 @@ export function getCommonMindMarker(elements: MindElement[], kind: MindMarkerKin
   return values.every((value) => value === values[0]) ? (values[0] as number) : null;
 }
 
+/** 标记镜像进 data.emojis：保留其它真 emoji，重排 lakex 标记三类（priority→progress→flag）。 */
+function markerEmojisFrom(markers: MindMarkerState, previous: unknown): { name: string }[] {
+  const other = Array.isArray(previous)
+    ? previous.filter((item) => !parseMindMarkerEmojiName((item as { name?: unknown } | null)?.name))
+    : [];
+  const mine: { name: string }[] = [];
+  (["priority", "progress", "flag"] as const).forEach((kind) => {
+    const value = markers[kind];
+    if (value !== undefined) mine.push({ name: mindMarkerEmojiName(kind, value) });
+  });
+  return [...other, ...mine] as { name: string }[];
+}
+
 export function applyMindMarker(
   board: PlaitBoard,
   elements: MindElement[],
@@ -164,6 +183,9 @@ export function applyMindMarker(
       const data = { ...(element.data as unknown as Record<string, unknown>) };
       if (Object.keys(markers).length) data.mindMarkers = markers;
       else delete data.mindMarkers;
+      const emojis = markerEmojisFrom(markers, data.emojis);
+      if (emojis.length) data.emojis = emojis;
+      else delete data.emojis;
       Transforms.setNode(board, { data } as never, paths[index]);
     });
   });
@@ -176,9 +198,47 @@ export function clearMindMarkers(board: PlaitBoard, elements: MindElement[]): vo
     paths.forEach((path, index) => {
       const data = { ...(elements[index].data as unknown as Record<string, unknown>) };
       delete data.mindMarkers;
+      const emojis = markerEmojisFrom({}, data.emojis);
+      if (emojis.length) data.emojis = emojis;
+      else delete data.emojis;
       Transforms.setNode(board, { data } as never, path);
     });
   });
+}
+
+/**
+ * 旧格式（只有 data.mindMarkers，没有 data.emojis）迁移：否则不会预留文字前空间。
+ * 由 DrawnixBoardCore 在 board 就绪后调用一次；无旧数据则零写入。
+ */
+export function migrateMindMarkersToEmojis(board: PlaitBoard): boolean {
+  const pending: { path: ReturnType<typeof PlaitBoard.findPath>; data: Record<string, unknown> }[] = [];
+  const visit = (elements: unknown[]) => {
+    for (const raw of elements) {
+      const element = raw as MindElement;
+      if (!element || typeof element !== "object") continue;
+      if (PlaitMind.isMind(element)) {
+        const markers = readMindMarkers(element);
+        const data = element.data as unknown as Record<string, unknown>;
+        const emojis = Array.isArray(data.emojis) ? data.emojis : [];
+        const hasMarkerEmoji = emojis.some((item) => !!parseMindMarkerEmojiName((item as { name?: unknown } | null)?.name));
+        if (Object.keys(markers).length && !hasMarkerEmoji) {
+          pending.push({
+            path: PlaitBoard.findPath(board, element),
+            data: { ...data, emojis: markerEmojisFrom(markers, data.emojis) },
+          });
+        }
+      }
+      if (Array.isArray((element as { children?: unknown[] }).children)) {
+        visit((element as { children: unknown[] }).children);
+      }
+    }
+  };
+  visit(board.children as unknown[]);
+  if (!pending.length) return false;
+  PlaitHistoryBoard.withNewBatch(board, () => {
+    pending.forEach(({ path, data }) => Transforms.setNode(board, { data } as never, path));
+  });
+  return true;
 }
 
 /** 概要：选中一个或多个（同一父级的）节点后，走 plait 原生 insertAbstract。 */
@@ -188,4 +248,78 @@ export function canAddMindAbstract(elements: MindElement[]): boolean {
 
 export function addMindAbstract(board: PlaitBoard, elements: MindElement[]): void {
   MindTransforms.insertAbstract(board, elements as never);
+}
+/** 文字样式：字号 / 颜色 / B I U（从 mind topic 的 marks 读取，按语雀式菜单用）。 */
+export const MIND_TEXT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32] as const;
+export const MIND_TEXT_COLORS = ["#1f2329", "#d83931", "#de7802", "#2aa257", "#3370ff", "#8f43c8", "#8a8f99"] as const;
+export type MindTextMark = "bold" | "italic" | "underline";
+
+function mindTopicMarks(element: MindElement): Record<string, unknown> {
+  try {
+    return (PlaitMarkEditor.getMarksByElement((element as { data?: { topic?: unknown } }).data?.topic as never) ?? {});
+  } catch {
+    return {};
+  }
+}
+
+export function getCommonMindFontSize(elements: MindElement[]): number | null {
+  if (!elements.length) return null;
+  const values = elements.map((element) => {
+    const raw = Number(mindTopicMarks(element)[MarkTypes.fontSize]);
+    if (Number.isFinite(raw) && raw > 0) return raw;
+    try {
+      return getDefaultFontSizeForMindElement(element as never) ?? 14;
+    } catch {
+      return 14;
+    }
+  });
+  return values.every((value) => value === values[0]) ? values[0] : null;
+}
+
+export function getCommonMindTextColor(elements: MindElement[]): string | null {
+  if (!elements.length) return null;
+  const colors = elements.map((element) => String(mindTopicMarks(element)[MarkTypes.color] ?? ""));
+  return colors.every((color) => color === colors[0]) ? colors[0] || null : null;
+}
+
+export function getCommonMindTextMark(elements: MindElement[], mark: MindTextMark): boolean {
+  if (!elements.length) return false;
+  const key = MarkTypes[mark];
+  return elements.every((element) => !!mindTopicMarks(element)[key]);
+}
+
+function mindEditors(elements: MindElement[]): unknown[] {
+  const editors: unknown[] = [];
+  for (const element of elements) {
+    try {
+      editors.push(...((getTextEditorsByElement(element as never) as unknown[]) ?? []));
+    } catch {
+      // ignore
+    }
+  }
+  return editors;
+}
+
+export function applyMindFontSize(board: PlaitBoard, elements: MindElement[], size: number): void {
+  ensureMindElementsSelected(board, elements);
+  const editors = mindEditors(elements) as never[];
+  let defaultFontSize = 14;
+  try {
+    defaultFontSize = getDefaultFontSizeForMindElement(elements[0] as never) ?? 14;
+  } catch {
+    // use 14
+  }
+  TextTransforms.setFontSize(board, String(size) as FontSizes, defaultFontSize, editors.length ? editors : undefined);
+}
+
+export function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string): void {
+  ensureMindElementsSelected(board, elements);
+  const editors = mindEditors(elements) as never[];
+  TextTransforms.setTextColor(board, color, undefined, editors.length ? editors : undefined);
+}
+
+export function toggleMindTextMark(board: PlaitBoard, elements: MindElement[], mark: MindTextMark): void {
+  ensureMindElementsSelected(board, elements);
+  const editors = mindEditors(elements) as never[];
+  TextTransforms.setTextMarks(board, MarkTypes[mark], editors.length ? editors : undefined);
 }

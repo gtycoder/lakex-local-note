@@ -2032,49 +2032,159 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   height: 16px;
 }
 
-/* 261222 B：思维导图悬浮条（挂到 Drawnix 的 popup-toolbar 里） */
+/* 261222 B2：Yuque 式独立思维导图 contextual toolbar（40px 高，尺寸参考云端实测） */
 .lakex-mind-toolbar {
-  order: -1;
+  position: fixed;
+  z-index: 1200;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 0;
-  padding-right: 2px;
-  margin-right: 2px;
-  border-right: 1px solid var(--color-gray-20);
+  height: 40px;
+  padding: 0 6px;
+  background: #fff;
+  border: 1px solid rgba(239, 240, 240, 0.9);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px -2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04), 0 4px 8px 1px rgba(0, 0, 0, 0.02);
+  color: #252b36;
+}
+.lakex-mind-toolbar[data-theme="dark"] {
+  background: #292929;
+  border-color: #3d3d3d;
+  color: #e8e8e8;
 }
 .lakex-mind-toolbar__btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--border-radius-sm);
+  border-radius: 4px;
   background: transparent;
-  color: var(--color-on-surface);
+  color: inherit;
   cursor: pointer;
 }
-.lakex-mind-toolbar__btn:hover:not(:disabled) {
-  background: var(--color-surface-primary-container);
+.lakex-mind-toolbar__btn:hover {
+  background: rgba(31, 35, 41, 0.08);
 }
-.lakex-mind-toolbar__btn:disabled {
-  opacity: 0.4;
-  cursor: default;
+.lakex-mind-toolbar[data-theme="dark"] .lakex-mind-toolbar__btn:hover {
+  background: #3a3a3a;
 }
 .lakex-mind-toolbar__btn svg {
   display: block;
-  width: 20px;
+  width: 18px;
+  height: 18px;
+}
+.lakex-mind-toolbar__btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translate(-50%, 2px);
+  z-index: 10;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(31, 35, 41, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s, transform 0.12s;
+}
+.lakex-mind-toolbar__btn:hover::after,
+.lakex-mind-toolbar__btn:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.lakex-mind-toolbar__sep {
+  display: block;
+  width: 1px;
   height: 20px;
+  margin: 0 3px;
+  background: #e5e6eb;
 }
-.lakex-drawnix-core .popup-toolbar .stack_horizontal:has(> .lakex-mind-toolbar) {
-  column-gap: 2px;
+.lakex-mind-toolbar[data-theme="dark"] .lakex-mind-toolbar__sep {
+  background: #4a4a4a;
 }
+
+/* 选中导图节点时：隐藏 Drawnix 原有的长 popup-toolbar，换成语雀式 contextual toolbar */
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar {
+  display: none;
+}
+
 .lakex-mind-toolbar-panel {
   position: fixed;
   z-index: 1400;
 }
+.lakex-mind-toolbar-panel[data-panel-view="text-style"] {
+  width: 252px;
+}
 
+/* 文字样式面板（字号 + B/I/U + 文字颜色） */
+.lakex-mind-textstyle {
+  padding: 5px 3px;
+}
+.lakex-mind-textstyle__label {
+  padding: 4px 6px 3px;
+  color: #9299a3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.lakex-mind-textstyle__sizes {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 0 4px 3px;
+}
+.lakex-mind-textstyle__sizes button {
+  justify-content: center;
+  min-height: 30px;
+  padding: 0;
+}
+.lakex-mind-textstyle__marks,
+.lakex-mind-textstyle__colors {
+  display: flex;
+  gap: 4px;
+  padding: 0 4px 3px;
+}
+.lakex-mind-textstyle__mark {
+  justify-content: center;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  font-weight: 600;
+}
+.lakex-mind-textstyle__mark[data-mind-text-mark="italic"] {
+  font-style: italic;
+}
+.lakex-mind-textstyle__mark[data-mind-text-mark="underline"] {
+  text-decoration: underline;
+}
+.lakex-mind-textstyle__color {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  position: relative;
+}
+.lakex-mind-textstyle__color[data-active="true"] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #3370ff;
+}
+.lakex-mind-textstyle[data-theme="dark"] .lakex-mind-textstyle__color[data-active="true"] {
+  box-shadow: 0 0 0 2px #242424, 0 0 0 4px #8fb4ff;
+}
+
+/* 261222 B2：原生 data.emojis 渲染的内联标记（点击打开更换条） */
+.lakex-mind-marker-emoji { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.lakex-mind-marker-emoji:hover { filter: brightness(1.08); }
+.lakex-mind-marker-emoji > svg { display: block; width: 100%; height: 100%; }
 
 /* 261222 B：内联标记可点击 → 同类型 1-7 更换条 + 删除 */
 .lakex-mind-marker {

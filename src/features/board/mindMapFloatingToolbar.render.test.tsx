@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * 261222 B：思维导图悬浮条挂到 Drawnix .popup-toolbar；右上角 zoom 左侧 2 个按钮。
+ * 261222 B2：Yuque 式独立思维导图 contextual toolbar + 右上角 zoom 左侧 2 个按钮。
  */
 const mocks = vi.hoisted(() => {
   const state = { selected: [] as any[] };
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
   return {
     state,
     isMind,
+    setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(),
     setLayout: vi.fn(), setShape: vi.fn(), setBranchShape: vi.fn(), insertAbstract: vi.fn(),
     setNode: vi.fn(), updateZoom: vi.fn(), fitViewport: vi.fn(),
     getSelectedMindElements: vi.fn((_b: any, list?: any[]) => (list ?? state.selected).filter(isMind)),
@@ -26,7 +27,11 @@ const mocks = vi.hoisted(() => {
 vi.mock("@plait/core", () => ({
   getSelectedElements: () => mocks.state.selected,
   duplicateElements: vi.fn(),
-  PlaitBoard: { findPath: (_b: any, e: any) => [0, mocks.state.selected.indexOf(e)] },
+  PlaitBoard: {
+    findPath: (_b: any, e: any) => [0, mocks.state.selected.indexOf(e)],
+    hasBeenTextEditing: () => false,
+  },
+  PlaitElement: { getElementG: () => ({ getBoundingClientRect: () => ({ left: 100, right: 200, top: 100, bottom: 120, width: 100, height: 20 }) }) },
   PlaitHistoryBoard: { withNewBatch: (_b: any, fn: () => void) => fn() },
   Transforms: { setNode: mocks.setNode },
   BoardTransforms: { updateZoom: mocks.updateZoom, fitViewport: mocks.fitViewport },
@@ -46,6 +51,13 @@ vi.mock("@plait/mind", () => ({
   canSetAbstract: mocks.canSetAbstract,
   getSelectedMindElements: mocks.getSelectedMindElements,
   getShapeByElement: mocks.getShapeByElement,
+  getDefaultFontSizeForMindElement: () => 14,
+}));
+vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [] }));
+vi.mock("@plait/text-plugins", () => ({
+  MarkTypes: { bold: "bold", italic: "italic", underline: "underlined", color: "color", fontSize: "font-size" },
+  PlaitMarkEditor: { getMarksByElement: () => ({}) },
+  TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks },
 }));
 
 const { default: LakexMindMapFloatingToolbar } = await vi.importActual<
@@ -75,7 +87,8 @@ beforeEach(() => {
   document.body.replaceChildren();
   mocks.state.selected = [rootNode()];
   for (const fn of [mocks.setLayout, mocks.setShape, mocks.setBranchShape, mocks.insertAbstract,
-    mocks.setNode, mocks.updateZoom, mocks.fitViewport, mocks.getSelectedMindElements,
+    mocks.setNode, mocks.updateZoom, mocks.fitViewport, mocks.getSelectedMindElements, mocks.setFontSize,
+    mocks.setTextColor, mocks.setTextMarks,
     mocks.canSetAbstract, mocks.getShapeByElement, mocks.getCorrectLayoutByElement,
     mocks.getAvailableSubLayoutsByElement, mocks.addSelectedElement, mocks.clearSelectedElement]) fn.mockReset();
   mocks.canSetAbstract.mockReturnValue(true);
@@ -106,22 +119,35 @@ describe("右上角 zoom 左侧按钮", () => {
 });
 
 describe("思维导图悬浮条", () => {
-  it("选区是导图节点时挂到 .popup-toolbar .stack_horizontal，5 个按钮各一份", () => {
+  it("选区是导图节点时：独立悬浮条（不再塞 popup-toolbar）并隐藏原生 popup-toolbar 标记", () => {
     const { container, mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    const host = container.querySelector(".popup-toolbar .stack_horizontal")!;
-    expect(host.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
-    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
-      expect(host.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
+    expect(container.getAttribute("data-lakex-mind-context")).toBe("true");
+    expect(document.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
+    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
+      expect(document.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
     }
+    expect(container.querySelector(".popup-toolbar [data-lakex-mind-toolbar]")).toBeNull();
+  });
+
+  it("文字样式按钮 → 面板 8 个字号 + 3 个 mark + 7 个颜色；点字号调用 TextTransforms.setFontSize", () => {
+    const { mount, ref } = makeHost();
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
+    expect(document.querySelectorAll("[data-mind-text-size]")).toHaveLength(8);
+    expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(3);
+    expect(document.querySelectorAll("[data-mind-text-color]")).toHaveLength(7);
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size="16"]')!.click());
+    expect(mocks.setFontSize).toHaveBeenCalled();
   });
 
   it("点结构悬浮按钮 → 直接打开布局面板（9 项）→ 点 standard → setLayout 调用", () => {
-    const { container, mount, ref } = makeHost();
+    const { mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    act(() => container.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="layout"]')!.click());
+    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="layout"]')!.click());
     const panel = document.querySelector(".lakex-mind-toolbar-panel")!;
     expect(panel.querySelectorAll("[data-mind-layout]")).toHaveLength(9);
     act(() => panel.querySelector<HTMLButtonElement>('[data-mind-layout="standard"]')!.click());
@@ -129,11 +155,12 @@ describe("思维导图悬浮条", () => {
     expect(document.querySelector(".lakex-mind-toolbar-panel")).toBeNull();
   });
 
-  it("canSetAbstract=false 时悬浮条的添加概要按钮禁用", () => {
+  it("canSetAbstract=false（根节点）时添加概要按钮不出现（语雀同款：不是 disabled）", () => {
     mocks.canSetAbstract.mockReturnValue(false);
-    const { container, mount, ref } = makeHost();
+    const { mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    expect(container.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="abstract"]')!.disabled).toBe(true);
+    expect(document.querySelector('[data-mind-toolbar-action="abstract"]')).toBeNull();
+    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(5);
   });
 });

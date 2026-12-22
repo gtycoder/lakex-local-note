@@ -101,14 +101,41 @@ export function isValidMarkerValue(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 7;
 }
 
-/** 从 element.data.mindMarkers 读出合法的三种标记（忽略坏数据）。 */
+/**
+ * 标记也镜像进 plait 原生 `data.emojis`（name 用 lakex 私有前缀）。
+ * 这样 plait 的 NodeSpace 会自动在文字前留出 emoji 宽度，节点自动撑宽——
+ * 不再用 DOM overlay 硬盖（语雀同款内联形态）。
+ */
+export const MIND_MARKER_EMOJI_PREFIX = "lakex-mind-marker:";
+export function mindMarkerEmojiName(kind: MindMarkerKind, value: number): string {
+  return `${MIND_MARKER_EMOJI_PREFIX}${kind}:${value}`;
+}
+export function parseMindMarkerEmojiName(name: unknown): { kind: MindMarkerKind; value: number } | null {
+  if (typeof name !== "string" || !name.startsWith(MIND_MARKER_EMOJI_PREFIX)) return null;
+  const parts = name.slice(MIND_MARKER_EMOJI_PREFIX.length).split(":");
+  if (parts.length !== 2) return null;
+  const kind = parts[0] as MindMarkerKind;
+  const value = Number(parts[1]);
+  if (!MARKER_KINDS.includes(kind) || !isValidMarkerValue(value)) return null;
+  return { kind, value };
+}
+
+/** 从 element.data.mindMarkers（旧）或 data.emojis 里的 lakex 标记（新，优先）读合法三类标记。 */
 export function readMindMarkers(element: unknown): MindMarkerState {
-  const raw = (element as { data?: { mindMarkers?: unknown } } | null)?.data?.mindMarkers;
+  const data = (element as { data?: { mindMarkers?: unknown; emojis?: unknown } } | null)?.data;
+  const raw = data?.mindMarkers;
   const result: MindMarkerState = {};
-  if (!raw || typeof raw !== "object") return result;
-  for (const kind of MARKER_KINDS) {
-    const value = (raw as Record<string, unknown>)[kind];
-    if (isValidMarkerValue(value)) result[kind] = value;
+  if (raw && typeof raw === "object") {
+    for (const kind of MARKER_KINDS) {
+      const value = (raw as Record<string, unknown>)[kind];
+      if (isValidMarkerValue(value)) result[kind] = value;
+    }
+  }
+  if (Array.isArray(data?.emojis)) {
+    for (const item of data.emojis) {
+      const parsed = parseMindMarkerEmojiName((item as { name?: unknown } | null)?.name);
+      if (parsed) result[parsed.kind] = parsed.value;
+    }
   }
   return result;
 }
@@ -146,4 +173,3 @@ export function mindMarkerAriaLabel(kind: MindMarkerKind, value: number, isZh: b
   const flag = MIND_FLAG_LABELS_ZH[value - 1] ?? String(value);
   return isZh ? `旗帜 ${flag}` : `Flag ${flag}`;
 }
-

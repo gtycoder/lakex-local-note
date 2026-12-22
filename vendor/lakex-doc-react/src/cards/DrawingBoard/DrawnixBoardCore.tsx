@@ -56,6 +56,8 @@ import {
   observeMindMapDecorations,
   syncMindMapDecorations,
 } from "./mindMapDecorations";
+import { installMindMarkerEmojiRenderer } from "./mindMapMarkerEmoji";
+import { migrateMindMarkersToEmojis } from "./mindMapMenuActions";
 import {
   PlaitMarkEditor,
   TextTransforms,
@@ -437,6 +439,19 @@ export default function DrawnixBoardCore({
   const materialLibraryRef = React.useRef<LakexMaterialLibraryHandle | null>(null);
   const boardInteractionActiveRef = React.useRef(false);
   const [board, setBoard] = React.useState<PlaitBoard | null>(null);
+  /** 261222 B2：旧 data.mindMarkers（无 emoji 宽度）→ data.emojis，保证升级后仍内联。
+   *  必须在 board/节点映射都稳定之后的 effect 里跑；afterInit 里同步 setNode 会把 MIND_ELEMENT_TO_NODE 弄失效。 */
+  React.useEffect(() => {
+    if (!board) return;
+    const timer = window.setTimeout(() => {
+      try {
+        migrateMindMarkersToEmojis(board);
+      } catch (error) {
+        console.warn("[lakex] mind marker emoji migration failed", error);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [board]);
   /**
    * LOCAL-CHANGE #22（用户 260930 报）：readOnly **运行中变化**必须同步到 plait 的
    * `board.options.readonly`。原实现只在 `afterInit`（建板那一刻）设一次 ⇒ **已打开**的画板被
@@ -1294,6 +1309,7 @@ export default function DrawnixBoardCore({
         tutorial={false}
         afterInit={(board) => {
           boardRef.current = board;
+          installMindMarkerEmojiRenderer(board);
           setBoard(board);
           board.options.readonly = !!readOnly;
           BoardTransforms.updateThemeColor(board, themeColorMode);

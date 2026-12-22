@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import type { PlaitBoard } from "@plait/core";
+import { PlaitBoard, PlaitElement } from "@plait/core";
 import type { MindElement } from "@plait/mind";
 import LakexMindMapMenu, {
   BranchGlyph,
@@ -10,10 +10,22 @@ import LakexMindMapMenu, {
   type MindMenuView,
 } from "./LakexMindMapMenu";
 import {
+  MIND_TEXT_COLORS,
+  MIND_TEXT_SIZES,
   addMindAbstract,
+  applyMindFontSize,
   applyMindMarker,
+  applyMindTextColor,
   canAddMindAbstract,
+  getCommonMindBranchShape,
+  getCommonMindFontSize,
+  getCommonMindLayout,
+  getCommonMindShape,
+  getCommonMindTextColor,
+  getCommonMindTextMark,
   getMindSelection,
+  toggleMindTextMark,
+  type MindTextMark,
 } from "./mindMapMenuActions";
 import { MIND_MARKER_CLICK_EVENT } from "./mindMapDecorations";
 import {
@@ -23,11 +35,11 @@ import {
 } from "./mindMapMenuModel";
 
 /**
- * 画板思维导图的「悬浮条」：挂在 Drawnix 选区情景工具条（.popup-toolbar）上。
- *
- * 只有选区全是思维导图节点时才出现：结构 / 分支 / 形状 / 标记 / 添加概要。
- * 点某项 → 在按钮下方开同一个 LakexMindMapMenu（直接进对应子面板）；右键菜单不再承载导图专属功能。
- * 选区会因菜单 pointerdown/up 被清空 ⇒ pointerdown 时捕获并 pin 选区。
+ * 画板思维导图的「选区悬浮条」——照云端语雀的 mindmap contextual toolbar 复刻（261222 B2）：
+ * 40px 高的独立白色圆角条，结构 / 分支 | 形状 | 文字样式 / 添加标记 | 添加概要。
+ * 不挂在 Drawnix 的 .popup-toolbar 里（那条 bar 太长、会被左侧工具条盖住），
+ * 自己按节点 DOM 的包围盒居中浮在节点上方。选择导图时隐藏 Drawnix 的通用条。
+ * 所有菜单选中元素仍靠 pointerdown 时捕获的 pinned 选区（pointerup 会清选区）。
  */
 interface Props {
   board: PlaitBoard | null;
@@ -35,6 +47,9 @@ interface Props {
   dark: boolean;
   rootRef: React.RefObject<HTMLDivElement | null>;
 }
+
+type Anchor = { cx: number; top: number; bottom: number };
+type PanelView = MindMenuView | "text-style";
 
 function TrashGlyph() {
   return (
@@ -53,11 +68,121 @@ function SummaryGlyph() {
   );
 }
 
+function TextGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 6h14M12 6v13M9 19h6" />
+    </svg>
+  );
+}
+
+function AddIconGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="10.5" cy="10.5" r="7" />
+      <path d="M7.4 12.4c1 1.6 2.4 2.4 4.1 2.4 1.1 0 2.1-.3 2.9-.9" />
+      <circle cx="8.3" cy="8.8" r="0.8" fill="currentColor" stroke="none" />
+      <circle cx="12.5" cy="8.8" r="0.8" fill="currentColor" stroke="none" />
+      <path d="M19.5 15.5v6M16.5 18.5h6" />
+    </svg>
+  );
+}
+
+function selectionAnchor(elements: MindElement[]): Anchor | null {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const element of elements) {
+    try {
+      const g = PlaitElement.getElementG(element as never) as Element | null;
+      const rect = g?.getBoundingClientRect();
+      if (!rect || (!rect.width && !rect.height)) continue;
+      left = Math.min(left, rect.left);
+      right = Math.max(right, rect.right);
+      top = Math.min(top, rect.top);
+      bottom = Math.max(bottom, rect.bottom);
+    } catch {
+      // element 还没画出 DOM（例如刚 apply）；下一次 tick 再量。
+    }
+  }
+  if (!Number.isFinite(left) || !Number.isFinite(top)) return null;
+  return { cx: (left + right) / 2, top, bottom };
+}
+
+function sameAnchor(a: Anchor | null, b: Anchor | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return Math.abs(a.cx - b.cx) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.bottom - b.bottom) < 0.5;
+}
+
+function TextStylePanel({
+  board,
+  elements,
+  isZh,
+  onClose,
+}: {
+  board: PlaitBoard;
+  elements: MindElement[];
+  isZh: boolean;
+  onClose: () => void;
+}) {
+  const size = getCommonMindFontSize(elements);
+  const color = getCommonMindTextColor(elements);
+  const marks: MindTextMark[] = ["bold", "italic", "underline"];
+  const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", underline: "U" };
+  return (
+    <div className="lakex-mind-textstyle" role="menu" aria-label={isZh ? "文字样式" : "Text style"}>
+      <div className="lakex-mind-textstyle__label">{isZh ? "字号" : "Font size"}</div>
+      <div className="lakex-mind-textstyle__sizes">
+        {MIND_TEXT_SIZES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className="lakex-mind-textstyle__size"
+            data-mind-text-size={value}
+            data-active={size === value ? "true" : undefined}
+            onClick={() => { applyMindFontSize(board, elements, value); onClose(); }}
+          >{value}</button>
+        ))}
+      </div>
+      <div className="lakex-mind-textstyle__label">{isZh ? "样式" : "Style"}</div>
+      <div className="lakex-mind-textstyle__marks">
+        {marks.map((mark) => (
+          <button
+            key={mark}
+            type="button"
+            className="lakex-mind-textstyle__mark"
+            data-mind-text-mark={mark}
+            data-active={getCommonMindTextMark(elements, mark) ? "true" : undefined}
+            onClick={() => { toggleMindTextMark(board, elements, mark); onClose(); }}
+          >{labels[mark]}</button>
+        ))}
+      </div>
+      <div className="lakex-mind-textstyle__label">{isZh ? "文字颜色" : "Text color"}</div>
+      <div className="lakex-mind-textstyle__colors">
+        {MIND_TEXT_COLORS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className="lakex-mind-textstyle__color"
+            style={{ backgroundColor: value }}
+            data-mind-text-color={value}
+            data-active={color === value ? "true" : undefined}
+            aria-label={`${isZh ? "文字颜色" : "Text color"} ${value}`}
+            onClick={() => { applyMindTextColor(board, elements, value); onClose(); }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef }: Props) {
   const [selection, setSelection] = React.useState<MindElement[] | null>(null);
-  const [host, setHost] = React.useState<HTMLElement | null>(null);
+  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
   const [pinned, setPinned] = React.useState<MindElement[] | null>(null);
-  const [panel, setPanel] = React.useState<{ view: MindMenuView; left: number; top: number } | null>(null);
+  const [panel, setPanel] = React.useState<{ view: PanelView; left: number; top: number } | null>(null);
   const [markerEdit, setMarkerEdit] = React.useState<{
     element: MindElement;
     kind: MindMarkerKind;
@@ -65,21 +190,37 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     left: number;
     top: number;
   } | null>(null);
+  const [toolbarWidth, setToolbarWidth] = React.useState(0);
+  const toolbarRef = React.useRef<HTMLDivElement | null>(null);
   const selectionRef = React.useRef<MindElement[] | null>(null);
   selectionRef.current = selection;
+
+  const refreshSelection = React.useCallback(() => {
+    if (!board) return;
+    const live = getMindSelection(board);
+    selectionRef.current = live;
+    setSelection(live);
+    setAnchor(live && live.length ? selectionAnchor(live) : null);
+  }, [board]);
 
   React.useEffect(() => {
     if (!board) return;
     let lastSig = "";
     const check = () => {
-      const live = getMindSelection(board);
+      const textEditing = PlaitBoard.hasBeenTextEditing(board);
+      const live = textEditing ? null : getMindSelection(board);
       const sig = live ? live.map((element) => element.id).join("|") : "";
       if (sig !== lastSig) {
         lastSig = sig;
         setSelection(live);
       }
-      const nextHost = rootRef.current?.querySelector<HTMLElement>(".popup-toolbar .stack_horizontal") ?? null;
-      setHost((previous) => (previous === nextHost ? previous : nextHost));
+      const nextAnchor = live && live.length ? selectionAnchor(live) : null;
+      setAnchor((previous) => (sameAnchor(previous, nextAnchor) ? previous : nextAnchor));
+      const root = rootRef.current;
+      if (root) {
+        if (live && live.length) root.setAttribute("data-lakex-mind-context", "true");
+        else root.removeAttribute("data-lakex-mind-context");
+      }
     };
     const observer = new MutationObserver(check);
     if (rootRef.current) observer.observe(rootRef.current, { childList: true, subtree: true });
@@ -91,12 +232,19 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     };
   }, [board, rootRef]);
 
+  React.useEffect(() => {
+    const root = rootRef.current;
+    return () => {
+      root?.removeAttribute("data-lakex-mind-context");
+    };
+  }, [rootRef]);
+
   const closePanel = React.useCallback(() => {
     setPanel(null);
     setPinned(null);
   }, []);
 
-  // 点 node 内联标记（mindMapDecorations 派发的 CustomEvent）→ 在标记旁边弹「同类型 1-7 + 删除」。
+  // 点 node 内联标记（mindMapMarkerEmoji 派发的 CustomEvent）→ 节点下方弹「同类型 1-7 + 删除」。
   React.useEffect(() => {
     if (!board) return;
     const onMarkerClick = (event: Event) => {
@@ -108,13 +256,24 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
         rect?: DOMRect;
       } | undefined;
       if (!detail || detail.board !== board || !detail.element || !detail.kind || !detail.rect) return;
-      const rect = detail.rect;
+      let centreX = detail.rect.left + detail.rect.width / 2;
+      let bottom = detail.rect.bottom;
+      try {
+        const g = PlaitElement.getElementG(detail.element as never) as Element | null;
+        const r = g?.getBoundingClientRect();
+        if (r) {
+          centreX = r.left + r.width / 2;
+          bottom = r.bottom;
+        }
+      } catch {
+        // fallback to marker rect
+      }
       setMarkerEdit({
         element: detail.element,
         kind: detail.kind,
         value: detail.value ?? 0,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - 260)),
-        top: Math.min(window.innerHeight - 64, rect.bottom + 6),
+        left: Math.max(8, Math.min(centreX, window.innerWidth - 8)),
+        top: Math.min(window.innerHeight - 64, bottom + 8),
       });
     };
     window.addEventListener(MIND_MARKER_CLICK_EVENT, onMarkerClick);
@@ -136,7 +295,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (target?.closest?.(".lakex-mind-marker-edit, [data-mind-marker]")) return;
+      if (target?.closest?.(".lakex-mind-marker-edit, .lakex-mind-marker-emoji")) return;
       setMarkerEdit(null);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -165,6 +324,11 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     };
   }, [panel, closePanel]);
 
+  React.useLayoutEffect(() => {
+    const width = toolbarRef.current?.getBoundingClientRect().width ?? 0;
+    if (width && Math.abs(width - toolbarWidth) > 0.5) setToolbarWidth(width);
+  });
+
   if (!board) return null;
   const live = selection && selection.length ? selection : null;
   const activeElements = pinned ?? live;
@@ -176,73 +340,114 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (fresh && fresh.length) setPinned(fresh);
   };
 
-  const openPanel = (view: MindMenuView, event: React.MouseEvent<HTMLButtonElement>) => {
+  const openPanel = (view: PanelView, event: React.MouseEvent<HTMLButtonElement>) => {
     const chosen = getMindSelection(board) ?? selectionRef.current ?? pinned;
     if (!chosen || !chosen.length) return;
     setPinned(chosen);
     const rect = event.currentTarget.getBoundingClientRect();
+    const width = view === "text-style" ? 252 : 216;
     setPanel({
       view,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 236)),
+      left: Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)),
       top: Math.min(window.innerHeight - 320, rect.bottom + 6),
     });
   };
 
-  const toolbar = live && host
+  const layout = live ? getCommonMindLayout(board, live) : null;
+  const branch = live ? getCommonMindBranchShape(board, live) : null;
+  const shape = live ? getCommonMindShape(board, live) : null;
+
+  let left = 0;
+  let top = 0;
+  if (anchor) {
+    const effectiveWidth = toolbarWidth || 260;
+    left = Math.min(
+      Math.max(anchor.cx, effectiveWidth / 2 + 8),
+      Math.max(effectiveWidth / 2 + 8, window.innerWidth - effectiveWidth / 2 - 8),
+    );
+    top = anchor.top >= 60 ? anchor.top - 52 : Math.min(window.innerHeight - 48, anchor.bottom + 12);
+  }
+
+  const toolbar = live && anchor
     ? createPortal(
-        <div className="lakex-mind-toolbar" data-lakex-mind-toolbar="true">
+        <div
+          ref={toolbarRef}
+          className="lakex-mind-toolbar"
+          data-lakex-mind-toolbar="true"
+          data-theme={dark ? "dark" : "light"}
+          role="toolbar"
+          aria-label={isZhLabel("思维导图工具条", "Mind map toolbar")}
+          style={{ left, top, transform: "translateX(-50%)" }}
+          onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+        >
           <button
             type="button"
             className="lakex-mind-toolbar__btn"
             data-mind-toolbar-action="layout"
+            data-tooltip={isZhLabel("结构", "Structure")}
             aria-label={isZhLabel("结构", "Structure")}
-            title={isZhLabel("结构", "Structure")}
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("layout", event)}
-          ><LayoutGlyph kind="standard" /></button>
+          ><LayoutGlyph kind={layout ?? "standard"} /></button>
           <button
             type="button"
             className="lakex-mind-toolbar__btn"
             data-mind-toolbar-action="branch"
+            data-tooltip={isZhLabel("分支", "Branch")}
             aria-label={isZhLabel("分支", "Branch")}
-            title={isZhLabel("分支", "Branch")}
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("branch", event)}
-          ><BranchGlyph kind="bight" /></button>
+          ><BranchGlyph kind={branch ?? "bight"} /></button>
+          <span className="lakex-mind-toolbar__sep" aria-hidden="true" />
           <button
             type="button"
             className="lakex-mind-toolbar__btn"
             data-mind-toolbar-action="shape"
-            aria-label={isZhLabel("形状", "Shape")}
-            title={isZhLabel("形状", "Shape")}
+            data-tooltip={isZhLabel("节点形状", "Node shape")}
+            aria-label={isZhLabel("节点形状", "Node shape")}
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("shape", event)}
-          ><ShapeGlyph kind="round-rectangle" /></button>
+          ><ShapeGlyph kind={shape ?? "round-rectangle"} /></button>
+          <span className="lakex-mind-toolbar__sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="lakex-mind-toolbar__btn"
+            data-mind-toolbar-action="text-style"
+            data-tooltip={isZhLabel("文字样式", "Text style")}
+            aria-label={isZhLabel("文字样式", "Text style")}
+            onPointerDown={rememberSelection}
+            onClick={(event) => openPanel("text-style", event)}
+          ><TextGlyph /></button>
           <button
             type="button"
             className="lakex-mind-toolbar__btn"
             data-mind-toolbar-action="markers"
-            aria-label={isZhLabel("标记", "Markers")}
-            title={isZhLabel("标记", "Markers")}
+            data-tooltip={isZhLabel("添加标记", "Add marker")}
+            aria-label={isZhLabel("添加标记", "Add marker")}
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("markers", event)}
-          ><MarkerGlyph kind="priority" value={3} /></button>
-          <button
-            type="button"
-            className="lakex-mind-toolbar__btn"
-            data-mind-toolbar-action="abstract"
-            aria-label={isZhLabel("添加概要", "Add summary")}
-            title={isZhLabel("添加概要", "Add summary")}
-            disabled={!canAbstract}
-            onPointerDown={rememberSelection}
-            onClick={() => {
-              if (!activeElements || !canAddMindAbstract(activeElements)) return;
-              addMindAbstract(board, activeElements);
-              closePanel();
-            }}
-          ><SummaryGlyph /></button>
+          ><AddIconGlyph /></button>
+          {canAbstract && (
+            <>
+              <span className="lakex-mind-toolbar__sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="lakex-mind-toolbar__btn"
+                data-mind-toolbar-action="abstract"
+                data-tooltip={isZhLabel("添加概要", "Add summary")}
+                aria-label={isZhLabel("添加概要", "Add summary")}
+                onPointerDown={rememberSelection}
+                onClick={() => {
+                  if (!activeElements || !canAddMindAbstract(activeElements)) return;
+                  addMindAbstract(board, activeElements);
+                  closePanel();
+                  refreshSelection();
+                }}
+              ><SummaryGlyph /></button>
+            </>
+          )}
         </div>,
-        host,
+        document.body,
       )
     : null;
 
@@ -254,7 +459,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
           data-theme={dark ? "dark" : "light"}
           role="menu"
           aria-label={isZhLabel("更换标记", "Change marker")}
-          style={{ left: markerEdit.left, top: markerEdit.top }}
+          style={{ left: markerEdit.left, top: markerEdit.top, transform: "translateX(-50%)" }}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
         >
           {MIND_MARKER_VALUES.map((value) => {
@@ -306,17 +511,22 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
           aria-label={isZhLabel("思维导图", "Mind map")}
           data-theme={dark ? "dark" : "light"}
           style={{ left: panel.left, top: panel.top }}
+          data-panel-view={panel.view}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
         >
-          <LakexMindMapMenu
-            key={panel.view}
-            board={board}
-            elements={activeElements}
-            isZh={isZh}
-            initialView={panel.view}
-            onBack={closePanel}
-            onClose={closePanel}
-          />
+          {panel.view === "text-style" ? (
+            <TextStylePanel board={board} elements={activeElements} isZh={isZh} onClose={closePanel} />
+          ) : (
+            <LakexMindMapMenu
+              key={panel.view}
+              board={board}
+              elements={activeElements}
+              isZh={isZh}
+              initialView={panel.view}
+              onBack={closePanel}
+              onClose={closePanel}
+            />
+          )}
         </div>,
         document.body,
       )

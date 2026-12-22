@@ -1,11 +1,11 @@
 import React from "react";
-import type { PlaitBoard } from "@plait/core";
+import { PlaitBoard } from "@plait/core";
 /**
- * 画板思维导图的「悬浮条」：挂在 Drawnix 选区情景工具条（.popup-toolbar）上。
- *
- * 只有选区全是思维导图节点时才出现：结构 / 分支 / 形状 / 标记 / 添加概要。
- * 点某项 → 在按钮下方开同一个 LakexMindMapMenu（直接进对应子面板）；右键菜单不再承载导图专属功能。
- * 选区会因菜单 pointerdown/up 被清空 ⇒ pointerdown 时捕获并 pin 选区。
+ * 画板思维导图的「选区悬浮条」——照云端语雀的 mindmap contextual toolbar 复刻（261222 B2）：
+ * 40px 高的独立白色圆角条，结构 / 分支 | 形状 | 文字样式 / 添加标记 | 添加概要。
+ * 不挂在 Drawnix 的 .popup-toolbar 里（那条 bar 太长、会被左侧工具条盖住），
+ * 自己按节点 DOM 的包围盒居中浮在节点上方。选择导图时隐藏 Drawnix 的通用条。
+ * 所有菜单选中元素仍靠 pointerdown 时捕获的 pinned 选区（pointerup 会清选区）。
  */
 interface Props {
     board: PlaitBoard | null;

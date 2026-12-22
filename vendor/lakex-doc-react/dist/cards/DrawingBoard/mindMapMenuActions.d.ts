@@ -38,6 +38,21 @@ export declare function applyMindBranchShape(board: PlaitBoard, elements: MindEl
 export declare function getCommonMindMarker(elements: MindElement[], kind: MindMarkerKind): number | null;
 export declare function applyMindMarker(board: PlaitBoard, elements: MindElement[], kind: MindMarkerKind, value: number): void;
 export declare function clearMindMarkers(board: PlaitBoard, elements: MindElement[]): void;
+/**
+ * 旧格式（只有 data.mindMarkers，没有 data.emojis）迁移：否则不会预留文字前空间。
+ * 由 DrawnixBoardCore 在 board 就绪后调用一次；无旧数据则零写入。
+ */
+export declare function migrateMindMarkersToEmojis(board: PlaitBoard): boolean;
 /** 概要：选中一个或多个（同一父级的）节点后，走 plait 原生 insertAbstract。 */
 export declare function canAddMindAbstract(elements: MindElement[]): boolean;
 export declare function addMindAbstract(board: PlaitBoard, elements: MindElement[]): void;
+/** 文字样式：字号 / 颜色 / B I U（从 mind topic 的 marks 读取，按语雀式菜单用）。 */
+export declare const MIND_TEXT_SIZES: readonly [12, 14, 16, 18, 20, 24, 28, 32];
+export declare const MIND_TEXT_COLORS: readonly ["#1f2329", "#d83931", "#de7802", "#2aa257", "#3370ff", "#8f43c8", "#8a8f99"];
+export type MindTextMark = "bold" | "italic" | "underline";
+export declare function getCommonMindFontSize(elements: MindElement[]): number | null;
+export declare function getCommonMindTextColor(elements: MindElement[]): string | null;
+export declare function getCommonMindTextMark(elements: MindElement[], mark: MindTextMark): boolean;
+export declare function applyMindFontSize(board: PlaitBoard, elements: MindElement[], size: number): void;
+export declare function applyMindTextColor(board: PlaitBoard, elements: MindElement[], color: string): void;
+export declare function toggleMindTextMark(board: PlaitBoard, elements: MindElement[], mark: MindTextMark): void;
