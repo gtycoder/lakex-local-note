@@ -2512,3 +2512,11 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **B14 手形工具**：`LakexBoardZoomActions` 的 zoom 栏新增第 3 颗按钮（`data-lakex-zoom-action="hand"`，title `手形工具 — H`，aria-pressed + data-active），使用原 Drawnix hand SVG（4764 字符 path）；`findDrawTool` 按 `input[type=radio][aria-label^=手形工具|Hand]` 找原工具；`activateDrawTool` 对原 label 派发 pointerdown/pointerup/mousedown/mouseup/click 复现原工具切换；active 用 `input.checked` 每 200ms 同步；再点激活态按钮切回「选择 — V」radio。CSS 用 `:has(input[aria-label^="手形工具"])` 隐藏左栏原手形项；`.lakex-board-zoom-action[data-active=true]` 高亮。`LakexBoardZoomActions` 本来就无条件渲染（在 `{!readOnly && ...}` 之外），所以只读也可用。
 - **只读实测**：给 root 加 `.lakex-drawnix-core--readonly` + `board.options.readonly=true` → drawToolbar display none、zoom 栏显示手形 36px；点它 → hand.checked true；拖拽 → viewport.origination 变化（zoom:1 保持），证明只读可拖视图。正常模式 click hand → checked/active true → 拖 60px 节点左移 48；再点 → select 选中、active 取消。
 - 测试：zoom render 2→3 颗 + 新增 hand 切换单测（pointer 事件监听）；mindMapDecorations 新增 B13/B14 source assertions。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.77 261222 B15：多标记间隔与「标记→文字」恒定距离（修 NodeSpace emoji 槽未填满的累积空隙）
+
+- 用户：多个标记之间要有合适的间隔（照云端语雀）；标记到文字的距离不应「每加一个标记就增加」，必须恒定。
+- 根因：NodeSpace 给每个 emoji 的槽宽是 `getEmojiFontSize(element)`（根 20 / 子 16），容器总宽 = fontSize*count + (count-1)*spaceBetweenEmojis(4)。但 `mindMapMarkerEmoji.renderEmoji` 的 span 固定 `svg 16px`：根节点每槽空 4px、容器 `display:flex` 没有 gap、子节点也没 gap → 标记互相贴住，所有空余都堆在文字前（root 2个标记时 text 前 20px；3个→28；child 也按 count-1 增）。
+- 修法：`mindMapMarkerEmoji.ts` 的 span 设 `width=height=props.fontSize` + `flex:0 0 props.fontSize px`（svg 已有 width/height:100% 随之缩放）；CSS 给 `.lakex-drawnix-core .node-emojis-container { gap:4px }`（=Drawnix 插件选项 spaceBetweenEmojis 4）正好把容器宽度用满。
+- 实测：中心主题 2 个 marker：children 20×20，gap=4，最后一个右边到 text=8（根 emojiAndText）；子节点A 通过菜单加 3 个 marker（priority3/progress4/flag6）→ 16×16 ×3，gaps=[4,4]，lastToText=6（子节点 emojiAndText），cw=56=3*16+2*4。加第 2/3 个不再推远文字。
+- 测试：mindMapDecorations source 断言 `span.style.width = `${props.fontSize}px`` / `span.style.flex` / `.node-emojis-container` gap 4。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc、双 build、gates 过。

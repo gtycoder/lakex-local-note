@@ -79,6 +79,10 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(DECOR).not.toContain("data-lakex-mind-markers");
     expect(CSS).toContain(".lakex-mind-marker-emoji");
     expect(CSS).toContain(".lakex-mind-marker-edit");
+    expect(MARKER_EMOJI).toContain("span.style.width = `${props.fontSize}px`");
+    expect(MARKER_EMOJI).toContain("span.style.flex = `0 0 ${props.fontSize}px`");
+    expect(CSS).toContain(".lakex-drawnix-core .node-emojis-container {");
+    expect(CSS).toContain("gap: 4px;");
   });
 
   it("261222 B：实际尺寸/自适应在 zoom 左侧；右键删除调用 board.deleteFragment(捕获选区)", () => {

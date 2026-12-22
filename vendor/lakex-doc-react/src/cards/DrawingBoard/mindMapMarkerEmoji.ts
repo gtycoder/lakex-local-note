@@ -85,6 +85,11 @@ export function installMindMarkerEmojiRenderer(board: PlaitBoard): void {
     span.dataset.value = String(parsed.value);
     span.setAttribute("aria-label", mindMarkerAriaLabel(parsed.kind, parsed.value, true));
     span.style.display = "inline-flex";
+    // 261222 B15：NodeSpace 按 props.fontSize 给每个 emoji 留槽（根20/子16）。
+    // 原来 span 固定 16 → 根 20 槽有 4px 空余，且没有 gap，多个标记粘在一起、空余都堆到文字前（越加越多）。
+    span.style.width = `${props.fontSize}px`;
+    span.style.height = `${props.fontSize}px`;
+    span.style.flex = `0 0 ${props.fontSize}px`;
     span.append(buildMindMarkerSvg(parsed.kind, parsed.value));
     const stop = (event: Event) => event.stopPropagation();
     const onClick = (event: MouseEvent) => {
@@ -107,4 +112,3 @@ export function installMindMarkerEmojiRenderer(board: PlaitBoard): void {
     };
   };
 }
-

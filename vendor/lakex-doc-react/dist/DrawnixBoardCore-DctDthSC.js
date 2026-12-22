@@ -324,7 +324,7 @@ function Re(e) {
 			throw Error("No implementation for renderEmoji method.");
 		}
 		let a = document.createElement("span");
-		a.className = "lakex-mind-marker-emoji", a.dataset.mindMarker = i.kind, a.dataset.value = String(i.value), a.setAttribute("aria-label", Me(i.kind, i.value, !0)), a.style.display = "inline-flex", a.append(Le(i.kind, i.value));
+		a.className = "lakex-mind-marker-emoji", a.dataset.mindMarker = i.kind, a.dataset.value = String(i.value), a.setAttribute("aria-label", Me(i.kind, i.value, !0)), a.style.display = "inline-flex", a.style.width = `${r.fontSize}px`, a.style.height = `${r.fontSize}px`, a.style.flex = `0 0 ${r.fontSize}px`, a.append(Le(i.kind, i.value));
 		let o = (e) => e.stopPropagation(), s = (t) => {
 			t.preventDefault(), t.stopPropagation();
 			let n = a.getBoundingClientRect();

@@ -2499,3 +2499,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   background: var(--color-surface-primary-container, #eaf2ff);
   color: var(--lake-accent, #3370ff);
 }
+
+/* 261222 B15：让 emoji 槽按 NodeSpace 的 spaceBetweenEmojis(4) 真正分配 gap；span 宽=props.fontSize 后容器正好填满，文字前距恒定。 */
+.lakex-drawnix-core .node-emojis-container {
+  gap: 4px;
+}
