@@ -7,14 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * 261222 B5：思维导图按钮挂 Drawnix 原 popup-toolbar（改小，保留背景/边框/链接等原功能）。
  */
 const mocks = vi.hoisted(() => {
-  const state = { selected: [] as any[] };
+  const state = { selected: [] as any[], textEditing: false, textManages: [] as any[] };
   const isMind = (e: any) => e?.type === "mind" || e?.type === "mind_child";
   return {
     state,
     isMind,
     setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(),
     setLayout: vi.fn(), setShape: vi.fn(), setBranchShape: vi.fn(), insertAbstract: vi.fn(),
-    setNode: vi.fn(), updateZoom: vi.fn(), fitViewport: vi.fn(),
+    setNode: vi.fn(), updateZoom: vi.fn(), fitViewport: vi.fn(), getTextManages: vi.fn(),
     getSelectedMindElements: vi.fn((_b: any, list?: any[]) => (list ?? state.selected).filter(isMind)),
     canSetAbstract: vi.fn(() => true),
     getShapeByElement: vi.fn((_b: any, e: any) => e?.shape ?? "round-rectangle"),
@@ -29,7 +29,7 @@ vi.mock("@plait/core", () => ({
   duplicateElements: vi.fn(),
   PlaitBoard: {
     findPath: (_b: any, e: any) => [0, mocks.state.selected.indexOf(e)],
-    hasBeenTextEditing: () => false,
+    hasBeenTextEditing: () => mocks.state.textEditing,
   },
   PlaitElement: { getElementG: () => ({ getBoundingClientRect: () => ({ left: 100, right: 200, top: 100, bottom: 120, width: 100, height: 20 }) }) },
   PlaitHistoryBoard: { withNewBatch: (_b: any, fn: () => void) => fn() },
@@ -53,16 +53,18 @@ vi.mock("@plait/mind", () => ({
   getShapeByElement: mocks.getShapeByElement,
   getDefaultFontSizeForMindElement: () => 14,
 }));
-vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [] }));
+vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [], getTextManages: mocks.getTextManages }));
 vi.mock("@plait/text-plugins", () => ({
   MarkTypes: { bold: "bold", italic: "italic", underline: "underlined", color: "color", fontSize: "font-size" },
   PlaitMarkEditor: { getMarksByElement: () => ({}) },
   TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks },
 }));
 
-const { default: LakexMindMapFloatingToolbar } = await vi.importActual<
+const floatingModule = await vi.importActual<
   typeof import("../../../vendor/lakex-doc-react/src/cards/DrawingBoard/LakexMindMapFloatingToolbar")
 >("../../../vendor/lakex-doc-react/src/cards/DrawingBoard/LakexMindMapFloatingToolbar");
+const LakexMindMapFloatingToolbar = floatingModule.default;
+const handleMindTextEditingEnter = floatingModule.handleMindTextEditingEnter;
 const { default: LakexBoardZoomActions } = await vi.importActual<
   typeof import("../../../vendor/lakex-doc-react/src/cards/DrawingBoard/LakexBoardZoomActions")
 >("../../../vendor/lakex-doc-react/src/cards/DrawingBoard/LakexBoardZoomActions");
@@ -86,6 +88,10 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.body.replaceChildren();
   mocks.state.selected = [rootNode()];
+  mocks.state.textEditing = false;
+  mocks.state.textManages = [];
+  mocks.getTextManages.mockReset();
+  mocks.getTextManages.mockImplementation(() => mocks.state.textManages);
   for (const fn of [mocks.setLayout, mocks.setShape, mocks.setBranchShape, mocks.insertAbstract,
     mocks.setNode, mocks.updateZoom, mocks.fitViewport, mocks.getSelectedMindElements, mocks.setFontSize,
     mocks.setTextColor, mocks.setTextMarks,
@@ -182,5 +188,22 @@ describe("思维导图悬浮条", () => {
     expect(document.querySelector('[data-mind-opacity-slider="stroke"]')).not.toBeNull();
     expect(document.querySelector('[data-mind-opacity-slider="fill"]')).not.toBeNull();
     expect(document.querySelector("[data-mind-appearance-link]")).toBeNull();
+  });
+
+  it("Enter 编辑时退出编辑（不换行）；Cmd/Ctrl+Enter 调 editor.insertBreak 换行", () => {
+    const exitCallback = vi.fn();
+    const insertBreak = vi.fn();
+    mocks.state.textEditing = true;
+    mocks.state.textManages = [{ isEditing: true, exitCallback, editor: { insertBreak } }];
+    const plain = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    expect(handleMindTextEditingEnter(board, plain)).toBe(true);
+    expect(plain.defaultPrevented).toBe(true);
+    expect(exitCallback).toHaveBeenCalledTimes(1);
+    expect(insertBreak).not.toHaveBeenCalled();
+    const cmd = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, metaKey: true });
+    expect(handleMindTextEditingEnter(board, cmd)).toBe(true);
+    expect(cmd.defaultPrevented).toBe(true);
+    expect(insertBreak).toHaveBeenCalledTimes(1);
+    expect(exitCallback).toHaveBeenCalledTimes(1);
   });
 });

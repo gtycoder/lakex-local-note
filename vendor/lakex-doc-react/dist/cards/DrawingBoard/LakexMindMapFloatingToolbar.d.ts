@@ -13,5 +13,7 @@ interface Props {
     dark: boolean;
     rootRef: React.RefObject<HTMLDivElement | null>;
 }
+/** 261222 B10：思维导图文字编辑快捷键 —— Enter 确认退出；Cmd/Ctrl+Enter 换行。 */
+export declare function handleMindTextEditingEnter(board: PlaitBoard, event: KeyboardEvent): boolean;
 export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef }: Props): React.JSX.Element;
 export {};

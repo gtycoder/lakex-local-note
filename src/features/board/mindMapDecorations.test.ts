@@ -49,7 +49,8 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).toContain(".popup-toolbar .stack_horizontal");
     expect(CSS).toContain('[data-lakex-mind-context="true"] .popup-toolbar');
     expect(FLOAT).toContain("data-lakex-mind-context");
-    expect(FLOAT).not.toContain("PlaitBoard.hasBeenTextEditing");
+    // B10：hasBeenTextEditing 新增只用于文字编辑 Enter 快捷键守卫，不再用它过滤选区。
+    expect((FLOAT.match(/hasBeenTextEditing/g) ?? []).length).toBe(2);
     expect(FLOAT).toContain("initialView={panel.view}");
     expect(FLOAT).not.toContain("position: fixed");
   });

@@ -2335,7 +2335,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   height: 22px;
 }
 
-/* 261222 B9：颜色平铺——15 色一小排圆形（252 宽一行放下）；不透明度滑条照旧。 */
+/* 261222 B10：颜色平铺——15 色改成 2 行 24px 圆点（太挤被否）；不透明度滑条照旧。 */
 .lakex-mind-flat-color {
   padding: 0 3px 3px;
 }
@@ -2354,19 +2354,19 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 }
 .lakex-mind-flat-color__grid {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px;
+  justify-content: center;
+  gap: 6px 4px;
   padding: 0 4px;
 }
 .lakex-board-context-menu .lakex-mind-flat-color__swatch,
 .lakex-board-context-menu .lakex-mind-flat-color__none {
-  flex: 0 0 13px;
-  width: 13px;
-  min-width: 13px;
-  height: 13px;
-  min-height: 13px;
+  flex: 0 0 24px;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   border-radius: 50%;
   border: 0.5px solid rgba(0, 0, 0, 0.12);

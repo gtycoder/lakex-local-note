@@ -2,6 +2,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { PlaitBoard, PlaitElement } from "@plait/core";
 import type { MindElement } from "@plait/mind";
+import { getTextManages } from "@plait/common";
 import LakexMindMapMenu, {
   BranchGlyph,
   LayoutGlyph,
@@ -328,6 +329,27 @@ function injectMoreMenuLink(isZh: boolean): void {
   container.appendChild(button);
 }
 
+
+/** 261222 B10：思维导图文字编辑快捷键 —— Enter 确认退出；Cmd/Ctrl+Enter 换行。 */
+export function handleMindTextEditingEnter(board: PlaitBoard, event: KeyboardEvent): boolean {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return false;
+  if (!PlaitBoard.hasBeenTextEditing(board) || event.altKey) return false;
+  const editing = (getMindSelection(board) ?? [])
+    .flatMap((element) => getTextManages(element))
+    .find((textManage) => textManage.isEditing);
+  if (!editing) return false;
+  if (event.metaKey || event.ctrlKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    editing.editor.insertBreak();
+    return true;
+  }
+  if (event.shiftKey) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  editing.exitCallback?.();
+  return true;
+}
 type MindAnchor = { cx: number; top: number; bottom: number };
 
 /** 261222 B5：用本节点 .plait-text-container 的包围盒定 anchor（getElementG 的 bbox 含整棵子树，太远）。 */
@@ -561,6 +583,14 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     }
   }, [panel]);
 
+  React.useEffect(() => {
+    if (!board) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      handleMindTextEditingEnter(board, event);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [board]);
   if (!board) return null;
   const live = selection && selection.length ? selection : null;
   const activeElements = pinned ?? live;

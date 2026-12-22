@@ -2478,3 +2478,15 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
   - 删除 B7 的 `revealNativeColorPicker` 调用/trigger row；不再出原 ColorPicker popover；链接仍在「更多」（B7 注入）。
 - Panel 定位：新增 `panelRef` + `useLayoutEffect`，实测 bottom 超出 `innerHeight-8` 时自动上移 top（hook 必须在 `if (!board) return null` 之前，移错会造成 hooks-count 事故——实测修复）。压平后 appearance panel 高 141，落回 toolbar 下方无遮挡（top 494，bottom 636）。
 - 测试：floating render 断言 text/stroke/fill 各 15 `data-mind-color-value` + 各自 opacity slider；source 断言 `MindFlatColorPicker`、`data-mind-color-kind`、`data-mind-opacity-slider`、不含 `revealNativeColorPicker`。全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.74 261222 B10：色盘改 2 行 24px 圆点 + 导图文字编辑 Enter 退出 / Cmd(Ctrl)+Enter 换行
+
+- 用户：① 13px 一行圆点太密恐，放大、做 2 行；② 导图快捷键：编辑时 Enter 现在是换行 → 改成 Enter 确认并退出编辑，再按 Enter 直接创建同级节点；编辑时 Command+Enter 才换行。
+- **色盘**：`lakex-mind-flat-color__grid` 改 flex-wrap 居中；`gap:6px 4px`；swatch 13→**24px** 圆形。可用宽 220（252 面板内），8×24+7×4=220 → 第1行8个，第2行7个居中（实测 tops=2，rowCounts=[8,7], scrollWidth=clientWidth=228）。文字颜色/边框颜色/背景颜色都生效；面板高度 237.5，仍不遮工具条。
+- **快捷键**：新增导出 `handleMindTextEditingEnter(board,event)` + 组件内 window-capture `keydown` 监听（effect 在 `if (!board) return null` 之前）。只在 `PlaitBoard.hasBeenTextEditing(board)` 且存在正在编辑的 `TextManage`（`getTextManages(element).find(m=>m.isEditing)`）时生效：
+  - 无修饰 Enter：`preventDefault` + `stopPropagation` → `editing.exitCallback?.()` 只退出编辑；不传事件给 board，因此同一次 Enter 不会立刻 insertSiblingNode。
+  - `metaKey||ctrlKey` Enter：`preventDefault` + `stopPropagation` → `editing.editor.insertBreak()`（与旧 Enter 换行同一 Slate 调用）；保持编辑。
+  - `isComposing || keyCode===229`、alt、shift：直接返回不拦截。所以 IME 的 Enter 确认与 Shift 行为不变。
+  - 退出编辑后再按 Enter：由 Drawnix board.keyDown 原逻辑走 `MindTransforms.insertSiblingNode` → 实测 n 16→17、新同级节点进入编辑。
+- 实测（隔离 9231，1280×820）：双击子节点 A 进入编辑 contenteditable=true → Enter → contenteditable=false、节点数不变、文本仍在 → 再 Enter → n+1 新同级节点编辑；编辑中 ABC + Cmd+Enter → text 含换行且仍 contenteditable=true。
+- 测试：floating render 增 Enter/Cmd+Enter handler 单测（mock getTextManages）；旧 `hasBeenTextEditing` 源码断言改为允许 B10 守卫（总出现2次）。全量 Vitest 1,231 files / 8,133 passed / 35 skipped；双 tsc、双 build、gates 过。

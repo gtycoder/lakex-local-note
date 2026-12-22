@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B10 · 色盘 2 行 24px + Enter 快捷键。** 15 色改 8+7 两行 24px 圆点；新增 handleMindTextEditingEnter（window capture）：编辑时 plain Enter 只 exitCallback 退出（stop board 同 event 创建 sibling），meta/ctrl+Enter editor.insertBreak 换行；退出后下一 Enter 才 insertSiblingNode；isComposing/shift/alt 放行。契约 §5.74 / LOCAL #53。
+
 - **261222 B8/B9 · 颜色平铺 + 不透明度滑条。** T 文字颜色/外观 边框色/背景色 不再弹原 ColorPicker 子菜单：MindFlatColorPicker 直接平铺 15 色（取自原 ColorPicker 色盘），一行 13px 圆形+0-100 滑条（hex alpha）；apply 后 refreshSelection 刷新 pinned；panelRef 溢出自动上移（hook 必须在 early return 前，否则 hooks-count 崩）；链接仍在更多。面板高 ~141 不再遮 toolbar。契约 §5.73 / LOCAL #52。
 
 - **261222 B7 · 颜色改回原 ColorPicker + 链接进更多 + 标记放大。** T 文字颜色/外观 边框色/背景色三 triggers 临时露出原隐藏按钮做锚并 pointerup 开原 ColorPicker（15色盘+能调深浅的不透明度 sliders）；picker 关后 check 恢复隐藏/215宽；injectMoreMenuLink 给原更多菜单 append 链接→关菜单→原 .link-popup；stopper 加 more 菜单。标记色板 24→26/svg22。全量 8132 pass；契约 §5.72 / LOCAL #51。
@@ -139,6 +141,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B10 色盘2行24px+Enter快捷键：全量 Vitest 1,231 files / 8,133 passed / 35 skipped。
 - 2026-12-22 B8/B9 颜色平铺一行圆点+滑条：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 - 2026-12-22 B7 原 ColorPicker 复用/链接进更多/标记放大：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
 - 2026-12-22 B6 T 文字样式回归 + 外观面板：全量 Vitest 1,231 files / 8,132 passed / 35 skipped；双 tsc、双 build、gates 过。
