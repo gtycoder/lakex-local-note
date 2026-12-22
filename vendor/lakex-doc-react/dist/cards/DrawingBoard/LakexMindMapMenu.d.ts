@@ -17,7 +17,6 @@ interface Props {
     isZh: boolean;
     /** 悬浮条直接打开某一类（结构 / 分支 / 形状 / 标记）；默认 root 列表。 */
     initialView?: MindMenuView;
-    onBack: () => void;
     onClose: () => void;
 }
 export declare function LayoutGlyph({ kind }: {
@@ -33,5 +32,5 @@ export declare function MarkerGlyph({ kind, value }: {
     kind: MindMarkerKind;
     value: number;
 }): React.JSX.Element;
-export default function LakexMindMapMenu({ board, elements, isZh, initialView, onBack, onClose }: Props): React.JSX.Element;
+export default function LakexMindMapMenu({ board, elements, isZh, initialView, onClose }: Props): React.JSX.Element;
 export {};

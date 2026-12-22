@@ -20,12 +20,14 @@ const MARKER_EMOJI = readFileSync(new URL(dir + "mindMapMarkerEmoji.ts", import.
 const MODEL = readFileSync(new URL(dir + "mindMapMenuModel.ts", import.meta.url), "utf8");
 
 describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式改版）", () => {
-  it("子面板不复制；选项按钮各一份", () => {
+  it("子面板不复制；选项按钮各一份；没有「返回」按钮", () => {
     expect(PANEL.match(/data-mind-nav="layout"/g)).toHaveLength(1);
     expect(PANEL.match(/data-mind-nav="branch"/g)).toHaveLength(1);
     expect(PANEL.match(/data-mind-nav="shape"/g)).toHaveLength(1);
     expect(PANEL.match(/data-mind-nav="markers"/g)).toHaveLength(1);
     expect(PANEL).not.toContain("lakex-board-context-menu__row");
+    expect(PANEL).not.toContain('data-mind-nav="back"');
+    expect(PANEL).not.toContain("‹ ");
   });
 
   it("结构/分支/形状走 plait 原生 transform；分支写在所选的父节点上", () => {
@@ -37,30 +39,32 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(ACTIONS).toContain("ensureMindElementsSelected");
   });
 
-  it("261222 B2：导图专属功能只在独立悬浮条；不再挂 .popup-toolbar；选中时隐藏 native bar", () => {
+  it("261222 B5：导图按钮挂回原 .popup-toolbar（改小、不隐藏原条，背景/边框/链接/字号/字色保留）", () => {
     expect(MENU).not.toContain("LakexMindMapMenu");
     expect(MENU).not.toContain("data-mind-entry");
     expect(FLOAT).toContain("data-lakex-mind-toolbar");
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
       expect(FLOAT).toContain(`data-mind-toolbar-action="${action}"`);
     }
-    expect(FLOAT).not.toContain(".popup-toolbar .stack_horizontal");
+    expect(FLOAT).not.toContain('data-mind-toolbar-action="text-style"');
+    expect(FLOAT).toContain(".popup-toolbar .stack_horizontal");
     expect(CSS).toContain('[data-lakex-mind-context="true"] .popup-toolbar');
     expect(FLOAT).toContain("data-lakex-mind-context");
-    expect(FLOAT).toContain("hasBeenTextEditing");
+    expect(FLOAT).not.toContain("PlaitBoard.hasBeenTextEditing");
     expect(FLOAT).toContain("initialView={panel.view}");
+    expect(FLOAT).not.toContain("position: fixed");
   });
 
-  it("261222 B2：语雀式 40px 高 / 32px 按钮 / tooltip 与文字样式面板", () => {
+  it("261222 B5：原 popup-toolbar 紧凑化（30px 按钮/1px gap），但不禁用任何原控件", () => {
     expect(CSS).toContain(".lakex-mind-toolbar {");
-    expect(CSS).toContain("height: 40px;");
     expect(CSS).toContain(".lakex-mind-toolbar__btn {");
-    expect(CSS).toContain("width: 32px;");
+    expect(CSS).toContain("width: 28px;");
+    expect(CSS).toContain("--lg-button-size: 30px;");
+    expect(CSS).toContain("column-gap: 1px;");
     expect(CSS).toContain("data-tooltip");
-    expect(FLOAT).toContain("data-mind-text-size");
-    expect(FLOAT).toContain("data-mind-text-mark");
-    expect(FLOAT).toContain("data-mind-text-color");
-    expect(ACTIONS).toContain("TextTransforms.setFontSize");
+    expect(CSS).not.toContain(' .popup-toolbar {\n  display: none;');
+    expect(FLOAT).not.toContain("data-mind-text-size");
+    expect(FLOAT).not.toContain("TextStylePanel");
   });
 
   it("261222 B2：标记走 plait 原生 data.emojis + renderEmoji（自动内联，不画 SVG overlay）", () => {
@@ -114,4 +118,3 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CORE).not.toContain("createMindElement");
   });
 });
-

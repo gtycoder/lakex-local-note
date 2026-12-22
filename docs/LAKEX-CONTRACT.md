@@ -2402,6 +2402,8 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 ## 5.68 对照云端语雀复刻思维导图 contextual toolbar（261222 B2，用户给链接+2张导图）
 
+> 261222 B5 已回滚这条「独立条」：见 §5.70（改回 Drawnix 原 popup-toolbar 合并，保留所有原控件）。本节 B2 的观察记录保留。
+
 参考页：`https://www.yuque.com/higaotianyu/eykur8/tfpqu9rbftih83a8`（用户在 Edge 登录；用 browser-skill 在真页面试过 2 张导图，测完已把改的概要/标记删掉）。
 
 - **语雀真页观察（边聊边做）：**
@@ -2429,3 +2431,14 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **实测**：修后 正常单击选 A → 点结构 → 面板出现（3 个 child 结构）→ 点 `right-top-indented` → 关闭、布局已改（toolbar 的分支 icon 也变 polyline 的 `E` 状）。
 - **分支图标**：`BranchGlyph` 重画成云端同款——`bight` = 左顶点出发的 3 条三叉（上弧/中横/下弧）；`polyline` = 左竖脊 + 上中下三条横（`M10 5V19` + `M4 12H20` 等）。旧的一根 `M2 12C10 12 10 4 22 4` 单弧已删除。
 - 回归护栏：`mindMapDecorations.test.ts` 加 `window.addEventListener(type, stop, true)`／旧 path 不得存在等源码断言；聚焦 4 files / 27 tests 通过。
+
+## 5.70 261222 B5：回滚「替身条」——在 Drawnix 原 popup-toolbar 上合并（原功能全保留），并重新居中
+
+- **用户否决 B2 独立条**：原条能改字号/字体色/边框/填充颜色/链接/更多，换条会让功能少了。最终：不隐藏 `.popup-toolbar`，自己的 fixed 条撤掉；回到把 结构/分支/形状/标记/摘要 portal 进 `.popup-toolbar .stack_horizontal` 最前（`order:-1`）的**合并条**。
+- **原控件全部在**：字号 stepper、字体颜色 A、边框、填充颜色、链接、更多选项（DOM aria-label 实测都在，hit-test true）。B2 独立的「文字样式」面板从组件里删除（不再有 data-mind-text-*; actions 里的 TextTransforms helper 留着未用）。
+- **改小**：只在 `data-lakex-mind-context=true` 时设 `--lg-button-size:30px; --lg-icon-size:16px; padding:2px; border-radius:8px; column-gap:1px`、font-size input 26 / stepper 12；我们自己按钮 28×28。整条 332×36（原条单独 272×46；B1 420 过长）。
+- **定位坑（重要）**：Drawnix PopupToolbar 的 floating-ui 把它按 `left-start` 放在选中节点**左边**；加宽 117px 后 popup 宽 332，floating-ui 给出 `translate(-58px,242px)` → 绝对 x=287 < `.drawnix.left` 345，被父级 `.drawnix{overflow:hidden}` 裁掉：**elementFromPoint 变成 ne-engine，点不到看不见**。修：`placeMindPopup()` 在 150ms check（+MutationObserver）里用本节点 `.plait-text-container` 的 union bbox，`popup.style.transform = translate(left−parentLeft, top−parentTop)` 摆到节点上方居中（top=anchor.top−52；顶部放不下才 bottom+12；夹在 root 内）——不要信 `getElementG` 的 bbox（含整棵子树，B4 曾离目标远），也不要信加宽后的 floating-ui x。实测：1445 宽、节点中心 689 → 条 x523..855，按钮 elemFromPoint hit=true。
+- 合并后 B3 的 window capture pointer stop 继续管 `.lakex-mind-toolbar`；原条自带 stop 不需动。
+- **新建节点**（B4）：不再 hasBeenTextEditing→null；新建时空 `mind_child` 的 getMindSelection 仍在（`[{type:'mind_child',text:''}]`），`data-lakex-mind-context` 保留，5 个 action (layout/branch/shape/markers/abstract) + 原条 14/A/link 等也在。实测 add → 新空节点不会只剩原条。
+- **返回**：四个子面板（layout/branch/shape/markers）删掉「‹ 返回」按钮+顶部 divider，`onBack` prop 删除；仍可 Esc/外点关闭。
+- 验证：full Vitest 1,231 files / 8,129 passed / 35 skipped；双 tsc、双 build、check:bundle/core/mobileui/ui-metrics/diff-check 全过；隔离 Electron：normal select → 合并条 → 点结构 → 3 项面板(back=0) → action 生效；原条 6 个 aria-label hit-test true；add node → actions 5 且 popup 仍 true。

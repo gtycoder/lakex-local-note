@@ -92,7 +92,6 @@ function mountMenu(elements: any[], initialView?: any) {
         elements,
         isZh: true,
         initialView,
-        onBack: noop,
         onClose: noop,
       }),
     );

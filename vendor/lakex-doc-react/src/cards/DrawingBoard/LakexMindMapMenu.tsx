@@ -49,7 +49,6 @@ interface Props {
   isZh: boolean;
   /** 悬浮条直接打开某一类（结构 / 分支 / 形状 / 标记）；默认 root 列表。 */
   initialView?: MindMenuView;
-  onBack: () => void;
   onClose: () => void;
 }
 
@@ -201,7 +200,7 @@ export function MarkerGlyph({ kind, value }: { kind: MindMarkerKind; value: numb
   );
 }
 
-export default function LakexMindMapMenu({ board, elements, isZh, initialView = "root", onBack, onClose }: Props) {
+export default function LakexMindMapMenu({ board, elements, isZh, initialView = "root", onClose }: Props) {
   const [view, setView] = React.useState<MindMenuView>(initialView);
   const labels = isZh
     ? { back: "返回", mind: "思维导图", structure: "结构", branch: "分支", shape: "形状", markers: "标记", addAbstract: "添加概要", clearMarkers: "清除标记", current: "当前" }
@@ -216,17 +215,9 @@ export default function LakexMindMapMenu({ board, elements, isZh, initialView = 
   const branchLabel = MIND_BRANCH_SHAPE_OPTIONS.find((option) => option.key === currentBranch);
   const shapeLabel = MIND_NODE_SHAPE_OPTIONS.find((option) => option.key === currentShape);
 
-  const back = (
-    <button type="button" role="menuitem" data-mind-nav="back" onClick={() => (view === "root" ? onBack() : setView("root"))}>
-      <span>‹ {labels.back}</span>
-    </button>
-  );
-
   if (view === "layout") {
     return (
       <>
-        {back}
-        <div className="lakex-board-context-menu__divider" />
         <div className="lakex-mind-menu__heading">{labels.structure}</div>
         <div className="lakex-mind-layout-grid" role="group" aria-label={labels.structure}>
           {layoutChoices.map((option) => {
@@ -255,8 +246,6 @@ export default function LakexMindMapMenu({ board, elements, isZh, initialView = 
   if (view === "branch") {
     return (
       <>
-        {back}
-        <div className="lakex-board-context-menu__divider" />
         <div className="lakex-mind-menu__heading">{labels.branch}</div>
         {MIND_BRANCH_SHAPE_OPTIONS.map((option) => {
           const checked = currentBranch === option.key;
@@ -285,8 +274,6 @@ export default function LakexMindMapMenu({ board, elements, isZh, initialView = 
   if (view === "shape") {
     return (
       <>
-        {back}
-        <div className="lakex-board-context-menu__divider" />
         <div className="lakex-mind-menu__heading">{labels.shape}</div>
         {MIND_NODE_SHAPE_OPTIONS.map((option) => {
           const checked = currentShape === option.key;
@@ -315,8 +302,6 @@ export default function LakexMindMapMenu({ board, elements, isZh, initialView = 
   if (view === "markers") {
     return (
       <>
-        {back}
-        <div className="lakex-board-context-menu__divider" />
         {MIND_MARKER_GROUPS.map((group) => {
           const groupLabel = isZh ? group.zh : group.en;
           const common = getCommonMindMarker(elements, group.kind);
@@ -358,8 +343,6 @@ export default function LakexMindMapMenu({ board, elements, isZh, initialView = 
 
   return (
     <>
-      {back}
-      <div className="lakex-board-context-menu__divider" />
       <button type="button" role="menuitem" data-mind-nav="layout" onClick={() => setView("layout")}>
         <span>{labels.structure}</span><kbd>{layoutLabel ? (isZh ? layoutLabel.zh : layoutLabel.en) : ""} ›</kbd>
       </button>

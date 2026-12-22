@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * 261222 B2：Yuque 式独立思维导图 contextual toolbar + 右上角 zoom 左侧 2 个按钮。
+ * 261222 B5：思维导图按钮挂 Drawnix 原 popup-toolbar（改小，保留背景/边框/链接等原功能）。
  */
 const mocks = vi.hoisted(() => {
   const state = { selected: [] as any[] };
@@ -119,28 +119,23 @@ describe("右上角 zoom 左侧按钮", () => {
 });
 
 describe("思维导图悬浮条", () => {
-  it("选区是导图节点时：独立悬浮条（不再塞 popup-toolbar）并隐藏原生 popup-toolbar 标记", () => {
+  it("导图选区：思维导图按钮挂进原 .popup-toolbar，且原生 6 个控件（字号/字色/边框/填充/链接/更多）全保留", () => {
     const { container, mount, ref } = makeHost();
+    const host = container.querySelector(".popup-toolbar .stack_horizontal")!;
+    host.innerHTML = '<div class="popup-font-size">14</div><button aria-label="字体颜色">A</button><button aria-label="边框">□</button><button aria-label="填充颜色">●</button><button aria-label="链接">🔗</button><button aria-label="更多选项">⋯</button>';
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(container.getAttribute("data-lakex-mind-context")).toBe("true");
-    expect(document.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
-      expect(document.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
+    expect(host.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
+    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
+      expect(host.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
     }
-    expect(container.querySelector(".popup-toolbar [data-lakex-mind-toolbar]")).toBeNull();
-  });
-
-  it("文字样式按钮 → 面板 8 个字号 + 3 个 mark + 7 个颜色；点字号调用 TextTransforms.setFontSize", () => {
-    const { mount, ref } = makeHost();
-    root = createRoot(mount);
-    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
-    expect(document.querySelectorAll("[data-mind-text-size]")).toHaveLength(8);
-    expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(3);
-    expect(document.querySelectorAll("[data-mind-text-color]")).toHaveLength(7);
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size="16"]')!.click());
-    expect(mocks.setFontSize).toHaveBeenCalled();
+    // 原条控件还在（背景/边框/链接/字号/字体色/更多），没被隐藏/替换掉。
+    expect(host.querySelector(".popup-font-size")?.textContent).toBe("14");
+    for (const label of ["字体颜色", "边框", "填充颜色", "链接", "更多选项"]) {
+      expect(host.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+    }
+    expect(document.querySelector('[data-mind-toolbar-action="text-style"]')).toBeNull();
   });
 
   it("点结构悬浮按钮 → 直接打开布局面板（9 项）→ 点 standard → setLayout 调用", () => {
@@ -161,6 +156,6 @@ describe("思维导图悬浮条", () => {
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(document.querySelector('[data-mind-toolbar-action="abstract"]')).toBeNull();
-    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(5);
+    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(4);
   });
 });

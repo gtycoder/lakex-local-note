@@ -2032,33 +2032,27 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   height: 16px;
 }
 
-/* 261222 B2：Yuque 式独立思维导图 contextual toolbar（40px 高，尺寸参考云端实测） */
+/* 261222 B5：思维导图专用按钮挂在 Drawnix 原 .popup-toolbar 里（用户：不能替身条，原条还能改
+   背景/边框/链接/字号/颜色）。原条 46px 高 → 紧凑 34px，和当前语雀式观感对齐。 */
 .lakex-mind-toolbar {
-  position: fixed;
-  z-index: 1200;
-  box-sizing: border-box;
+  order: -1;
   display: flex;
   align-items: center;
-  height: 40px;
-  padding: 0 6px;
-  background: #fff;
-  border: 1px solid rgba(239, 240, 240, 0.9);
-  border-radius: 8px;
-  box-shadow: 0 1px 2px -2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04), 0 4px 8px 1px rgba(0, 0, 0, 0.02);
-  color: #252b36;
+  gap: 0;
+  padding-right: 2px;
+  margin-right: 2px;
+  border-right: 1px solid #e5e6eb;
 }
 .lakex-mind-toolbar[data-theme="dark"] {
-  background: #292929;
-  border-color: #3d3d3d;
-  color: #e8e8e8;
+  border-right-color: #4a4a4a;
 }
 .lakex-mind-toolbar__btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -2074,8 +2068,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 }
 .lakex-mind-toolbar__btn svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
 }
 .lakex-mind-toolbar__btn::after {
   content: attr(data-tooltip);
@@ -2104,81 +2098,35 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 .lakex-mind-toolbar__sep {
   display: block;
   width: 1px;
-  height: 20px;
-  margin: 0 3px;
+  height: 18px;
+  margin: 0 2px;
   background: #e5e6eb;
 }
 .lakex-mind-toolbar[data-theme="dark"] .lakex-mind-toolbar__sep {
   background: #4a4a4a;
 }
 
-/* 选中导图节点时：隐藏 Drawnix 原有的长 popup-toolbar，换成语雀式 contextual toolbar */
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar {
-  display: none;
+/* 261222 B5：把 Drew 原条整体压缩（仍保留字号/字体色/边框/填充/链接/更多，不砍功能）。 */
+.lakex-drawnix-core.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar {
+  padding: 2px;
+  border-radius: 8px;
+  --lg-button-size: 30px;
+  --lg-icon-size: 16px;
+}
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .stack_horizontal {
+  column-gap: 1px;
+}
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__input {
+  width: 26px;
+  font-size: 12px;
+}
+.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__stepper {
+  width: 12px;
 }
 
 .lakex-mind-toolbar-panel {
   position: fixed;
   z-index: 1400;
-}
-.lakex-mind-toolbar-panel[data-panel-view="text-style"] {
-  width: 252px;
-}
-
-/* 文字样式面板（字号 + B/I/U + 文字颜色） */
-.lakex-mind-textstyle {
-  padding: 5px 3px;
-}
-.lakex-mind-textstyle__label {
-  padding: 4px 6px 3px;
-  color: #9299a3;
-  font-size: 11px;
-  line-height: 1.4;
-}
-.lakex-mind-textstyle__sizes {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 2px;
-  padding: 0 4px 3px;
-}
-.lakex-mind-textstyle__sizes button {
-  justify-content: center;
-  min-height: 30px;
-  padding: 0;
-}
-.lakex-mind-textstyle__marks,
-.lakex-mind-textstyle__colors {
-  display: flex;
-  gap: 4px;
-  padding: 0 4px 3px;
-}
-.lakex-mind-textstyle__mark {
-  justify-content: center;
-  width: 30px;
-  min-height: 30px;
-  padding: 0;
-  font-weight: 600;
-}
-.lakex-mind-textstyle__mark[data-mind-text-mark="italic"] {
-  font-style: italic;
-}
-.lakex-mind-textstyle__mark[data-mind-text-mark="underline"] {
-  text-decoration: underline;
-}
-.lakex-mind-textstyle__color {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  border-radius: 50%;
-  position: relative;
-}
-.lakex-mind-textstyle__color[data-active="true"] {
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #3370ff;
-}
-.lakex-mind-textstyle[data-theme="dark"] .lakex-mind-textstyle__color[data-active="true"] {
-  box-shadow: 0 0 0 2px #242424, 0 0 0 4px #8fb4ff;
 }
 
 /* 261222 B2：原生 data.emojis 渲染的内联标记（点击打开更换条） */
