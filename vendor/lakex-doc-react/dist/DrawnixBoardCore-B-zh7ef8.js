@@ -529,25 +529,12 @@ function ot(e, t, n) {
 	let r = it(t);
 	fe.setTextMarks(e, ue[n], r.length ? r : void 0);
 }
-function st(e) {
-	if (!e.length) return "left";
-	let t = e.map((e) => {
-		let t = e.data?.topic;
-		return t?.align === "center" || t?.align === "right" ? t.align : "left";
-	});
-	return t.every((e) => e === t[0]) ? t[0] : "left";
-}
-function ct(e, t, n) {
-	K(e, t);
-	let r = it(t);
-	fe.setTextAlign(e, n, r.length ? r : void 0);
-}
 // src/cards/DrawingBoard/LakexShapeCatalog.tsx
 var q = (e, t, n) => ({
 	pointer: e,
 	zh: t,
 	en: n
-}), lt = [
+}), st = [
 	{
 		key: "basic",
 		zh: "基础图形",
@@ -642,7 +629,7 @@ var q = (e, t, n) => ({
 		]
 	}
 ];
-function ut({ pointer: e }) {
+function ct({ pointer: e }) {
 	switch (String(e)) {
 		case A.rectangle: return /* @__PURE__ */ B("svg", {
 			viewBox: "0 0 32 32",
@@ -1073,7 +1060,7 @@ function ut({ pointer: e }) {
 		});
 	}
 }
-function dt({ board: t, locale: n, open: r, onClose: a }) {
+function lt({ board: t, locale: n, open: r, onClose: a }) {
 	let [o, s] = e.useState("basic"), c = e.useRef(null), l = e.useRef({}), u = e.useRef(null), d = n === "zh-CN";
 	return r ? /* @__PURE__ */ V("section", {
 		className: "lakex-shape-catalog",
@@ -1082,7 +1069,7 @@ function dt({ board: t, locale: n, open: r, onClose: a }) {
 		children: [/* @__PURE__ */ B("div", {
 			className: "lakex-shape-catalog__tabs",
 			role: "tablist",
-			children: lt.map((e) => /* @__PURE__ */ B("button", {
+			children: st.map((e) => /* @__PURE__ */ B("button", {
 				type: "button",
 				role: "tab",
 				"aria-selected": e.key === o,
@@ -1105,17 +1092,17 @@ function dt({ board: t, locale: n, open: r, onClose: a }) {
 				if (u.current) return;
 				let t = e.currentTarget;
 				if (t.scrollTop + t.clientHeight >= t.scrollHeight - 2) {
-					s(lt[lt.length - 1].key);
+					s(st[st.length - 1].key);
 					return;
 				}
-				let n = t.scrollTop + Math.min(t.clientHeight * .28, 128), r = lt[0].key;
-				for (let e of lt) {
+				let n = t.scrollTop + Math.min(t.clientHeight * .28, 128), r = st[0].key;
+				for (let e of st) {
 					let t = l.current[e.key];
 					t && t.offsetTop <= n && (r = e.key);
 				}
 				s(r);
 			},
-			children: lt.map((e) => /* @__PURE__ */ V("section", {
+			children: st.map((e) => /* @__PURE__ */ V("section", {
 				ref: (t) => {
 					l.current[e.key] = t;
 				},
@@ -1138,7 +1125,7 @@ function dt({ board: t, locale: n, open: r, onClose: a }) {
 							onClick: () => {
 								t && (ee(t, C.drawing), i.updatePointerType(t, e.pointer), a());
 							},
-							children: /* @__PURE__ */ B(ut, { pointer: e.pointer })
+							children: /* @__PURE__ */ B(ct, { pointer: e.pointer })
 						}, `${e.pointer}-${n}`);
 					})
 				})]
@@ -1147,12 +1134,12 @@ function dt({ board: t, locale: n, open: r, onClose: a }) {
 	}) : null;
 }
 // src/cards/DrawingBoard/LakexExportMenu.tsx
-var ft = () => /* @__PURE__ */ B("svg", {
+var ut = () => /* @__PURE__ */ B("svg", {
 	viewBox: "0 0 24 24",
 	"aria-hidden": "true",
 	children: /* @__PURE__ */ B("path", { d: "M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" })
 });
-function pt({ board: t, locale: i, toolbarHost: a }) {
+function dt({ board: t, locale: i, toolbarHost: a }) {
 	let [o, s] = e.useState(!1), c = i === "zh-CN" ? {
 		export: "导出",
 		svg: "导出 SVG",
@@ -1175,7 +1162,7 @@ function pt({ board: t, locale: i, toolbarHost: a }) {
 			"aria-expanded": o,
 			onPointerDown: (e) => e.stopPropagation(),
 			onClick: () => s((e) => !e),
-			children: /* @__PURE__ */ B(ft, {})
+			children: /* @__PURE__ */ B(ut, {})
 		}), o && /* @__PURE__ */ V("div", {
 			className: "lakex-drawnix-export__menu",
 			role: "menu",
@@ -1194,7 +1181,7 @@ function pt({ board: t, locale: i, toolbarHost: a }) {
 	}), a) : null;
 }
 // src/cards/DrawingBoard/LakexBoardZoomActions.tsx
-function mt(e, t) {
+function ft(e, t) {
 	if (!e) return null;
 	for (let n of e.querySelectorAll("input[type=\"radio\"]")) {
 		let e = n.getAttribute("aria-label") ?? "";
@@ -1202,7 +1189,7 @@ function mt(e, t) {
 	}
 	return null;
 }
-function ht(e) {
+function pt(e) {
 	let t = e.closest("label") ?? e;
 	for (let e of [
 		"pointerdown",
@@ -1218,7 +1205,7 @@ function ht(e) {
 		pointerType: "mouse"
 	}));
 }
-function gt({ board: t, isZh: n, rootRef: r }) {
+function mt({ board: t, isZh: n, rootRef: r }) {
 	let [a, o] = e.useState(null), [s, c] = e.useState(!1);
 	e.useEffect(() => {
 		if (!t) return;
@@ -1232,7 +1219,7 @@ function gt({ board: t, isZh: n, rootRef: r }) {
 		};
 	}, [t, r]), e.useEffect(() => {
 		if (!t || !a) return;
-		let e = () => c(!!mt(r.current, ["手形工具", "Hand"])?.checked);
+		let e = () => c(!!ft(r.current, ["手形工具", "Hand"])?.checked);
 		e();
 		let n = window.setInterval(e, 200);
 		return () => window.clearInterval(n);
@@ -1242,13 +1229,13 @@ function gt({ board: t, isZh: n, rootRef: r }) {
 		r
 	]);
 	let l = () => {
-		let e = mt(r.current, ["手形工具", "Hand"]);
+		let e = ft(r.current, ["手形工具", "Hand"]);
 		if (e) {
 			if (e.checked) {
-				let e = mt(r.current, ["选择", "Selection"]);
-				e && ht(e);
-			} else ht(e);
-			window.setTimeout(() => c(!!mt(r.current, ["手形工具", "Hand"])?.checked), 60);
+				let e = ft(r.current, ["选择", "Selection"]);
+				e && pt(e);
+			} else pt(e);
+			window.setTimeout(() => c(!!ft(r.current, ["手形工具", "Hand"])?.checked), 60);
 		}
 	};
 	if (!t || !a) return null;
@@ -1347,7 +1334,7 @@ function gt({ board: t, isZh: n, rootRef: r }) {
 	] }), a);
 }
 // src/cards/DrawingBoard/LakexMindMapMenu.tsx
-function _t({ kind: e }) {
+function ht({ kind: e }) {
 	let t = {
 		fill: "none",
 		stroke: "currentColor",
@@ -1446,7 +1433,7 @@ function _t({ kind: e }) {
 		}) : a
 	});
 }
-function vt({ kind: e }) {
+function gt({ kind: e }) {
 	return /* @__PURE__ */ B("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1467,7 +1454,7 @@ function vt({ kind: e }) {
 		] })
 	});
 }
-function yt({ kind: e }) {
+function _t({ kind: e }) {
 	return /* @__PURE__ */ B("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1492,7 +1479,7 @@ function yt({ kind: e }) {
 		}), /* @__PURE__ */ B("path", { d: "M4 18H20" })] })
 	});
 }
-function bt({ kind: e, value: t }) {
+function vt({ kind: e, value: t }) {
 	if (e === "priority") return /* @__PURE__ */ V("svg", {
 		viewBox: "0 0 16 16",
 		"aria-hidden": "true",
@@ -1590,7 +1577,7 @@ function bt({ kind: e, value: t }) {
 		})]
 	});
 }
-function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: a }) {
+function yt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: a }) {
 	let [o, s] = e.useState(i), c = r ? {
 		back: "返回",
 		mind: "思维导图",
@@ -1632,7 +1619,7 @@ function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 				onClick: () => {
 					He(t, n, e.key), a();
 				},
-				children: /* @__PURE__ */ B(_t, { kind: e.key })
+				children: /* @__PURE__ */ B(ht, { kind: e.key })
 			}, e.key);
 		})
 	})] }) : o === "branch" ? /* @__PURE__ */ V(z, { children: [/* @__PURE__ */ B("div", {
@@ -1653,7 +1640,7 @@ function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 				className: "lakex-mind-menu__option",
 				children: [/* @__PURE__ */ B("span", {
 					className: "lakex-mind-menu__glyph",
-					children: /* @__PURE__ */ B(vt, { kind: e.key })
+					children: /* @__PURE__ */ B(gt, { kind: e.key })
 				}), /* @__PURE__ */ B("span", { children: r ? e.zh : e.en })]
 			}), i ? /* @__PURE__ */ B("kbd", { children: "✓" }) : null]
 		}, e.key);
@@ -1675,7 +1662,7 @@ function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 				className: "lakex-mind-menu__option",
 				children: [/* @__PURE__ */ B("span", {
 					className: "lakex-mind-menu__glyph",
-					children: /* @__PURE__ */ B(yt, { kind: e.key })
+					children: /* @__PURE__ */ B(_t, { kind: e.key })
 				}), /* @__PURE__ */ B("span", { children: r ? e.zh : e.en })]
 			}), i ? /* @__PURE__ */ B("kbd", { children: "✓" }) : null]
 		}, e.key);
@@ -1704,7 +1691,7 @@ function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 						onClick: () => {
 							Ye(t, n, e.kind, i), a();
 						},
-						children: /* @__PURE__ */ B(bt, {
+						children: /* @__PURE__ */ B(vt, {
 							kind: e.kind,
 							value: i
 						})
@@ -1764,7 +1751,7 @@ function xt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 	] });
 }
 // src/cards/DrawingBoard/LakexMindMapFloatingToolbar.tsx
-function St() {
+function bt() {
 	return /* @__PURE__ */ B("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1776,7 +1763,7 @@ function St() {
 		children: /* @__PURE__ */ B("path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" })
 	});
 }
-function Ct() {
+function xt() {
 	return /* @__PURE__ */ V("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1788,7 +1775,7 @@ function Ct() {
 		children: [/* @__PURE__ */ B("path", { d: "M10 4c-2.5 0-2 3-2 5 0 1.4-1 3-3 3 2 0 3 1.6 3 3 0 2-0.5 5 2 5" }), /* @__PURE__ */ B("path", { d: "M14 12h6" })]
 	});
 }
-function wt() {
+function St() {
 	return /* @__PURE__ */ B("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1800,7 +1787,7 @@ function wt() {
 		children: /* @__PURE__ */ B("path", { d: "M5 6h14M12 6v13M9 19h6" })
 	});
 }
-function Tt() {
+function Ct() {
 	return /* @__PURE__ */ V("svg", {
 		viewBox: "0 0 24 24",
 		"aria-hidden": "true",
@@ -1834,40 +1821,29 @@ function Tt() {
 		]
 	});
 }
-function Et({ align: e }) {
-	return /* @__PURE__ */ B("svg", {
-		viewBox: "0 0 24 24",
-		"aria-hidden": "true",
-		fill: "none",
-		stroke: "currentColor",
-		strokeWidth: 1.6,
-		strokeLinecap: "round",
-		children: e === "center" ? /* @__PURE__ */ B("path", { d: "M4 6h16M7 12h10M5.5 18h13" }) : e === "right" ? /* @__PURE__ */ B("path", { d: "M4 6h16M8 12h12M6 18h14" }) : /* @__PURE__ */ B("path", { d: "M4 6h16M4 12h12M4 18h14" })
-	});
-}
-function Dt({ board: t, elements: n, isZh: r, onClose: i, onRefresh: a }) {
+function wt({ board: t, elements: n, isZh: r, onClose: i, onRefresh: a }) {
 	let o = tt(n) ?? 14, [s, c] = e.useState(String(o));
 	e.useEffect(() => {
 		c(String(o));
 	}, [o]);
 	let l = () => {
 		window.setTimeout(a, 0), window.setTimeout(a, 60);
-	}, u = nt(n), d = st(n), f = [
+	}, u = nt(n), d = [
 		"bold",
 		"italic",
 		"strike",
 		"underline"
-	], p = {
+	], f = {
 		bold: "B",
 		italic: "I",
 		strike: "S",
 		underline: "U"
-	}, m = (e) => {
+	}, p = (e) => {
 		let r = Math.max(8, Math.min(78, Math.round(e)));
 		c(String(r)), at(t, n, r), l();
-	}, h = () => {
+	}, m = () => {
 		let e = Number(s);
-		Number.isFinite(e) && e >= 8 && e <= 78 ? m(e) : c(String(o));
+		Number.isFinite(e) && e >= 8 && e <= 78 ? p(e) : c(String(o));
 	};
 	return /* @__PURE__ */ V("div", {
 		className: "lakex-mind-textstyle",
@@ -1876,7 +1852,7 @@ function Dt({ board: t, elements: n, isZh: r, onClose: i, onRefresh: a }) {
 		children: [
 			/* @__PURE__ */ B("div", {
 				className: "lakex-mind-textstyle__marks",
-				children: f.map((e) => /* @__PURE__ */ B("button", {
+				children: d.map((e) => /* @__PURE__ */ B("button", {
 					type: "button",
 					className: "lakex-mind-textstyle__mark",
 					"data-mind-text-mark": e,
@@ -1885,7 +1861,7 @@ function Dt({ board: t, elements: n, isZh: r, onClose: i, onRefresh: a }) {
 					onClick: () => {
 						ot(t, n, e), l();
 					},
-					children: p[e]
+					children: f[e]
 				}, e))
 			}),
 			/* @__PURE__ */ B("div", {
@@ -1894,141 +1870,126 @@ function Dt({ board: t, elements: n, isZh: r, onClose: i, onRefresh: a }) {
 			}),
 			/* @__PURE__ */ V("div", {
 				className: "lakex-mind-textstyle__controls",
-				children: [
-					/* @__PURE__ */ V("div", {
-						className: "lakex-mind-textstyle__size",
-						children: [
-							/* @__PURE__ */ B("input", {
-								className: "lakex-mind-textstyle__size-input",
-								type: "number",
-								min: 8,
-								max: 78,
-								step: 1,
-								value: s,
-								"aria-label": r ? "字号" : "Font size",
-								"data-mind-text-size-input": "true",
-								onChange: (e) => {
-									let r = e.target.value;
-									c(r);
-									let i = Number(r);
-									r !== "" && Number.isFinite(i) && i >= 8 && i <= 78 && (at(t, n, i), l());
-								},
-								onBlur: h,
-								onKeyDown: (e) => {
-									e.key === "Enter" && (e.preventDefault(), e.stopPropagation(), h(), e.currentTarget.blur());
-								}
-							}),
-							/* @__PURE__ */ B("span", {
-								className: "lakex-mind-textstyle__size-unit",
-								children: "px"
-							}),
-							/* @__PURE__ */ V("div", {
-								className: "lakex-mind-textstyle__stepper",
-								children: [/* @__PURE__ */ B("button", {
-									type: "button",
-									className: "lakex-mind-textstyle__stepper-button",
-									"aria-label": "字号 +",
-									"data-mind-text-size-step": "up",
-									onClick: () => m(o + 1),
-									children: /* @__PURE__ */ B("svg", {
-										viewBox: "0 0 16 16",
-										"aria-hidden": "true",
-										children: /* @__PURE__ */ B("path", {
-											d: "M4 10L8 6L12 10",
-											fill: "none",
-											stroke: "currentColor",
-											strokeWidth: "1.5",
-											strokeLinecap: "round",
-											strokeLinejoin: "round"
-										})
+				children: [/* @__PURE__ */ V("div", {
+					className: "lakex-mind-textstyle__size",
+					children: [
+						/* @__PURE__ */ B("input", {
+							className: "lakex-mind-textstyle__size-input",
+							type: "number",
+							min: 8,
+							max: 78,
+							step: 1,
+							value: s,
+							"aria-label": r ? "字号" : "Font size",
+							"data-mind-text-size-input": "true",
+							onChange: (e) => {
+								let r = e.target.value;
+								c(r);
+								let i = Number(r);
+								r !== "" && Number.isFinite(i) && i >= 8 && i <= 78 && (at(t, n, i), l());
+							},
+							onBlur: m,
+							onKeyDown: (e) => {
+								e.key === "Enter" && (e.preventDefault(), e.stopPropagation(), m(), e.currentTarget.blur());
+							}
+						}),
+						/* @__PURE__ */ B("span", {
+							className: "lakex-mind-textstyle__size-unit",
+							children: "px"
+						}),
+						/* @__PURE__ */ V("div", {
+							className: "lakex-mind-textstyle__stepper",
+							children: [/* @__PURE__ */ B("button", {
+								type: "button",
+								className: "lakex-mind-textstyle__stepper-button",
+								"aria-label": "字号 +",
+								"data-mind-text-size-step": "up",
+								onClick: () => p(o + 1),
+								children: /* @__PURE__ */ B("svg", {
+									viewBox: "0 0 16 16",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ B("path", {
+										d: "M4 10L8 6L12 10",
+										fill: "none",
+										stroke: "currentColor",
+										strokeWidth: "1.5",
+										strokeLinecap: "round",
+										strokeLinejoin: "round"
 									})
-								}), /* @__PURE__ */ B("button", {
-									type: "button",
-									className: "lakex-mind-textstyle__stepper-button",
-									"aria-label": "字号 -",
-									"data-mind-text-size-step": "down",
-									onClick: () => m(o - 1),
-									children: /* @__PURE__ */ B("svg", {
-										viewBox: "0 0 16 16",
-										"aria-hidden": "true",
-										children: /* @__PURE__ */ B("path", {
-											d: "M4 6L8 10L12 6",
-											fill: "none",
-											stroke: "currentColor",
-											strokeWidth: "1.5",
-											strokeLinecap: "round",
-											strokeLinejoin: "round"
-										})
+								})
+							}), /* @__PURE__ */ B("button", {
+								type: "button",
+								className: "lakex-mind-textstyle__stepper-button",
+								"aria-label": "字号 -",
+								"data-mind-text-size-step": "down",
+								onClick: () => p(o - 1),
+								children: /* @__PURE__ */ B("svg", {
+									viewBox: "0 0 16 16",
+									"aria-hidden": "true",
+									children: /* @__PURE__ */ B("path", {
+										d: "M4 6L8 10L12 6",
+										fill: "none",
+										stroke: "currentColor",
+										strokeWidth: "1.5",
+										strokeLinecap: "round",
+										strokeLinejoin: "round"
 									})
-								})]
-							})
-						]
-					}),
-					/* @__PURE__ */ B("button", {
-						type: "button",
-						className: "lakex-mind-textstyle__text-color",
-						"data-mind-text-color-trigger": "true",
-						"aria-label": r ? "文字颜色" : "Text color",
-						title: r ? "文字颜色" : "Text color",
-						onClick: () => {
-							jt("font", r), i();
-						},
-						children: /* @__PURE__ */ B("span", {
-							className: "lakex-mind-textstyle__text-color-glyph",
-							style: { color: u ?? void 0 },
-							children: "A"
+								})
+							})]
 						})
-					}),
-					/* @__PURE__ */ B("button", {
-						type: "button",
-						className: "lakex-mind-textstyle__align",
-						"data-mind-text-align-cycle": "true",
-						"data-mind-text-align": d,
-						"aria-label": r ? `对齐：${d === "left" ? "左对齐" : d === "center" ? "居中" : "右对齐"}` : `Align: ${d}`,
-						title: r ? "切换对齐" : "Toggle alignment",
-						onClick: () => {
-							ct(t, n, d === "left" ? "center" : d === "center" ? "right" : "left"), l();
-						},
-						children: /* @__PURE__ */ B(Et, { align: d })
+					]
+				}), /* @__PURE__ */ B("button", {
+					type: "button",
+					className: "lakex-mind-textstyle__text-color",
+					"data-mind-text-color-trigger": "true",
+					"aria-label": r ? "文字颜色" : "Text color",
+					title: r ? "文字颜色" : "Text color",
+					onClick: () => {
+						Ot("font", r), i();
+					},
+					children: /* @__PURE__ */ B("span", {
+						className: "lakex-mind-textstyle__text-color-glyph",
+						style: { color: u ?? void 0 },
+						children: "A"
 					})
-				]
+				})]
 			})
 		]
 	});
 }
-var Ot = 0, kt = {
+var Tt = 0, Et = {
 	font: ["字体颜色", "Font Color"],
 	stroke: ["边框", "Stroke"],
 	fill: ["填充颜色", "Fill Color"]
 };
-function At(e) {
+function Dt(e) {
 	let t = document.querySelectorAll(".popup-toolbar .property-button");
 	for (let n of t) if (e.includes(n.getAttribute("aria-label") ?? "")) return n;
 	return null;
 }
-function jt(e, t) {
-	let n = kt[e], r = At([t ? n[0] : n[1]]) ?? At(n);
-	r && (Ot = Date.now(), r.dataset.lakexColorTrigger = "1", r.style.display = "inline-flex", r.dispatchEvent(new PointerEvent("pointerup", { bubbles: !0 })));
+function Ot(e, t) {
+	let n = Et[e], r = Dt([t ? n[0] : n[1]]) ?? Dt(n);
+	r && (Tt = Date.now(), r.dataset.lakexColorTrigger = "1", r.style.display = "inline-flex", r.dispatchEvent(new PointerEvent("pointerup", { bubbles: !0 })));
 }
-function Mt(e) {
+function kt(e) {
 	let t = document.querySelector(".popup-toolbar-more-options-menu");
 	if (!t || t.querySelector("[data-lakex-mind-more-link]")) return;
 	let n = t.querySelector(".menu-container") ?? t, r = document.createElement("button");
 	r.type = "button", r.className = "menu-item menu-item-base", r.setAttribute("aria-label", e ? "链接" : "Link"), r.title = e ? "链接" : "Link", r.dataset.lakexMindMoreLink = "true";
 	let i = document.createElement("div");
 	i.className = "menu-item__text", i.textContent = e ? "链接" : "Link", r.append(i), r.addEventListener("click", () => {
-		At(["更多选项", "More Options"])?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: !0 })), window.setTimeout(() => {
-			let e = At(["链接", "Insert Link"]);
+		Dt(["更多选项", "More Options"])?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: !0 })), window.setTimeout(() => {
+			let e = Dt(["链接", "Insert Link"]);
 			e?.dispatchEvent(new PointerEvent("pointerup", { bubbles: !0 })), window.setTimeout(() => e?.dispatchEvent(new PointerEvent("pointerup", { bubbles: !0 })), 80);
 		}, 60);
 	}), n.appendChild(r);
 }
-function Nt(e, t) {
+function At(e, t) {
 	if (t.key !== "Enter" || t.isComposing || t.keyCode === 229 || !a.hasBeenTextEditing(e) || t.altKey) return !1;
 	let n = (ze(e) ?? []).flatMap((e) => D(e)).find((e) => e.isEditing);
 	return n ? t.metaKey || t.ctrlKey ? (t.preventDefault(), t.stopPropagation(), n.editor.insertBreak(), !0) : !t.shiftKey && (t.preventDefault(), t.stopPropagation(), n.exitCallback?.(), !0) : !1;
 }
-function Pt(e) {
+function jt(e) {
 	let t = 1e400, n = -1e400, r = 1e400, i = -1e400;
 	for (let a of e) try {
 		let e = o.getElementG(a), s = (e?.querySelector?.(".plait-text-container") ?? e)?.getBoundingClientRect();
@@ -2043,7 +2004,7 @@ function Pt(e) {
 		right: n
 	};
 }
-function Ft(e, t, n) {
+function Mt(e, t, n) {
 	let r = Math.max(8, Math.min(e.cx - t / 2, window.innerWidth - t - 8));
 	return [
 		{
@@ -2064,20 +2025,20 @@ function Ft(e, t, n) {
 		}
 	].find((e) => e.left >= 8 && e.left + t <= window.innerWidth - 8 && e.top >= 8 && e.top + n <= window.innerHeight - 8) ?? null;
 }
-function It(e) {
+function Nt(e) {
 	let t = document.querySelector(".color-select-item");
 	if (!t) return;
 	let n = t.closest(".island.plait-board-attached")?.parentElement;
 	if (!n || n.dataset.lakexSidePlaced === "1") return;
-	let r = Pt(e);
+	let r = jt(e);
 	if (!r) return;
 	let i = n.getBoundingClientRect();
 	if (!i.width || !i.height) return;
-	let a = Ft(r, i.width, i.height);
-	a && (n.style.setProperty("translate", `${a.left - i.left}px ${a.top - i.top}px`), n.dataset.lakexSidePlaced = "1");
+	let a = Mt(r, i.width, i.height);
+	a && (n.style.position = "fixed", n.style.left = "0px", n.style.top = "0px", n.style.zIndex = "1400", n.style.setProperty("transform", "none", "important"), n.style.setProperty("translate", `${a.left}px ${a.top}px`, "important"), n.dataset.lakexSidePlaced = "1");
 }
-function Lt(e, t, n) {
-	let r = Pt(n);
+function Pt(e, t, n) {
+	let r = jt(n);
 	if (!r) return;
 	let i = e.getBoundingClientRect();
 	if (!i.width) return;
@@ -2086,12 +2047,12 @@ function Lt(e, t, n) {
 		top: 0
 	}, o = (t ?? e.parentElement)?.getBoundingClientRect(), s = r.cx - i.width / 2;
 	o && (s = Math.min(Math.max(s, o.left + 8), Math.max(o.left + 8, o.right - i.width - 8)));
-	let c = r.top - 52;
+	let c = r.top - i.height - 16;
 	o && c < o.top + 4 && (c = r.bottom + 12), o && (c = Math.min(c, Math.max(o.top + 4, o.bottom - i.height - 4)));
 	let l = `translate(${(s - a.left).toFixed(2)}px, ${(c - a.top).toFixed(2)}px)`;
 	e.style.transform !== l && (e.style.transform = l);
 }
-function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
+function Ft({ board: t, isZh: n, dark: r, rootRef: i }) {
 	let [a, s] = e.useState(null), [c, l] = e.useState(null), [u, d] = e.useState(null), [m, h] = e.useState(null), [g, _] = e.useState(null), v = e.useRef(null);
 	v.current = a;
 	let y = e.useCallback(() => {
@@ -2120,9 +2081,9 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 			let c = o?.querySelector(".popup-toolbar .stack_horizontal") ?? null;
 			if (l((e) => e === c ? e : c), r && r.length) {
 				let e = c?.closest(".popup-toolbar");
-				e && Lt(e, o, r);
+				e && Pt(e, o, r);
 			}
-			Mt(n), r && r.length && It(r), !document.querySelector(".color-select-item") && Date.now() - Ot > 500 && document.querySelectorAll("[data-lakex-color-trigger=\"1\"]").forEach((e) => {
+			kt(n), r && r.length && Nt(r), !document.querySelector(".color-select-item") && Date.now() - Tt > 500 && document.querySelectorAll("[data-lakex-color-trigger=\"1\"]").forEach((e) => {
 				e.style.removeProperty("display"), delete e.dataset.lakexColorTrigger;
 			});
 		}, a = new MutationObserver(r);
@@ -2209,7 +2170,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	}, [m, b]), e.useEffect(() => {
 		if (!t) return;
 		let e = (e) => {
-			Nt(t, e);
+			At(t, e);
 		};
 		return window.addEventListener("keydown", e, !0), () => window.removeEventListener("keydown", e, !0);
 	}, [t]), !t) return null;
@@ -2220,8 +2181,12 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 		let r = ze(t) ?? v.current ?? u;
 		if (!r || !r.length) return;
 		d(r);
-		let i = n.currentTarget.getBoundingClientRect(), a = e === "text-style" ? 252 : 208, o = Math.max(8, Math.min(i.left + i.width / 2 - a / 2, window.innerWidth - a - 8)), s = Math.min(window.innerHeight - 320, i.bottom + 6), c = Pt(r), l = c ? Ft(c, a, e === "text-style" ? 92 : 132) : null;
-		l && (o = l.left, s = l.top), h({
+		let i = n.currentTarget.getBoundingClientRect(), a = e === "text-style" ? 252 : 208, o = Math.max(8, Math.min(i.left + i.width / 2 - a / 2, window.innerWidth - a - 8)), s = Math.min(window.innerHeight - 320, i.bottom + 6);
+		if (e === "text-style" || e === "markers") {
+			let t = jt(r), n = t ? Mt(t, a, e === "text-style" ? 92 : 132) : null;
+			n && (o = n.left, s = n.top);
+		}
+		h({
 			view: e,
 			left: o,
 			top: s
@@ -2244,7 +2209,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				"aria-label": C("结构", "Structure"),
 				onPointerDown: T,
 				onClick: (e) => E("layout", e),
-				children: /* @__PURE__ */ B(_t, { kind: D ?? "standard" })
+				children: /* @__PURE__ */ B(ht, { kind: D ?? "standard" })
 			}),
 			/* @__PURE__ */ B("button", {
 				type: "button",
@@ -2254,7 +2219,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				"aria-label": C("分支", "Branch"),
 				onPointerDown: T,
 				onClick: (e) => E("branch", e),
-				children: /* @__PURE__ */ B(vt, { kind: ee ?? "bight" })
+				children: /* @__PURE__ */ B(gt, { kind: ee ?? "bight" })
 			}),
 			/* @__PURE__ */ B("span", {
 				className: "lakex-mind-toolbar__sep",
@@ -2268,7 +2233,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				"aria-label": C("节点形状", "Node shape"),
 				onPointerDown: T,
 				onClick: (e) => E("shape", e),
-				children: /* @__PURE__ */ B(yt, { kind: O ?? "round-rectangle" })
+				children: /* @__PURE__ */ B(_t, { kind: O ?? "round-rectangle" })
 			}),
 			/* @__PURE__ */ B("button", {
 				type: "button",
@@ -2278,7 +2243,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				"aria-label": C("文字样式", "Text style"),
 				onPointerDown: T,
 				onClick: (e) => E("text-style", e),
-				children: /* @__PURE__ */ B(wt, {})
+				children: /* @__PURE__ */ B(St, {})
 			}),
 			/* @__PURE__ */ B("button", {
 				type: "button",
@@ -2288,7 +2253,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				"aria-label": C("添加标记", "Add marker"),
 				onPointerDown: T,
 				onClick: (e) => E("markers", e),
-				children: /* @__PURE__ */ B(Tt, {})
+				children: /* @__PURE__ */ B(Ct, {})
 			}),
 			w && /* @__PURE__ */ V(z, { children: [/* @__PURE__ */ B("span", {
 				className: "lakex-mind-toolbar__sep",
@@ -2303,7 +2268,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				onClick: () => {
 					S && Qe(S) && ($e(t, S), b(), y());
 				},
-				children: /* @__PURE__ */ B(Ct, {})
+				children: /* @__PURE__ */ B(xt, {})
 			})] })
 		]
 	}), c) : null, A = g && t ? H(/* @__PURE__ */ V("div", {
@@ -2335,7 +2300,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 					onClick: () => {
 						e !== g.value && Ye(t, [g.element], g.kind, e), _(null);
 					},
-					children: /* @__PURE__ */ B(bt, {
+					children: /* @__PURE__ */ B(vt, {
 						kind: g.kind,
 						value: e
 					})
@@ -2354,7 +2319,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 				onClick: () => {
 					Ye(t, [g.element], g.kind, g.value), _(null);
 				},
-				children: /* @__PURE__ */ B(St, {})
+				children: /* @__PURE__ */ B(bt, {})
 			})
 		]
 	}), document.body) : null, j = m && S ? H(/* @__PURE__ */ B("div", {
@@ -2370,13 +2335,13 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 		onContextMenu: (e) => {
 			e.preventDefault(), e.stopPropagation();
 		},
-		children: m.view === "text-style" ? /* @__PURE__ */ B(Dt, {
+		children: m.view === "text-style" ? /* @__PURE__ */ B(wt, {
 			board: t,
 			elements: S,
 			isZh: n,
 			onClose: b,
 			onRefresh: y
-		}) : /* @__PURE__ */ B(xt, {
+		}) : /* @__PURE__ */ B(yt, {
 			board: t,
 			elements: S,
 			isZh: n,
@@ -2391,7 +2356,7 @@ function Rt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	] });
 }
 // src/cards/DrawingBoard/materialTemplates.ts
-var zt = {
+var It = {
 	blue: {
 		fill: "#E8F1FF",
 		stroke: "#5B8FF9"
@@ -2425,8 +2390,8 @@ var zt = {
 		stroke: "#8B95A5"
 	}
 }, J = (e, t, n, r, i, a, o = "blue", s = "13") => ne(e, [[t, n], [t + r, n + i]], a, {
-	fill: zt[o].fill,
-	strokeColor: zt[o].stroke,
+	fill: It[o].fill,
+	strokeColor: It[o].stroke,
 	strokeWidth: 1.5
 }, {
 	"font-size": s,
@@ -2434,10 +2399,10 @@ var zt = {
 }), Y = (e, t, n = "#697586", r = O.arrow) => P(k.straight, [e, t], { marker: O.none }, { marker: r }, void 0, {
 	strokeColor: n,
 	strokeWidth: 1.5
-}), Bt = (e, t, n, r) => ne(A.text, [[e, t], [e + n, t + 26]], r, void 0, {
+}), Lt = (e, t, n, r) => ne(A.text, [[e, t], [e + n, t + 26]], r, void 0, {
 	"font-size": "14",
 	color: "#273142"
-}), X = (e, t, n) => e === "zh-CN" ? t : n, Vt = [
+}), X = (e, t, n) => e === "zh-CN" ? t : n, Rt = [
 	{
 		id: "product-milestones",
 		categories: ["product"],
@@ -2460,7 +2425,7 @@ var zt = {
 				"purple",
 				"orange",
 				"green"
-			], r = [Bt(-250, -120, 200, X(e, "产品里程碑", "Product milestones")), Y([-210, 10], [245, 10], "#94A3B8", O.arrow)];
+			], r = [Lt(-250, -120, 200, X(e, "产品里程碑", "Product milestones")), Y([-210, 10], [245, 10], "#94A3B8", O.arrow)];
 			return t.forEach((e, t) => {
 				let i = -230 + t * 145;
 				r.push(J(A.ellipse, i, -12, 44, 44, "", n[t]), J(A.roundRectangle, i - 35, 62, 114, 48, e, n[t], "12"), Y([i + 22, 32], [i + 22, 62], "#94A3B8", O.none));
@@ -2504,7 +2469,7 @@ var zt = {
 			], n = [];
 			return t.forEach(([e, r, i], a) => {
 				let o = -170 + a * 135;
-				n.push(Bt(-280, o + 20, 90, e)), r.forEach((e, r) => {
+				n.push(Lt(-280, o + 20, 90, e)), r.forEach((e, r) => {
 					let s = -155 + r * 150;
 					n.push(J(A.roundRectangle, s, o, 120, 54, e, i, "11")), a < t.length - 1 && n.push(Y([s + 60, o + 54], [s + 60, o + 81], "#8993A4"));
 				});
@@ -2552,7 +2517,7 @@ var zt = {
 				"purple",
 				"orange",
 				"green"
-			], r = [Bt(-300, -110, 240, X(e, "CI/CD 发布流水线", "CI/CD pipeline"))];
+			], r = [Lt(-300, -110, 240, X(e, "CI/CD 发布流水线", "CI/CD pipeline"))];
 			return t.forEach((e, i) => {
 				let a = -290 + i * 195;
 				r.push(J(M.process, a, -15, 145, 60, e, n[i], "11")), i < t.length - 1 && r.push(Y([a + 145, 15], [a + 195, 15]));
@@ -2719,7 +2684,7 @@ var zt = {
 			});
 		}
 	}
-], Ht = "lakex-drawnix-custom-materials-v1", Ut = [
+], zt = "lakex-drawnix-custom-materials-v1", Bt = [
 	{
 		key: "hot",
 		zh: "热门推荐",
@@ -2746,7 +2711,7 @@ var zt = {
 		zh: "思维方式",
 		en: "Thinking"
 	}
-], Wt = (e) => JSON.parse(JSON.stringify(e)), Gt = (e) => !e || typeof e != "object" ? "" : "text" in e && typeof e.text == "string" ? e.text : "children" in e && Array.isArray(e.children) ? e.children.map(Gt).join("") : "", Kt = (e) => {
+], Vt = (e) => JSON.parse(JSON.stringify(e)), Ht = (e) => !e || typeof e != "object" ? "" : "text" in e && typeof e.text == "string" ? e.text : "children" in e && Array.isArray(e.children) ? e.children.map(Ht).join("") : "", Ut = (e) => {
 	let t = e.flatMap((e) => e.points ?? []);
 	if (!t.length) return {
 		x: -300,
@@ -2762,8 +2727,8 @@ var zt = {
 		height: Math.max(1, s - a + c * 2)
 	};
 };
-function qt({ element: e }) {
-	let [t, n] = e.points, r = Math.min(t[0], n[0]), i = Math.min(t[1], n[1]), a = Math.abs(n[0] - t[0]), o = Math.abs(n[1] - t[1]), s = r + a / 2, c = i + o / 2, l = e.fill && e.fill !== "none" ? e.fill : "#fff", u = e.strokeColor || "#718096", d = Gt(e.text), f = {
+function Wt({ element: e }) {
+	let [t, n] = e.points, r = Math.min(t[0], n[0]), i = Math.min(t[1], n[1]), a = Math.abs(n[0] - t[0]), o = Math.abs(n[1] - t[1]), s = r + a / 2, c = i + o / 2, l = e.fill && e.fill !== "none" ? e.fill : "#fff", u = e.strokeColor || "#718096", d = Ht(e.text), f = {
 		fill: l,
 		stroke: u,
 		strokeWidth: e.strokeWidth || 1.5
@@ -2804,8 +2769,8 @@ function qt({ element: e }) {
 		children: d.length > 18 ? `${d.slice(0, 17)}…` : d
 	})] });
 }
-function Jt({ elements: e }) {
-	let t = Kt(e);
+function Gt({ elements: e }) {
+	let t = Ut(e);
 	return /* @__PURE__ */ V("svg", {
 		className: "lakex-material-card__preview",
 		viewBox: `${t.x} ${t.y} ${t.width} ${t.height}`,
@@ -2823,7 +2788,7 @@ function Jt({ elements: e }) {
 				fill: "#7A8699"
 			})
 		}) }), e.map((e) => {
-			if (e.type === "geometry") return /* @__PURE__ */ B(qt, { element: e }, e.id);
+			if (e.type === "geometry") return /* @__PURE__ */ B(Wt, { element: e }, e.id);
 			let t = e;
 			return !Array.isArray(t.points) || t.points.length < 2 ? null : /* @__PURE__ */ B("polyline", {
 				points: t.points.map((e) => e.join(",")).join(" "),
@@ -2835,7 +2800,7 @@ function Jt({ elements: e }) {
 		})]
 	});
 }
-var Yt = () => /* @__PURE__ */ V("svg", {
+var Kt = () => /* @__PURE__ */ V("svg", {
 	viewBox: "0 0 24 24",
 	"aria-hidden": "true",
 	children: [
@@ -2847,28 +2812,28 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 			r: "1.5"
 		})
 	]
-}), Xt = () => /* @__PURE__ */ B("svg", {
+}), qt = () => /* @__PURE__ */ B("svg", {
 	viewBox: "0 0 24 24",
 	"aria-hidden": "true",
 	children: /* @__PURE__ */ B("path", { d: "M5 5l14 14M19 5 5 19" })
-}), Zt = () => {
+}), Jt = () => {
 	if (typeof window > "u") return [];
 	try {
-		let e = JSON.parse(window.localStorage.getItem(Ht) || "[]");
+		let e = JSON.parse(window.localStorage.getItem(zt) || "[]");
 		return Array.isArray(e) ? e : [];
 	} catch {
 		return [];
 	}
-}, Qt = (e) => {
+}, Yt = (e) => {
 	if (typeof window < "u") try {
-		window.localStorage.setItem(Ht, JSON.stringify(e));
+		window.localStorage.setItem(zt, JSON.stringify(e));
 	} catch {}
-}, $t = {
+}, Xt = {
 	async load() {
-		return Zt();
+		return Jt();
 	},
 	async save({ name: e, elements: t, width: n, height: r }) {
-		let i = Zt(), a = {
+		let i = Jt(), a = {
 			id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			name: e,
 			createdAt: Date.now(),
@@ -2876,13 +2841,13 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 			...n === void 0 ? {} : { width: n },
 			...r === void 0 ? {} : { height: r }
 		};
-		return Qt([a, ...i]), a;
+		return Yt([a, ...i]), a;
 	},
 	async remove(e) {
-		Qt(Zt().filter((t) => t.id !== e));
+		Yt(Jt().filter((t) => t.id !== e));
 	}
-}, en = e.forwardRef(function({ board: t, locale: n, dark: r, toolbarHost: o, onOpen: l, materialStorage: f }, h) {
-	let g = f ?? $t, [_, x] = e.useState(!1), [S, w] = e.useState("recommended"), [T, E] = e.useState("hot"), [D, O] = e.useState([]), [k, A] = e.useState(null), [j, M] = e.useState(null), [te, N] = e.useState(""), P = e.useRef(null), F = e.useRef(null), ne = e.useRef(null), re = e.useRef(null), ie = e.useRef({}), ae = e.useRef(null), I = n === "zh-CN", L = I ? {
+}, Zt = e.forwardRef(function({ board: t, locale: n, dark: r, toolbarHost: o, onOpen: l, materialStorage: f }, h) {
+	let g = f ?? Xt, [_, x] = e.useState(!1), [S, w] = e.useState("recommended"), [T, E] = e.useState("hot"), [D, O] = e.useState([]), [k, A] = e.useState(null), [j, M] = e.useState(null), [te, N] = e.useState(""), P = e.useRef(null), F = e.useRef(null), ne = e.useRef(null), re = e.useRef(null), ie = e.useRef({}), ae = e.useRef(null), I = n === "zh-CN", L = I ? {
 		library: "素材库",
 		recommended: "推荐素材",
 		custom: "自定义素材",
@@ -2966,20 +2931,20 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 		if (!t) return null;
 		let e = y(t);
 		if (!e.length) return null;
-		let n = Kt(e), r;
+		let n = Ut(e), r;
 		try {
 			n = v(t, e, !0), r = t.buildFragment(null, n, d.copy, e)?.elements;
 		} catch {}
 		let i = r?.length ? r : e;
 		if (!i?.length) return null;
 		let a = {
-			elements: Wt(i),
+			elements: Vt(i),
 			width: n.width,
 			height: n.height
 		};
 		return P.current = a, a;
 	}, ce = () => {
-		O(Zt()), l?.(), x(!0);
+		O(Jt()), l?.(), x(!0);
 	}, le = (e, n) => {
 		if (!t || !e.length) return;
 		ee(t, C.drawing), i.updatePointerType(t, c.selection), p(t), u.setSelection(t, null);
@@ -2988,9 +2953,9 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 			y: 0,
 			width: n.width,
 			height: n.height
-		} : Kt(e), g = [f[0] - (h.x + h.width / 2), f[1] - (h.y + h.height / 2)];
+		} : Ut(e), g = [f[0] - (h.x + h.width / 2), f[1] - (h.y + h.height / 2)];
 		s.withNewBatch(t, () => {
-			t.insertFragment({ elements: Wt(e) }, g, d.paste), m(t), p(t), u.setSelection(t, null);
+			t.insertFragment({ elements: Vt(e) }, g, d.paste), m(t), p(t), u.setSelection(t, null);
 		}), x(!1);
 	}, ue = () => {
 		let e = se() ?? P.current;
@@ -3001,7 +2966,7 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 		if (j) try {
 			let e = te.trim() || (I ? `自定义素材 ${D.length + 1}` : `Custom material ${D.length + 1}`), t = await g.save({
 				name: e,
-				elements: Wt(j.elements),
+				elements: Vt(j.elements),
 				...j.width === void 0 ? {} : { width: j.width },
 				...j.height === void 0 ? {} : { height: j.height }
 			});
@@ -3024,7 +2989,7 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 				onClick: () => le(n, i),
 				children: [/* @__PURE__ */ B("span", {
 					className: "lakex-material-card__canvas",
-					children: /* @__PURE__ */ B(Jt, { elements: n })
+					children: /* @__PURE__ */ B(Gt, { elements: n })
 				}), /* @__PURE__ */ B("span", {
 					className: "lakex-material-card__footer",
 					children: /* @__PURE__ */ B("span", { children: t })
@@ -3072,7 +3037,7 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 			"aria-expanded": _,
 			onPointerDown: (e) => e.stopPropagation(),
 			onClick: ce,
-			children: /* @__PURE__ */ B(Yt, {})
+			children: /* @__PURE__ */ B(Kt, {})
 		})
 	}), o) : null;
 	return /* @__PURE__ */ V(z, { children: [
@@ -3154,14 +3119,14 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 						"aria-label": L.close,
 						title: L.close,
 						onClick: () => x(!1),
-						children: /* @__PURE__ */ B(Xt, {})
+						children: /* @__PURE__ */ B(qt, {})
 					})]
 				}), S === "recommended" ? /* @__PURE__ */ V("div", {
 					className: "lakex-material-library__recommended",
 					children: [/* @__PURE__ */ B("nav", {
 						className: "lakex-material-library__categories",
 						"aria-label": L.recommended,
-						children: Ut.map((e) => /* @__PURE__ */ V("button", {
+						children: Bt.map((e) => /* @__PURE__ */ V("button", {
 							type: "button",
 							role: "tab",
 							"aria-selected": e.key === T,
@@ -3184,17 +3149,17 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 							if (ae.current) return;
 							let t = e.currentTarget;
 							if (t.scrollTop + t.clientHeight >= t.scrollHeight - 2) {
-								E(Ut[Ut.length - 1].key);
+								E(Bt[Bt.length - 1].key);
 								return;
 							}
-							let n = t.scrollTop + Math.min(t.clientHeight * .28, 128), r = Ut[0].key;
-							for (let e of Ut) {
+							let n = t.scrollTop + Math.min(t.clientHeight * .28, 128), r = Bt[0].key;
+							for (let e of Bt) {
 								let t = ie.current[e.key];
 								t && t.offsetTop <= n && (r = e.key);
 							}
 							E(r);
 						},
-						children: Ut.map((e) => /* @__PURE__ */ B("section", {
+						children: Bt.map((e) => /* @__PURE__ */ B("section", {
 							ref: (t) => {
 								ie.current[e.key] = t;
 							},
@@ -3202,7 +3167,7 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 							"aria-label": I ? e.zh : e.en,
 							children: /* @__PURE__ */ B("div", {
 								className: "lakex-material-library__grid",
-								children: Vt.filter((t) => t.categories.includes(e.key)).map((e) => {
+								children: Rt.filter((t) => t.categories.includes(e.key)).map((e) => {
 									let t = e.build(n);
 									return fe(e.id, I ? e.zh : e.en, t, void 0, void 0, e.sourceId ? { description: I ? e.descriptionZh || "" : e.descriptionEn || "" } : void 0);
 								})
@@ -3264,7 +3229,7 @@ var Yt = () => /* @__PURE__ */ V("svg", {
 	] });
 });
 // src/cards/DrawingBoard/LakexBoardContextMenu.tsx
-function tn({ board: t, locale: n, dark: r, hasContextSelection: i, position: a, onClose: o, onAddText: s, onAddShape: c, onAddLine: l, onAddToMaterialLibrary: u }) {
+function Qt({ board: t, locale: n, dark: r, hasContextSelection: i, position: a, onClose: o, onAddText: s, onAddShape: c, onAddLine: l, onAddToMaterialLibrary: u }) {
 	let d = e.useRef(null), f = n === "zh-CN", p = t ? y(t) : [], [m, g] = e.useState([]);
 	e.useEffect(() => {
 		a && g(t ? y(t) : []);
@@ -3357,22 +3322,22 @@ function tn({ board: t, locale: n, dark: r, hasContextSelection: i, position: a,
 	}), document.body);
 }
 // docs/lakex-drawing-board-json-format-skills.md?raw
-var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自然语言描述转换为 Lakex 画板可导入的 JSON。普通图表使用稳定、受控的 AI 中间格式；原生思维导图允许使用受校验的 `plaitValue` 树结构。应用会校验响应，再转换或挂载为原生画板元素。\n\n<!-- AI_RUNTIME_SPEC_START -->\n\n## AI 运行时精简规范\n\n只输出一个合法 JSON 对象，不要 Markdown、代码围栏、解释或注释。\n\n普通画板、流程图、UML、Smart 和 ER 根结构：\n\n`{\"version\":1,\"diagramType\":\"flowchart\",\"title\":\"可选标题\",\"nodes\":[],\"edges\":[]}`\n\n节点结构：\n\n`{\"id\":\"唯一ID\",\"shape\":\"图形\",\"x\":80,\"y\":80,\"width\":180,\"height\":64,\"text\":\"文字\",\"style\":{\"fill\":\"#E8F1FF\",\"strokeColor\":\"#5B8FF9\",\"strokeWidth\":1.5,\"strokeStyle\":\"solid\",\"fontSize\":14,\"textColor\":\"#273142\"}}`\n\n连线结构：\n\n`{\"id\":\"唯一ID\",\"source\":\"节点ID\",\"target\":\"节点ID\",\"sourceAnchor\":\"bottom\",\"targetAnchor\":\"top\",\"label\":\"可选文字\",\"style\":{\"lineType\":\"elbow\",\"strokeColor\":\"#697586\",\"strokeWidth\":1.5,\"strokeStyle\":\"solid\",\"endMarker\":\"arrow\"}}`\n\n允许的 `shape`：\n\n`rectangle,roundRectangle,ellipse,diamond,triangle,parallelogram,trapezoid,pentagon,hexagon,octagon,cloud,text,process,terminal,decision,data,connector,manualInput,preparation,predefinedProcess,document,multiDocument,database,internalStorage,delay,display,offPage,noteSquare,actor,useCase,component,container,note,package,simpleClass,class,interface,object,componentBox,activityClass,branchMerge,port,combinedFragment,template,activation,deletion`\n\n约束：\n\n- `version` 必须是数字 `1`，不能是字符串。\n- `diagramType` 必须根据用户意图填写为 `board,flowchart,uml,smart,er` 之一，并严格使用第 8 节对应分类的图形和布局规则。\n- ID 只能包含字母、数字、下划线、短横线；全部唯一。\n- 最多 80 个节点、120 条连线。\n- 节点必须使用 `shape` 和 `text` 字段，不能改成 `type`、`label`。\n- 坐标范围 `-5000..5000`；宽 `40..1200`；高 `24..800`。\n- 颜色只能是 `#RRGGBB`，填充可为 `transparent`。\n- 锚点只能是 `top,right,bottom,left`。\n- 线型只能是 `straight,elbow,curve`，箭头只能是 `arrow,none`。\n- 描边样式 `strokeStyle` 只能是 `solid,dashed,dotted`，默认 `solid`。\n- 每条连线必须引用已存在且不同的 source/target 节点。\n- 图形不能重叠；同层节点对齐，间距至少 32；流程图优先从上到下。\n- 连线不得穿过任何非起止节点，平行线段至少间隔 24px；分支节点周围预留至少 48px 连线通道。\n- `decision` 的“是/否”出口必须使用不同 `sourceAnchor`：纵向主流程通常“是”使用 `bottom`，“否”使用 `left` 或 `right`，并把否分支节点放在对应侧；禁止两条分支共用同一出口后重叠。\n- 锚点必须朝向另一个节点：上方来源进入目标用 `targetAnchor:top`，下方来源用 `bottom`，左侧来源用 `left`，右侧来源用 `right`。如果来源中心的 x 落在目标宽度内，禁止从目标 `left/right` 进入；如果来源中心的 y 落在目标高度内，禁止从目标 `top/bottom` 进入。\n- 多条连线进入同一节点且来源方向不同时，必须使用不同 `targetAnchor`；例如上方来源进入 `top`、左侧来源进入 `left`，不能为了对齐而让连线横穿目标图形。\n- 普通节点推荐 180×64，判断节点推荐 180×110。\n- 只要用户要求思维导图、脑图或 mind map，禁止使用 `nodes + edges`，必须返回原生 `plaitValue` 树结构。\n\n思维导图强制根结构：\n\n`{\"plaitValue\":[{\"id\":\"mind_root\",\"type\":\"mind\",\"data\":{\"topic\":{\"children\":[{\"text\":\"中心主题\"}],\"type\":\"paragraph\"}},\"children\":[],\"layout\":\"right\",\"points\":[[0,0]]}]}`\n\n思维导图约束：\n\n- 顶层只能放 `type:\"mind\"` 根节点；所有后代必须是 `type:\"mind_child\"`。\n- 父子关系只通过嵌套 `children` 表达，叶子必须使用 `children:[]`；禁止输出独立 `edges`。\n- 每个节点都必须有唯一 `id` 和 `data.topic`；`topic` 必须是 `{\"children\":[{\"text\":\"文字\"}],\"type\":\"paragraph\"}`。\n- 根节点必须包含 `layout` 和单点 `points`；默认使用 `layout:\"right\"`、`points:[[0,0]]`。后代节点不要输出 `points`。\n- 思维导图响应不要同时输出 `version`、`nodes`、`edges`、`shape`、`x`、`y`、`width` 或 `height`。\n\n<!-- AI_RUNTIME_SPEC_END -->\n\n## 1. 输出要求\n\n1. 只输出一个合法 JSON 对象，不要输出 Markdown 代码块、解释、注释或前后缀。\n2. 普通图表根对象必须包含 `version`、`diagramType`、`nodes`、`edges`；原生思维导图必须改用第 7 节的 `plaitValue`。\n3. 普通图表的 `version` 固定为 `1`。\n4. 所有 `id` 在同一份 JSON 内唯一，只能包含字母、数字、下划线和短横线。\n5. 最多 80 个节点、120 条连线。不要生成孤立且没有信息的装饰元素。\n6. 坐标单位为画板逻辑像素。建议把图形放在 `x=80..1400`、`y=80..900` 范围内。\n7. 图形之间至少保留 32px 间距，避免重叠；同层节点对齐，布局方向保持一致。\n8. 节点文本应简洁。中文通常不超过 20 个字，英文通常不超过 60 个字符。\n9. 不允许输出 HTML、脚本、图片 URL、data URL、事件、函数或 Drawnix/Plait 私有字段。\n\n## 2. 普通图表根对象\n\n```json\n{\n  \"version\": 1,\n  \"diagramType\": \"flowchart\",\n  \"title\": \"可选的图表标题\",\n  \"nodes\": [],\n  \"edges\": []\n}\n```\n\n| 字段      | 类型   | 必填 | 说明                               |\n| --------- | ------ | ---- | ---------------------------------- |\n| `version` | number | 是   | 固定为 `1`                         |\n| `diagramType` | string | 是 | `board,flowchart,uml,smart,er` 之一 |\n| `title`   | string | 否   | 图表标题，应用不会把它自动插入画布 |\n| `nodes`   | array  | 是   | 节点列表                           |\n| `edges`   | array  | 是   | 连线列表                           |\n\n## 3. 节点\n\n```json\n{\n  \"id\": \"node_start\",\n  \"shape\": \"terminal\",\n  \"x\": 120,\n  \"y\": 120,\n  \"width\": 160,\n  \"height\": 64,\n  \"text\": \"开始\",\n  \"style\": {\n    \"fill\": \"#E8F1FF\",\n    \"strokeColor\": \"#5B8FF9\",\n    \"strokeWidth\": 1.5,\n    \"strokeStyle\": \"solid\",\n    \"fontSize\": 14,\n    \"textColor\": \"#273142\"\n  }\n}\n```\n\n### 3.1 节点字段\n\n| 字段     | 类型   | 必填 | 约束                         |\n| -------- | ------ | ---- | ---------------------------- |\n| `id`     | string | 是   | 唯一，1–64 字符              |\n| `shape`  | string | 是   | 必须来自第 3.2 节            |\n| `x`      | number | 是   | 左上角 X，范围 `-5000..5000` |\n| `y`      | number | 是   | 左上角 Y，范围 `-5000..5000` |\n| `width`  | number | 是   | 范围 `40..1200`              |\n| `height` | number | 是   | 范围 `24..800`               |\n| `text`   | string | 否   | 最多 500 字符                |\n| `style`  | object | 否   | 只允许第 3.3 节字段          |\n\n### 3.2 支持的图形\n\n基础图形：\n\n- `rectangle`：矩形\n- `roundRectangle`：圆角矩形\n- `ellipse`：椭圆\n- `diamond`：菱形\n- `triangle`：三角形\n- `parallelogram`：平行四边形\n- `trapezoid`：梯形\n- `pentagon`：五边形\n- `hexagon`：六边形\n- `octagon`：八边形\n- `cloud`：云形\n- `text`：无边框文本\n\n流程图：\n\n- `process`：处理步骤\n- `terminal`：开始或结束\n- `decision`：条件判断\n- `data`：数据输入或输出\n- `connector`：页内连接\n- `manualInput`：手动输入\n- `preparation`：准备\n- `predefinedProcess`：子流程\n- `document`：文档\n- `multiDocument`：多文档\n- `database`：数据库\n- `internalStorage`：内部存储\n- `delay`：延迟\n- `display`：显示\n- `offPage`：页外连接\n- `noteSquare`：注释\n\nSmart：\n\n- `actor`：角色\n- `useCase`：用例\n- `component`：组件\n- `container`：容器\n- `note`：便签\n- `package`：包\n\nUML：\n\n- `actor`：角色\n- `useCase`：用例\n- `component`：组件\n- `container`：容器\n- `note`：便签\n- `package`：包\n- `simpleClass`：简单类\n- `class`：类\n- `interface`：接口\n- `object`：对象\n- `componentBox`：组件框\n- `activityClass`：活动\n- `branchMerge`：分支或合并\n- `port`：端口\n- `combinedFragment`：组合片段\n- `template`：模板\n- `activation`：激活生命线\n- `deletion`：销毁节点\n\nER：\n\n- `rectangle`：实体\n- `roundRectangle`：弱实体\n- `diamond`：关系\n- `ellipse`：属性\n- `parallelogram`：关联实体\n- `class`：带字段明细的实体\n\n### 3.3 节点样式\n\n| 字段          | 类型   | 约束                              |\n| ------------- | ------ | --------------------------------- |\n| `fill`        | string | `#RRGGBB`；透明使用 `transparent` |\n| `strokeColor` | string | `#RRGGBB`                         |\n| `strokeWidth` | number | `0..8`                            |\n| `strokeStyle` | string | `solid`、`dashed`、`dotted`       |\n| `fontSize`    | number | `10..72`                          |\n| `textColor`   | string | `#RRGGBB`                         |\n\n推荐色板：\n\n- 蓝：填充 `#E8F1FF`，描边 `#5B8FF9`\n- 绿：填充 `#EAF8F0`，描边 `#5BB98C`\n- 黄：填充 `#FFF6D9`，描边 `#D9A441`\n- 橙：填充 `#FFF0E6`，描边 `#E58B50`\n- 紫：填充 `#F3EBFF`，描边 `#9B71D1`\n- 灰：填充 `#F3F4F6`，描边 `#8B95A5`\n- 默认正文色：`#273142`\n\n颜色应表达语义并保持一致。普通流程建议使用同一主色，仅给判断、异常或关键节点使用强调色。\n\n## 4. 连线\n\n```json\n{\n  \"id\": \"edge_start_to_check\",\n  \"source\": \"node_start\",\n  \"target\": \"node_check\",\n  \"sourceAnchor\": \"bottom\",\n  \"targetAnchor\": \"top\",\n  \"label\": \"\",\n  \"style\": {\n    \"lineType\": \"elbow\",\n    \"strokeColor\": \"#697586\",\n    \"strokeWidth\": 1.5,\n    \"strokeStyle\": \"solid\",\n    \"endMarker\": \"arrow\"\n  }\n}\n```\n\n### 4.1 连线字段\n\n| 字段           | 类型   | 必填 | 约束                                        |\n| -------------- | ------ | ---- | ------------------------------------------- |\n| `id`           | string | 是   | 唯一，1–64 字符                             |\n| `source`       | string | 是   | 必须引用存在的节点 ID                       |\n| `target`       | string | 是   | 必须引用存在的节点 ID，不能与 `source` 相同 |\n| `sourceAnchor` | string | 否   | `top`、`right`、`bottom`、`left`，默认自动  |\n| `targetAnchor` | string | 否   | `top`、`right`、`bottom`、`left`，默认自动  |\n| `label`        | string | 否   | 最多 120 字符，例如“是”“否”                 |\n| `style`        | object | 否   | 见第 4.2 节                                 |\n\n### 4.2 连线样式\n\n| 字段          | 类型   | 约束                         |\n| ------------- | ------ | ---------------------------- |\n| `lineType`    | string | `straight`、`elbow`、`curve` |\n| `strokeColor` | string | `#RRGGBB`                    |\n| `strokeWidth` | number | `0.5..8`                     |\n| `strokeStyle` | string | `solid`、`dashed`、`dotted`  |\n| `endMarker`   | string | `arrow` 或 `none`            |\n\n默认使用 `elbow` 和 `arrow`。流程方向应通过锚点表达，例如纵向流程使用 `bottom -> top`，横向流程使用 `right -> left`。\n\n### 4.3 防止连线与箭头重叠\n\n- 连线只能在起点和终点处接触节点边界，任何中间线段都不能穿过其他节点。\n- 同一节点有多条出边时，优先分配不同的 `sourceAnchor`；同一节点有多条入边时，优先分配不同的 `targetAnchor`。\n- 纵向流程的普通步骤使用 `bottom -> top`。判断节点的主分支继续向下，使用 `bottom -> top`；另一分支向左或向右展开，使用 `left -> right` 或 `right -> left`。\n- 判断条件的两个出口不得同时使用 `bottom`，否则箭头和“是/否”标签会重叠。默认约定：“是”沿主流程向下，“否”向距离其他节点更远的一侧展开。\n- 分支目标节点必须位于出口方向：从 `left` 离开的目标放在判断节点左侧，从 `right` 离开的目标放在右侧，从 `bottom` 离开的目标放在下方。\n- `targetAnchor` 必须位于面向来源节点的一侧：来源在上方时连接 `top`，来源在下方时连接 `bottom`，来源在左侧时连接 `left`，来源在右侧时连接 `right`。不得选择需要让最后一段连线穿过目标内部才能到达的锚点。\n- 特别注意“斜上方来源”：若来源中心的 x 仍落在目标的 `[x, x + width]` 范围内，应视为上方来源并连接 `top`，不能连接 `left/right`；“斜侧方来源”按相同原则检查 y 投影。\n- 同一目标有多条入边时，根据各来源位置分配不同入口。例如失败节点同时接收上方注册流程和左侧校验流程时，应分别使用 `top` 和 `left`，不能共用入口或让其中一条线穿过失败节点。\n- 两条平行连线的可见线段至少间隔 24px；连线与非起止节点边缘至少间隔 24px；判断节点与分支目标之间建议保留 80px 以上通道。\n- 回流线放在流程外侧，不能逆向穿过主流程节点。回流目标应使用侧边锚点，例如 `top -> left`，不要与主流程的 `bottom -> top` 共用路径。\n- “是”“否”等标签必须属于不同连线并跟随各自出口；标签附近至少保留 16px 空白，不要放在两条线的交叉点或重合线段上。\n\n纵向判断分支推荐结构：\n\n```json\n[\n  {\n    \"id\": \"edge_yes\",\n    \"source\": \"decision_stock\",\n    \"target\": \"deduct_stock\",\n    \"sourceAnchor\": \"bottom\",\n    \"targetAnchor\": \"top\",\n    \"label\": \"是\",\n    \"style\": { \"lineType\": \"elbow\", \"endMarker\": \"arrow\" }\n  },\n  {\n    \"id\": \"edge_no\",\n    \"source\": \"decision_stock\",\n    \"target\": \"sold_out\",\n    \"sourceAnchor\": \"right\",\n    \"targetAnchor\": \"left\",\n    \"label\": \"否\",\n    \"style\": { \"lineType\": \"elbow\", \"endMarker\": \"arrow\" }\n  }\n]\n```\n\n其中 `deduct_stock` 必须位于 `decision_stock` 下方，`sold_out` 必须位于其右侧。若右侧已有节点，则整体镜像到左侧，并改用 `left -> right`。\n\n## 5. 布局规则\n\n- 先确定主方向：流程图优先从上到下，架构图优先从左到右。\n- 同一层级使用相同的 `width`、`height` 和对齐线。\n- 一般节点建议 `width=160..220`、`height=56..88`。\n- 判断节点建议 `width=150..190`、`height=90..120`。\n- UML 类图建议 `width=200..280`、`height=120..220`。\n- 横向节点中心间距建议 240px，纵向节点中心间距建议 140px。\n- 分支汇聚前后留出额外空间，判断分支建议横向中心间距至少 280px，避免连线穿过节点。\n- 先放置节点，再按节点位置分配锚点；若连线会穿过节点，应移动分支节点或切换到另一侧，而不是继续输出重叠连线。\n- 连线只连接语义相关节点，不要用连线绘制装饰边框。\n\n### 5.1 思维导图\n\n思维导图不使用本节的坐标和连线布局规则，也不允许使用普通 `nodes + edges` 图形模拟。必须直接使用第 7 节的原生 `plaitValue` 树结构，由 Plait Mind 组件根据 `children` 和 `layout` 自动计算节点位置与分支连线。\n\n## 6. 普通流程图中间格式示例\n\n用户描述：“生成一个用户提交工单的流程图，审核通过后进入处理中，不通过则退回修改，最后完成。”\n\n模型在使用 `nodes + edges` 模式时应只返回以下 JSON；这段示例是流程图示例，其他类型必须改用第 8 节对应规范，不适用于原生思维导图 `plaitValue` 模式：\n\n```json\n{\n  \"version\": 1,\n  \"diagramType\": \"flowchart\",\n  \"title\": \"工单处理流程\",\n  \"nodes\": [\n    {\n      \"id\": \"start\",\n      \"shape\": \"terminal\",\n      \"x\": 360,\n      \"y\": 80,\n      \"width\": 160,\n      \"height\": 56,\n      \"text\": \"开始\",\n      \"style\": {\n        \"fill\": \"#EAF8F0\",\n        \"strokeColor\": \"#5BB98C\",\n        \"fontSize\": 14,\n        \"textColor\": \"#273142\"\n      }\n    },\n    {\n      \"id\": \"submit\",\n      \"shape\": \"process\",\n      \"x\": 350,\n      \"y\": 190,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"提交工单\"\n    },\n    {\n      \"id\": \"review\",\n      \"shape\": \"decision\",\n      \"x\": 350,\n      \"y\": 310,\n      \"width\": 180,\n      \"height\": 110,\n      \"text\": \"审核通过？\",\n      \"style\": {\n        \"fill\": \"#FFF6D9\",\n        \"strokeColor\": \"#D9A441\"\n      }\n    },\n    {\n      \"id\": \"revise\",\n      \"shape\": \"process\",\n      \"x\": 80,\n      \"y\": 330,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"退回修改\"\n    },\n    {\n      \"id\": \"processing\",\n      \"shape\": \"process\",\n      \"x\": 350,\n      \"y\": 500,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"处理中\"\n    },\n    {\n      \"id\": \"done\",\n      \"shape\": \"terminal\",\n      \"x\": 360,\n      \"y\": 630,\n      \"width\": 160,\n      \"height\": 56,\n      \"text\": \"完成\",\n      \"style\": {\n        \"fill\": \"#EAF8F0\",\n        \"strokeColor\": \"#5BB98C\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"e1\",\n      \"source\": \"start\",\n      \"target\": \"submit\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    },\n    {\n      \"id\": \"e2\",\n      \"source\": \"submit\",\n      \"target\": \"review\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    },\n    {\n      \"id\": \"e3\",\n      \"source\": \"review\",\n      \"target\": \"processing\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\",\n      \"label\": \"是\"\n    },\n    {\n      \"id\": \"e4\",\n      \"source\": \"review\",\n      \"target\": \"revise\",\n      \"sourceAnchor\": \"left\",\n      \"targetAnchor\": \"right\",\n      \"label\": \"否\"\n    },\n    {\n      \"id\": \"e5\",\n      \"source\": \"revise\",\n      \"target\": \"submit\",\n      \"sourceAnchor\": \"top\",\n      \"targetAnchor\": \"left\"\n    },\n    {\n      \"id\": \"e6\",\n      \"source\": \"processing\",\n      \"target\": \"done\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    }\n  ]\n}\n```\n\n注意：实际响应不能包含上面的 Markdown 代码围栏，只包含 JSON 对象。若生成原生思维导图，则应改用第 7 节的 `{ \"plaitValue\": [...] }` 根结构。\n\n<!-- AI_NATIVE_MIND_SPEC_START -->\n\n## 7. AI 原生思维导图 `plaitValue` 规范\n\n`plaitValue` 是思维导图组件和画板卡片使用的原生 Plait 元素数组。普通图表继续使用 `version + nodes + edges`，但 AI 生成思维导图时必须直接返回 `{ \"plaitValue\": [...] }`。不要套用 `drawnix`、`elements` 或其他持久化包裹结构。\n\n### 7.1 原生思维导图结构\n\n思维导图不是由独立的 `edges` 元素组成，而是由一棵嵌套树组成：\n\n- 根节点的 `type` 是 `mind`；兼容旧数据时也可能看到 `mindmap`。\n- 子孙节点的 `type` 是 `mind_child`，关系由父节点的 `children` 表达。\n- 每个节点都必须有唯一 `id`、`data` 和 `children`；叶子节点使用空数组 `children: []`。\n- `data.topic` 是 Slate 段落，不是普通字符串，结构固定为 `{ \"children\": [{ \"text\": \"...\" }], \"type\": \"paragraph\" }`。\n- 根节点通常有 `layout` 和单点 `points`。`points` 是根节点左上角逻辑坐标，格式为 `[[x, y]]`，不是普通图形的 `[[left, top], [right, bottom]]`。\n- `layout` 支持 `right`、`left`、`standard`、`upward`、`downward`，以及 `right-bottom-indented`、`right-top-indented`、`left-top-indented`、`left-bottom-indented`。\n- `rightNodeCount` 用于 `standard` 布局区分根节点左右分支；没有左右分支时可以省略。不要把它写到子节点上。\n- `fill`、`strokeColor`、`strokeWidth`、`strokeStyle`、`shape`、`branchColor`、`branchWidth`、`branchShape`、`isCollapsed`、`manualWidth` 等是可选的原生样式或布局字段，应使用项目已有值，不要创造新的字段名。\n- `shape` 的原生思维导图值是 `round-rectangle` 或 `underline`；它与 AI 中间格式的 `roundRectangle` 不是同一个字段值。\n\n最小可用的原生思维导图示例：\n\n```json\n{\n  \"plaitValue\": [\n    {\n      \"id\": \"tnpPz\",\n      \"type\": \"mind\",\n      \"data\": {\n        \"topic\": {\n          \"children\": [{ \"text\": \"中心主题\" }],\n          \"type\": \"paragraph\"\n        }\n      },\n      \"children\": [\n        {\n          \"id\": \"ntyaw\",\n          \"type\": \"mind_child\",\n          \"data\": {\n            \"topic\": {\n              \"children\": [{ \"text\": \"1111\" }],\n              \"type\": \"paragraph\"\n            }\n          },\n          \"children\": []\n        },\n        {\n          \"id\": \"xNewH\",\n          \"type\": \"mind_child\",\n          \"data\": {\n            \"topic\": {\n              \"children\": [{ \"text\": \"22222\" }],\n              \"type\": \"paragraph\"\n            }\n          },\n          \"children\": []\n        }\n      ],\n      \"layout\": \"right\",\n      \"points\": [[0, 0]]\n    }\n  ]\n}\n```\n\n带二级分支时，只需继续嵌套 `children`，不要新增 `edges`：\n\n```json\n{\n  \"id\": \"ntyaw\",\n  \"type\": \"mind_child\",\n  \"data\": {\n    \"topic\": {\n      \"children\": [{ \"text\": \"用户系统\" }],\n      \"type\": \"paragraph\"\n    }\n  },\n  \"children\": [\n    {\n      \"id\": \"ntyaw-login\",\n      \"type\": \"mind_child\",\n      \"data\": {\n        \"topic\": {\n          \"children\": [{ \"text\": \"登录\" }],\n          \"type\": \"paragraph\"\n        }\n      },\n      \"children\": []\n    }\n  ]\n}\n```\n\n### 7.2 原生思维导图与 AI 格式的转换边界\n\n保存或恢复卡片时读取 `value.plaitValue`。调用 AI 时，普通图表使用 `nodes + edges`，需要通过 `convertAIBoardDocument` 转换；原生思维导图可以直接使用 `{ \"plaitValue\": [...] }`，应用只做安全校验、字段规范化和容器提取，然后通过原生 Mind 插入流程挂载。不要把 `mind_child` 拆成普通几何节点或独立 `edges`；必须保持父子嵌套结构，否则会出现 `mind element has not been mounted` 或无法计算节点边界的问题。\n\n两种响应格式的处理边界如下：\n\n| AI 响应根结构 | 适用场景 | 应用处理 |\n| --- | --- | --- |\n| `{ \"version\": 1, \"diagramType\": \"...\", \"nodes\": [], \"edges\": [] }` | 普通画板、流程图、UML、Smart、ER | 按 `diagramType` 校验图形集合，再转换为 geometry / arrow-line 元素 |\n| `{ \"plaitValue\": [{ \"type\": \"mind\", \"children\": [...] }] }` | 所有思维导图、脑图、mind map 请求 | 提取并校验原生树，直接挂载为 `mind` 元素 |\n\n因此，你给出的 `plaitValue` 不需要再转换成 `nodes + edges`；只需要保留完整的 `mind` / `mind_child` 树结构，并作为 AI 响应的根对象返回。\n\n<!-- AI_NATIVE_MIND_SPEC_END -->\n\n<!-- AI_DIAGRAM_TYPE_SPEC_START -->\n\n## 8. 流程图、UML、Smart 与 ER 分类规范\n\n除原生思维导图外，AI 必须先识别用户需要的图表类型，并在根对象中填写对应的 `diagramType`。除非用户明确要求混合图，否则禁止跨分类借用图形；存在对应语义图形时，不能用普通矩形代替。\n\n类型选择优先级：\n\n- 操作步骤、审批、业务流转、条件分支、异常回退：`flowchart`。\n- 用例图、类图、组件图、活动图、时序或系统建模：`uml`。\n- 角色协作、概念关系、系统模块、容器和便签式架构表达：`smart`。\n- 数据库表、实体、属性、主外键和实体关系：`er`。\n- 只是自由排版、信息卡片或无法归入以上类型：`board`。\n- 思维导图、脑图、mind map 不使用 `diagramType`，必须改用第 7 节的原生 `plaitValue`。\n\n### 8.1 流程图 `flowchart`\n\n只使用 `process,terminal,decision,data,connector,manualInput,preparation,predefinedProcess,document,multiDocument,database,internalStorage,delay,display,offPage,noteSquare,text`。\n\n- 开始和结束必须使用 `terminal`；普通操作使用 `process`；条件分支使用 `decision`，不能用普通 `diamond` 代替。\n- 输入输出使用 `data`，数据存储按语义使用 `database` 或 `internalStorage`，可复用流程使用 `predefinedProcess`。\n- 主流程优先自上而下。判断节点的不同出口必须使用不同锚点，并在连线 `label` 中明确“是/否”“成功/失败”等条件。\n- 流转线默认 `endMarker:\"arrow\"`；注释线才允许 `endMarker:\"none\"`。\n\n### 8.2 UML `uml`\n\n只使用 `actor,useCase,component,container,note,package,simpleClass,class,interface,object,componentBox,activityClass,branchMerge,port,combinedFragment,template,activation,deletion,text`。\n\n按 UML 子类型选择图形：\n\n- 用例图：参与者用 `actor`，用例用 `useCase`，系统边界用 `container`。\n- 类图：类用 `class` 或 `simpleClass`，接口用 `interface`，实例用 `object`，泛型定义用 `template`。`class/interface` 的 `text` 第一行是名称，后续行是属性或方法。\n- 组件图：组件用 `component` 或 `componentBox`，分组用 `package/container`，接口连接点用 `port`。\n- 活动图：活动使用 `activityClass`，判断或汇合使用 `branchMerge`。\n- 时序表达：参与对象使用 `actor/object`，生命期激活使用 `activation`，组合条件使用 `combinedFragment`，销毁点使用 `deletion`。\n\nUML 连线的 `label` 应写明关系语义，如“继承”“实现”“依赖”“关联”“包含”。继承、实现或有向依赖使用 `endMarker:\"arrow\"`；普通关联使用 `endMarker:\"none\"`。同一层的类或组件应对齐，并为关系文字预留空间。\n\n### 8.3 Smart `smart`\n\n只使用 `actor,useCase,component,container,note,package,text`。\n\n- 人员或外部参与方使用 `actor`，目标或能力使用 `useCase`，模块使用 `component`，边界或系统域使用 `container`。\n- 同一业务域用 `package` 分组，补充说明使用 `note`，不能把便签作为流程节点。\n- Smart 图用于高层概念、协作和架构关系，不应混入流程图的 `decision/process` 或 UML 类明细图形。\n- 布局优先从左到右：角色在左、能力或组件居中、容器或系统边界在右；关联线通常使用 `endMarker:\"none\"`，存在明确方向时才使用箭头。\n\n### 8.4 ER `er`\n\n只使用 `rectangle,roundRectangle,diamond,ellipse,parallelogram,class,text`。\n\n- 实体使用 `rectangle`；弱实体使用 `roundRectangle`；关系使用 `diamond`；属性使用 `ellipse`；关联实体使用 `parallelogram`。\n- 需要展示表字段时使用 `class`：第一行是实体名，后续每行一个字段，可用 `PK`、`FK` 标记主键和外键。\n- ER 关系线使用 `endMarker:\"none\"`。基数写入 `label`，使用 `1:1`、`1:N`、`M:N`、`0..1` 或 `0..N` 等明确标记。\n- 实体按主要关系横向或网格排布；关系菱形位于关联实体之间，属性靠近所属实体。禁止连线穿过其他实体或属性。\n- 关系节点必须同时连接至少两个实体；属性只能连接所属实体，不得形成独立业务流程。\n\n### 8.5 分类校验\n\n应用会根据 `diagramType` 校验每个节点的 `shape`。如果 UML、Smart、ER 或流程图使用了其他分类的图形，整份 AI 响应会被拒绝；因此必须先选类型，再生成节点和连线。\n\n<!-- AI_DIAGRAM_TYPE_SPEC_END -->\n", rn = "<!-- AI_RUNTIME_SPEC_START -->", an = "<!-- AI_RUNTIME_SPEC_END -->", on = "<!-- AI_NATIVE_MIND_SPEC_START -->", sn = "<!-- AI_NATIVE_MIND_SPEC_END -->", cn = "<!-- AI_DIAGRAM_TYPE_SPEC_START -->", ln = "<!-- AI_DIAGRAM_TYPE_SPEC_END -->", un = (e, t, n) => {
+var $t = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自然语言描述转换为 Lakex 画板可导入的 JSON。普通图表使用稳定、受控的 AI 中间格式；原生思维导图允许使用受校验的 `plaitValue` 树结构。应用会校验响应，再转换或挂载为原生画板元素。\n\n<!-- AI_RUNTIME_SPEC_START -->\n\n## AI 运行时精简规范\n\n只输出一个合法 JSON 对象，不要 Markdown、代码围栏、解释或注释。\n\n普通画板、流程图、UML、Smart 和 ER 根结构：\n\n`{\"version\":1,\"diagramType\":\"flowchart\",\"title\":\"可选标题\",\"nodes\":[],\"edges\":[]}`\n\n节点结构：\n\n`{\"id\":\"唯一ID\",\"shape\":\"图形\",\"x\":80,\"y\":80,\"width\":180,\"height\":64,\"text\":\"文字\",\"style\":{\"fill\":\"#E8F1FF\",\"strokeColor\":\"#5B8FF9\",\"strokeWidth\":1.5,\"strokeStyle\":\"solid\",\"fontSize\":14,\"textColor\":\"#273142\"}}`\n\n连线结构：\n\n`{\"id\":\"唯一ID\",\"source\":\"节点ID\",\"target\":\"节点ID\",\"sourceAnchor\":\"bottom\",\"targetAnchor\":\"top\",\"label\":\"可选文字\",\"style\":{\"lineType\":\"elbow\",\"strokeColor\":\"#697586\",\"strokeWidth\":1.5,\"strokeStyle\":\"solid\",\"endMarker\":\"arrow\"}}`\n\n允许的 `shape`：\n\n`rectangle,roundRectangle,ellipse,diamond,triangle,parallelogram,trapezoid,pentagon,hexagon,octagon,cloud,text,process,terminal,decision,data,connector,manualInput,preparation,predefinedProcess,document,multiDocument,database,internalStorage,delay,display,offPage,noteSquare,actor,useCase,component,container,note,package,simpleClass,class,interface,object,componentBox,activityClass,branchMerge,port,combinedFragment,template,activation,deletion`\n\n约束：\n\n- `version` 必须是数字 `1`，不能是字符串。\n- `diagramType` 必须根据用户意图填写为 `board,flowchart,uml,smart,er` 之一，并严格使用第 8 节对应分类的图形和布局规则。\n- ID 只能包含字母、数字、下划线、短横线；全部唯一。\n- 最多 80 个节点、120 条连线。\n- 节点必须使用 `shape` 和 `text` 字段，不能改成 `type`、`label`。\n- 坐标范围 `-5000..5000`；宽 `40..1200`；高 `24..800`。\n- 颜色只能是 `#RRGGBB`，填充可为 `transparent`。\n- 锚点只能是 `top,right,bottom,left`。\n- 线型只能是 `straight,elbow,curve`，箭头只能是 `arrow,none`。\n- 描边样式 `strokeStyle` 只能是 `solid,dashed,dotted`，默认 `solid`。\n- 每条连线必须引用已存在且不同的 source/target 节点。\n- 图形不能重叠；同层节点对齐，间距至少 32；流程图优先从上到下。\n- 连线不得穿过任何非起止节点，平行线段至少间隔 24px；分支节点周围预留至少 48px 连线通道。\n- `decision` 的“是/否”出口必须使用不同 `sourceAnchor`：纵向主流程通常“是”使用 `bottom`，“否”使用 `left` 或 `right`，并把否分支节点放在对应侧；禁止两条分支共用同一出口后重叠。\n- 锚点必须朝向另一个节点：上方来源进入目标用 `targetAnchor:top`，下方来源用 `bottom`，左侧来源用 `left`，右侧来源用 `right`。如果来源中心的 x 落在目标宽度内，禁止从目标 `left/right` 进入；如果来源中心的 y 落在目标高度内，禁止从目标 `top/bottom` 进入。\n- 多条连线进入同一节点且来源方向不同时，必须使用不同 `targetAnchor`；例如上方来源进入 `top`、左侧来源进入 `left`，不能为了对齐而让连线横穿目标图形。\n- 普通节点推荐 180×64，判断节点推荐 180×110。\n- 只要用户要求思维导图、脑图或 mind map，禁止使用 `nodes + edges`，必须返回原生 `plaitValue` 树结构。\n\n思维导图强制根结构：\n\n`{\"plaitValue\":[{\"id\":\"mind_root\",\"type\":\"mind\",\"data\":{\"topic\":{\"children\":[{\"text\":\"中心主题\"}],\"type\":\"paragraph\"}},\"children\":[],\"layout\":\"right\",\"points\":[[0,0]]}]}`\n\n思维导图约束：\n\n- 顶层只能放 `type:\"mind\"` 根节点；所有后代必须是 `type:\"mind_child\"`。\n- 父子关系只通过嵌套 `children` 表达，叶子必须使用 `children:[]`；禁止输出独立 `edges`。\n- 每个节点都必须有唯一 `id` 和 `data.topic`；`topic` 必须是 `{\"children\":[{\"text\":\"文字\"}],\"type\":\"paragraph\"}`。\n- 根节点必须包含 `layout` 和单点 `points`；默认使用 `layout:\"right\"`、`points:[[0,0]]`。后代节点不要输出 `points`。\n- 思维导图响应不要同时输出 `version`、`nodes`、`edges`、`shape`、`x`、`y`、`width` 或 `height`。\n\n<!-- AI_RUNTIME_SPEC_END -->\n\n## 1. 输出要求\n\n1. 只输出一个合法 JSON 对象，不要输出 Markdown 代码块、解释、注释或前后缀。\n2. 普通图表根对象必须包含 `version`、`diagramType`、`nodes`、`edges`；原生思维导图必须改用第 7 节的 `plaitValue`。\n3. 普通图表的 `version` 固定为 `1`。\n4. 所有 `id` 在同一份 JSON 内唯一，只能包含字母、数字、下划线和短横线。\n5. 最多 80 个节点、120 条连线。不要生成孤立且没有信息的装饰元素。\n6. 坐标单位为画板逻辑像素。建议把图形放在 `x=80..1400`、`y=80..900` 范围内。\n7. 图形之间至少保留 32px 间距，避免重叠；同层节点对齐，布局方向保持一致。\n8. 节点文本应简洁。中文通常不超过 20 个字，英文通常不超过 60 个字符。\n9. 不允许输出 HTML、脚本、图片 URL、data URL、事件、函数或 Drawnix/Plait 私有字段。\n\n## 2. 普通图表根对象\n\n```json\n{\n  \"version\": 1,\n  \"diagramType\": \"flowchart\",\n  \"title\": \"可选的图表标题\",\n  \"nodes\": [],\n  \"edges\": []\n}\n```\n\n| 字段      | 类型   | 必填 | 说明                               |\n| --------- | ------ | ---- | ---------------------------------- |\n| `version` | number | 是   | 固定为 `1`                         |\n| `diagramType` | string | 是 | `board,flowchart,uml,smart,er` 之一 |\n| `title`   | string | 否   | 图表标题，应用不会把它自动插入画布 |\n| `nodes`   | array  | 是   | 节点列表                           |\n| `edges`   | array  | 是   | 连线列表                           |\n\n## 3. 节点\n\n```json\n{\n  \"id\": \"node_start\",\n  \"shape\": \"terminal\",\n  \"x\": 120,\n  \"y\": 120,\n  \"width\": 160,\n  \"height\": 64,\n  \"text\": \"开始\",\n  \"style\": {\n    \"fill\": \"#E8F1FF\",\n    \"strokeColor\": \"#5B8FF9\",\n    \"strokeWidth\": 1.5,\n    \"strokeStyle\": \"solid\",\n    \"fontSize\": 14,\n    \"textColor\": \"#273142\"\n  }\n}\n```\n\n### 3.1 节点字段\n\n| 字段     | 类型   | 必填 | 约束                         |\n| -------- | ------ | ---- | ---------------------------- |\n| `id`     | string | 是   | 唯一，1–64 字符              |\n| `shape`  | string | 是   | 必须来自第 3.2 节            |\n| `x`      | number | 是   | 左上角 X，范围 `-5000..5000` |\n| `y`      | number | 是   | 左上角 Y，范围 `-5000..5000` |\n| `width`  | number | 是   | 范围 `40..1200`              |\n| `height` | number | 是   | 范围 `24..800`               |\n| `text`   | string | 否   | 最多 500 字符                |\n| `style`  | object | 否   | 只允许第 3.3 节字段          |\n\n### 3.2 支持的图形\n\n基础图形：\n\n- `rectangle`：矩形\n- `roundRectangle`：圆角矩形\n- `ellipse`：椭圆\n- `diamond`：菱形\n- `triangle`：三角形\n- `parallelogram`：平行四边形\n- `trapezoid`：梯形\n- `pentagon`：五边形\n- `hexagon`：六边形\n- `octagon`：八边形\n- `cloud`：云形\n- `text`：无边框文本\n\n流程图：\n\n- `process`：处理步骤\n- `terminal`：开始或结束\n- `decision`：条件判断\n- `data`：数据输入或输出\n- `connector`：页内连接\n- `manualInput`：手动输入\n- `preparation`：准备\n- `predefinedProcess`：子流程\n- `document`：文档\n- `multiDocument`：多文档\n- `database`：数据库\n- `internalStorage`：内部存储\n- `delay`：延迟\n- `display`：显示\n- `offPage`：页外连接\n- `noteSquare`：注释\n\nSmart：\n\n- `actor`：角色\n- `useCase`：用例\n- `component`：组件\n- `container`：容器\n- `note`：便签\n- `package`：包\n\nUML：\n\n- `actor`：角色\n- `useCase`：用例\n- `component`：组件\n- `container`：容器\n- `note`：便签\n- `package`：包\n- `simpleClass`：简单类\n- `class`：类\n- `interface`：接口\n- `object`：对象\n- `componentBox`：组件框\n- `activityClass`：活动\n- `branchMerge`：分支或合并\n- `port`：端口\n- `combinedFragment`：组合片段\n- `template`：模板\n- `activation`：激活生命线\n- `deletion`：销毁节点\n\nER：\n\n- `rectangle`：实体\n- `roundRectangle`：弱实体\n- `diamond`：关系\n- `ellipse`：属性\n- `parallelogram`：关联实体\n- `class`：带字段明细的实体\n\n### 3.3 节点样式\n\n| 字段          | 类型   | 约束                              |\n| ------------- | ------ | --------------------------------- |\n| `fill`        | string | `#RRGGBB`；透明使用 `transparent` |\n| `strokeColor` | string | `#RRGGBB`                         |\n| `strokeWidth` | number | `0..8`                            |\n| `strokeStyle` | string | `solid`、`dashed`、`dotted`       |\n| `fontSize`    | number | `10..72`                          |\n| `textColor`   | string | `#RRGGBB`                         |\n\n推荐色板：\n\n- 蓝：填充 `#E8F1FF`，描边 `#5B8FF9`\n- 绿：填充 `#EAF8F0`，描边 `#5BB98C`\n- 黄：填充 `#FFF6D9`，描边 `#D9A441`\n- 橙：填充 `#FFF0E6`，描边 `#E58B50`\n- 紫：填充 `#F3EBFF`，描边 `#9B71D1`\n- 灰：填充 `#F3F4F6`，描边 `#8B95A5`\n- 默认正文色：`#273142`\n\n颜色应表达语义并保持一致。普通流程建议使用同一主色，仅给判断、异常或关键节点使用强调色。\n\n## 4. 连线\n\n```json\n{\n  \"id\": \"edge_start_to_check\",\n  \"source\": \"node_start\",\n  \"target\": \"node_check\",\n  \"sourceAnchor\": \"bottom\",\n  \"targetAnchor\": \"top\",\n  \"label\": \"\",\n  \"style\": {\n    \"lineType\": \"elbow\",\n    \"strokeColor\": \"#697586\",\n    \"strokeWidth\": 1.5,\n    \"strokeStyle\": \"solid\",\n    \"endMarker\": \"arrow\"\n  }\n}\n```\n\n### 4.1 连线字段\n\n| 字段           | 类型   | 必填 | 约束                                        |\n| -------------- | ------ | ---- | ------------------------------------------- |\n| `id`           | string | 是   | 唯一，1–64 字符                             |\n| `source`       | string | 是   | 必须引用存在的节点 ID                       |\n| `target`       | string | 是   | 必须引用存在的节点 ID，不能与 `source` 相同 |\n| `sourceAnchor` | string | 否   | `top`、`right`、`bottom`、`left`，默认自动  |\n| `targetAnchor` | string | 否   | `top`、`right`、`bottom`、`left`，默认自动  |\n| `label`        | string | 否   | 最多 120 字符，例如“是”“否”                 |\n| `style`        | object | 否   | 见第 4.2 节                                 |\n\n### 4.2 连线样式\n\n| 字段          | 类型   | 约束                         |\n| ------------- | ------ | ---------------------------- |\n| `lineType`    | string | `straight`、`elbow`、`curve` |\n| `strokeColor` | string | `#RRGGBB`                    |\n| `strokeWidth` | number | `0.5..8`                     |\n| `strokeStyle` | string | `solid`、`dashed`、`dotted`  |\n| `endMarker`   | string | `arrow` 或 `none`            |\n\n默认使用 `elbow` 和 `arrow`。流程方向应通过锚点表达，例如纵向流程使用 `bottom -> top`，横向流程使用 `right -> left`。\n\n### 4.3 防止连线与箭头重叠\n\n- 连线只能在起点和终点处接触节点边界，任何中间线段都不能穿过其他节点。\n- 同一节点有多条出边时，优先分配不同的 `sourceAnchor`；同一节点有多条入边时，优先分配不同的 `targetAnchor`。\n- 纵向流程的普通步骤使用 `bottom -> top`。判断节点的主分支继续向下，使用 `bottom -> top`；另一分支向左或向右展开，使用 `left -> right` 或 `right -> left`。\n- 判断条件的两个出口不得同时使用 `bottom`，否则箭头和“是/否”标签会重叠。默认约定：“是”沿主流程向下，“否”向距离其他节点更远的一侧展开。\n- 分支目标节点必须位于出口方向：从 `left` 离开的目标放在判断节点左侧，从 `right` 离开的目标放在右侧，从 `bottom` 离开的目标放在下方。\n- `targetAnchor` 必须位于面向来源节点的一侧：来源在上方时连接 `top`，来源在下方时连接 `bottom`，来源在左侧时连接 `left`，来源在右侧时连接 `right`。不得选择需要让最后一段连线穿过目标内部才能到达的锚点。\n- 特别注意“斜上方来源”：若来源中心的 x 仍落在目标的 `[x, x + width]` 范围内，应视为上方来源并连接 `top`，不能连接 `left/right`；“斜侧方来源”按相同原则检查 y 投影。\n- 同一目标有多条入边时，根据各来源位置分配不同入口。例如失败节点同时接收上方注册流程和左侧校验流程时，应分别使用 `top` 和 `left`，不能共用入口或让其中一条线穿过失败节点。\n- 两条平行连线的可见线段至少间隔 24px；连线与非起止节点边缘至少间隔 24px；判断节点与分支目标之间建议保留 80px 以上通道。\n- 回流线放在流程外侧，不能逆向穿过主流程节点。回流目标应使用侧边锚点，例如 `top -> left`，不要与主流程的 `bottom -> top` 共用路径。\n- “是”“否”等标签必须属于不同连线并跟随各自出口；标签附近至少保留 16px 空白，不要放在两条线的交叉点或重合线段上。\n\n纵向判断分支推荐结构：\n\n```json\n[\n  {\n    \"id\": \"edge_yes\",\n    \"source\": \"decision_stock\",\n    \"target\": \"deduct_stock\",\n    \"sourceAnchor\": \"bottom\",\n    \"targetAnchor\": \"top\",\n    \"label\": \"是\",\n    \"style\": { \"lineType\": \"elbow\", \"endMarker\": \"arrow\" }\n  },\n  {\n    \"id\": \"edge_no\",\n    \"source\": \"decision_stock\",\n    \"target\": \"sold_out\",\n    \"sourceAnchor\": \"right\",\n    \"targetAnchor\": \"left\",\n    \"label\": \"否\",\n    \"style\": { \"lineType\": \"elbow\", \"endMarker\": \"arrow\" }\n  }\n]\n```\n\n其中 `deduct_stock` 必须位于 `decision_stock` 下方，`sold_out` 必须位于其右侧。若右侧已有节点，则整体镜像到左侧，并改用 `left -> right`。\n\n## 5. 布局规则\n\n- 先确定主方向：流程图优先从上到下，架构图优先从左到右。\n- 同一层级使用相同的 `width`、`height` 和对齐线。\n- 一般节点建议 `width=160..220`、`height=56..88`。\n- 判断节点建议 `width=150..190`、`height=90..120`。\n- UML 类图建议 `width=200..280`、`height=120..220`。\n- 横向节点中心间距建议 240px，纵向节点中心间距建议 140px。\n- 分支汇聚前后留出额外空间，判断分支建议横向中心间距至少 280px，避免连线穿过节点。\n- 先放置节点，再按节点位置分配锚点；若连线会穿过节点，应移动分支节点或切换到另一侧，而不是继续输出重叠连线。\n- 连线只连接语义相关节点，不要用连线绘制装饰边框。\n\n### 5.1 思维导图\n\n思维导图不使用本节的坐标和连线布局规则，也不允许使用普通 `nodes + edges` 图形模拟。必须直接使用第 7 节的原生 `plaitValue` 树结构，由 Plait Mind 组件根据 `children` 和 `layout` 自动计算节点位置与分支连线。\n\n## 6. 普通流程图中间格式示例\n\n用户描述：“生成一个用户提交工单的流程图，审核通过后进入处理中，不通过则退回修改，最后完成。”\n\n模型在使用 `nodes + edges` 模式时应只返回以下 JSON；这段示例是流程图示例，其他类型必须改用第 8 节对应规范，不适用于原生思维导图 `plaitValue` 模式：\n\n```json\n{\n  \"version\": 1,\n  \"diagramType\": \"flowchart\",\n  \"title\": \"工单处理流程\",\n  \"nodes\": [\n    {\n      \"id\": \"start\",\n      \"shape\": \"terminal\",\n      \"x\": 360,\n      \"y\": 80,\n      \"width\": 160,\n      \"height\": 56,\n      \"text\": \"开始\",\n      \"style\": {\n        \"fill\": \"#EAF8F0\",\n        \"strokeColor\": \"#5BB98C\",\n        \"fontSize\": 14,\n        \"textColor\": \"#273142\"\n      }\n    },\n    {\n      \"id\": \"submit\",\n      \"shape\": \"process\",\n      \"x\": 350,\n      \"y\": 190,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"提交工单\"\n    },\n    {\n      \"id\": \"review\",\n      \"shape\": \"decision\",\n      \"x\": 350,\n      \"y\": 310,\n      \"width\": 180,\n      \"height\": 110,\n      \"text\": \"审核通过？\",\n      \"style\": {\n        \"fill\": \"#FFF6D9\",\n        \"strokeColor\": \"#D9A441\"\n      }\n    },\n    {\n      \"id\": \"revise\",\n      \"shape\": \"process\",\n      \"x\": 80,\n      \"y\": 330,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"退回修改\"\n    },\n    {\n      \"id\": \"processing\",\n      \"shape\": \"process\",\n      \"x\": 350,\n      \"y\": 500,\n      \"width\": 180,\n      \"height\": 64,\n      \"text\": \"处理中\"\n    },\n    {\n      \"id\": \"done\",\n      \"shape\": \"terminal\",\n      \"x\": 360,\n      \"y\": 630,\n      \"width\": 160,\n      \"height\": 56,\n      \"text\": \"完成\",\n      \"style\": {\n        \"fill\": \"#EAF8F0\",\n        \"strokeColor\": \"#5BB98C\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"e1\",\n      \"source\": \"start\",\n      \"target\": \"submit\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    },\n    {\n      \"id\": \"e2\",\n      \"source\": \"submit\",\n      \"target\": \"review\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    },\n    {\n      \"id\": \"e3\",\n      \"source\": \"review\",\n      \"target\": \"processing\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\",\n      \"label\": \"是\"\n    },\n    {\n      \"id\": \"e4\",\n      \"source\": \"review\",\n      \"target\": \"revise\",\n      \"sourceAnchor\": \"left\",\n      \"targetAnchor\": \"right\",\n      \"label\": \"否\"\n    },\n    {\n      \"id\": \"e5\",\n      \"source\": \"revise\",\n      \"target\": \"submit\",\n      \"sourceAnchor\": \"top\",\n      \"targetAnchor\": \"left\"\n    },\n    {\n      \"id\": \"e6\",\n      \"source\": \"processing\",\n      \"target\": \"done\",\n      \"sourceAnchor\": \"bottom\",\n      \"targetAnchor\": \"top\"\n    }\n  ]\n}\n```\n\n注意：实际响应不能包含上面的 Markdown 代码围栏，只包含 JSON 对象。若生成原生思维导图，则应改用第 7 节的 `{ \"plaitValue\": [...] }` 根结构。\n\n<!-- AI_NATIVE_MIND_SPEC_START -->\n\n## 7. AI 原生思维导图 `plaitValue` 规范\n\n`plaitValue` 是思维导图组件和画板卡片使用的原生 Plait 元素数组。普通图表继续使用 `version + nodes + edges`，但 AI 生成思维导图时必须直接返回 `{ \"plaitValue\": [...] }`。不要套用 `drawnix`、`elements` 或其他持久化包裹结构。\n\n### 7.1 原生思维导图结构\n\n思维导图不是由独立的 `edges` 元素组成，而是由一棵嵌套树组成：\n\n- 根节点的 `type` 是 `mind`；兼容旧数据时也可能看到 `mindmap`。\n- 子孙节点的 `type` 是 `mind_child`，关系由父节点的 `children` 表达。\n- 每个节点都必须有唯一 `id`、`data` 和 `children`；叶子节点使用空数组 `children: []`。\n- `data.topic` 是 Slate 段落，不是普通字符串，结构固定为 `{ \"children\": [{ \"text\": \"...\" }], \"type\": \"paragraph\" }`。\n- 根节点通常有 `layout` 和单点 `points`。`points` 是根节点左上角逻辑坐标，格式为 `[[x, y]]`，不是普通图形的 `[[left, top], [right, bottom]]`。\n- `layout` 支持 `right`、`left`、`standard`、`upward`、`downward`，以及 `right-bottom-indented`、`right-top-indented`、`left-top-indented`、`left-bottom-indented`。\n- `rightNodeCount` 用于 `standard` 布局区分根节点左右分支；没有左右分支时可以省略。不要把它写到子节点上。\n- `fill`、`strokeColor`、`strokeWidth`、`strokeStyle`、`shape`、`branchColor`、`branchWidth`、`branchShape`、`isCollapsed`、`manualWidth` 等是可选的原生样式或布局字段，应使用项目已有值，不要创造新的字段名。\n- `shape` 的原生思维导图值是 `round-rectangle` 或 `underline`；它与 AI 中间格式的 `roundRectangle` 不是同一个字段值。\n\n最小可用的原生思维导图示例：\n\n```json\n{\n  \"plaitValue\": [\n    {\n      \"id\": \"tnpPz\",\n      \"type\": \"mind\",\n      \"data\": {\n        \"topic\": {\n          \"children\": [{ \"text\": \"中心主题\" }],\n          \"type\": \"paragraph\"\n        }\n      },\n      \"children\": [\n        {\n          \"id\": \"ntyaw\",\n          \"type\": \"mind_child\",\n          \"data\": {\n            \"topic\": {\n              \"children\": [{ \"text\": \"1111\" }],\n              \"type\": \"paragraph\"\n            }\n          },\n          \"children\": []\n        },\n        {\n          \"id\": \"xNewH\",\n          \"type\": \"mind_child\",\n          \"data\": {\n            \"topic\": {\n              \"children\": [{ \"text\": \"22222\" }],\n              \"type\": \"paragraph\"\n            }\n          },\n          \"children\": []\n        }\n      ],\n      \"layout\": \"right\",\n      \"points\": [[0, 0]]\n    }\n  ]\n}\n```\n\n带二级分支时，只需继续嵌套 `children`，不要新增 `edges`：\n\n```json\n{\n  \"id\": \"ntyaw\",\n  \"type\": \"mind_child\",\n  \"data\": {\n    \"topic\": {\n      \"children\": [{ \"text\": \"用户系统\" }],\n      \"type\": \"paragraph\"\n    }\n  },\n  \"children\": [\n    {\n      \"id\": \"ntyaw-login\",\n      \"type\": \"mind_child\",\n      \"data\": {\n        \"topic\": {\n          \"children\": [{ \"text\": \"登录\" }],\n          \"type\": \"paragraph\"\n        }\n      },\n      \"children\": []\n    }\n  ]\n}\n```\n\n### 7.2 原生思维导图与 AI 格式的转换边界\n\n保存或恢复卡片时读取 `value.plaitValue`。调用 AI 时，普通图表使用 `nodes + edges`，需要通过 `convertAIBoardDocument` 转换；原生思维导图可以直接使用 `{ \"plaitValue\": [...] }`，应用只做安全校验、字段规范化和容器提取，然后通过原生 Mind 插入流程挂载。不要把 `mind_child` 拆成普通几何节点或独立 `edges`；必须保持父子嵌套结构，否则会出现 `mind element has not been mounted` 或无法计算节点边界的问题。\n\n两种响应格式的处理边界如下：\n\n| AI 响应根结构 | 适用场景 | 应用处理 |\n| --- | --- | --- |\n| `{ \"version\": 1, \"diagramType\": \"...\", \"nodes\": [], \"edges\": [] }` | 普通画板、流程图、UML、Smart、ER | 按 `diagramType` 校验图形集合，再转换为 geometry / arrow-line 元素 |\n| `{ \"plaitValue\": [{ \"type\": \"mind\", \"children\": [...] }] }` | 所有思维导图、脑图、mind map 请求 | 提取并校验原生树，直接挂载为 `mind` 元素 |\n\n因此，你给出的 `plaitValue` 不需要再转换成 `nodes + edges`；只需要保留完整的 `mind` / `mind_child` 树结构，并作为 AI 响应的根对象返回。\n\n<!-- AI_NATIVE_MIND_SPEC_END -->\n\n<!-- AI_DIAGRAM_TYPE_SPEC_START -->\n\n## 8. 流程图、UML、Smart 与 ER 分类规范\n\n除原生思维导图外，AI 必须先识别用户需要的图表类型，并在根对象中填写对应的 `diagramType`。除非用户明确要求混合图，否则禁止跨分类借用图形；存在对应语义图形时，不能用普通矩形代替。\n\n类型选择优先级：\n\n- 操作步骤、审批、业务流转、条件分支、异常回退：`flowchart`。\n- 用例图、类图、组件图、活动图、时序或系统建模：`uml`。\n- 角色协作、概念关系、系统模块、容器和便签式架构表达：`smart`。\n- 数据库表、实体、属性、主外键和实体关系：`er`。\n- 只是自由排版、信息卡片或无法归入以上类型：`board`。\n- 思维导图、脑图、mind map 不使用 `diagramType`，必须改用第 7 节的原生 `plaitValue`。\n\n### 8.1 流程图 `flowchart`\n\n只使用 `process,terminal,decision,data,connector,manualInput,preparation,predefinedProcess,document,multiDocument,database,internalStorage,delay,display,offPage,noteSquare,text`。\n\n- 开始和结束必须使用 `terminal`；普通操作使用 `process`；条件分支使用 `decision`，不能用普通 `diamond` 代替。\n- 输入输出使用 `data`，数据存储按语义使用 `database` 或 `internalStorage`，可复用流程使用 `predefinedProcess`。\n- 主流程优先自上而下。判断节点的不同出口必须使用不同锚点，并在连线 `label` 中明确“是/否”“成功/失败”等条件。\n- 流转线默认 `endMarker:\"arrow\"`；注释线才允许 `endMarker:\"none\"`。\n\n### 8.2 UML `uml`\n\n只使用 `actor,useCase,component,container,note,package,simpleClass,class,interface,object,componentBox,activityClass,branchMerge,port,combinedFragment,template,activation,deletion,text`。\n\n按 UML 子类型选择图形：\n\n- 用例图：参与者用 `actor`，用例用 `useCase`，系统边界用 `container`。\n- 类图：类用 `class` 或 `simpleClass`，接口用 `interface`，实例用 `object`，泛型定义用 `template`。`class/interface` 的 `text` 第一行是名称，后续行是属性或方法。\n- 组件图：组件用 `component` 或 `componentBox`，分组用 `package/container`，接口连接点用 `port`。\n- 活动图：活动使用 `activityClass`，判断或汇合使用 `branchMerge`。\n- 时序表达：参与对象使用 `actor/object`，生命期激活使用 `activation`，组合条件使用 `combinedFragment`，销毁点使用 `deletion`。\n\nUML 连线的 `label` 应写明关系语义，如“继承”“实现”“依赖”“关联”“包含”。继承、实现或有向依赖使用 `endMarker:\"arrow\"`；普通关联使用 `endMarker:\"none\"`。同一层的类或组件应对齐，并为关系文字预留空间。\n\n### 8.3 Smart `smart`\n\n只使用 `actor,useCase,component,container,note,package,text`。\n\n- 人员或外部参与方使用 `actor`，目标或能力使用 `useCase`，模块使用 `component`，边界或系统域使用 `container`。\n- 同一业务域用 `package` 分组，补充说明使用 `note`，不能把便签作为流程节点。\n- Smart 图用于高层概念、协作和架构关系，不应混入流程图的 `decision/process` 或 UML 类明细图形。\n- 布局优先从左到右：角色在左、能力或组件居中、容器或系统边界在右；关联线通常使用 `endMarker:\"none\"`，存在明确方向时才使用箭头。\n\n### 8.4 ER `er`\n\n只使用 `rectangle,roundRectangle,diamond,ellipse,parallelogram,class,text`。\n\n- 实体使用 `rectangle`；弱实体使用 `roundRectangle`；关系使用 `diamond`；属性使用 `ellipse`；关联实体使用 `parallelogram`。\n- 需要展示表字段时使用 `class`：第一行是实体名，后续每行一个字段，可用 `PK`、`FK` 标记主键和外键。\n- ER 关系线使用 `endMarker:\"none\"`。基数写入 `label`，使用 `1:1`、`1:N`、`M:N`、`0..1` 或 `0..N` 等明确标记。\n- 实体按主要关系横向或网格排布；关系菱形位于关联实体之间，属性靠近所属实体。禁止连线穿过其他实体或属性。\n- 关系节点必须同时连接至少两个实体；属性只能连接所属实体，不得形成独立业务流程。\n\n### 8.5 分类校验\n\n应用会根据 `diagramType` 校验每个节点的 `shape`。如果 UML、Smart、ER 或流程图使用了其他分类的图形，整份 AI 响应会被拒绝；因此必须先选类型，再生成节点和连线。\n\n<!-- AI_DIAGRAM_TYPE_SPEC_END -->\n", en = "<!-- AI_RUNTIME_SPEC_START -->", tn = "<!-- AI_RUNTIME_SPEC_END -->", nn = "<!-- AI_NATIVE_MIND_SPEC_START -->", rn = "<!-- AI_NATIVE_MIND_SPEC_END -->", an = "<!-- AI_DIAGRAM_TYPE_SPEC_START -->", on = "<!-- AI_DIAGRAM_TYPE_SPEC_END -->", sn = (e, t, n) => {
 	let r = e.indexOf(t), i = e.indexOf(n);
 	return r < 0 || i <= r ? e : e.slice(r + t.length, i).trim();
-}, dn = un(nn, rn, an), fn = un(nn, on, sn), pn = [
+}, cn = sn($t, en, tn), ln = sn($t, nn, rn), un = [
 	"你是 Lakex AI 画板数据生成器。",
 	"请严格遵守下面的格式规范，根据用户描述生成一份可以直接导入画板的 JSON。",
 	"最终响应只能包含 JSON 对象，不能包含 Markdown 代码围栏、解释或注释。",
 	"",
-	dn,
+	cn,
 	"",
 	"以下是流程图、UML、Smart 和 ER 必须分别使用的分类规范：",
-	un(nn, cn, ln),
+	sn($t, an, on),
 	"",
 	"以下是思维导图必须直接使用的第 7 条原生规范：",
-	fn
-].join("\n"), mn = {
+	ln
+].join("\n"), dn = {
 	rectangle: A.rectangle,
 	roundRectangle: A.roundRectangle,
 	ellipse: A.ellipse,
@@ -3419,7 +3384,7 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 	template: N.template,
 	activation: N.activation,
 	deletion: N.deletion
-}, hn = {
+}, fn = {
 	flowchart: /* @__PURE__ */ new Set([
 		"process",
 		"terminal",
@@ -3478,13 +3443,13 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 		"class",
 		"text"
 	])
-}, gn = new Map(Object.entries(mn).map(([e, t]) => [t, e])), Z = (e) => !!e && typeof e == "object" && !Array.isArray(e), _n = (e, t, n) => Math.min(n, Math.max(t, e)), Q = (e, t, n, r) => {
+}, pn = new Map(Object.entries(dn).map(([e, t]) => [t, e])), Z = (e) => !!e && typeof e == "object" && !Array.isArray(e), mn = (e, t, n) => Math.min(n, Math.max(t, e)), Q = (e, t, n, r) => {
 	let i = typeof e == "number" ? e : Number(e);
-	return Number.isFinite(i) ? _n(i, n, r) : t;
-}, $ = (e, t, n = "") => typeof e == "string" ? e.slice(0, t) : n, vn = (e, t, n = !1) => n && e === "transparent" ? "transparent" : typeof e == "string" && /^#[0-9a-f]{6}$/i.test(e) ? e.toUpperCase() : t, yn = (e) => e === "top" || e === "right" || e === "bottom" || e === "left" ? e : void 0, bn = (e) => e === "board" || e === "flowchart" || e === "uml" || e === "smart" || e === "er" ? e : void 0, xn = (e) => e === w.dashed || e === w.dotted ? e : w.solid, Sn = (e, t) => Math.max(0, Math.min(e.x + e.width, t.x + t.width) - Math.max(e.x, t.x)) * Math.max(0, Math.min(e.y + e.height, t.y + t.height) - Math.max(e.y, t.y)) / Math.min(e.width * e.height, t.width * t.height), Cn = (e, t) => {
+	return Number.isFinite(i) ? mn(i, n, r) : t;
+}, $ = (e, t, n = "") => typeof e == "string" ? e.slice(0, t) : n, hn = (e, t, n = !1) => n && e === "transparent" ? "transparent" : typeof e == "string" && /^#[0-9a-f]{6}$/i.test(e) ? e.toUpperCase() : t, gn = (e) => e === "top" || e === "right" || e === "bottom" || e === "left" ? e : void 0, _n = (e) => e === "board" || e === "flowchart" || e === "uml" || e === "smart" || e === "er" ? e : void 0, vn = (e) => e === w.dashed || e === w.dotted ? e : w.solid, yn = (e, t) => Math.max(0, Math.min(e.x + e.width, t.x + t.width) - Math.max(e.x, t.x)) * Math.max(0, Math.min(e.y + e.height, t.y + t.height) - Math.max(e.y, t.y)) / Math.min(e.width * e.height, t.width * t.height), bn = (e, t) => {
 	if (e.length < 2) return e;
 	let n = 0;
-	for (let t = 0; t < e.length; t += 1) for (let r = t + 1; r < e.length; r += 1) Sn(e[t], e[r]) >= .35 && (n += 1);
+	for (let t = 0; t < e.length; t += 1) for (let r = t + 1; r < e.length; r += 1) yn(e[t], e[r]) >= .35 && (n += 1);
 	if (n < e.length - 1) return e;
 	let r = new Map(e.map((e) => [e.id, e])), i = /* @__PURE__ */ new Map(), a = /* @__PURE__ */ new Map();
 	e.forEach((e) => {
@@ -3512,7 +3477,7 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 	return o.forEach((e) => f(e, 0)), e.forEach((e) => {
 		d.has(e.id) || f(e.id, 0);
 	}), e.map((e) => s.get(e.id) ?? e);
-}, wn = (e) => {
+}, xn = (e) => {
 	if (typeof e != "string") return e;
 	let t = e.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
 	try {
@@ -3520,7 +3485,7 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 	} catch {
 		throw Error("AI_RESPONSE_NOT_JSON");
 	}
-}, Tn = /* @__PURE__ */ new Set([
+}, Sn = /* @__PURE__ */ new Set([
 	"right",
 	"left",
 	"standard",
@@ -3530,7 +3495,7 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 	"right-top-indented",
 	"left-top-indented",
 	"left-bottom-indented"
-]), En = (e, t) => {
+]), Cn = (e, t) => {
 	if (!Z(e) || e.type !== "paragraph" || !Array.isArray(e.children) || e.children.length === 0) throw Error(`AI_NATIVE_TOPIC_INVALID:${t}`);
 	return {
 		type: "paragraph",
@@ -3544,14 +3509,14 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 				"strikeThrough"
 			].forEach((t) => {
 				typeof e[t] == "boolean" && (r[t] = e[t]);
-			}), typeof e.color == "string" && (r.color = vn(e.color, "#273142")), e["font-size"] !== void 0 && (r["font-size"] = String(Q(e["font-size"], 14, 10, 72))), r;
+			}), typeof e.color == "string" && (r.color = hn(e.color, "#273142")), e["font-size"] !== void 0 && (r["font-size"] = String(Q(e["font-size"], 14, 10, 72))), r;
 		})
 	};
-}, Dn = (e, t) => {
+}, wn = (e, t) => {
 	if (!Array.isArray(e)) return [t];
-	let n = e.filter((e) => Array.isArray(e) && e.length >= 2 && Number.isFinite(Number(e[0])) && Number.isFinite(Number(e[1]))).slice(0, 8).map((e) => [_n(Number(e[0]), -5e3, 5e3), _n(Number(e[1]), -5e3, 5e3)]);
+	let n = e.filter((e) => Array.isArray(e) && e.length >= 2 && Number.isFinite(Number(e[0])) && Number.isFinite(Number(e[1]))).slice(0, 8).map((e) => [mn(Number(e[0]), -5e3, 5e3), mn(Number(e[1]), -5e3, 5e3)]);
 	return n.length ? n : [t];
-}, On = (e, t, n, r, i, a) => {
+}, Tn = (e, t, n, r, i, a) => {
 	if (!Z(e) || a > 50) throw Error(`AI_NATIVE_ELEMENT_INVALID:${r}`);
 	let o = $(e.id, 64);
 	if (!/^[a-zA-Z0-9_-]+$/.test(o) || t.has(o)) throw Error(`AI_NATIVE_ID_INVALID:${r}`);
@@ -3564,37 +3529,37 @@ var nn = "# Lakex AI 画板 JSON 格式规范\n\n本文档用于指导 AI 把自
 	let l = {
 		id: o,
 		type: s,
-		data: { topic: En(e.data.topic, `${r}.data.topic`) },
-		children: c.map((e, n) => On(e, t, !1, `${r}.children[${n}]`, i, a + 1))
+		data: { topic: Cn(e.data.topic, `${r}.data.topic`) },
+		children: c.map((e, n) => Tn(e, t, !1, `${r}.children[${n}]`, i, a + 1))
 	};
-	return n ? (l.points = Dn(e.points, i), l.layout = Tn.has(String(e.layout)) ? e.layout : "right") : Tn.has(String(e.layout)) && (l.layout = e.layout), typeof e.rightNodeCount == "number" && (l.rightNodeCount = Math.max(0, Math.floor(e.rightNodeCount))), typeof e.manualWidth == "number" && (l.manualWidth = Q(e.manualWidth, 0, 40, 1200)), typeof e.isCollapsed == "boolean" && (l.isCollapsed = e.isCollapsed), (e.shape === "round-rectangle" || e.shape === "underline") && (l.shape = e.shape), (e.branchShape === "bight" || e.branchShape === "polyline") && (l.branchShape = e.branchShape), typeof e.fill == "string" && (l.fill = vn(e.fill, "#E8F1FF", !0)), typeof e.strokeColor == "string" && (l.strokeColor = vn(e.strokeColor, "#5B8FF9")), e.strokeWidth !== void 0 && (l.strokeWidth = Q(e.strokeWidth, 1.5, 0, 8)), e.strokeStyle !== void 0 && (l.strokeStyle = xn(e.strokeStyle)), typeof e.branchColor == "string" && (l.branchColor = vn(e.branchColor, "#5B8FF9")), e.branchWidth !== void 0 && (l.branchWidth = Q(e.branchWidth, 1.5, .5, 8)), l;
-}, kn = (e) => {
+	return n ? (l.points = wn(e.points, i), l.layout = Sn.has(String(e.layout)) ? e.layout : "right") : Sn.has(String(e.layout)) && (l.layout = e.layout), typeof e.rightNodeCount == "number" && (l.rightNodeCount = Math.max(0, Math.floor(e.rightNodeCount))), typeof e.manualWidth == "number" && (l.manualWidth = Q(e.manualWidth, 0, 40, 1200)), typeof e.isCollapsed == "boolean" && (l.isCollapsed = e.isCollapsed), (e.shape === "round-rectangle" || e.shape === "underline") && (l.shape = e.shape), (e.branchShape === "bight" || e.branchShape === "polyline") && (l.branchShape = e.branchShape), typeof e.fill == "string" && (l.fill = hn(e.fill, "#E8F1FF", !0)), typeof e.strokeColor == "string" && (l.strokeColor = hn(e.strokeColor, "#5B8FF9")), e.strokeWidth !== void 0 && (l.strokeWidth = Q(e.strokeWidth, 1.5, 0, 8)), e.strokeStyle !== void 0 && (l.strokeStyle = vn(e.strokeStyle)), typeof e.branchColor == "string" && (l.branchColor = hn(e.branchColor, "#5B8FF9")), e.branchWidth !== void 0 && (l.branchWidth = Q(e.branchWidth, 1.5, .5, 8)), l;
+}, En = (e) => {
 	if (!Array.isArray(e) || e.length === 0 || e.length > 20) throw Error("AI_NATIVE_SIZE_INVALID");
 	let t = /* @__PURE__ */ new Set(), n = 0;
 	return e.map((e, r) => {
-		let i = t.size, a = On(e, t, !0, `plaitValue[${r}]`, [120 + r * 360, 120], 0);
+		let i = t.size, a = Tn(e, t, !0, `plaitValue[${r}]`, [120 + r * 360, 120], 0);
 		if (n += t.size - i, n > 80) throw Error("AI_NATIVE_SIZE_INVALID");
 		return a;
 	});
 };
-function An(e) {
-	let t = wn(e);
+function Dn(e) {
+	let t = xn(e);
 	if (Z(t)) {
 		let e = Array.isArray(t.plaitValue) ? t.plaitValue : Array.isArray(t.elements) ? t.elements : null;
 		if (e) return {
 			kind: "native",
-			elements: kn(e)
+			elements: En(e)
 		};
 	}
 	return {
 		kind: "intermediate",
-		document: jn(t)
+		document: On(t)
 	};
 }
-function jn(e) {
-	let t = wn(e);
+function On(e) {
+	let t = xn(e);
 	if (!Z(t) || t.version !== 1) throw Error("AI_SCHEMA_VERSION_INVALID");
-	let n = bn(t.diagramType);
+	let n = _n(t.diagramType);
 	if (t.diagramType !== void 0 && !n) throw Error("AI_DIAGRAM_TYPE_INVALID");
 	if (!Array.isArray(t.nodes) || !Array.isArray(t.edges)) throw Error("AI_SCHEMA_COLLECTION_INVALID");
 	if (t.nodes.length === 0 || t.nodes.length > 80 || t.edges.length > 120) throw Error("AI_SCHEMA_SIZE_INVALID");
@@ -3604,7 +3569,7 @@ function jn(e) {
 		if (!/^[a-zA-Z0-9_-]+$/.test(n) || r.has(n)) throw Error(`AI_NODE_ID_INVALID:${t}`);
 		r.add(n);
 		let i = $(e.shape, 32);
-		if (!mn[i]) throw Error(`AI_NODE_SHAPE_INVALID:${i}`);
+		if (!dn[i]) throw Error(`AI_NODE_SHAPE_INVALID:${i}`);
 		let a = Z(e.style) ? e.style : {};
 		return {
 			id: n,
@@ -3615,12 +3580,12 @@ function jn(e) {
 			height: Q(e.height, 64, 24, 800),
 			text: $(e.text, 500),
 			style: {
-				fill: vn(a.fill, "#E8F1FF", !0),
-				strokeColor: vn(a.strokeColor, "#5B8FF9"),
+				fill: hn(a.fill, "#E8F1FF", !0),
+				strokeColor: hn(a.strokeColor, "#5B8FF9"),
 				strokeWidth: Q(a.strokeWidth, 1.5, 0, 8),
-				strokeStyle: xn(a.strokeStyle),
+				strokeStyle: vn(a.strokeStyle),
 				fontSize: Q(a.fontSize, 14, 10, 72),
-				textColor: vn(a.textColor, "#273142")
+				textColor: hn(a.textColor, "#273142")
 			}
 		};
 	}), a = new Set(i.map((e) => e.id)), o = t.edges.map((e, t) => {
@@ -3635,20 +3600,20 @@ function jn(e) {
 			id: n,
 			source: i,
 			target: o,
-			sourceAnchor: yn(e.sourceAnchor),
-			targetAnchor: yn(e.targetAnchor),
+			sourceAnchor: gn(e.sourceAnchor),
+			targetAnchor: gn(e.targetAnchor),
 			label: $(e.label, 120),
 			style: {
 				lineType: c,
-				strokeColor: vn(s.strokeColor, "#697586"),
+				strokeColor: hn(s.strokeColor, "#697586"),
 				strokeWidth: Q(s.strokeWidth, 1.5, .5, 8),
-				strokeStyle: xn(s.strokeStyle),
+				strokeStyle: vn(s.strokeStyle),
 				endMarker: s.endMarker === "none" ? "none" : "arrow"
 			}
 		};
-	}), s = Cn(i, o);
+	}), s = bn(i, o);
 	if (n && n !== "board") {
-		let e = hn[n], t = s.find((t) => !e.has(t.shape));
+		let e = fn[n], t = s.find((t) => !e.has(t.shape));
 		if (t) throw Error(`AI_DIAGRAM_SHAPE_MISMATCH:${n}:${t.shape}`);
 	}
 	return {
@@ -3659,70 +3624,70 @@ function jn(e) {
 		edges: o
 	};
 }
-var Mn = {
+var kn = {
 	top: [.5, 0],
 	right: [1, .5],
 	bottom: [.5, 1],
 	left: [0, .5]
-}, Nn = (e, t) => {
+}, An = (e, t) => {
 	let n = [e.x + e.width / 2, e.y + e.height / 2], r = [t.x + t.width / 2, t.y + t.height / 2], i = r[0] - n[0], a = r[1] - n[1];
 	return Math.abs(i) > Math.abs(a) ? i >= 0 ? ["right", "left"] : ["left", "right"] : a >= 0 ? ["bottom", "top"] : ["top", "bottom"];
-}, Pn = (e) => [e.x + e.width / 2, e.y + e.height / 2], Fn = (e, t) => {
-	let n = Pn(e), r = Pn(t), i = r[0] - n[0], a = r[1] - n[1], o = i >= 0 ? "right" : "left", s = a >= 0 ? "bottom" : "top";
+}, jn = (e) => [e.x + e.width / 2, e.y + e.height / 2], Mn = (e, t) => {
+	let n = jn(e), r = jn(t), i = r[0] - n[0], a = r[1] - n[1], o = i >= 0 ? "right" : "left", s = a >= 0 ? "bottom" : "top";
 	return Math.abs(i) > Math.abs(a) ? [o, s] : [s, o];
-}, In = (e, t, n) => {
-	let [r, i] = Pn(n);
+}, Nn = (e, t, n) => {
+	let [r, i] = jn(n);
 	switch (t) {
 		case "top": return i <= e.y;
 		case "right": return r >= e.x + e.width;
 		case "bottom": return i >= e.y + e.height;
 		case "left": return r <= e.x;
 	}
-}, Ln = (e, t, n, r, i) => {
+}, Pn = (e, t, n, r, i) => {
 	let a = [
 		n,
 		r,
-		...Fn(e, t),
+		...Mn(e, t),
 		"top",
 		"right",
 		"bottom",
 		"left"
-	].filter((n, r, i) => !!n && i.indexOf(n) === r && In(e, n, t));
+	].filter((n, r, i) => !!n && i.indexOf(n) === r && Nn(e, n, t));
 	return a.find((e) => !i.has(e)) ?? a[0] ?? r;
-}, Rn = (e) => {
+}, Fn = (e) => {
 	let t = new Map(e.nodes.map((e) => [e.id, e])), n = /* @__PURE__ */ new Map(), r = /* @__PURE__ */ new Map(), i = /* @__PURE__ */ new Map();
 	return e.edges.forEach((e) => {
 		let a = t.get(e.source), o = t.get(e.target);
 		if (!a || !o) return;
-		let s = Nn(a, o), c = n.get(a.id) ?? /* @__PURE__ */ new Set(), l = r.get(o.id) ?? /* @__PURE__ */ new Set(), u = Ln(a, o, e.sourceAnchor, s[0], c), d = Ln(o, a, e.targetAnchor, s[1], l);
+		let s = An(a, o), c = n.get(a.id) ?? /* @__PURE__ */ new Set(), l = r.get(o.id) ?? /* @__PURE__ */ new Set(), u = Pn(a, o, e.sourceAnchor, s[0], c), d = Pn(o, a, e.targetAnchor, s[1], l);
 		c.add(u), l.add(d), n.set(a.id, c), r.set(o.id, l), i.set(e.id, [u, d]);
 	}), i;
-}, zn = (e, t) => {
+}, In = (e, t) => {
 	switch (t) {
 		case "top": return [e.x + e.width / 2, e.y];
 		case "right": return [e.x + e.width, e.y + e.height / 2];
 		case "bottom": return [e.x + e.width / 2, e.y + e.height];
 		case "left": return [e.x, e.y + e.height / 2];
 	}
-}, Bn = (e) => {
+}, Ln = (e) => {
 	if (!e || typeof e != "object") return "";
 	let t = e;
-	return typeof t.text == "string" ? t.text : Array.isArray(t.children) ? t.children.map(Bn).join("") : "";
-}, Vn = (e) => {
+	return typeof t.text == "string" ? t.text : Array.isArray(t.children) ? t.children.map(Ln).join("") : "";
+}, Rn = (e) => {
 	if (!e || typeof e != "object") return;
 	let t = e;
 	if (typeof t.text == "string") return t;
 	if (Array.isArray(t.children)) for (let e of t.children) {
-		let t = Vn(e);
+		let t = Rn(e);
 		if (t) return t;
 	}
-}, Hn = (e) => e.text ? Bn(e.text) : Array.isArray(e.cells) ? e.cells.map((e) => Bn(e.text)).filter(Boolean).join("\n") : Array.isArray(e.texts) ? e.texts.map((e) => Bn(e.text)).filter(Boolean).join("\n") : "", Un = (e) => {
-	let t = Vn(e.text ?? e.cells?.find((e) => e.text)?.text ?? e.texts?.find((e) => e.text)?.text), n = Number(t?.["font-size"]);
+}, zn = (e) => e.text ? Ln(e.text) : Array.isArray(e.cells) ? e.cells.map((e) => Ln(e.text)).filter(Boolean).join("\n") : Array.isArray(e.texts) ? e.texts.map((e) => Ln(e.text)).filter(Boolean).join("\n") : "", Bn = (e) => {
+	let t = Rn(e.text ?? e.cells?.find((e) => e.text)?.text ?? e.texts?.find((e) => e.text)?.text), n = Number(t?.["font-size"]);
 	return {
-		fontSize: Number.isFinite(n) ? _n(n, 10, 72) : 14,
+		fontSize: Number.isFinite(n) ? mn(n, 10, 72) : 14,
 		textColor: typeof t?.color == "string" && /^#[0-9a-f]{6}$/i.test(t.color) ? t.color.toUpperCase() : "#273142"
 	};
-}, Wn = (e) => {
+}, Vn = (e) => {
 	if (!Array.isArray(e) || e.length < 2) return null;
 	let t = e.filter((e) => Array.isArray(e) && e.length >= 2 && Number.isFinite(e[0]) && Number.isFinite(e[1]));
 	if (!t.length) return null;
@@ -3733,8 +3698,8 @@ var Mn = {
 		width: Math.max(40, a - i),
 		height: Math.max(24, s - o)
 	};
-}, Gn = (e) => {
-	if (!(!Array.isArray(e) || e.length < 2 || !Number.isFinite(e[0]) || !Number.isFinite(e[1]))) return Object.entries(Mn).reduce((t, n) => {
+}, Hn = (e) => {
+	if (!(!Array.isArray(e) || e.length < 2 || !Number.isFinite(e[0]) || !Number.isFinite(e[1]))) return Object.entries(kn).reduce((t, n) => {
 		let r = Math.abs(n[1][0] - e[0]) + Math.abs(n[1][1] - e[1]);
 		return r < t.distance ? {
 			anchor: n[0],
@@ -3745,25 +3710,25 @@ var Mn = {
 		distance: 1e400
 	}).anchor;
 };
-function Kn(e) {
+function Un(e) {
 	let t = [], n = /* @__PURE__ */ new Set();
 	for (let r of e.children) {
 		if (t.length >= 80) break;
 		let e = r;
 		if (e.type !== "geometry") continue;
-		let i = gn.get(e.shape), a = Wn(e.points);
+		let i = pn.get(e.shape), a = Vn(e.points);
 		if (!i || !a || !/^[a-zA-Z0-9_-]+$/.test(e.id)) continue;
-		let o = Un(e);
+		let o = Bn(e);
 		t.push({
 			id: e.id,
 			shape: i,
 			...a,
-			text: Hn(e).slice(0, 500),
+			text: zn(e).slice(0, 500),
 			style: {
 				fill: e.fill === "transparent" || /^#[0-9a-f]{6}$/i.test(e.fill) ? e.fill : "#E8F1FF",
 				strokeColor: /^#[0-9a-f]{6}$/i.test(e.strokeColor) ? e.strokeColor : "#5B8FF9",
 				strokeWidth: Q(e.strokeWidth, 1.5, 0, 8),
-				strokeStyle: xn(e.strokeStyle),
+				strokeStyle: vn(e.strokeStyle),
 				...o
 			}
 		}), n.add(e.id);
@@ -3773,19 +3738,19 @@ function Kn(e) {
 		if (r.length >= 120) break;
 		let e = t;
 		if (e.type !== "arrow-line" || !n.has(e.source?.boundId) || !n.has(e.target?.boundId)) continue;
-		let i = e.shape === k.straight || e.shape === k.curve ? e.shape : k.elbow, a = Array.isArray(e.texts) ? e.texts.map((e) => Bn(e.text)).join("") : "";
+		let i = e.shape === k.straight || e.shape === k.curve ? e.shape : k.elbow, a = Array.isArray(e.texts) ? e.texts.map((e) => Ln(e.text)).join("") : "";
 		r.push({
 			id: typeof e.id == "string" && /^[a-zA-Z0-9_-]+$/.test(e.id) ? e.id : `edge_${r.length + 1}`,
 			source: e.source.boundId,
 			target: e.target.boundId,
-			sourceAnchor: Gn(e.source.connection),
-			targetAnchor: Gn(e.target.connection),
+			sourceAnchor: Hn(e.source.connection),
+			targetAnchor: Hn(e.target.connection),
 			label: a.slice(0, 120),
 			style: {
 				lineType: i,
 				strokeColor: /^#[0-9a-f]{6}$/i.test(e.strokeColor) ? e.strokeColor : "#697586",
 				strokeWidth: Q(e.strokeWidth, 1.5, .5, 8),
-				strokeStyle: xn(e.strokeStyle),
+				strokeStyle: vn(e.strokeStyle),
 				endMarker: e.target.marker === O.none ? "none" : "arrow"
 			}
 		});
@@ -3796,30 +3761,30 @@ function Kn(e) {
 		edges: r
 	};
 }
-var qn = (e) => e.type === "mind" || e.type === "mindmap", Jn = (e) => {
+var Wn = (e) => e.type === "mind" || e.type === "mindmap", Gn = (e) => {
 	let t = 0, n = (e) => {
 		t += 1, Array.isArray(e.children) && e.children.forEach(n);
 	};
 	return e.forEach((e) => n(e)), t;
 };
-function Yn(e) {
-	let t = e.children.filter(qn);
-	return t.length ? { plaitValue: t.map((e) => JSON.parse(JSON.stringify(e))) } : Kn(e);
+function Kn(e) {
+	let t = e.children.filter(Wn);
+	return t.length ? { plaitValue: t.map((e) => JSON.parse(JSON.stringify(e))) } : Un(e);
 }
-function Xn(e) {
-	return "plaitValue" in e ? Jn(e.plaitValue) : e.nodes.length;
+function qn(e) {
+	return "plaitValue" in e ? Gn(e.plaitValue) : e.nodes.length;
 }
-var Zn = 20, Qn = 8e3;
-function $n({ description: e, history: t, currentBoard: n, mode: r }) {
+var Jn = 20, Yn = 8e3;
+function Xn({ description: e, history: t, currentBoard: n, mode: r }) {
 	let i = [], a = 0;
-	for (let e = t.length - 1; e >= 0 && i.length < Zn; --e) {
+	for (let e = t.length - 1; e >= 0 && i.length < Jn; --e) {
 		let n = t[e].trim();
 		if (n) {
-			if (a + n.length > Qn) break;
+			if (a + n.length > Yn) break;
 			i.unshift(n), a += n.length;
 		}
 	}
-	let o = i.length ? i.map((e, t) => `${t + 1}. ${e}`).join("\n") : "无，这是本轮会话的第一次提问。", s = JSON.stringify(n), c = Xn(n), l = r === "append" ? [
+	let o = i.length ? i.map((e, t) => `${t + 1}. ${e}`).join("\n") : "无，这是本轮会话的第一次提问。", s = JSON.stringify(n), c = qn(n), l = r === "append" ? [
 		"本轮模式：添加独立图到当前画布。",
 		"当前画布 JSON 仅用于理解已有内容和避免语义重复。",
 		"只返回本轮需要新增的完整图表；普通图表返回新增节点与连线，思维导图返回完整的新增 plaitValue 根节点。"
@@ -3844,13 +3809,13 @@ function $n({ description: e, history: t, currentBoard: n, mode: r }) {
 		"严格按照 system message 中的画板格式规范输出，只输出 JSON。"
 	].join("\n");
 }
-function er(e, t) {
-	let n = [], r = Rn(e), i = /* @__PURE__ */ new Map();
+function Zn(e, t) {
+	let n = [], r = Fn(e), i = /* @__PURE__ */ new Map();
 	return e.nodes.forEach((e) => {
 		let r = e.shape === "text", a = [[e.x, e.y], [e.x + e.width, e.y + e.height]], o = {
 			"font-size": String(e.style.fontSize),
 			color: e.style.textColor
-		}, s = e.shape === "class" || e.shape === "interface", c = t && s ? F(t, a, mn[e.shape]) : ne(mn[e.shape], a, e.text, {
+		}, s = e.shape === "class" || e.shape === "interface", c = t && s ? F(t, a, dn[e.shape]) : ne(dn[e.shape], a, e.text, {
 			fill: r ? "transparent" : e.style.fill,
 			strokeColor: r ? "transparent" : e.style.strokeColor,
 			strokeWidth: r ? 0 : e.style.strokeWidth
@@ -3872,13 +3837,13 @@ function er(e, t) {
 	}), e.edges.forEach((e) => {
 		let t = i.get(e.source), a = i.get(e.target);
 		if (!t || !a) return;
-		let o = Nn(t.source, a.source), [s, c] = r.get(e.id) ?? o, l = e.style.lineType === "straight" ? k.straight : e.style.lineType === "curve" ? k.curve : k.elbow, u = P(l, [zn(t.source, s), zn(a.source, c)], {
+		let o = An(t.source, a.source), [s, c] = r.get(e.id) ?? o, l = e.style.lineType === "straight" ? k.straight : e.style.lineType === "curve" ? k.curve : k.elbow, u = P(l, [In(t.source, s), In(a.source, c)], {
 			boundId: t.element.id,
-			connection: Mn[s],
+			connection: kn[s],
 			marker: O.none
 		}, {
 			boundId: a.element.id,
-			connection: Mn[c],
+			connection: kn[c],
 			marker: e.style.endMarker === "none" ? O.none : O.arrow
 		}, e.label ? [{
 			text: T(e.label),
@@ -3891,7 +3856,7 @@ function er(e, t) {
 	}), n;
 }
 // src/cards/DrawingBoard/LakexAIBoardAssistant.tsx
-var tr = {
+var Qn = {
 	"zh-CN": {
 		tooltip: "AI 画板助手",
 		title: "AI 画板助手",
@@ -3937,8 +3902,8 @@ var tr = {
 		resetMemory: "New conversation"
 	}
 };
-function nr({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: o, onOpen: s, onApply: c }) {
-	let l = tr[r], [u, d] = e.useState(!1), [f, p] = e.useState(""), [m, h] = e.useState("replace"), [g, _] = e.useState(!1), [v, y] = e.useState(""), [b, x] = e.useState(null), [S, C] = e.useState([]), w = e.useRef(null), T = e.useRef(null), E = e.useRef(0), D = e.useRef(null), ee = e.useCallback((e) => {
+function $n({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: o, onOpen: s, onApply: c }) {
+	let l = Qn[r], [u, d] = e.useState(!1), [f, p] = e.useState(""), [m, h] = e.useState("replace"), [g, _] = e.useState(!1), [v, y] = e.useState(""), [b, x] = e.useState(null), [S, C] = e.useState([]), w = e.useRef(null), T = e.useRef(null), E = e.useRef(0), D = e.useRef(null), ee = e.useCallback((e) => {
 		D.current !== null && window.clearTimeout(D.current), x(e), D.current = window.setTimeout(() => {
 			x(null), D.current = null;
 		}, 3200);
@@ -3977,14 +3942,14 @@ function nr({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: 
 			controller: i
 		};
 		try {
-			let o = Yn(n), s = $n({
+			let o = Kn(n), s = Xn({
 				description: e,
 				history: S,
 				currentBoard: o,
 				mode: m
 			}), u = await t.generate({
 				description: e,
-				systemPrompt: pn,
+				systemPrompt: un,
 				contextPrompt: s,
 				history: S,
 				currentBoard: o,
@@ -3992,8 +3957,8 @@ function nr({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: 
 				signal: i.signal
 			});
 			if (i.signal.aborted || T.current?.id !== a) return;
-			let f = An(u);
-			c(f.kind === "native" ? f.elements : er(f.document, n), m), C((t) => [...t, e].slice(-20)), d(!1), p(""), ee({
+			let f = Dn(u);
+			c(f.kind === "native" ? f.elements : Zn(f.document, n), m), C((t) => [...t, e].slice(-20)), d(!1), p(""), ee({
 				type: "success",
 				message: l.success
 			});
@@ -4017,7 +3982,7 @@ function nr({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: 
 		c,
 		ee,
 		l
-	]), A = n ? Xn(Yn(n)) : 0, j = a ? H(/* @__PURE__ */ B("div", {
+	]), A = n ? qn(Kn(n)) : 0, j = a ? H(/* @__PURE__ */ B("div", {
 		className: "lakex-ai-board-trigger-wrap",
 		children: /* @__PURE__ */ B("button", {
 			type: "button",
@@ -4144,17 +4109,17 @@ function nr({ ai: t, board: n, locale: r, dark: i, toolbarHost: a, overlayHost: 
 	] });
 }
 // src/cards/DrawingBoard/LakexQuickShapePicker.tsx
-var rr = 248, ir = 320, ar = 8, or = [
+var er = 248, tr = 320, nr = 8, rr = [
 	"basic",
 	"flowchart",
 	"smart"
 ];
-function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClose: o }) {
+function ir({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClose: o }) {
 	let s = t === "zh-CN", c = e.useRef(null), [l, u] = e.useState(null);
 	e.useLayoutEffect(() => {
 		let e = c.current;
 		if (!e) return;
-		let t = Math.min(e.offsetHeight, ir), r = Math.min(Math.max(ar, n.x + ar), window.innerWidth - rr - ar), i = Math.min(Math.max(ar, n.y), Math.max(ar, window.innerHeight - t - ar));
+		let t = Math.min(e.offsetHeight, tr), r = Math.min(Math.max(nr, n.x + nr), window.innerWidth - er - nr), i = Math.min(Math.max(nr, n.y), Math.max(nr, window.innerHeight - t - nr));
 		u({
 			left: r,
 			top: i
@@ -4171,7 +4136,7 @@ function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClos
 		};
 	}, [o]);
 	let d = [...i ? [i] : [], ...r.filter((e) => e !== i)].slice(0, 7).map((e) => {
-		for (let t of lt) {
+		for (let t of st) {
 			let n = t.shapes.find((t) => t.pointer === e);
 			if (n) return n;
 		}
@@ -4185,7 +4150,7 @@ function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClos
 			"aria-label": n,
 			onPointerDown: (e) => e.stopPropagation(),
 			onClick: () => a(e.pointer),
-			children: /* @__PURE__ */ B(ut, { pointer: e.pointer })
+			children: /* @__PURE__ */ B(ct, { pointer: e.pointer })
 		}, t);
 	};
 	return H(/* @__PURE__ */ V("div", {
@@ -4197,8 +4162,8 @@ function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClos
 		style: {
 			left: l?.left ?? n.x,
 			top: l?.top ?? n.y,
-			width: rr,
-			maxHeight: ir,
+			width: er,
+			maxHeight: tr,
 			visibility: l ? "visible" : "hidden"
 		},
 		onPointerDown: (e) => e.stopPropagation(),
@@ -4211,8 +4176,8 @@ function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClos
 				className: "lakex-quick-shape__grid",
 				children: d.map((e, t) => f(e, `recent-${e.pointer}-${t}`))
 			})]
-		}), or.map((e) => {
-			let t = lt.find((t) => t.key === e);
+		}), rr.map((e) => {
+			let t = st.find((t) => t.key === e);
 			return t ? /* @__PURE__ */ V("section", {
 				className: "lakex-quick-shape__section",
 				children: [/* @__PURE__ */ B("div", {
@@ -4227,21 +4192,21 @@ function sr({ locale: t, anchor: n, recent: r, sourceShape: i, onPick: a, onClos
 	}), document.body);
 }
 // src/cards/DrawingBoard/DrawnixBoardCore.tsx
-var cr = "lake-notes-v3.board-recent-shapes", lr = 7, ur = ".draw-toolbar, .lakex-shape-catalog, .lakex-material-library, .lakex-drawnix-export, [data-lakex-quick-shape], [data-lakex-ai-board]";
-function dr() {
+var ar = "lake-notes-v3.board-recent-shapes", or = 7, sr = ".draw-toolbar, .lakex-shape-catalog, .lakex-material-library, .lakex-drawnix-export, [data-lakex-quick-shape], [data-lakex-ai-board]";
+function cr() {
 	try {
-		let e = JSON.parse(window.localStorage.getItem(cr) || "[]");
-		return Array.isArray(e) ? e.filter((e) => typeof e == "string").slice(0, lr) : [];
+		let e = JSON.parse(window.localStorage.getItem(ar) || "[]");
+		return Array.isArray(e) ? e.filter((e) => typeof e == "string").slice(0, or) : [];
 	} catch {
 		return [];
 	}
 }
-function fr(e) {
+function lr(e) {
 	try {
-		window.localStorage.setItem(cr, JSON.stringify(e));
+		window.localStorage.setItem(ar, JSON.stringify(e));
 	} catch {}
 }
-var pr = (e) => {
+var ur = (e) => {
 	let t = [], n = (e) => {
 		e.points?.forEach((e) => {
 			Number.isFinite(e[0]) && Number.isFinite(e[1]) && t.push(e);
@@ -4255,31 +4220,31 @@ var pr = (e) => {
 		width: o - a,
 		height: c - s
 	};
-}, mr = (e, t, n) => {
+}, dr = (e, t, n) => {
 	let r = e, i = { ...r };
-	return r.points && (i.points = r.points.map(([e, r]) => [e + t, r + n])), r.children && (i.children = r.children.map((e) => mr(e, t, n))), i;
-}, hr = (e, t) => {
+	return r.points && (i.points = r.points.map(([e, r]) => [e + t, r + n])), r.children && (i.children = r.children.map((e) => dr(e, t, n))), i;
+}, fr = (e, t) => {
 	if (!e.children.length) return t;
-	let n = pr(t);
+	let n = ur(t);
 	if (!n) return t;
 	let r = null;
 	try {
 		r = g(e, e.children, !0);
 	} catch {
-		r = pr(e.children);
+		r = ur(e.children);
 	}
 	if (!r || !r.width && !r.height) return t;
 	let i = r.x + r.width + 120 - n.x, a = r.y + r.height / 2 - (n.y + n.height / 2);
-	return t.map((e) => mr(e, i, a));
-}, gr = (e, t, n) => {
+	return t.map((e) => dr(e, i, a));
+}, pr = (e, t, n) => {
 	let r = P(k.straight, [t, n], { marker: O.none }, { marker: O.arrow });
 	u.insertNode(e, r, [e.children.length]);
-}, _r = {
+}, mr = {
 	top: [.5, 0],
 	right: [1, .5],
 	bottom: [.5, 1],
 	left: [0, .5]
-}, vr = (e, t) => {
+}, hr = (e, t) => {
 	let [n, r] = e.points;
 	switch (t) {
 		case "top": return [(n[0] + r[0]) / 2, n[1]];
@@ -4287,18 +4252,18 @@ var pr = (e) => {
 		case "bottom": return [(n[0] + r[0]) / 2, r[1]];
 		case "left": return [n[0], (n[1] + r[1]) / 2];
 	}
-}, yr = (e, t, n, r, i) => {
-	let a = P(k.straight, [vr(t, r), vr(n, i)], {
+}, gr = (e, t, n, r, i) => {
+	let a = P(k.straight, [hr(t, r), hr(n, i)], {
 		boundId: t.id,
-		connection: _r[r],
+		connection: mr[r],
 		marker: O.none
 	}, {
 		boundId: n.id,
-		connection: _r[i],
+		connection: mr[i],
 		marker: O.arrow
 	});
 	u.insertNode(e, a, [e.children.length]);
-}, br = .8, xr = (e, t) => [t[0] + (e[0] - t[0]) * br, t[1] + (e[1] - t[1]) * br], Sr = (e, t, n, r) => {
+}, _r = .8, vr = (e, t) => [t[0] + (e[0] - t[0]) * _r, t[1] + (e[1] - t[1]) * _r], yr = (e, t, n, r) => {
 	let i = F(e, t, n), a = T(r, S.center, { "font-size": "12" }), o;
 	if ("cells" in i && Array.isArray(i.cells) && i.cells[0]) {
 		let e = i.cells.map((e, t) => t === 0 ? {
@@ -4323,20 +4288,20 @@ var pr = (e) => {
 		text: a
 	};
 	return u.insertNode(e, o, [e.children.length]), o;
-}, Cr = (e, t, n) => {
+}, br = (e, t, n) => {
 	let r = n === "zh-CN";
 	if (t === "flowchart") {
-		let t = (e) => xr(e, [540, 370]), n = Sr(e, [t([460, 120]), t([620, 180])], M.terminal, r ? "开始" : "Start"), i = Sr(e, [t([460, 250]), t([620, 320])], M.process, r ? "处理" : "Process"), a = Sr(e, [t([460, 390]), t([620, 490])], M.decision, r ? "判断" : "Decision"), o = Sr(e, [t([460, 560]), t([620, 620])], M.terminal, r ? "结束" : "End");
-		yr(e, n, i, "bottom", "top"), yr(e, i, a, "bottom", "top"), yr(e, a, o, "bottom", "top");
+		let t = (e) => vr(e, [540, 370]), n = yr(e, [t([460, 120]), t([620, 180])], M.terminal, r ? "开始" : "Start"), i = yr(e, [t([460, 250]), t([620, 320])], M.process, r ? "处理" : "Process"), a = yr(e, [t([460, 390]), t([620, 490])], M.decision, r ? "判断" : "Decision"), o = yr(e, [t([460, 560]), t([620, 620])], M.terminal, r ? "结束" : "End");
+		gr(e, n, i, "bottom", "top"), gr(e, i, a, "bottom", "top"), gr(e, a, o, "bottom", "top");
 	} else if (t === "uml") {
-		let t = (e) => xr(e, [625, 315]), n = Sr(e, [t([230, 245]), t([350, 365])], N.actor, r ? "用户" : "User"), i = Sr(e, [t([470, 260]), t([670, 350])], N.useCase, r ? "提交申请" : "Submit request"), a = Sr(e, [t([790, 205]), t([1020, 405])], N.class, r ? "申请服务" : "Request service");
-		yr(e, n, i, "right", "left"), yr(e, i, a, "right", "left");
+		let t = (e) => vr(e, [625, 315]), n = yr(e, [t([230, 245]), t([350, 365])], N.actor, r ? "用户" : "User"), i = yr(e, [t([470, 260]), t([670, 350])], N.useCase, r ? "提交申请" : "Submit request"), a = yr(e, [t([790, 205]), t([1020, 405])], N.class, r ? "申请服务" : "Request service");
+		gr(e, n, i, "right", "left"), gr(e, i, a, "right", "left");
 	} else if (t === "mindmap") {
 		let t = R(e, [600, 320]);
 		I.insertMind(e, t);
 	}
 };
-function wr(t) {
+function xr(t) {
 	let [n, r] = e.useState(() => typeof window < "u" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 	return e.useEffect(() => {
 		if (!t || typeof window > "u") return;
@@ -4344,7 +4309,7 @@ function wr(t) {
 		return n(), e.addEventListener?.("change", n), () => e.removeEventListener?.("change", n);
 	}, [t]), n;
 }
-function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, onViewportPersist: g, fitOnInit: v, materialStorage: S }) {
+function Sr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, onViewportPersist: g, fitOnInit: v, materialStorage: S }) {
 	let w = e.useRef(null), T = e.useRef(null), O = e.useRef(null), k = e.useRef(!1), [M, N] = e.useState(null);
 	e.useEffect(() => {
 		if (!M) return;
@@ -4359,10 +4324,10 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, [M]), e.useEffect(() => {
 		M && (M.options.readonly = !!r);
 	}, [M, r]);
-	let [P, F] = e.useState(!1), [ne, ae] = e.useState(null), [L, oe] = e.useState(!1), [R, ce] = e.useState(null), [le, ue] = e.useState(() => dr()), H = e.useRef(null);
+	let [P, F] = e.useState(!1), [ne, ae] = e.useState(null), [L, oe] = e.useState(!1), [R, ce] = e.useState(null), [le, ue] = e.useState(() => cr()), H = e.useRef(null);
 	e.useEffect(() => {
 		if (!M || r) return;
-		let e = (e) => e instanceof Element && !!e.closest(ur), t = (t) => {
+		let e = (e) => e instanceof Element && !!e.closest(sr), t = (t) => {
 			t.button !== 0 || e(t.target) ? H.current = null : H.current = {
 				ids: new Set(M.children.map((e) => e.id)),
 				selectionMode: a.getPointer(M) === c.selection
@@ -4401,8 +4366,8 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, [M, r]);
 	let pe = e.useCallback((e) => {
 		ue((t) => {
-			let n = [e, ...t.filter((t) => t !== e)].slice(0, lr);
-			return fr(n), n;
+			let n = [e, ...t.filter((t) => t !== e)].slice(0, or);
+			return lr(n), n;
 		});
 	}, []), ge = e.useCallback((e) => {
 		let t = R;
@@ -4420,7 +4385,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, [R, pe]), _e = e.useCallback(() => {
 		let e = R;
 		ce(null), e?.commit?.();
-	}, [R]), ve = e.useRef(!1), ye = e.useRef(null), be = e.useRef(0), xe = e.useRef(null), Se = e.useRef(null), Ce = e.useRef(null), we = e.useRef(null), Te = wr(d === "system"), U = d === "dark" || d === "system" && Te, Ee = U ? l.dark : l.default, De = o === "zh-CN" ? "zh" : "en";
+	}, [R]), ve = e.useRef(!1), ye = e.useRef(null), be = e.useRef(0), xe = e.useRef(null), Se = e.useRef(null), Ce = e.useRef(null), we = e.useRef(null), Te = xr(d === "system"), U = d === "dark" || d === "system" && Te, Ee = U ? l.dark : l.default, De = o === "zh-CN" ? "zh" : "en";
 	e.useEffect(() => () => {
 		Ce.current?.(), Ce.current = null;
 	}, []), e.useEffect(() => {
@@ -4532,7 +4497,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 		e && t && j.insertGeometry(e, [t, [t[0] + 160, t[1] + 88]], A.roundRectangle);
 	}, He = () => {
 		let e = T.current, t = K();
-		e && t && gr(e, t, [t[0] + 180, t[1]]);
+		e && t && pr(e, t, [t[0] + 180, t[1]]);
 	}, Ue = (e, t) => {
 		let n = T.current, r = ze(e, t);
 		if (!n || !r) return !1;
@@ -4544,7 +4509,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, We = e.useCallback((e, t) => {
 		let n = T.current;
 		if (!n || !e.length) return;
-		let r = t === "append" ? hr(n, e) : e;
+		let r = t === "append" ? fr(n, e) : e;
 		p(n), s.withNewBatch(n, () => {
 			if (t === "replace") for (let e = n.children.length - 1; e >= 0; --e) u.removeNode(n, [e]);
 			r.forEach((e) => {
@@ -4649,7 +4614,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					T.current = e, Re(e), N(e), e.options.readonly = !!r, i.updateThemeColor(e, Ee);
 					let t = n?.preset;
 					!r && t && t !== "drawing" && !n?.presetInitialized && e.children.length === 0 ? xe.current = window.requestAnimationFrame(() => {
-						xe.current = null, T.current !== e || e.children.length > 0 || (Cr(e, t, o), h?.({ presetInitialized: !0 }), Se.current = window.requestAnimationFrame(() => {
+						xe.current = null, T.current !== e || e.children.length > 0 || (br(e, t, o), h?.({ presetInitialized: !0 }), Se.current = window.requestAnimationFrame(() => {
 							Se.current = null, T.current === e && i.fitViewport(e);
 						}));
 					}) : v && n?.plaitViewport == null && e.children.length > 0 && (Se.current = window.requestAnimationFrame(() => {
@@ -4677,25 +4642,25 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					g?.(e);
 				}
 			}, De),
-			/* @__PURE__ */ B(gt, {
+			/* @__PURE__ */ B(mt, {
 				board: M,
 				isZh: o === "zh-CN",
 				rootRef: w
 			}),
 			!r && /* @__PURE__ */ V(z, { children: [
-				/* @__PURE__ */ B(Rt, {
+				/* @__PURE__ */ B(Ft, {
 					board: M,
 					isZh: o === "zh-CN",
 					dark: U,
 					rootRef: w
 				}),
-				/* @__PURE__ */ B(dt, {
+				/* @__PURE__ */ B(lt, {
 					board: M,
 					locale: o,
 					open: P,
 					onClose: () => F(!1)
 				}),
-				/* @__PURE__ */ B(en, {
+				/* @__PURE__ */ B(Zt, {
 					ref: O,
 					board: M,
 					locale: o,
@@ -4704,7 +4669,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					onOpen: () => F(!1),
 					materialStorage: S
 				}),
-				/* @__PURE__ */ B(nr, {
+				/* @__PURE__ */ B($n, {
 					ai: m,
 					board: M,
 					locale: o,
@@ -4714,12 +4679,12 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					onOpen: () => F(!1),
 					onApply: We
 				}),
-				/* @__PURE__ */ B(pt, {
+				/* @__PURE__ */ B(dt, {
 					board: M,
 					locale: o,
 					toolbarHost: w.current?.querySelector(".draw-toolbar .stack_horizontal") ?? null
 				}),
-				/* @__PURE__ */ B(tn, {
+				/* @__PURE__ */ B(Qt, {
 					board: M,
 					locale: o,
 					dark: U,
@@ -4733,7 +4698,7 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					onAddLine: He,
 					onAddToMaterialLibrary: () => O.current?.addSelectionToLibrary() ?? !1
 				}),
-				R && /* @__PURE__ */ B(sr, {
+				R && /* @__PURE__ */ B(ir, {
 					locale: o,
 					anchor: {
 						x: R.x,
@@ -4748,4 +4713,4 @@ function Tr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 		]
 	});
 }
-export { Tr as default };
+export { Sr as default };

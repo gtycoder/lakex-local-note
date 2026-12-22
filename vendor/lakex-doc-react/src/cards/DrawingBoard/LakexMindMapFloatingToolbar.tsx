@@ -14,18 +14,15 @@ import {
   addMindAbstract,
   applyMindFontSize,
   applyMindMarker,
-  applyMindTextAlign,
   canAddMindAbstract,
   getCommonMindBranchShape,
   getCommonMindFontSize,
   getCommonMindLayout,
   getCommonMindShape,
-  getCommonMindTextAlign,
   getCommonMindTextColor,
   getCommonMindTextMark,
   getMindSelection,
   toggleMindTextMark,
-  type MindTextAlign,
   type MindTextMark,
 } from "./mindMapMenuActions";
 import { MIND_MARKER_CLICK_EVENT } from "./mindMapDecorations";
@@ -88,19 +85,7 @@ function AddIconGlyph() {
   );
 }
 
-function TextAlignGlyph({ align }: { align: MindTextAlign }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-      {align === "center"
-        ? <path d="M4 6h16M7 12h10M5.5 18h13" />
-        : align === "right"
-          ? <path d="M4 6h16M8 12h12M6 18h14" />
-          : <path d="M4 6h16M4 12h12M4 18h14" />}
-    </svg>
-  );
-}
-
-/** 261222 B12：照语雀云端思维导图 T 面板 —— 上排 B/I/S/U，下排 字号步进 + A 文字色 + 对齐。 */
+/** 261222 B12：照语雀云端思维导图 T 面板 —— 上排 B/I/S/U，下排 字号步进 + A 文字色。 */
 function TextStylePanel({
   board,
   elements,
@@ -119,7 +104,6 @@ function TextStylePanel({
   React.useEffect(() => { setSizeDraft(String(size)); }, [size]);
   const refreshSoon = () => { window.setTimeout(onRefresh, 0); window.setTimeout(onRefresh, 60); };
   const color = getCommonMindTextColor(elements);
-  const align = getCommonMindTextAlign(elements);
   const marks: MindTextMark[] = ["bold", "italic", "strike", "underline"];
   const labels: Record<MindTextMark, string> = { bold: "B", italic: "I", strike: "S", underline: "U" };
   const applySize = (raw: number) => {
@@ -132,11 +116,6 @@ function TextStylePanel({
     const next = Number(sizeDraft);
     if (Number.isFinite(next) && next >= 8 && next <= 78) applySize(next);
     else setSizeDraft(String(size));
-  };
-  const cycleAlign = () => {
-    const next: MindTextAlign = align === "left" ? "center" : align === "center" ? "right" : "left";
-    applyMindTextAlign(board, elements, next);
-    refreshSoon();
   };
   return (
     <div className="lakex-mind-textstyle" role="menu" aria-label={isZh ? "文字样式" : "Text style"}>
@@ -198,17 +177,6 @@ function TextStylePanel({
           onClick={() => { revealNativeColorPicker("font", isZh); onClose(); }}
         >
           <span className="lakex-mind-textstyle__text-color-glyph" style={{ color: color ?? undefined }}>A</span>
-        </button>
-        <button
-          type="button"
-          className="lakex-mind-textstyle__align"
-          data-mind-text-align-cycle="true"
-          data-mind-text-align={align}
-          aria-label={isZh ? `对齐：${align === "left" ? "左对齐" : align === "center" ? "居中" : "右对齐"}` : `Align: ${align}`}
-          title={isZh ? "切换对齐" : "Toggle alignment"}
-          onClick={cycleAlign}
-        >
-          <TextAlignGlyph align={align} />
         </button>
       </div>
     </div>
@@ -347,8 +315,15 @@ function placeNativeColorPickerBesideMind(elements: MindElement[]): void {
   if (!rect.width || !rect.height) return;
   const side = chooseMindSidePosition(anchor, rect.width, rect.height);
   if (!side) return;
-  // 不要改 transform：floating-ui 会重置它。用 CSS 独立的 translate 属性叠加，它不会碰这个值。
-  outer.style.setProperty("translate", `${side.left - rect.left}px ${side.top - rect.top}px`);
+  // 261222 B16：不能用 transform/translate 叠加——浮层在 .plait-board-container 滚动容器的溢出里，
+  // 一平移就会把整个画布 scrollLeft 顶走（430px，节点被带歪）。改成 position:fixed 的独立浮层，
+  // 不进入滚动溢出，直接用 translate 放到节点侧边坐标。
+  outer.style.position = "fixed";
+  outer.style.left = "0px";
+  outer.style.top = "0px";
+  outer.style.zIndex = "1400";
+  outer.style.setProperty("transform", "none", "important");
+  outer.style.setProperty("translate", `${side.left}px ${side.top}px`, "important");
   outer.dataset.lakexSidePlaced = "1";
 }
 
@@ -366,7 +341,7 @@ function placeMindPopup(popup: HTMLElement, rootEl: HTMLElement | null, elements
   const bound = (rootEl ?? popup.parentElement)?.getBoundingClientRect();
   let left = anchor.cx - popupRect.width / 2;
   if (bound) left = Math.min(Math.max(left, bound.left + 8), Math.max(bound.left + 8, bound.right - popupRect.width - 8));
-  let top = anchor.top - 52;
+  let top = anchor.top - popupRect.height - 16;
   if (bound && top < bound.top + 4) top = anchor.bottom + 12;
   if (bound) top = Math.min(top, Math.max(bound.top + 4, bound.bottom - popupRect.height - 4));
   const next = `translate(${(left - parentRect.left).toFixed(2)}px, ${(top - parentRect.top).toFixed(2)}px)`;
@@ -604,9 +579,11 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     const width = view === "text-style" ? 252 : 208;
     let left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
     let top = Math.min(window.innerHeight - 320, rect.bottom + 6);
-    const anchor = selectionAnchor(chosen);
-    const side = anchor ? chooseMindSidePosition(anchor, width, view === "text-style" ? 92 : 132) : null;
-    if (side) { left = side.left; top = side.top; }
+    if (view === "text-style" || view === "markers") {
+      const anchor = selectionAnchor(chosen);
+      const side = anchor ? chooseMindSidePosition(anchor, width, view === "text-style" ? 92 : 132) : null;
+      if (side) { left = side.left; top = side.top; }
+    }
     setPanel({ view, left, top });
   };
 

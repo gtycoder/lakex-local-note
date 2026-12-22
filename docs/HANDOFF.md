@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B16 · 浮条放大 + T 行距 + 侧弹范围/ColorPicker 修 + 去对齐。** 浮条 32/34 → 286×42；T marks center gap8；侧弹只 text-style/markers，layout/branch/shape 回正常居中；ColorPicker 改 position:fixed+translate（CSS transform:none!important 压 floating-ui 重写，否则 translate 把 .plait-board-container scrollLeft 顶到430）；删对齐。契约 §5.78 / LOCAL #57。
+
 - **261222 B15 · 多标记间距/文字距离恒定。** span = props.fontSize (根20/子16) 填满 NodeSpace 槽；`.node-emojis-container gap:4px` 用掉 spaceBetweenEmojis；修掉固定16 + 无gap 导致标记互贴、文字前累积空余。实测 root 20×20 gap4→text8；child16×16 gaps[4,4]→text6。契约 §5.77 / LOCAL #56。
 
 - **261222 B13/B14 · 二级菜单缩小+全侧边 + 手形工具右上角。** 所有 openPanel view 用 chooseMindSidePosition（右→左→下→上）；原 ColorPicker 用 CSS translate 叠偏移（floating-ui 重置 transform；实测 overlap0）；T 252×80、--mind 208，按钮 30 高度；zoom 栏新增 hand（原 SVG path，dispatch 原 radio pointer 切工具，input.checked 轮询 active，再点回选择），CSS :has 隐藏左栏原手形，只读仍显示可拖动。契约 §5.76 / LOCAL #55。
@@ -147,6 +149,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B16 浮条放大/T行距/仅T标记侧弹/ColorPicker固定/去对齐：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B15 多标记间距+文字距离恒定：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B13/B14 二级菜单缩小侧弹+手形右上角：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B11/B12 原选色卡+原边框填充T面板：全量 Vitest 1,231 files / 8,133 passed / 35 skipped。

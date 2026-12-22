@@ -2051,11 +2051,11 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -2068,8 +2068,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 }
 .lakex-mind-toolbar__btn svg {
   display: block;
-  width: 17px;
-  height: 17px;
+  width: 19px;
+  height: 19px;
 }
 .lakex-mind-toolbar__btn::after {
   content: attr(data-tooltip);
@@ -2108,20 +2108,20 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 
 /* 261222 B5：把 Drew 原条整体压缩（仍保留字号/字体色/边框/填充/链接/更多，不砍功能）。 */
 .lakex-drawnix-core.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar {
-  padding: 2px;
-  border-radius: 8px;
-  --lg-button-size: 30px;
-  --lg-icon-size: 16px;
+  padding: 3px;
+  border-radius: 9px;
+  --lg-button-size: 34px;
+  --lg-icon-size: 18px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .stack_horizontal {
-  column-gap: 1px;
+  column-gap: 2px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__input {
-  width: 26px;
-  font-size: 12px;
+  width: 28px;
+  font-size: 13px;
 }
 .lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .popup-font-size .popup-font-size__stepper {
-  width: 12px;
+  width: 14px;
 }
 
 .lakex-mind-toolbar-panel {
@@ -2503,4 +2503,17 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 /* 261222 B15：让 emoji 槽按 NodeSpace 的 spaceBetweenEmojis(4) 真正分配 gap；span 宽=props.fontSize 后容器正好填满，文字前距恒定。 */
 .lakex-drawnix-core .node-emojis-container {
   gap: 4px;
+}
+
+/* 261222 B16：T 面板第一行 B/I/S/U 继续压缩间距（居中 gap 8，不再 space-around 撑满）。 */
+.lakex-mind-textstyle__marks {
+  justify-content: center;
+  gap: 8px;
+  padding: 0 4px 2px;
+}
+
+/* 261222 B16：floating-ui 每次 autoUpdate 会重写 inline transform 并吞掉 !important，
+   用样式表 !important 压住它；位置由同一元素的 CSS translate 给出（position:fixed，零滚动溢出）。 */
+[data-lakex-side-placed="1"] {
+  transform: none !important;
 }

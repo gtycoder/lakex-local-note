@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => {
   return {
     state,
     isMind,
-    setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(), setTextAlign: vi.fn(),
+    setFontSize: vi.fn(), setTextColor: vi.fn(), setTextMarks: vi.fn(),
     setLayout: vi.fn(), setShape: vi.fn(), setBranchShape: vi.fn(), insertAbstract: vi.fn(),
     setNode: vi.fn(), updateZoom: vi.fn(), fitViewport: vi.fn(), getTextManages: vi.fn(),
     getSelectedMindElements: vi.fn((_b: any, list?: any[]) => (list ?? state.selected).filter(isMind)),
@@ -57,7 +57,7 @@ vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [], getTextMana
 vi.mock("@plait/text-plugins", () => ({
   MarkTypes: { bold: "bold", italic: "italic", underline: "underlined", color: "color", fontSize: "font-size" },
   PlaitMarkEditor: { getMarksByElement: () => ({}) },
-  TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks, setTextAlign: mocks.setTextAlign },
+  TextTransforms: { setFontSize: mocks.setFontSize, setTextColor: mocks.setTextColor, setTextMarks: mocks.setTextMarks },
 }));
 
 const floatingModule = await vi.importActual<
@@ -94,7 +94,7 @@ beforeEach(() => {
   mocks.getTextManages.mockImplementation(() => mocks.state.textManages);
   for (const fn of [mocks.setLayout, mocks.setShape, mocks.setBranchShape, mocks.insertAbstract,
     mocks.setNode, mocks.updateZoom, mocks.fitViewport, mocks.getSelectedMindElements, mocks.setFontSize,
-    mocks.setTextColor, mocks.setTextMarks, mocks.setTextAlign,
+    mocks.setTextColor, mocks.setTextMarks,
     mocks.canSetAbstract, mocks.getShapeByElement, mocks.getCorrectLayoutByElement,
     mocks.getAvailableSubLayoutsByElement, mocks.addSelectedElement, mocks.clearSelectedElement]) fn.mockReset();
   mocks.canSetAbstract.mockReturnValue(true);
@@ -207,11 +207,9 @@ describe("思维导图悬浮条", () => {
     expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(4);
     expect(document.querySelector('[data-mind-text-mark="strike"]')).not.toBeNull();
     expect(document.querySelector("[data-mind-text-color-trigger]")).not.toBeNull();
-    expect(document.querySelector("[data-mind-text-align-cycle]")).not.toBeNull();
+    expect(document.querySelector("[data-mind-text-align-cycle]")).toBeNull();
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-size-step="up"]')!.click());
     expect(mocks.setFontSize).toHaveBeenCalled();
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-align-cycle]')!.click());
-    expect(mocks.setTextAlign).toHaveBeenCalledWith(expect.anything(), "center", undefined);
   });
 
   it("261222 B11：回到原条「边框」「填充颜色」两个原按钮，不再有自建外观按钮/面板", () => {

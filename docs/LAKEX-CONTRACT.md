@@ -2520,3 +2520,13 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 修法：`mindMapMarkerEmoji.ts` 的 span 设 `width=height=props.fontSize` + `flex:0 0 props.fontSize px`（svg 已有 width/height:100% 随之缩放）；CSS 给 `.lakex-drawnix-core .node-emojis-container { gap:4px }`（=Drawnix 插件选项 spaceBetweenEmojis 4）正好把容器宽度用满。
 - 实测：中心主题 2 个 marker：children 20×20，gap=4，最后一个右边到 text=8（根 emojiAndText）；子节点A 通过菜单加 3 个 marker（priority3/progress4/flag6）→ 16×16 ×3，gaps=[4,4]，lastToText=6（子节点 emojiAndText），cw=56=3*16+2*4。加第 2/3 个不再推远文字。
 - 测试：mindMapDecorations source 断言 `span.style.width = `${props.fontSize}px`` / `span.style.flex` / `.node-emojis-container` gap 4。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc、双 build、gates 过。
+
+## 5.78 261222 B16：放大悬浮条 / 压 T 第一行间距 / 仅 T+标记侧弹 / 修 ColorPicker 侧弹拉坏画布 / 去掉对齐
+
+- 用户反馈：① 边框/背景侧弹得离谱；② 结构、分支、形状前 3 个不用侧边弹出，照常正常显示；③ 图2 悬浮条整体大一点；④ 图3 T 菜单第一行 B/I/S/U 继续压缩间距；⑤ 去掉对齐（没用）。
+- **侧弹范围收窄**：openPanel 只对 `text-style` 与 `markers` 走 `chooseMindSidePosition`（节点右→左→下→上）；`layout/branch/shape` 回到原居中下拉（left=按钮中心−width/2，top=按钮下+6）。实测 layout 208×61，中心与按钮一致、位于下方正常位置。
+- **悬浮条放大**：`.lakex-mind-toolbar__btn` 28×28→**32×32**（svg 17→19）；原 `.property-button` `--lg-button-size 30→34`、`--lg-icon-size 16→18`；popup `padding 2→3`、radius 8→9、stack column-gap 1→2、字号 input 26/12→28/13、stepper 12→14；完整 286×42（B5 为 249×36）。placeMindPopup 改 `anchor.top - popupRect.height - 16` 自适应高度，仍居中在节点上方。
+- **T 第一行压缩**：`.lakex-mind-textstyle__marks { justify-content:center; gap:8px; padding:0 4px 2px }`（原 space-around 撑满 252）；实测 4 个 mark 之间 gap 均 8，整组居中。
+- **去掉对齐**：删 `TextAlignGlyph`、`getCommonMindTextAlign/applyMindTextAlign` imports、cycleAlign、`.lakex-mind-textstyle__align` 按钮；T 底部只剩字号步进 + A 文字色。相关测试带 `setTextAlign` mock/断言一并删。
+- **ColorPicker 侧弹定位根因+修**：上一版在 floating-ui 的 absolute 浮层上叠 `style.translate`，这个浮层在 `.plait-board-container` 的可滚动溢出内 ⇒ 一 translate 就把整个画布 `scrollLeft` 从 0 顶到 430.5、节点左移 430px（侧弹飞到极右外）。改为：浮层 `position:fixed; left:0; top:0; z-index:1400`，用 translate=side 绝对视口坐标；**并在 CSS 里 `[data-lakex-side-placed="1"]{transform:none!important}`**（floating-ui autoUpdate 会重写 inline `style.transform` 并吞掉 inline !important，只靠 inline 不够）。position:fixed 不进入 scroll 溢出；实测 border: anchor right795.9 → picker left807.9 top369.9，overlap0，scrollLeft 仍 0；fill 同理（186×222）。点击色盘仍生效。
+- 测试：B5 紧凑测试改按 32/34/2gap；render T 测试断言无 `data-mind-text-align-cycle`；source 断言仅 T+markers 侧弹、fixed 定位。全量 Vitest 1,231 files / 8,135 passed / 35 skipped；双 tsc/build/gates 过。

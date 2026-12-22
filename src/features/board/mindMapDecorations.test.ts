@@ -55,12 +55,12 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).not.toContain("position: fixed");
   });
 
-  it("261222 B5：原 popup-toolbar 紧凑化（30px 按钮/1px gap），但不禁用任何原控件", () => {
+  it("261222 B16：原 popup-toolbar 从 B5 的紧凑再整体放大一点（32px 按钮/34px 原控件/2px gap），不禁用任何原控件", () => {
     expect(CSS).toContain(".lakex-mind-toolbar {");
     expect(CSS).toContain(".lakex-mind-toolbar__btn {");
-    expect(CSS).toContain("width: 28px;");
-    expect(CSS).toContain("--lg-button-size: 30px;");
-    expect(CSS).toContain("column-gap: 1px;");
+    expect(CSS).toContain("width: 32px;");
+    expect(CSS).toContain("--lg-button-size: 34px;");
+    expect(CSS).toContain("column-gap: 2px;");
     expect(CSS).toContain("data-tooltip");
     expect(CSS).not.toContain(' .popup-toolbar {\n  display: none;');
   });
@@ -133,6 +133,9 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).toContain("placeNativeColorPickerBesideMind");
     expect(FLOAT).toContain('style.setProperty("translate"');
     expect(FLOAT).toContain('view === "text-style" ? 252 : 208');
+    expect(FLOAT).toContain('view === "text-style" || view === "markers"');
+    expect(FLOAT).toContain('outer.style.position = "fixed"');
+    expect(FLOAT).not.toContain("data-mind-text-align-cycle");
     expect(ZOOM).toContain('data-lakex-zoom-action="hand"');
     expect(ZOOM).toContain("activateDrawTool");
     expect(ZOOM).toContain('["手形工具", "Hand"]');
