@@ -321,6 +321,37 @@ function selectionAnchor(elements: MindElement[]): MindAnchor | null {
   return { cx: (left + right) / 2, top, bottom, left, right };
 }
 
+/** 261222 B13：二级菜单都优先放节点右侧，其次左侧，再到下方/上方 —— 必须整块在视口内。 */
+function chooseMindSidePosition(anchor: MindAnchor, width: number, height: number): { left: number; top: number } | null {
+  const gap = 12;
+  const centerLeft = Math.max(8, Math.min(anchor.cx - width / 2, window.innerWidth - width - 8));
+  const candidates = [
+    { left: anchor.right + gap, top: anchor.top - 4 },
+    { left: anchor.left - width - gap, top: anchor.top - 4 },
+    { left: centerLeft, top: anchor.bottom + gap },
+    { left: centerLeft, top: anchor.top - height - gap },
+  ];
+  return candidates.find((candidate) => candidate.left >= 8 && candidate.left + width <= window.innerWidth - 8 && candidate.top >= 8 && candidate.top + height <= window.innerHeight - 8) ?? null;
+}
+
+/** 原 Drawnix ColorPicker 是 floating-ui 自定位置的；打开后按节点侧边把同一浮层 translate 过去（不改原样式）。 */
+function placeNativeColorPickerBesideMind(elements: MindElement[]): void {
+  const item = document.querySelector<HTMLElement>(".color-select-item");
+  if (!item) return;
+  const island = item.closest<HTMLElement>(".island.plait-board-attached");
+  const outer = island?.parentElement;
+  if (!outer || outer.dataset.lakexSidePlaced === "1") return;
+  const anchor = selectionAnchor(elements);
+  if (!anchor) return;
+  const rect = outer.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const side = chooseMindSidePosition(anchor, rect.width, rect.height);
+  if (!side) return;
+  // 不要改 transform：floating-ui 会重置它。用 CSS 独立的 translate 属性叠加，它不会碰这个值。
+  outer.style.setProperty("translate", `${side.left - rect.left}px ${side.top - rect.top}px`);
+  outer.dataset.lakexSidePlaced = "1";
+}
+
 /**
  * 261222 B5：Drawnix 的 PopupToolbar 以 placement=left-start 浮在选中节点左边；加上导图按钮后
  * 宽度变大，x 变成负值，被 .drawnix overflow:hidden 裁掉（视觉/点击都没了）。我们不再自己另画条，
@@ -411,6 +442,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
       }
       // B7：更多菜单里加「链接」；原 ColorPicker 关闭后再把临时露出的原色按钮隐藏。
       injectMoreMenuLink(isZh);
+      if (live && live.length) placeNativeColorPickerBesideMind(live);
       if (!document.querySelector(".color-select-item") && Date.now() - lastNativeColorTriggerAt > 500) {
         document.querySelectorAll<HTMLElement>('[data-lakex-color-trigger="1"]').forEach((node) => {
           node.style.removeProperty("display");
@@ -569,25 +601,12 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!chosen || !chosen.length) return;
     setPinned(chosen);
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = view === "text-style" ? 316 : 216;
+    const width = view === "text-style" ? 252 : 208;
     let left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
     let top = Math.min(window.innerHeight - 320, rect.bottom + 6);
-    if (view === "text-style") {
-      const anchor = selectionAnchor(chosen);
-      if (anchor) {
-        const gap = 12;
-        const approxHeight = 104;
-        const centerLeft = Math.max(8, Math.min(anchor.cx - width / 2, window.innerWidth - width - 8));
-        const candidates = [
-          { left: anchor.right + gap, top: anchor.top - 4 },
-          { left: anchor.left - width - gap, top: anchor.top - 4 },
-          { left: centerLeft, top: anchor.bottom + gap },
-          { left: centerLeft, top: anchor.top - approxHeight - gap },
-        ];
-        const hit = candidates.find((candidate) => candidate.left >= 8 && candidate.left + width <= window.innerWidth - 8 && candidate.top >= 8 && candidate.top + approxHeight <= window.innerHeight - 8);
-        if (hit) { left = hit.left; top = hit.top; }
-      }
-    }
+    const anchor = selectionAnchor(chosen);
+    const side = anchor ? chooseMindSidePosition(anchor, width, view === "text-style" ? 92 : 132) : null;
+    if (side) { left = side.left; top = side.top; }
     setPanel({ view, left, top });
   };
 

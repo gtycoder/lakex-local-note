@@ -124,6 +124,18 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CSS).toContain('[aria-label="链接"]');
   });
 
+  it("261222 B13/B14：二级菜单统一侧边定位 + 手形工具搬到右上角", () => {
+    expect(FLOAT).toContain("chooseMindSidePosition");
+    expect(FLOAT).toContain("placeNativeColorPickerBesideMind");
+    expect(FLOAT).toContain('style.setProperty("translate"');
+    expect(FLOAT).toContain('view === "text-style" ? 252 : 208');
+    expect(ZOOM).toContain('data-lakex-zoom-action="hand"');
+    expect(ZOOM).toContain("activateDrawTool");
+    expect(ZOOM).toContain('["手形工具", "Hand"]');
+    expect(CSS).toContain('.tool-icon:has(input[aria-label^="手形工具"])');
+    expect(CSS).toContain('.lakex-board-zoom-action[data-active="true"]');
+    expect(CSS).toContain("width: 252px;");
+  });
   it("根下划线：data-root-shape + 根文字 CSS 补下划线（不是改正文）", () => {
     expect(DECOR).toContain("rootEl.dataset.rootShape");
     expect(CSS).toContain('.lakex-drawnix-core[data-root-shape="underline"] svg g.root .plait-text-container');

@@ -1004,7 +1004,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 }
 
 .lakex-board-context-menu--mind {
-  width: 216px;
+  width: 208px;
 }
 
 .lakex-mind-menu__heading {
@@ -2213,7 +2213,7 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 
 /* 261222 B6：恢复自建 T（字号/B·I·U/文字色），并把原「边框/填充/链接」融合成「外观」按钮。 */
 .lakex-mind-toolbar-panel[data-panel-view="text-style"] {
-  width: 316px;
+  width: 252px;
 }
 .lakex-mind-textstyle {
   padding: 5px 3px;
@@ -2464,4 +2464,38 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   min-height: 15px;
   padding: 0;
   gap: 0;
+}
+
+/* 261222 B13：所有二级菜单缩到主条(249×36)同一尺度：控件 30-32、gap 1-6、heading 10px。 */
+.lakex-board-context-menu--mind button { min-height: 30px; padding: 0 8px; gap: 6px; font-size: 12px; }
+.lakex-mind-menu__heading { padding: 2px 6px 1px; font-size: 10px; }
+.lakex-mind-menu__glyph { width: 18px; height: 18px; }
+.lakex-mind-layout-grid { gap: 1px; padding: 0 2px 2px; }
+.lakex-board-context-menu .lakex-mind-layout-grid button { min-height: 30px; }
+.lakex-mind-layout-grid button svg { width: 20px; height: 20px; }
+.lakex-mind-marker-grid { gap: 1px; padding: 0 2px; }
+.lakex-mind-marker-group { padding-bottom: 0; }
+
+/* T 面板 316→252，间距/控件同步缩小。 */
+.lakex-mind-textstyle { padding: 4px 3px 2px; }
+.lakex-mind-textstyle__marks { gap: 4px; padding: 0 6px 2px; }
+.lakex-board-context-menu .lakex-mind-textstyle__mark { width: 30px; min-width: 30px; height: 28px; min-height: 28px; font-size: 16px; }
+.lakex-mind-textstyle__controls { gap: 8px; padding: 3px 4px 0; }
+.lakex-mind-textstyle__size-input { width: 24px; font-size: 13px; }
+.lakex-mind-textstyle__size-unit { font-size: 12px; }
+.lakex-board-context-menu .lakex-mind-textstyle__stepper-button { width: 15px; min-width: 15px; height: 14px; min-height: 14px; }
+.lakex-mind-textstyle__stepper-button svg { width: 12px; height: 12px; }
+.lakex-board-context-menu .lakex-mind-textstyle__text-color,
+.lakex-board-context-menu .lakex-mind-textstyle__align { width: 28px; min-width: 28px; height: 26px; min-height: 26px; }
+.lakex-mind-textstyle__text-color-glyph { font-size: 16px; }
+.lakex-mind-textstyle__align svg { width: 18px; height: 18px; }
+
+/* 261222 B14：手形工具从左侧 draw-toolbar 搬到右上角 zoom 栏；原按钮隐藏（只读下 draw-toolbar 本就隐藏，右上栏仍显示）。 */
+.lakex-drawnix-core .draw-toolbar .tool-icon:has(input[aria-label^="手形工具"]),
+.lakex-drawnix-core .draw-toolbar .tool-icon:has(input[aria-label^="Hand"]) {
+  display: none;
+}
+.lakex-board-zoom-action[data-active="true"] {
+  background: var(--color-surface-primary-container, #eaf2ff);
+  color: var(--lake-accent, #3370ff);
 }

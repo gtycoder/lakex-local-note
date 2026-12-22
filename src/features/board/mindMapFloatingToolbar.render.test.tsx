@@ -111,12 +111,45 @@ afterEach(() => {
 });
 
 describe("右上角 zoom 左侧按钮", () => {
+  it("手形工具在右上角：点击走原工具 radio 的 pointer 事件，再点切回选择", () => {
+    const { container, mount, ref } = makeHost();
+    const draw = document.createElement("div");
+    draw.className = "draw-toolbar";
+    const makeRadio = (aria: string) => {
+      const label = document.createElement("label");
+      label.className = "tool-icon";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.setAttribute("aria-label", aria);
+      label.appendChild(input);
+      draw.appendChild(label);
+      return { label, input };
+    };
+    const handTool = makeRadio("手形工具 — H");
+    const selectTool = makeRadio("选择 — V");
+    container.appendChild(draw);
+    const handSeen = vi.fn(() => { handTool.input.checked = true; selectTool.input.checked = false; });
+    const selectSeen = vi.fn(() => { selectTool.input.checked = true; handTool.input.checked = false; });
+    handTool.label.addEventListener("pointerdown", handSeen);
+    selectTool.label.addEventListener("pointerdown", selectSeen);
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexBoardZoomActions, { board, isZh: true, rootRef: ref })));
+    const handButton = container.querySelector<HTMLButtonElement>('[data-lakex-zoom-action="hand"]')!;
+    expect(handButton).not.toBeNull();
+    act(() => handButton.click());
+    expect(handSeen).toHaveBeenCalled();
+    expect(selectSeen).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(60); });
+    expect(handButton.getAttribute("data-active")).toBe("true");
+    act(() => handButton.click());
+    expect(selectSeen).toHaveBeenCalled();
+  });
   it("注入 .zoom-toolbar .stack_horizontal 两颗按钮：实际尺寸→updateZoom(1)；自适应→fitViewport", () => {
     const { container, mount, ref } = makeHost();
     root = createRoot(mount);
     act(() => root.render(createElement(LakexBoardZoomActions, { board, isZh: true, rootRef: ref })));
     const stack = container.querySelector(".zoom-toolbar .stack_horizontal")!;
-    expect(stack.querySelectorAll("[data-lakex-zoom-action]")).toHaveLength(2);
+    expect(stack.querySelectorAll("[data-lakex-zoom-action]")).toHaveLength(3);
     act(() => stack.querySelector<HTMLButtonElement>('[data-lakex-zoom-action="actual"]')!.click());
     expect(mocks.updateZoom).toHaveBeenCalledWith(board, 1);
     act(() => stack.querySelector<HTMLButtonElement>('[data-lakex-zoom-action="fit"]')!.click());

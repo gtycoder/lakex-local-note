@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261222 B13/B14 · 二级菜单缩小+全侧边 + 手形工具右上角。** 所有 openPanel view 用 chooseMindSidePosition（右→左→下→上）；原 ColorPicker 用 CSS translate 叠偏移（floating-ui 重置 transform；实测 overlap0）；T 252×80、--mind 208，按钮 30 高度；zoom 栏新增 hand（原 SVG path，dispatch 原 radio pointer 切工具，input.checked 轮询 active，再点回选择），CSS :has 隐藏左栏原手形，只读仍显示可拖动。契约 §5.76 / LOCAL #55。
+
 - **261222 B11/B12 · 回原选色卡/原边框填充两按钮 + 语雀式 T 面板。** 删 appearance/flat palette；CSS 只隐藏字号/字体色/链接（边框/填充恢复原 .property-button 原 ColorPicker）；T panel 316×90 两行：B/I/S/U(strike 新)、16px 数值+上下步进、A 原 ColorPicker、对齐循环；side placement 不遮挡节点（实测交集 0）；refreshSelection 重找 fresh element + refreshSoon 修 stale selection。契约 §5.75 / LOCAL #54。
 
 - **261222 B10 · 色盘 2 行 24px + Enter 快捷键。** 15 色改 8+7 两行 24px 圆点；新增 handleMindTextEditingEnter（window capture）：编辑时 plain Enter 只 exitCallback 退出（stop board 同 event 创建 sibling），meta/ctrl+Enter editor.insertBreak 换行；退出后下一 Enter 才 insertSiblingNode；isComposing/shift/alt 放行。契约 §5.74 / LOCAL #53。
@@ -143,6 +145,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-22 B13/B14 二级菜单缩小侧弹+手形右上角：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B11/B12 原选色卡+原边框填充T面板：全量 Vitest 1,231 files / 8,133 passed / 35 skipped。
 - 2026-12-22 B10 色盘2行24px+Enter快捷键：全量 Vitest 1,231 files / 8,133 passed / 35 skipped。
 - 2026-12-22 B8/B9 颜色平铺一行圆点+滑条：全量 Vitest 1,231 files / 8,132 passed / 35 skipped。
