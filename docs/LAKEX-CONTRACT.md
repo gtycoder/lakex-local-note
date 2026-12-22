@@ -367,7 +367,7 @@
 
 - **归属**：带「转化为」的**块悬浮手柄 + 块操作菜单不是内核能力**，是 vendor React 层（`BlockHoverHandle`/`BlockContextMenu`，我们 `blockHandleMount.ts` 手动挂载），内核只提供被调用的**命令**。
   内核自带的是**卡片/容器工具栏**（`.ne-card-toolbar`/`.ne-ui-toolbar`；`getCardToolbarConfig`/`getContainerToolbarConfig`/`registerToolbarWidget`，各处 `toolbar`/`cardSelect` 描述符）与**斜杠菜单**（`cardSelectItems`）——不受我们的块菜单控制，只能通过 `disabledPlugins`/config 有限影响。
-- **块句柄滚动定位（261214；261218 缩短纯悬停延迟）**。手柄 `.ne-block-hover-handle` 通过 portal 挂在本实例的 `.ne-editor-wrap`，用正文内容坐标绝对定位。滚动由浏览器带着已绑定的句柄走：滚动/滚轮/缩放停稳 `HOVER_SCROLL_SETTLE_MS` = 350 ms 后、纯指针悬停停稳 `HOVER_POINTER_SETTLE_MS` = 150 ms 后（原共用 350 ms）才按视口坐标重新命中当前 DOM；滚动稳定期未结束时 mousemove 也不缩短延迟。菜单仍在 `.lake-block-handle-host`，文字浮栏的点击判断要同时覆盖句柄和菜单宿主。桌面小记编辑也传 `blockHandle: true`（同款块手柄/块菜单；移动端不传）。
+- **块句柄滚动定位（261214；261218 缩短纯悬停延迟）**。手柄 `.ne-block-hover-handle` 通过 portal 挂在本实例的 `.ne-editor-wrap`，用正文内容坐标绝对定位。滚动由浏览器带着已绑定的句柄走：滚动/滚轮/缩放停稳 `HOVER_SCROLL_SETTLE_MS` = 350 ms 后、纯指针悬停停稳 `HOVER_POINTER_SETTLE_MS` = 150 ms 后（原共用 350 ms）才按视口坐标重新命中当前 DOM；滚动稳定期未结束时 mousemove 也不缩短延迟。菜单仍在 `.lake-block-handle-host`，文字浮栏的点击判断要同时覆盖句柄和菜单宿主。桌面小记编辑也传 `blockHandle: true`（同款块手柄/块菜单；移动端不传）。**261221 → 261222**：`NE-TABLE-HOLE` 句柄 top 上移 16px（`TABLE_HANDLE_TOP_OFFSET`，261221 初版 24 → 261222 回调；避开首行行号加号），应用 `editor.css` 把 `.ne-block-handle-inner` `translate` 改 `-5px 0`（离正文 4→约 9px；261221 -10 → 261222 回调）。
 - **按块类型配置菜单**：`MENU_CONFIGS` 的 key = 块标签；卡片（`ne-card`）额外按 `data-card-name` 细分（`getBlockMenuKey` → `ne-card:<name>`，回退 `ne-card` → `default`）。
   `default` 已收敛为**基础项（无「转化为」）**——图表类/未知块不硬转；需要「转化为」的块必须显式登记（p/h/quote/list/codeblock/容器 `ne-alert-hole`/`ne-container-hole`/`ne-hole`）。要单独配某类卡片，加 `'ne-card:<name>'` 即可。
   ⚠️ **块卡的真实类型在内部 `ne-card` 上**：代码块/分割线/思维导图/画板等**块卡**在 DOM 里都是 `ne-card[data-card-type=block]` 包在 `ne-hole` 内，`findBlockNode` 解析出的是 `ne-hole`
@@ -2356,3 +2356,34 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 **重建语义**：卡片变更后 `.ne-editor-wrap` 可能被重建（EditorTab 既有观测）⇒ 自定义块必须幂等重新落位 + 只观察 `.ne-editor-body` 的**直接子节点**（打字与瓦片渲染不触发，避免 MutationObserver 过热）。
 
 **参照实现**：文档标题（261214 用户点单）= `DocumentTitle` 经 portal 挂进正文列第一个子节点（`features/editor/docTitleHost.ts`；`src/styles/uiPrimitives.test.ts` 的 portal 白名单登记，理由：不是浮层、无遮罩/定位/层序）；锁定态是 Viewer（无 `.ne-editor-body`）⇒ 宿主判 null、回退原位渲染。
+
+### 5.62 文档导出的本地资产端口错配与 GFM 表渲染（261222 用户反馈定位）
+
+- **症状**：dev 实例（assetPort 19877）导出「Markdown 资料包」的 `images/` 为空；导出 PDF 无图。正文里明明有图。
+- **根因**：保存时 `stripAssetAccessToken` 会把 md_cache 里本机资产 URL 全归一到 canonical 19876；而 `electron/noteExport.ts` 的 `localAsset*Re` 只按 `currentAssetServerPort()`（19877）匹配 ⇒ 0 命中且 `skipped=0`（连缺图提示都没有）。prod 19876 掩盖此 bug。
+- **修复**：`localAssetPortAlternation(port)` 取 `[19876, port]` 去重（不放开任意端口，避免误认正文 localhost 链接）；`localAssetLakeSrcRe` / `localAssetHtmlImgRe` / `localAssetMdImgRe` 三个工厂都同时认当前端口与 canonical。回归 `electron/noteExport.port.test.ts`（port=19877 时 md 包复制 `images/pic.png` 并改写相对路径；PDF HTML 得 data URI）。
+- **附带**：`mdToHtml` 此前完全不支持 GFM 表格（转文档表格后 HTML/PDF 导出会显示成管道符段落）⇒ 加 table 分支（table/thead/tbody/th/td、转义 `\|`、单元格 `![]()` 由 inline 处理）并在 `wrapHtmlPage` 加表格字面量 CSS；回归 `src/core/mdToHtml.test.ts`。
+
+### 5.63 首进视口的 fit-width 表：未连接时 0 宽测量被 _map 夹成 40px 超长表（261222 用户反馈）
+
+- **复现**：fresh dev 打开 `bc571b75-...`（擅长把想法整理成结构清）下滑到表：`ne-table-wrap` 宽 465/731，但 `<col width="40,40,40,39">`、单元格 40px，表高 3616（731 宽时）；正常应为 116×4 / 182×4。初始 `_updateFitWidth` 日志 `w:0, isConnected:false` ×4，`_map([187…], 0)` 因 `Math.max(40,…)` 每列触底，随后被写进全局 `colWidthsMap` + DOM；约 300ms 后 ResizeObserver（`dg(...,300)`）才 `updateSizeChange → _updateFitWidth` 恢复，所以看到「先超长、再闪正」。
+- **根因**：虚拟渲染先建表再挂载；`_updateFitWidth` 的 rAF 在连上前执行、宽 0，`_map` 的输出伪合法（全 40），`fitWidth` 路径直接落盘。
+- **修法（vendor LOCAL #40）**：当 map 结果全列 ≤40 且 `!e._rootNode.isConnected || width<=0` 时**不写 colWidthsMap/DOM**，按帧重测（`_fitRetry`，上限 240 帧）；挂载后第一帧量到 465 → 116,116,116,116 立即定列。连上且真正窄窗（全列触底）仍走原逻辑。
+- **实测**：补丁后 reload 采样首帧 `465|465|1346|465|116,116,116,116|116`（t=551ms），全程无 40px 态；之前同场景 t=558 起 `…|160|40,40,40,39|40` 持续到 t=2512。护栏：`src/features/editor/tableFitWidthGuard.test.ts`（source + dist）。
+
+## 5.66 画板思维导图：结构 / 分支 / 形状 / 标记 / 概要（261222 用户点单，重做）
+
+> 对象是**画板内**的思维导图（`@plait/mind@0.93.4` + `lakex-drawnix`），不是 Lake 内核的 `ne-card` ⇒ 不改 `lakex.js`，也不存在 lakex 官方命令。全部走 plait 原生 `MindTransforms` / `MindQueries`（官方文档的“11 种结构 / 3 种形状”上游只有 9 / 2，先用原生的）。
+
+- **入口（唯一）**：`LakexBoardContextMenu.tsx` 只在 `getSelectedElements(board)` **全部**是导图节点时显示一项「思维导图」→ 同菜单切换 `LakexMindMapMenu`（不再复制一份主菜单）。子面板：结构 / 分支 / 形状 / 标记 / 添加概要。
+- **选区会被菜单点击清掉（关键坑）**：左键预选后右键打开菜单，点击菜单项时 pointerup 先 `clearSelectedElement` ⇒ `getSelectedElements(board)` 变空，`MindTransforms.setLayout/setShape/setBranchShape` 都是作用在**当前选区**上的。解法：进入子面板时捕获 `mindSelectionPinned`（`LakexBoardContextMenu`），执行前 `ensureMindElementsSelected(board, elements)` 把捕获的 elements 用 `clearSelectedElement + addSelectedElement` 放回 `BOARD_TO_SELECTED_ELEMENT`。改选区以外数据的 `applyMindMarker/clearMindMarkers/insertAbstract` 直接使用捕获的 elements/path。
+- **结构**：9 个 `MindLayoutType`：`standard` / `right` / `left` / `upward` / `downward` / `right-top-indented` / `right-bottom-indented` / `left-top-indented` / `left-bottom-indented`；根节点全 9 个，子节点用 `MindQueries.getAvailableSubLayoutsByElement` 过滤（右侧子节点实测只给 `right,right-top-indented,right-bottom-indented`）。`MindTransforms.setLayout(board,type)` 写入 `element.layout`（`standard` 根还会设 `rightNodeCount`）；子节点可独立设（嵌套），实测给 `子节点C` 设 `right-top-indented` 后读回生效。当前值：`MindQueries.getCorrectLayoutByElement`（多个选区不一致则为 null）。
+- **分支样式**：`BranchShape` 只有 `bight`（弯）与 `polyline`（折线）。⚠️ **属性在父节点上**：`drawLogicLink/drawIndentedLink` 读 `getBranchShapeByMindElement(board, parent.origin)` ⇒ 选中的节点 = 它到所有子节点的连线样式（不是它的入边）。所以 `MindTransforms.setBranchShape(board, shape)` 作用在选中的（父）节点上；根节点选 = 整图，子节点选 = 这一支。写之前必须先 `ensureMindElementsSelected`。
+- **形状**：`MindElementShape` = `round-rectangle` | `underline`（`MindTransforms.setShape`）。`underline` 在 plait 里是“沿分支的下划线”，根没有入边所以看起来没效果：我们把它镜像到画板容器 `data-root-shape="underline"`，CSS 给 `svg g.root .plait-text-container` 补 `text-decoration: underline`（未改正文）。
+- **标记（自定义数据）**：存在 `element.data.mindMarkers = { priority?: 1-7; progress?: 1-7; flag?: 1-7 }`（随 `plaitValue` 序列化，不改协议）。三类各最多一个；选同值 = 取消，选同类其它值 = 替换（多选以“是否全部已有该值”判定，统一设置/统一清除）；`清除标记` 清空全部。`mindMapMenuModel.ts` 校验坏数据。
+  - 渲染：`mindMapDecorations.ts` 在 `PlaitElement.getElementG(element)` 的 g 里 append `<g class="lakex-mind-markers">`（SVG 坐标，随缩放/平移自动走）；放节点 `getRectangleByElement` 上沿居中，`pointer-events:none`。「优先级=彩色圆底+白数字；进度=时钟/绿环/完成勾；旗帜=色底白旗」，21 个 SVG swatch 在菜单里。
+  - 同步：`DrawnixBoardCore` 在 `[board, scene]` 的 rAF 里 `syncMindMapDecorations`（形状/文本/结构改变都重画），另在 host SVG 上挂 `MutationObserver`（每实例一个）幂等补回；用 `dataset.lakexMindSign` 比对数据+几何签名，同值不动 DOM（否则自己触发的 mutation 会成环）。
+- **概要**：`MindTransforms.insertAbstract(board, elements)`（多选；`canSetAbstract` 要求不是根、不是 abstract、未被现有 abstract 覆盖才可点）。选中同一侧的连续子节点（实测右向布局 子节点A+B）→ 一个 `start=0,end=1` 的「摘要」`mind_child`；再选 `子节点C` 可再建一个 `start=2,end=2` 的 → **多个概要并存**。⚠️ plait 在 `standard`（平衡图）里若选区跨左右两侧会拆成两个抽象（0-0 + 1-1）——上游语义，不是重复 bug。
+- **插入预设**：`preset === "mindmap"` 改为 `createEmptyMind(board,[600,320])` 默认单根（「中心主题」）；旧「主题+需求/方案/计划」模板删除。
+- **验收**（隔离 Electron 可见窗口 CDP，`LAKE_USER_DATA=/tmp/lake-mind-test-1`）：结构 upward→standard→right、子节点 right-top-indented；根/子分支 polyline；根 priority3+progress7+flag2、标记层 DOM、同值取消/再设；多选两子节点→摘要 0-1，再添摘要 2-2；根 underline 显示并撤回；以上 reload 后全在。⚠️ **`document.hidden` 的窗口 rAF 不跑**（`effectCount=1/syncFrame=0`，数据已变但 DOM 不更新）——验收必须用可见窗口（或 `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`）。
+- **护栏**：`src/features/board/mindMapMenuModel.test.ts`（纯模型）、`mindMapMenu.render.test.tsx`（jsdom：单一入口/捕获选区/9 结构/2 分支/2 形状/21 标记/概要禁用与调用）、`mindMapDecorations.test.ts`（接线/CSS/preset 源码级）；重建 `npm --prefix vendor/lakex-doc-react run build`。

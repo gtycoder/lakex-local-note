@@ -216799,6 +216799,23 @@ const __lakexFactory = (e, t) =>
                         var r = e._columns,
                           o = e._viewNode.attrs.colWidths,
                           i = e._map(o, n.width);
+                        // LOCAL-CHANGE(261222): 虚拟渲染首次 _updateFitWidth 在节点尚未连接时量到 width=0，
+                        // _map 把每列 Math.max(40) 全触底。若把 [40,40,40,39] 写进 colWidthsMap/DOM，表格
+                        // 会被压成几千 px 高的「一字一列」超长表；等 300ms 的 ResizeObserver 防抖才恢复
+                        // （用户看到先超长、再闪正）。这种全列触底且未连接/宽度 0 时先不落地，每帧重测；
+                        // 连上后（实测约 84 帧）立刻按真实宽度定列，最多 240 帧后交给 ResizeObserver。
+                        if (i.length > 0 && i.every(function (e) { return e <= 40; })
+                          && (!e._rootNode.isConnected || !(n && n.width > 0))) {
+                          // 未连接/未布局态可能持续几十帧（虚拟渲染把 table 先 detach 建好，稍后挂载）。
+                          // 每帧重测，连上后立刻得到真实宽度；最多 240 帧（约 4s）后停手，交给
+                          // ResizeObserver，绝不在未布局时把 40px 写进 map/DOM。
+                          if ((e._fitRetry || 0) < 240) {
+                            e._fitRetry = (e._fitRetry || 0) + 1;
+                            e._updateFitWidth();
+                          }
+                          return;
+                        }
+                        e._fitRetry = 0;
                         t.colWidthsMap.set(e.id, i);
                         var a = r.length - 1,
                           l = 0;

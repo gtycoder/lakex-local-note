@@ -58,5 +58,5 @@ export interface BlockContextMenuProps {
         payload?: string;
     }) => void;
 }
-export declare function BlockContextMenu({ visible, position, blockType, blockElement, editor, language, dark, onClose, onAction, }: BlockContextMenuProps): import("react/jsx-runtime").JSX.Element;
+export declare function BlockContextMenu({ visible, position, blockType, blockElement, editor, language, dark, onClose, onAction, }: BlockContextMenuProps): React.JSX.Element;
 export default BlockContextMenu;

@@ -13,6 +13,6 @@ declare class MindMapEditor extends React.Component<ICardProps<IMindMapCardValue
     constructor(props: ICardProps<IMindMapCardValue>);
     private saveData;
     componentWillUnmount(): void;
-    render(): import("react/jsx-runtime").JSX.Element;
+    render(): React.JSX.Element;
 }
 export default MindMapEditor;

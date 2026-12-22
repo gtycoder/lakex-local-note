@@ -1,3 +1,4 @@
+import React from "react";
 import type { PlaitBoard, PlaitElement } from "@plait/core";
 import type { DrawingBoardAIConfig } from "../../components/lakex/types";
 type Locale = "zh-CN" | "en-US";
@@ -12,5 +13,5 @@ interface Props {
     onOpen?: () => void;
     onApply: (elements: PlaitElement[], mode: AIBoardApplyMode) => void;
 }
-export default function LakexAIBoardAssistant({ ai, board, locale, dark, toolbarHost, overlayHost, onOpen, onApply, }: Props): import("react/jsx-runtime").JSX.Element;
+export default function LakexAIBoardAssistant({ ai, board, locale, dark, toolbarHost, overlayHost, onOpen, onApply, }: Props): React.JSX.Element;
 export {};

@@ -50,6 +50,6 @@ declare class TextToDiagramCore extends React.Component<TextToDiagramCoreProps, 
     private renderToolbar;
     private renderEditor;
     private renderPreview;
-    render(): import("react/jsx-runtime").JSX.Element;
+    render(): React.JSX.Element;
 }
 export default TextToDiagramCore;

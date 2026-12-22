@@ -1,3 +1,4 @@
+import React from 'react';
 export interface BlockCardSelectProps {
     config: {
         groups?: unknown[];
@@ -16,5 +17,5 @@ export interface BlockCardSelectProps {
  * 这里只复用 Lakex 导出的菜单视图与已经解析好的卡片定义，不复用工具栏
  * “+”按钮的 Popover、锚点或开关状态，因此两个入口互不影响。
  */
-export declare function BlockCardSelect({ config, dark, language, overlayContainer, themeSelector, onCancel, onSelect, }: BlockCardSelectProps): import("react/jsx-runtime").JSX.Element;
+export declare function BlockCardSelect({ config, dark, language, overlayContainer, themeSelector, onCancel, onSelect, }: BlockCardSelectProps): React.JSX.Element;
 export default BlockCardSelect;

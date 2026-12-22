@@ -49,10 +49,13 @@ import {
 } from "@plait/draw";
 import {
   createEmptyMind,
-  createMindElement,
   getDefaultFontSizeForMindElement,
   MindTransforms,
 } from "@plait/mind";
+import {
+  observeMindMapDecorations,
+  syncMindMapDecorations,
+} from "./mindMapDecorations";
 import {
   PlaitMarkEditor,
   TextTransforms,
@@ -367,14 +370,9 @@ const insertPresetScene = (
   }
 
   if (preset === "mindmap") {
+    // 默认单根「中心主题」（与工具栏「思维导图」工具 / 云端语雀一致）。
+    // 旧模板「主题 + 需求/方案/计划」与手建导图不同款（261222 用户裁决）。
     const root = createEmptyMind(board, [600, 320]);
-    root.data.topic = buildText(zh ? "主题" : "Topic", undefined, { "font-size": "14" }) as any;
-    root.children = [
-      createMindElement(buildText(zh ? "需求" : "Requirements", undefined, { "font-size": "12" }) as any, {}),
-      createMindElement(buildText(zh ? "方案" : "Solution", undefined, { "font-size": "12" }) as any, {}),
-      createMindElement(buildText(zh ? "计划" : "Plan", undefined, { "font-size": "12" }) as any, {}),
-    ];
-    root.rightNodeCount = root.children.length;
     MindTransforms.insertMind(board as any, root);
   }
 };
@@ -738,6 +736,23 @@ export default function DrawnixBoardCore({
     sceneSignatureRef.current = incomingSceneSignature;
     setScene(incomingScene);
   }, [incomingScene, incomingSceneSignature]);
+
+  // 画板思维导图的自定义标记 + 根下划线：scene 变化（含 setLayout / 标记 / 文本）后重画。
+  React.useEffect(() => {
+    if (!board) return;
+    const host = rootRef.current;
+    if (!host) return;
+    const frame = window.requestAnimationFrame(() => syncMindMapDecorations(board, host));
+    return () => window.cancelAnimationFrame(frame);
+  }, [board, scene]);
+
+  // plait 的文本 / 布局重绘可能冲掉 marker 层：观察 host SVG，幂等补回。
+  React.useEffect(() => {
+    if (!board) return;
+    const host = rootRef.current;
+    if (!host) return;
+    return observeMindMapDecorations(board, host);
+  }, [board]);
 
   const scheduleExportSnapshot = React.useCallback(
     (targetBoard: PlaitBoard) => {

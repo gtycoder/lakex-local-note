@@ -160913,12 +160913,17 @@ ${f}
 							return e._innerDOMNode.getBoundingClientRect();
 						}, function(n) {
 							var r = e._columns, i = e._viewNode.attrs.colWidths, a = e._map(i, n.width);
-							t.colWidthsMap.set(e.id, a);
-							var o = r.length - 1, s = 0;
-							r.forEach(function(e, t) {
-								var n = a[t];
-								t === o && --n, s += n, e.getAttribute("width") !== n + "" && e.setAttribute("width", n + "");
-							}), e._tableDOMNode.style.width = s + 1 + "px", e.emit("needUpdateUI");
+							if (a.length > 0 && a.every(function(e) {
+								return e <= 40;
+							}) && (!e._rootNode.isConnected || !(n && n.width > 0))) (e._fitRetry || 0) < 240 && (e._fitRetry = (e._fitRetry || 0) + 1, e._updateFitWidth());
+							else {
+								e._fitRetry = 0, t.colWidthsMap.set(e.id, a);
+								var o = r.length - 1, s = 0;
+								r.forEach(function(e, t) {
+									var n = a[t];
+									t === o && --n, s += n, e.getAttribute("width") !== n + "" && e.setAttribute("width", n + "");
+								}), e._tableDOMNode.style.width = s + 1 + "px", e.emit("needUpdateUI");
+							}
 						});
 					}
 				},
@@ -183434,7 +183439,7 @@ var Kn = {
 	writeHtml: (e) => e?.code ? `<div style="padding:12px;background:#fafafa;border-radius:8px;">
       <pre style="margin-top:8px;font-size:12px;color:#666;">${e.code}</pre>
     </div>` : "<div>文本绘图</div>"
-} }, tr = e.lazy(() => import("./DrawnixBoardCore-B2FuMZ6a.js")), nr = class extends e.Component {
+} }, tr = e.lazy(() => import("./DrawnixBoardCore-BqG3Cl1n.js")), nr = class extends e.Component {
 	constructor(...e) {
 		super(...e), this.handleChange = (e) => {
 			let { cardValue: t, updateCardValue: n } = this.props;
@@ -183473,7 +183478,7 @@ var Kn = {
 			})
 		});
 	}
-}, rr = e.lazy(() => import("./DrawnixBoardCore-B2FuMZ6a.js")), ir = class extends e.Component {
+}, rr = e.lazy(() => import("./DrawnixBoardCore-BqG3Cl1n.js")), ir = class extends e.Component {
 	render() {
 		let { cardValue: e, editor: n } = this.props, r = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US", i = n?.theme?.currentThemeSchema?.colorScheme === "dark" ? "dark" : "light";
 		return /* @__PURE__ */ g("div", {
@@ -195793,10 +195798,12 @@ var ra = [
 			let e = o?.anchor ?? !1, t = o?.folding ?? !0;
 			c = (e ? 20 : 0) + (t ? 20 : 0);
 		}
-		s === "NE-TABLE-HOLE" && (c = 20), x({
+		s === "NE-TABLE-HOLE" && (c = 20);
+		let u = s === "NE-TABLE-HOLE" ? 16 : 0;
+		x({
 			position: t ? "absolute" : "fixed",
 			left: `${l - 34 - c - r}px`,
-			top: `${a.top - i}px`,
+			top: `${a.top - i - u}px`,
 			width: "34px",
 			height: "24px",
 			zIndex: 100
@@ -197068,6 +197075,6 @@ function Ta(e) {
 }
 // src/index.ts
 function Ea() {
-	return import("./DrawnixBoardCore-B2FuMZ6a.js");
+	return import("./DrawnixBoardCore-BqG3Cl1n.js");
 }
 export { mi as BlockContextMenu, aa as BlockHoverHandle, Ca as BookmarkToolbar, Bn as CardResizer, L as DeafultImageConfig, ke as DefaultAudioConfig, vr as DefaultEnvAdapterConfig, P as DefaultFileConfig, F as DefaultHeadingConfig, R as DefaultInputConfig, xr as DefaultTocConfig, Sr as DefaultViedoConfig, Oe as Doc, nr as DrawingBoardEditor, ir as DrawingBoardViewer, Cr as GetDefaultEditorConfig, br as GetDefaultSlashConfig, Ta as LakexEditor, Nr as SAFE_BLOCK_ACTIONS, fr as drawingBoardCard, Vn as findCardId, pr as flowchartBoardCard, Ea as loadDrawnixBoardCore, Un as mindMapCard, hr as mindmapBoardCard, er as textToDiagramCard, mr as umlBoardCard };

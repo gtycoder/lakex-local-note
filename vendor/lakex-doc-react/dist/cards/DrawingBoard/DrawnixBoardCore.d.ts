@@ -1,3 +1,10 @@
+/**
+ * Lakex adapter for the upstream Drawnix editor.
+ *
+ * The drawing engine and interaction plugins deliberately stay upstream.
+ * This layer maps Lakex card data, locale, theme and product-specific chrome.
+ */
+import React from "react";
 import { type Viewport } from "@plait/core";
 import { type MaterialLibraryStorage } from "./LakexMaterialLibrary";
 import type { DrawingBoardAIConfig } from "../../components/lakex/types";
@@ -26,5 +33,5 @@ export interface DrawnixBoardCoreProps {
     /** 261114 本地改动：自定义素材持久化端口；缺省 = localStorage（移动端/旧行为）。 */
     materialStorage?: MaterialLibraryStorage;
 }
-export default function DrawnixBoardCore({ value, readOnly, locale, theme, ai, onChange, onViewportPersist, fitOnInit, materialStorage, }: DrawnixBoardCoreProps): import("react/jsx-runtime").JSX.Element;
+export default function DrawnixBoardCore({ value, readOnly, locale, theme, ai, onChange, onViewportPersist, fitOnInit, materialStorage, }: DrawnixBoardCoreProps): React.JSX.Element;
 export {};
