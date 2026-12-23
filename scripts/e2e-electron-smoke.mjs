@@ -73,8 +73,11 @@ const sync = await evaluate(`JSON.stringify({ open: Boolean(document.querySelect
 await screenshot("03-sync-popover");
 await evaluate(`(()=>{document.querySelector('.sync-status-button')?.click(); return true})()`);
 
-// 261213：一级空间入口 = 左侧活动轨；「偏好设置」也是轨上的固定项（顶栏空间菜单已删除）。
-await evaluate(`(()=>{document.querySelector('.activity-rail button[aria-label="偏好设置"]')?.click(); return true})()`);
+// 261221：一级空间入口 = 左侧活动轨（仅 5 个空间）；资源 / 回收站 / 设置 移入左上 Lakex 工作区菜单。
+await evaluate(`(()=>{document.querySelector('.workspace-menu-trigger')?.click(); return true})()`);
+await wait(250);
+const workspaceMenu = await evaluate(`JSON.stringify({ open: Boolean(document.querySelector('.workspace-menu')), actions: [...document.querySelectorAll('[data-workspace-menu-action]')].map((x) => x.getAttribute('data-workspace-menu-action')) })`);
+await evaluate(`(()=>{document.querySelector('[data-workspace-menu-action="settings"]')?.click(); return true})()`);
 await wait(650);
 for (let attempt = 0; attempt < 12; attempt += 1) {
   if (await evaluate(`document.activeElement?.matches('.settings-nav-search input')`)) break;
@@ -84,12 +87,14 @@ const settings = await evaluate(`JSON.stringify({ open: Boolean(document.querySe
 const appearance = await evaluate(`(()=>{ const item=[...document.querySelectorAll('.settings-nav-item')].find(x=>x.innerText.trim()==='外观'); item?.click(); return JSON.stringify({customUi:document.body.innerText.includes('自定义 UI'), codeSnippet:document.body.innerText.includes('代码片段'), themeButtons:document.querySelectorAll('.settings-choice').length}); })()`);
 await evaluate(`(()=>{document.querySelector('.settings-close, .settings-panel [aria-label="关闭"]')?.click(); return true})()`);
 
-const result = { baseline: JSON.parse(baseline), search: JSON.parse(search), sync: JSON.parse(sync), settings: JSON.parse(settings), appearance: JSON.parse(appearance) };
+const result = { baseline: JSON.parse(baseline), search: JSON.parse(search), sync: JSON.parse(sync), workspaceMenu: JSON.parse(workspaceMenu), settings: JSON.parse(settings), appearance: JSON.parse(appearance) };
 // 261213：活动轨恢复为一级空间入口（261215 起 34px，见 --lake-rail-width）⇒ 恢复「轨存在 + 宽 = 令牌」断言；
 // 顶栏不再显示当前空间说明（入口只在活动轨），顶栏实际高度必须等于 --topbar-height 令牌。
 if (!result.baseline.activityRail) throw new Error("活动轨未渲染");
 if (result.baseline.railWidth !== result.baseline.railToken) throw new Error("活动轨宽与 --activity-rail-width 令牌不一致：" + result.baseline.railWidth + " vs " + result.baseline.railToken);
-if (!result.baseline.railButtons.includes("知识库") || !result.baseline.railButtons.includes("偏好设置")) throw new Error("活动轨缺少一级空间/设置入口：" + JSON.stringify(result.baseline.railButtons));
+if (!["知识库", "小记", "标签", "AI 写作", "日记"].every((name) => result.baseline.railButtons.includes(name))) throw new Error("活动轨缺少一级空间入口：" + JSON.stringify(result.baseline.railButtons));
+if (result.baseline.railButtons.includes("偏好设置")) throw new Error("设置应已移入工作区菜单，不应留在活动轨：" + JSON.stringify(result.baseline.railButtons));
+if (!result.workspaceMenu.open || !["resources", "trash", "settings"].every((a) => result.workspaceMenu.actions.includes(a))) throw new Error("工作区菜单缺少 资源/回收站/设置：" + JSON.stringify(result.workspaceMenu));
 if (result.baseline.currentSpaceLabel) throw new Error("顶栏不应再显示当前空间说明（入口只在活动轨）");
 if (result.baseline.tabBarHeight !== result.baseline.topbarToken) throw new Error("顶栏高度与 --topbar-height 令牌不一致：" + result.baseline.tabBarHeight + " vs " + result.baseline.topbarToken);
 if (result.baseline.drawnixJs.length !== 0) throw new Error("普通文本启动不应加载 Drawnix JS");
