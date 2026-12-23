@@ -7,6 +7,10 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261223 · v2.1.1 已发布（12:39 CST）。** workflow_dispatch rerun `51247446331` success：macOS / Android / Windows / Publish 四 job 全 success；Budget gate `51247440383` success。GitHub Release `494018833`，8 个资产（arm64/x64 dmg+zip、Android APK、Windows exe、latest.json、release-body.md）；latest.json version 2.1.1 / versionCode 21101。tag `v2.1.1` → release commit `7ac91afa`（feat `59fdf152` 前）；随后 smoke 修复 commit `27abb5eb` 在 master（tag 不动）。
+
+- **261223 · v2.1.1 发版流水线：第 1 次 macOS 冒烟失败 → 修 smoke 后 workflow_dispatch 重跑。** 首次 push tag 触发 Release run `51244699054`：Android / Windows success，macOS 在 Packaged smoke 失败——`e2e-electron-smoke.mjs` 仍按 261221 之前的 UI 断言活动轨有「偏好设置」并点它开设置（现设置已移入左上 `Lakex ▾` 工作区菜单）。修 smoke：`.workspace-menu-trigger` → `.workspace-menu`，`[data-workspace-menu-action=settings]` 开设置，断言轨只列 5 个一级空间、菜单含 resources/trash/settings。commit `27abb5eb`（Gitee 直推；GitHub 网络抖动，最后走 API 落到同 SHA）。用 `workflow_dispatch`（ref=master，tag_name=v2.1.1）重跑 = run `51247446331`。
+
 - **261223 · 发版前两路只读 review（desktop/styles 与 editor/deps）+ 查漏补缺 → v2.1.1。** 两路 review 无 blocker；采纳并修 2 项：① `mdToHtml` 的 GFM 表格分隔行未校验列数 = 表头列数（`| a | b |\n|---|` 误当表格）→ `delim.length === header.length` + 回归；② 左侧工作区菜单在 Windows 显示 `Ctrl+,` 但该快捷键只有 macOS 应用菜单接线 → 仅 mac 显示提示。未改的已知低优先项：`window-fullscreen` 撤回后 Windows 全屏 `tab-bar` 右侧 138px 仍留（261221 用户撤回决定）；侧栏 224 旧默认值视同未设置（既定取舍）；`toDocumentTable` 全隐字段回退全字段与文案口径；表格滚动清理的 host query 开销；部分源码断言级测试缺口。review 后全量 Vitest 1,232 files / 8,143 passed / 35 skipped；tsc 0；`npm run typecheck:electron` 0；双 build + 全部 gates 过。
 
 - **261223（四）· 蓝点快创面板不选就取消。** 用户 gif：没选图形、点其它位置却直接落出一个图形。根因 handleQuickShapeDismiss 里 `target?.commit?.()`（不传 shape = 源形状副本）。改成只 setQuickShape(null)（取消不落图形）；面板内选形状仍 commit(shape)。护栏 quickShapePicker.test 改断言。tsc 0；board 16/100 pass；vendor 已重建。契约 §5.88。
@@ -170,7 +174,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
-- 2026-12-23 v2.1.1 发版前（§0 最新条）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
+- 2026-12-23 v2.1.1 已发布（tag 7ac91afa / smoke fix 27abb5eb / Release run 51247446331 success）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
 - 2026-12-22 v2.1.0 已发 tag（release 5b64adca0 / tag v2.1.0 / Actions 51072225441，Android+Windows success，macOS queued）：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B19 字号调整浮条闪帧修复：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B18 浮条横向压缩至312×40：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
