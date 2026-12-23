@@ -1,5 +1,5 @@
 /**
- * 表格「删除行/列」悬停高亮的宿主兜底清理（261211 用户报障）。
+ * 表格「删除行/列」悬停高亮 + 行列加号收起 的宿主兜底清理（261211 / 261221 用户报障）。
  *
  * 内核（闭源 bundle）在删除按钮上挂 `mouseenter` → 给 `ne-table-wrap` 加
  * `ne-ui-selection-highlight-row` 并显示 `.ne-table-highlight`，`mouseleave` → 移除。
@@ -27,6 +27,10 @@ const HIGHLIGHT_CLASSES = [
 
 const DELETE_BUTTON_SELECTOR =
   ".ne-ui-table-row-delete-button, .ne-ui-table-column-delete-button";
+/** 行列控制器：鼠标离开后内核本应靠 mouseleave 收起加号；Electron 44 下同删除按钮一样丢 mouseleave，
+ *  于是加号「无光标也常驻」。pointerout 正常 ⇒ 宿主代发一次 mouseleave，走内核原 handler 清状态。 */
+const ADD_CONTROLLER_SELECTOR = ".ne-ui-table-column-controller, .ne-ui-table-row-controller";
+const ADD_SHOW_CLASSES = ["ne-add-column-btn-show", "ne-add-row-btn-show"] as const;
 
 /** 清掉容器内所有残留的表格悬停高亮（类名 + 覆盖层显示）。幂等。 */
 function clearTableHoverHighlights(root: ParentNode): void {
@@ -34,6 +38,17 @@ function clearTableHoverHighlights(root: ParentNode): void {
     wrap.classList.remove(...HIGHLIGHT_CLASSES);
     for (const overlay of wrap.querySelectorAll<HTMLElement>(".ne-table-highlight")) {
       overlay.style.display = "none";
+    }
+  }
+}
+
+/** 给仍处于「加号已显示」状态的行列控制器补发 mouseleave：内核 handler 会同时清 inline display
+ *  与 _mouseX / _addColType / _addRowType 等内部态（只清样式会留下迟到的 debounce 再次弹出）。
+ *  无 show class 时不补发，pointerout + mouseout 双入口只会生效一次。 */
+function clearStaleTableAddButtons(root: ParentNode): void {
+  for (const controller of root.querySelectorAll<HTMLElement>(ADD_CONTROLLER_SELECTOR)) {
+    if (ADD_SHOW_CLASSES.some((cls) => controller.classList.contains(cls))) {
+      controller.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
     }
   }
 }
@@ -47,26 +62,43 @@ export function setupTableSelectionHighlightGuard(host: HTMLElement): () => void
 
   const onPointerOut = (event: Event): void => {
     const target = event.target as Element | null;
-    const button = target?.closest?.(DELETE_BUTTON_SELECTOR);
-    if (!button) return;
     const related = (event as MouseEvent).relatedTarget as Node | null;
-    if (related && button.contains(related)) return;
-    clearAll();
+    const controller = target?.closest?.(ADD_CONTROLLER_SELECTOR);
+    // 删除按钮在控制器 DOM 内：先判删除按钮，保留 261211 的高亮清收路径。
+    const button = target?.closest?.(DELETE_BUTTON_SELECTOR);
+    if (button) {
+      if (related && button.contains(related)) return;
+      clearAll();
+      if (!controller || !related || !controller.contains(related)) clearStaleTableAddButtons(host);
+      return;
+    }
+    if (controller) {
+      if (related && controller.contains(related)) return;
+      if (ADD_SHOW_CLASSES.some((cls) => controller.classList.contains(cls))) {
+        controller.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      }
+    }
   };
 
   const onPointerDown = (event: Event): void => {
     const target = event.target as Element | null;
     if (target?.closest?.(DELETE_BUTTON_SELECTOR)) return;
     clearAll();
+    // 点在行列控制器 / 加号上时不能先收起（后面的 click 要作用于它）；点其它地方则收掉残留加号。
+    if (!target?.closest?.(ADD_CONTROLLER_SELECTOR)) clearStaleTableAddButtons(host);
   };
 
   const onScroll = (): void => {
-    if (host.querySelector("ne-table-wrap.ne-ui-selection-highlight")) clearAll();
+    clearAll();
+    clearStaleTableAddButtons(host);
   };
 
-  const onWindowBlur = (): void => clearAll();
+  const onWindowBlur = (): void => {
+    clearAll();
+    clearStaleTableAddButtons(host);
+  };
   const onVisibilityChange = (): void => {
-    if (document.visibilityState === "hidden") clearAll();
+    if (document.visibilityState === "hidden") { clearAll(); clearStaleTableAddButtons(host); }
   };
 
   // pointerout / mouseout 用捕获：内核在删除按钮上 stopPropagation 的是 mousemove，

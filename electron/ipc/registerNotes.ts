@@ -15,6 +15,7 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import type { DraftJournal } from "../draftJournal.js";
 import { Store } from "../store.js";
@@ -481,30 +482,68 @@ export function registerNotesIpc(
     await clipboard.writeText(full);
     return full;
   });
-  /** 复制图片到系统剪贴板（粘贴到聊天/文档直接出图）。 */
+  /** 复制图片到系统剪贴板（粘贴到聊天/文档直接出图；动图保留原格式）。 */
   ipc.handle("copy_asset_image", async (noteId: string, filename: string, space?: string) => {
     assertAttachmentSegments(noteId, filename);
     // 261218：小记图片（quick-notes/assets/<id>）与小记编辑暂存图（quick-notes/staging/<draftId>）
     // 由 space 指定；缺省仍是文档 note-assets（文档路径零变化）。
     const full = assetFilePathFor(store, quickNotes, noteId, filename, space);
     if (!fs.existsSync(full)) throw new IpcInputError("附件文件不存在（可能已清理）");
-    // WebP/AVIF 必须先转 PNG 再进剪贴板：① Electron 的 nativeImage 解不了 webp（createFromPath
-    // 返回空图 → 以前这里直接抛"不是可复制的图片"，用户看到的是"复制图片没反应"，因为调用处是
-    // void）；② macOS 原生应用（微信）不认 webp pasteboard 类型。统一走 sharp 解成 PNG
-    // （与 assetServer 的 webp→png 口径一致）。
+    // 261222：动图复制。Electron nativeImage 解不了 GIF（createFromPath 返回空图）；webp/avif 走
+    // sharp→PNG 又只留首帧 ⇒ 之前「复制」动图要么报「不是可复制的图片」要么静默变静态。现在保留
+    // 原字节：image/png 仍作一般图片消费者兜底，另加 text/html（微信等读 HTML 的客户端可拿 GIF）、
+    // text/uri-list（系统文件引用，类似访达复制）与 macOS 原 UTI 的 raw 格式（com.compuserve.gif 等）。
+    // 静态图片保持原路径不变，不加这些额外类型。
     const ext = path.extname(filename).toLowerCase();
     let png: Buffer;
-    if (ext === ".webp" || ext === ".avif") {
-      const converted = await sharp(full).png().toBuffer().catch(() => null);
+    let original: Buffer | null = null;
+    let animated = false;
+
+    if (ext === ".gif") {
+      original = await fs.promises.readFile(full);
+      const converted = await sharp(original).png().toBuffer().catch(() => null);
+      if (!converted) throw new IpcInputError("图片解码失败（GIF 转 PNG 未成功）");
+      png = converted;
+      animated = true;
+    } else if (ext === ".webp" || ext === ".avif") {
+      original = await fs.promises.readFile(full);
+      const meta = await sharp(original, { animated: true }).metadata().catch(() => null);
+      animated = (meta?.pages ?? 1) > 1;
+      const converted = await sharp(original).png().toBuffer().catch(() => null);
       if (!converted) throw new IpcInputError("图片解码失败（webp/avif 转 PNG 未成功）");
       png = converted;
+    } else if (ext === ".png" && isAnimatedPng(await fs.promises.readFile(full))) {
+      original = await fs.promises.readFile(full);
+      png = original; // APNG 原始字节本身就是合法 PNG；nativeImage/toPNG 只留首帧
+      animated = true;
     } else {
       const image = nativeImage.createFromPath(full);
       if (image.isEmpty()) throw new IpcInputError("该附件不是可复制的图片");
       png = image.toPNG();
     }
-    // Electron 44：writeImage 已移除，改用 W3C ClipboardItem（MIME 制）写入 PNG
-    await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
+
+    // Electron 44：writeImage 已移除，改用 W3C ClipboardItem（MIME 制）写入 PNG。
+    const payloads: Record<string, Blob | string> = {
+      "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
+    };
+    if (animated && original) {
+      const mime = mimeTypeForFilename(filename);
+      payloads["text/html"] = `<img src="data:${mime};base64,${original.toString("base64")}">`;
+      payloads["text/uri-list"] = pathToFileURL(full).href;
+      if (process.platform === "darwin") {
+        // UTI 取自系统 kMDItemContentType：GIF=com.compuserve.gif（public.gif 也识别），
+        // WebP=org.webmproject.webp，AVIF=public.avif。写法按 Electron clipboard-item 文档的
+        // electron application/osclipboard;format="<UTI>"（原始 pasteboard 类型，避免 image/gif
+        // 被 Electron 又转成首帧 PNG）。
+        const utis = ext === ".gif"
+          ? ["com.compuserve.gif", "public.gif"]
+          : ext === ".webp" ? ["org.webmproject.webp"] : ext === ".avif" ? ["public.avif"] : [];
+        for (const uti of utis) {
+          payloads[`electron application/osclipboard;format="${uti}"`] = new Blob([new Uint8Array(original)], { type: "application/octet-stream" });
+        }
+      }
+    }
+    await clipboard.write([new ClipboardItem(payloads)]);
     return { ok: true };
   });
   /** 另存为：把单个附件复制到用户选择的位置。默认文件名优先用卡片展示名，缺失则随机（不再用内部时间戳名）。 */
@@ -536,6 +575,22 @@ export function registerNotesIpc(
     fs.mkdirSync(assetsDir, { recursive: true });
     return shell.openPath(assetsDir).then((err) => (err ? { ok: false, error: err } : { ok: true }));
   });
+}
+
+
+/** APNG = PNG 流里出现 acTL 块（在首个 IDAT 之前）；仅扫 chunk header，不读像素。 */
+function isAnimatedPng(bytes: Buffer): boolean {
+  if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47 || bytes.readUInt32BE(4) !== 0x0d0a1a0a) return false;
+  let offset = 8;
+  while (offset + 12 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.toString("ascii", offset + 4, offset + 8);
+    if (type === "acTL") return true;
+    if (type === "IDAT" || type === "IEND") return false;
+    offset += 12 + length;
+    if (offset <= 8 || offset > bytes.length) return false;
+  }
+  return false;
 }
 
 /** 附件路径段校验：noteId + filename 都必须是安全单段（防穿越 note-assets 目录）。 */

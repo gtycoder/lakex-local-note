@@ -494,7 +494,7 @@ export default function DrawnixBoardCore({
    * plait 的 `withArrowLineAutoComplete` 在提交时用 `createDefaultGeometry(board, points, originElement.shape)`
    * ⇒ 新形状**只复制源形状类型**（圆→圆、方→方）。这里在 pointerup 之后判定「选择态下画布新增了一个图形」
    * （= 刚刚从蓝点快创提交），弹出面板让用户改形状（对齐云端语雀的交互）；
-   * 用户不选就保持复制出来的形状 ⇒ 与改造前行为一致，不破坏既有习惯。
+   * 261223 起：用户不选（点外面 / Esc）= 取消，不落任何图形（原 dismiss 会 commit(undefined) 复制源形状）。
    */
   React.useEffect(() => {
     if (!board || readOnly) return;
@@ -605,12 +605,11 @@ export default function DrawnixBoardCore({
     [quickShape, rememberShape],
   );
 
-  /** 关掉面板不选 = 保持上游行为：落地「源形状副本 + 连线」（补丁路径要由我们补上这一步）。 */
+  /** 关掉面板不选（点外面 / Esc）= 取消：不落地任何图形（261223 用户：点别处别自动出图形）。
+   *  补丁路径下蓝点时还没插任何东西（先选后建）→ 直接关即可；不选就什么都不生成。 */
   const handleQuickShapeDismiss = React.useCallback(() => {
-    const target = quickShape;
     setQuickShape(null);
-    target?.commit?.();
-  }, [quickShape]);
+  }, []);
   const normalizeTextScheduledRef = React.useRef(false);
   const exportSnapshotTimerRef = React.useRef<number | null>(null);
   const exportSnapshotVersionRef = React.useRef(0);

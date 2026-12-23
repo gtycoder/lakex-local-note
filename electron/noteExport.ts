@@ -26,17 +26,27 @@ function withSuffix(name: string, n: number): string {
 }
 
 /**
- * W-3：资产服务器 URL 提取正则工厂。端口跟随 ASSET_PORT（LAKE_ASSET_PORT 可覆盖，
- * 多端同机双开），此前硬编码 19876 会在端口覆盖时让导出静默丢失全部图片。
+ * W-3：资产服务器 URL 提取正则工厂。端口跟随 ASSET_PORT（LAKE_ASSET_PORT 可覆盖，多端同机双开）。
+ *
+ * 261222 事故：保存时 `stripAssetAccessToken` 会把 md_cache 里所有本机资产 URL 归一到规范
+ * 19876；dev 实例跑在 19877 时，导出只按 currentAssetServerPort() 匹配 ⇒ 一个图都匹配不到，
+ * 图片目录为空且 skipped=0（连「缺图」提示都没有）。prod（19876）正好掩盖了这条。
+ * ⇒ 导出正则**同时认当前实例端口和规范 19876**；只扩 19876 这一档（不是任意端口），
+ * 避免把用户正文里的 localhost 链接误当资产。
  */
+function localAssetPortAlternation(port: number): string {
+  const ports = new Set<number>([19876]);
+  if (Number.isInteger(port) && port > 0) ports.add(port);
+  return Array.from(ports).join("|");
+}
 export function localAssetLakeSrcRe(port: number): RegExp {
-  return new RegExp(`^http://127\\.0\\.0\\.1:${port}/([^/]+)/([^/]+)$`);
+  return new RegExp(`^http://127\\.0\\.0\\.1:(?:${localAssetPortAlternation(port)})/([^/]+)/([^/]+)$`);
 }
 export function localAssetHtmlImgRe(port: number): RegExp {
-  return new RegExp(`<img[^>]*src="(http://127\\.0\\.0\\.1:${port}/([^/]+)/([^/"\\s]+))"`, "g");
+  return new RegExp(`<img[^>]*src="(http://127\\.0\\.0\\.1:(?:${localAssetPortAlternation(port)})/([^/]+)/([^/"\\s]+))"`, "g");
 }
 export function localAssetMdImgRe(port: number): RegExp {
-  return new RegExp(`!\\[[^\\]]*\\]\\((http://127\\.0\\.0\\.1:${port}/([^/)]+)/([^/)]+))\\)`, "g");
+  return new RegExp(`!\\[[^\\]]*\\]\\((http://127\\.0\\.0\\.1:(?:${localAssetPortAlternation(port)})/([^/)]+)/([^/)]+))\\)`, "g");
 }
 
 /** 导出的页图统一转 JPEG 的质量（Chromium 打印会把 WebP 按无损重写：335 页实测 382 MB）。 */

@@ -13,7 +13,7 @@ import { retryableLazy as lazy } from "./lib/retryableLazy";
  * ⚠️ hooks 顺序红线：`if (!workspace) return` 之上的 hook/effect **不得后移**（首渲染提前 return、随后多跑一个
  * hook = hooks 顺序变化 ⇒ 白屏；本文件内已有两处同类教训的注释）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isCloudActive } from "./core/cloudState";
 import { ChevronDown, X } from "lucide-react";
 import { Menu } from "./components/ui/Overlay";
@@ -199,8 +199,8 @@ export function App() {
     const handle = window.setTimeout(prewarm, 4000);
     return () => window.clearTimeout(handle);
   }, [workspace]);
-  // 261023：macOS 原生全屏（独立 Space）里系统把标题栏/红绿灯一起隐藏 ⇒ 顶栏不再留 82px 让位，
-  // 整体从最左侧开始（仿思源；只影响全屏，窗口/最大化仍是 82px）。判据 = 主进程广播的真实全屏态。
+  // 261023：macOS 原生全屏状态广播 → :root.window-fullscreen。261221 用户撤回「全屏顶栏向左对齐」：
+  // 顶栏仍按默认 82px 留红绿灯位置；该根类现在只供全屏附件预览工具栏收口（window-chrome.css）。
   useEffect(() => {
     const root = document.documentElement;
     const apply = (fullscreen: boolean) => root.classList.toggle("window-fullscreen", fullscreen);
@@ -790,17 +790,19 @@ export function App() {
    *  ⚠️ 必须放在下面 `if (!workspace) return` **之前**：放到早期 return 之后会让首渲染少跑一个 hook
    *  ⇒ React「Hooks 顺序变化」并直接白屏（本文件下方注释已有同类教训）。这里用 openTabs 判据
    *  （`tabInfos` 在早期 return 之后才派生，不能在这里用）。 */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (desktopWorkspace !== "diary" && desktopWorkspace !== "library") return;
     const space = desktopWorkspace === "diary" ? "diary" : "library";
-    const inSpace = openTabs.filter((tab) => (tab.space ?? "library") === space);
+    const isDiaryTab = (tab: OpenTab): boolean => tab.space ? tab.space === "diary" : diaryNoteIds.has(tab.noteId);
+    const inSpace = openTabs.filter((tab) => space === "diary" ? isDiaryTab(tab) : !isDiaryTab(tab));
     if (activeNoteId && inSpace.some((tab) => tab.noteId === activeNoteId)) return;
     const next = inSpace[inSpace.length - 1]?.noteId ?? null;
-    // 目标空间没有任何 tab ⇒ 必须把 active 清掉；留着旧值会让编辑区空白/误显示空态。
+    // 目标空间没有有效 active（如关闭标签后相邻落在另一空间、跨空间旧 tab、空空间）⇒ 立刻回落并清掉旧值。
+    // 261221 排查多标签切换偶发空白：原 effect 只依赖 desktopWorkspace ⇒ 同一空间内 active 悬空时不修复，
+    // libraryTabs 全被过滤 ⇒ 整个 tab-panels 被 visibility:hidden，空白会一直留着。用 layout effect 避免
+    // 等首帧 paint 才修。依赖补齐 activeNoteId/openTabs/diaryNoteIds，任何一轮状态变化都必须自洽。
     setActiveNoteId(next);
-    // 只在空间切换时回落；标签增删由各自的打开/关闭逻辑管理。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [desktopWorkspace]);
+  }, [desktopWorkspace, activeNoteId, openTabs, diaryNoteIds]);
 
   /** 日记标签右键菜单（261110）：动作集与文档标签一致（关闭/关闭其他/全部/左侧/右侧/钉住），复用 TabContextMenu。 */
   const [diaryTabCtx, setDiaryTabCtx] = useState<{ noteId: string; x: number; y: number } | null>(null);
@@ -882,9 +884,9 @@ export function App() {
   ];
 
 
-  /** 顶栏云同步图标 = **唯一渲染点**（DT-09）：七个空间共用这一个元素（261218 从 leading 移到
-   *  trailing 搜索右侧）；各自在槽位用 `DesktopWorkspaceSlotProvider` 声明归属，可见性与共享 ref
-   *  仍由组件按槽位推导（只有活动空间那份可展开浮窗 / 接管 syncBtnRef）。 */
+  /** 顶栏左上组 = **唯一渲染点**（DT-09）：七个空间共用这一个元素（261221：工作区菜单 + 云同步 / 磁盘键）。
+   *  各自在槽位用 `DesktopWorkspaceSlotProvider` 声明归属，可见性与共享 ref 仍由组件按槽位推导
+   *  （只有活动空间那份可展开浮窗 / 接管 syncBtnRef）。 */
   const topBarLeading = (
     <DesktopTopBarLeading
       desktopWorkspace={desktopWorkspace}
@@ -895,7 +897,10 @@ export function App() {
       conflictSnapshots={conflictSnapshotNotice}
       syncBtnRef={syncBtnRef}
       onSync={() => { void runSync(); }}
-      onOpenSettings={() => { setSettingsCategory("sync"); setSettingsOpen(true); }}
+      onOpenSettings={() => { setSettingsCategory("general"); setSettingsOpen(true); }}
+      onOpenSyncSettings={() => { setSettingsCategory("sync"); setSettingsOpen(true); }}
+      onOpenResources={() => { void switchDesktopWorkspace("resources"); }}
+      onOpenTrash={() => { void switchDesktopWorkspace("trash"); }}
       onOpenHistory={(noteId: string) => { setHistoryNoteId(noteId); setHistoryOpen(true); }}
       onOpenNote={(noteId: string) => { void openNote(noteId); }}
     />
@@ -904,14 +909,13 @@ export function App() {
   const topBarSearch = (
     <DesktopTopBarSearch onOpenSearch={() => sidebarOpenSearch()} />
   );
-  /** 顶栏 trailing 的公共尾段（七个空间一致）：搜索 → 云同步图标（云永远在搜索右侧）。 */
-  const topBarTrailingFor = (workspace: DesktopWorkspace) => (
-    <>
-      {topBarSearch}
-      <DesktopWorkspaceSlotProvider workspace={workspace}>{topBarLeading}</DesktopWorkspaceSlotProvider>
-    </>
+  /** 顶栏 leading 槽（七个空间一致）：槽位 provider 只在 App 这一处模板化。 */
+  const topBarLeadingFor = (workspace: DesktopWorkspace) => (
+    <DesktopWorkspaceSlotProvider workspace={workspace}>{topBarLeading}</DesktopWorkspaceSlotProvider>
   );
-  /** 文档页顶栏最右侧：分屏入口 + 全文搜索 + 云同步图标（分屏位置不变）。 */
+  /** 顶栏 trailing 的公共段（七个空间一致）：只留全文搜索；云已回到左上组。 */
+  const topBarTrailingFor = (_workspace: DesktopWorkspace) => topBarSearch;
+  /** 文档页顶栏最右侧：分屏入口 + 全文搜索（分屏位置不变）。 */
   const topBarTrailing = (
     <>
       <DesktopSplitButton
@@ -921,7 +925,7 @@ export function App() {
         onEnterSplit={enterSplit}
         onExitSplit={exitSplit}
       />
-      {topBarTrailingFor("library")}
+      {topBarSearch}
     </>
   );
 
@@ -937,7 +941,6 @@ export function App() {
       <DesktopActivityRail
         desktopWorkspace={desktopWorkspace}
         onSwitchWorkspace={(workspace) => { void switchDesktopWorkspace(workspace); }}
-        onOpenSettings={() => { setSettingsCategory("general"); setSettingsOpen(true); }}
         // 261213：文档空间里整条轨 = 目录浮层召唤区（不再有左缘跟手把手）；其它空间不接指针。
         hover={desktopWorkspace === "library" ? {
           onPointerEnter: railReveal.onRailPointerEnter,
@@ -971,6 +974,7 @@ export function App() {
             activeNoteId={activeNoteId}
             tocEnabled={tocEnabled}
             outlineEnhance={outlineEnhance}
+            topbarLeading={topBarLeadingFor("library")}
             topbarTrailing={topBarTrailing}
             splitPair={splitPair}
             onRenameTitle={(noteId, title) => {
@@ -1039,6 +1043,7 @@ export function App() {
           <AiWritingWorkspace
             active={desktopWorkspace === "ai-writing"}
             treeNodes={treeNodes}
+            topbarLeading={topBarLeadingFor("ai-writing")}
             topbarTrailing={topBarTrailingFor("ai-writing")}
             pendingOpenConversationId={pendingAiWritingConversationId}
             onPendingOpenConversationConsumed={clearPendingAiWritingConversation}
@@ -1059,6 +1064,7 @@ export function App() {
             // 判据用 cloudState 的 **UI 判据** isCloudActive（= 已配置 且 开关打开）；关了开关/没配置都算本地、不出网
             cloudReady={isCloudActive(cloudConfigured, cloudEnabled)}
             quickNotesRef={quickNotesRef}
+            topbarLeading={topBarLeadingFor("quick-notes")}
             topbarTrailing={topBarTrailingFor("quick-notes")}
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
@@ -1068,6 +1074,7 @@ export function App() {
         {/* 回收站空间：与小记同构（顶栏 + 整页 pane），非弹窗 */}
         <div className={"workspace-view" + (desktopWorkspace === "trash" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
+            <div className="tabbar-leading">{topBarLeadingFor("trash")}</div>
             <div className="tab-items" />
             <div className="tabbar-trailing">{topBarTrailingFor("trash")}</div>
           </header>
@@ -1088,6 +1095,7 @@ export function App() {
         {/* 资源空间：与回收站同构（顶栏 + 整页 pane）；左 2/3 列表、右 1/3 纯预览。261006 */}
         <div className={"workspace-view" + (desktopWorkspace === "resources" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
+            <div className="tabbar-leading">{topBarLeadingFor("resources")}</div>
             <div className="tab-items" />
             <div className="tabbar-trailing">{topBarTrailingFor("resources")}</div>
           </header>
@@ -1098,6 +1106,7 @@ export function App() {
         {/* P1 标签空间：只读聚合视图 + 就地标签元数据管理（不是第三个同步空间） */}
         <div className={"workspace-view" + (desktopWorkspace === "tags" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
+            <div className="tabbar-leading">{topBarLeadingFor("tags")}</div>
             <div className="tab-items" />
             <div className="tabbar-trailing">{topBarTrailingFor("tags")}</div>
           </header>
@@ -1133,6 +1142,8 @@ export function App() {
         {/* 日记空间（261109）：独立空间页 —— 左 280 年月栏 + 主区复用 EditorTab；外置目录栏由 shell class 隐藏。 */}
         <div className={"workspace-view" + (desktopWorkspace === "diary" ? "" : " workspace-view--hidden")}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
+            <div className="tabbar-leading">{topBarLeadingFor("diary")}</div>
+            {diaryTabsOrdered.length > 0 && <span className="tabbar-divider" aria-hidden="true" />}
             {/* 日记空间**独立 tab 条**（261109）：只列 `space==="diary"` 的标签，与文档空间互不影响。 */}
             <div className="tab-items" role="tablist" aria-label="打开的日记">
               {diaryTabsOrdered.map((tab) => (

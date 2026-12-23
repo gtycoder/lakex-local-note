@@ -2362,7 +2362,7 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **症状**：dev 实例（assetPort 19877）导出「Markdown 资料包」的 `images/` 为空；导出 PDF 无图。正文里明明有图。
 - **根因**：保存时 `stripAssetAccessToken` 会把 md_cache 里本机资产 URL 全归一到 canonical 19876；而 `electron/noteExport.ts` 的 `localAsset*Re` 只按 `currentAssetServerPort()`（19877）匹配 ⇒ 0 命中且 `skipped=0`（连缺图提示都没有）。prod 19876 掩盖此 bug。
 - **修复**：`localAssetPortAlternation(port)` 取 `[19876, port]` 去重（不放开任意端口，避免误认正文 localhost 链接）；`localAssetLakeSrcRe` / `localAssetHtmlImgRe` / `localAssetMdImgRe` 三个工厂都同时认当前端口与 canonical。回归 `electron/noteExport.port.test.ts`（port=19877 时 md 包复制 `images/pic.png` 并改写相对路径；PDF HTML 得 data URI）。
-- **附带**：`mdToHtml` 此前完全不支持 GFM 表格（转文档表格后 HTML/PDF 导出会显示成管道符段落）⇒ 加 table 分支（table/thead/tbody/th/td、转义 `\|`、单元格 `![]()` 由 inline 处理）并在 `wrapHtmlPage` 加表格字面量 CSS；回归 `src/core/mdToHtml.test.ts`。
+- **附带**：`mdToHtml` 此前完全不支持 GFM 表格（转文档表格后 HTML/PDF 导出会显示成管道符段落）⇒ 加 table 分支（table/thead/tbody/th/td、转义 `\|`、单元格 `![]()` 由 inline 处理）并在 `wrapHtmlPage` 加表格字面量 CSS；回归 `src/core/mdToHtml.test.ts`。发版前 review 补：分隔行列数必须 = 表头列数（GFM），否则 `| a | b |\n|---|` 误当表格；`delim.length === header.length` + 回归。
 
 ### 5.63 首进视口的 fit-width 表：未连接时 0 宽测量被 _map 夹成 40px 超长表（261222 用户反馈）
 
@@ -2560,3 +2560,61 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 清理已因 B17 还原原控件而不再使用的 helpers：`mindMapMenuActions` 删 `MIND_TEXT_SIZES`、`MIND_TEXT_COLORS`、`MindTextAlign`、`getCommonMindFontSize` / `applyMindFontSize`、`getCommonMindTextColor` / `applyMindTextColor`、`applyMindFillColor` / `applyMindStrokeColor`、`getCommonMindTextAlign` / `applyMindTextAlign`，以及随之未用的 `FontSizes` / `PropertyTransforms` / `getDefaultFontSizeForMindElement` import。只留实际用到的 `MindTextMark`、`getCommonMindTextMark`、`toggleMindTextMark`。
 - 修正 B5/B17 后失效的注释（旧「独立悬浮条/不在 popup-toolbar」与 pointerdown 位置说明）；确认 B19 CSS 变量 + `!important` 是压第三方 inline transform 的例外，有注释。
 - 复核后 `npx tsc --noEmit` 0、全量 1,231 files / 8,135 passed / 35 skipped、双 build、ui-metrics/check:core/check:mobileui/check:bundle/check:arch、git diff --check 全过。
+
+
+## 5.83 261223：思维导图 5 项修复（偶发菜单 / 手形最左 / 字号与节点尺寸 / 删除线 / 样式继承）
+
+- **偶发悬浮菜单不出现（三处叠加）**：① `check()` 以前按 id 拼 signature 比同，Transforms 换掉 element 对象（同 id）后不重塞选区 → `selectionAnchor` 的 `getElementG` 可能读不到、`placeMindPopup` 直接 return，popup 留在默认位（被 overflow 裁掉=看不见）。现在每次 `freshMindElements(board, getMindSelection(board))` 按 id 从 board.children 找新对象，changed 就 clear+addSelectedElement；状态也用 `sameMindSelection` 比 element 身份（不再只比 id）。② `selectionAnchor`/marker 定位的 `getElementG` 失败时按 DOM `[plait-data-id]` 兜底（`findElementG`）。③ 依赖 `lakex-drawnix` 补丁：PopupToolbar pointerMove 置隐藏 state `i=true`，pointerUp 却用滞后 ref `s.current` 判断复位；快速拖动时 i 还没 commit（s.current=false）⇒ 永不复位 ⇒ 菜单再也不出现。改 pointerUp 无条件 `(isMovingElements||isDragging) && a(!1)`。
+- **手形工具最左**：`LakexBoardZoomActions` DOM 顺序改 hand → actual → fit（原来 actual、fit、hand）；三者都是 `order:-1` ⇒ 手形在 zoom 栏最左（实测 x=540 < 580 < 620 < 原 zoom 按钮 660）。
+- **字号显示对不上**：Drawnix 原条字号 `currentFontSize = Vo(marks)`：没有 font-size mark 时 undefined → 回落 `DEFAULT_FONT_SIZE=14`，但 plait 中心节点默认 18 ⇒ 显示 14、点 + 调 `setFontSize(15, 14)` → 字从 18 变 15 反而变小。`LakexMindMapFloatingToolbar.check()` 的 `syncMindFontSizeDisplay` 用 plait `getFontSizeByMindElement(board, elements[0])`（mark 或 root 18 / child 14）校准 `.popup-font-size__input`（原生 value setter + input event 同步 React 受控值）；`hasBeenTextEditing` 时不覆盖选区字号，input 聚焦中不覆盖。
+- **改样式后节点大小不实时（内容被裁）**：根因 = `font-overrides.css` 把 `.plait-text-container` 字体设为 `--lake-font-family`（MiSans…），而 plait `NodeSpace.getNodeHeight / getTopicDynamicWidth / getTopicHeight` 的 `getElementSize` 量文本用 `DEFAULT_FONT_FAMILY`（系统栈）⇒ 非粗体宽度恰好够、加粗后真实 165 只量到 158 → 右缘被 foreignObject 裁掉。补丁 `@plait/mind` 用 `getMindMeasureFontFamily()` 读 actual computed fontFamily（`.plait-text-container` → `.drawnix` → document.documentElement → CSS `--lake-font-family`；初装时文本 DOM 未在，做候选回退）。实测 Hello… 加粗后 158→167 与 scrollWidth 一致。
+- **删除线**：`@plait/text-plugins` 有 strike mark、CSS 有 `[plait-strike]`，但 `lakex-drawnix-react-text` 的 renderLeaf 只渲染 bold/italic/underlined，**没有 strike 分支** ⇒ 点 S 后 data-active 变 true（mark 已写）却无 `<s>`。补丁 renderLeaf：`t.strike && (e = jsx("s", {children:e}))`（ESM/CJS 都改）。实测 `<s><strong>…` 出现。
+- **子节点默认继承上一个节点样式**：`@plait/mind` 的 `insertMindElement(board, inheritNode, path)` 只在 `!PlaitMind.isMind(inheritNode)` 时复制 `INHERIT_ATTRIBUTE_KEYS`（fill/strokeColor/strokeWidth/strokeStyle/shape/layout/branchColor/branchWidth/branchShape）⇒ 从中心节点插子节点什么也不继承（根设 polyline、一级 child 的 branchShape 是默认 bight → 二级起变曲线）。补丁删掉 root 特判，一律复制再 `delete newNode.layout`（8 项样式）。
+- **依赖补丁（6 处）**：新增 `patches/@plait+mind+0.93.4.patch`、`patches/lakex-drawnix-react-text+0.1.0.patch`；`patches/lakex-drawnix+0.1.0.patch` 加 pointerUp hunk。重建 `PATH=/usr/bin:$PATH npx patch-package --patch-dir patches`（补丁打上但未命中不报错，必须实测）；vendor 重建 `npm --prefix vendor/lakex-doc-react run build`。
+- **护栏**：`mindMapFloatingToolbar.render.test.tsx`（手形顺序、字号 input=18、换对象后重塞选区）、`mindMapDecorations.test.ts`（font sync/fresh/anchor、react-text strike、mind 继承/字体族 source asserts）。`npx tsc --noEmit` 0；`src/features/board` 15 文件 98 通过。
+
+
+## 5.84 261223：画板导出菜单被 draw-toolbar 的 overflow 裁掉（「点下载没反应」+ 滚动条 + 下方空白）
+
+- **现象**：文档内嵌画板的左栏「导出」按钮点下去像没反应；draw-toolbar 里冒出滚动条，往下滚是空白。复现（dev Electron 测试附属卡）：aria-expanded=true 后 `.lakex-drawnix-export__menu` 存在（132×94）但 x=160 落在 draw-toolbar 右边界（111..167）外，`elementFromPoint` 命中的是画布 svg；toolbar scrollHeight 404→458、scrollWidth 44→180。
+- **根因**：`src/styles/feature.css` 给文档内嵌画板 `.draw-toolbar` 加了 `max-height:calc(100% - 24px); overflow-y:auto; overflow-x:hidden`（261114 窄卡片竖轨）。`LakexExportMenu` 原先和触发按钮一起 portal 进 `.draw-toolbar .stack_horizontal`，菜单 `position:absolute; left:calc(100% + 8px); top:0`（在左栏右侧弹出）→ 被 overflow-x 裁掉；绝对定位菜单仍进入 scrollable overflow，撑出滚动条（下方空白）。
+- **修法**：菜单改为 portal 到 `.lakex-drawnix-core`（仍在 BoardEditor host 内 ⇒ `triggerBoardExport(host)` 的 `.lakex-drawnix-export__menu [role=menuitem]` 查询照旧），用触发按钮 rect 相对 core 的坐标内联 left/top（trigger.right+8, trigger.top）；新增 `.lakex-drawnix-export__menu--floating { z-index:200 }`。开菜单的 `useLayoutEffect` 量菜单高度，越过 core 下沿时上推（4px 留白）。打开时监听 document pointerdown capture 外点关闭、Escape、window scroll(capture)/resize 关闭。触发按钮原样式/aria-expanded 不变。
+- **实测**（dev Electron）：菜单 parent=`.lakex-drawnix-core`、不在 `.draw-toolbar` 内；menu 132×94 at (161,625) 在 core (92..821,186..737) 内；elementFromPoint 菜单内为 BUTTON；draw-toolbar scrollHeight 404=clientHeight 404，offsetWidth 46 = clientWidth 44+2px 边（无滚动条）；点「导出 SVG」后菜单关并调用 saveAsSvg。
+- **护栏**：`src/features/board/lakexExportMenu.render.test.tsx`（2 test：portal 到 core + 定位；SVG/PNG 菜单项走 saveAsSvg/saveAsPng、Esc/外点关闭）；`boardExport.test.ts` 原 host 查询测试仍过。
+
+
+## 5.85 261223（二）：T 行与 A 字体色融合成一体；链接恢复原条
+
+- 用户（两张图 + 文字）：「把 T 和 A 融合了吧…上边是原 T 的，下边是原 A 的。然后图标用原始的 A 就行了。同时把链接恢复了。这样就相当于原始浮动栏不变，只是添加了功能。」；随后「T 和 A 子菜单合并起来，做成一体的。」
+- **删 T 按钮**：自建 `data-mind-toolbar-action="text-style"` 按钮移除；点原条「字体颜色」A（原图标）打开原 Drawnix ColorPicker；T 的 B/I/S/U 行不再单独 panel。
+- **一体实现**：`document pointerup capture` 记录刚点的 `.popup-toolbar .property-button` 是否字体颜色（`colorPickerSourceRef`，区分边框/填充，别误弹）；check 在 `live && source==="font" && .color-select-item` 所在 `.island.plait-board-attached` 时写 `dataset.lakexMindTextPicker="true"` 并 `setTextPickerHost(island)` → **`TextStylePanel` 直接 portal 进这个 ColorPicker island 里**。CSS：`island[data-lakex-mind-text-picker="true"]{display:flex;flex-direction:column}`，`> .lakex-mind-textstyle{order:-1;padding:4px 2px 4px;margin-bottom:4px;border-bottom:1px solid ...}` → 一张卡：上 B/I/S/U、下原 slider + 15 色盘（原 186×222 岛内）。
+- 旧 `.lakex-mind-toolbar-panel[data-panel-view="text-style"]` 样式移除；`PanelView` 删掉 `text-style`（panel 只放结构/分支/形状/标记）。window capture stop 选择器加 `.lakex-mind-textstyle`（点击 T 行不把 Plait 选区清掉）；其它面板 openPanel 前若 textPicker 开着 → dispatch Escape 收掉原生 picker。
+- **链接恢复**：删 B17 的 CSS 隐藏 `property-button[aria-label="链接"]` 规则 + 删除 `injectMoreMenuLink` 注入（连带 `findPopupPropertyButton`、`TextGlyph`）；链接原按钮原位显示（实测 display flex）。
+- 测试：render test 改「字体颜色 pointerup → 假 ColorPicker island → T 行在 island 内、4 个 mark → 点 bold setTextMarks；边框/填充 picker 不误弹；关 picker 后 portal 撤」。source assertions：无 text-style action；有 findNativeTextColorPicker / colorPickerSourceRef / setTextPickerHost；CSS island rule；CSS 不再隐藏链接。
+- 门禁：`npx tsc --noEmit` 0；board 16 files / 100 pass；全量 Vitest 1,232 files / 8,141 passed / 35 skipped；双 build + ui-metrics/check:core/check:mobileui/check:bundle 过。
+- ⚠️ 最终「island 内一体」版的 dev Electron 实测被锁屏挡住（`cua.getCapabilities().sessionLocked=true`；document.hidden、屏幕黑）→ 仅单测/构建级验证。锁屏前已实测前一步（两框版）：A 点开原色板 186×222，T 面板 168×46、gap6，字号 input 18 等；改一体后未做界面复验。
+
+
+## 5.86 261223（二续）：island 内 T 行恢复原 T 面板的按钮样式
+
+- 用户图（B/I/S/U 带灰框的丑按钮）：「做的太丑了，保持原来的样式就行了。」
+- 根因：T 行原来在 `.lakex-board-context-menu` wrapper 里，按钮基线 `border:0; background:transparent; justify-content:center; border-radius:5px; font:inherit` 来自 `.lakex-board-context-menu button`。portal 进 ColorPicker island 后丢了这层 → 刚补的 30×28 尺寸还在，但露出 UA 默认 button 边框/底色。
+- 修：`.island[data-lakex-mind-text-picker="true"] .lakex-mind-textstyle__mark` 加回 `display:flex; align-items:center; justify-content:center; gap:0; padding:0; border:0; border-radius:5px; background:transparent; color:inherit; cursor:pointer; font-family:inherit`。原有 `[data-active="true"]` 浅蓝底/蓝字 与 hover 规则不变。实测 computed：border 0px, backgroundColor rgba(0,0,0,0), 30×28, display flex center；截图确认无框、分隔线下就是原 slider/色板。
+- 续（用户：加粗后应该有样式变化）：island 级 reset 的 specificity 压过了通用 `.lakex-mind-textstyle__mark[data-active="true"]{background:#eaf2ff;color:#3370ff}` → active 高亮丢了。补 `.island[data-lakex-mind-text-picker="true"] .lakex-mind-textstyle__mark[data-active="true"]{background:#eaf2ff;color:#3370ff}`。实测点 B：data-active=true，computed background rgb(234,242,255)、color rgb(51,112,255)。
+
+## 5.87 261223（三）：画板内文字选区不再弹文档选区浮栏
+
+- 用户图（节点文字「链接」被蓝底选中，上方出现文档的选区工具栏）： 「画板这里的文字选中不要弹出文档的浮动工具栏了。」
+- 根因：`selectionToolbar/useSelectionToolbar.ts` 的 `EXCLUDED_SELECTOR` 只排除 codeblock/table/.ne-table；画板 Slate 文字选区（window.getSelection 非折叠且 anchor 在 container 内）照样通过 → `computeTarget` 返回 text target → 文档 `.selection-toolbar` 出现。
+- 修：`EXCLUDED_SELECTOR` 加 `.lakex-drawnix-core`（画板内所有文字选区被排除）。
+- 实测（dev Electron，解锁后）：双击思维导图节点文字进入编辑 → Range 选中「阿迪」→ `.selection-toolbar` 数量 0；随后选文档正文段「哎」→ `.selection-toolbar` 数量 1（普通正文浮栏未受影响）。
+- 护栏：`selectionToolbar.wiring.test.ts` 增「EXCLUDED_SELECTOR 含 .lakex-drawnix-core」断言。门禁：tsc 0；selectionToolbar+board 24 files / 179 pass；全量 Vitest 1,232 files / 8,142 passed / 35 skipped；双 build + ui-metrics/check:core/check:mobileui/check:bundle 过。
+
+
+## 5.88 261223（四）：蓝点快创面板「不选就取消」，点其它位置不再自动落图形
+
+- 用户（gif：梯形→椭圆）：点蓝点弹更多图形面板没问题，但「我没有选择图形，点了其他位置，却直接出来了一个图形」。
+- 根因：`DrawnixBoardCore.handleQuickShapeDismiss` 曾是 `setQuickShape(null); target?.commit?.()`（旧假设：关掉不选 = 保持上游「源形状副本」行为）。补丁路径下 `commit()` 不传 shape 会把 `preCommitRef` 的源形状副本 + 连线真正 `Transforms.insertNode` 落进画布 → 点外面就冒出一个图形。
+- 修：`handleQuickShapeDismiss` 只 `setQuickShape(null)`，不调用 commit；不选就是取消、什么都不落（点面板里的形状仍走 `handleQuickShapePick → target.commit(shape)` 先选后建）。
+- 护栏：`quickShapePicker.test.ts` 改断言：CORE 不得有 `target?.commit?.()`；dismiss 函数体含 `setQuickShape(null)` 且不含 commit。
+- 门禁：tsc 0；board 16 files / 100 pass；vendor 已重建。

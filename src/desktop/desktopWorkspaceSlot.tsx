@@ -1,11 +1,11 @@
 /**
  * 桌面工作空间的「顶栏槽位」上下文（DT-09 收口）。
  *
- * 背景：七个空间是 keep-alive 的，每个空间各有一份顶栏云同步图标段
- * （`DesktopTopBarLeading`；261218 从 leading 移到 trailing 搜索右侧）⇒ DOM 里同时存在 7 份**完全相同**的按钮组，只有「活动空间那一份」不同：
+ * 背景：七个空间是 keep-alive 的，每个空间各有一份顶栏左上组
+ * （`DesktopTopBarLeading`：工作区菜单 + 云同步/磁盘状态，261221 移回 leading）⇒ DOM 里同时存在 7 份**完全相同**的按钮组，只有「活动空间那一份」不同：
  * ① 只有它能展开同步浮窗（其余副本藏在 `workspace-view--hidden` 里，浮窗必须收起）；
  * ② 只有它接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点读它；挂到隐藏副本上会量到 0 尺寸、锚点全错）。
- *    261213：空间入口搬到左侧活动轨、工作空间菜单删除 ⇒ 这里只剩同步 ref 一个共享引用。
+ *    261221：左上组里工作区菜单的 open 状态也由 visible 控制是否收起；同步 ref 仍只由活动副本接管。
  *
  * 改造前是 App 里 4 份 JSX、每份手写 `visible=` + 三元 ref（只有这两个参数有差别）。现在 App 只构造
  * **一个**顶栏元素、七处复用；每个渲染点用 `DesktopWorkspaceSlotProvider` 声明自己属于哪个空间，
@@ -18,7 +18,7 @@ import type { DesktopWorkspace } from "./desktopTypes";
 
 const DesktopWorkspaceSlotContext = createContext<DesktopWorkspace | null>(null);
 
-/** 声明「子树里渲染的顶栏属于哪个空间」。由 App 的 trailing 尾段（topBarTrailingFor）按空间包一层。 */
+/** 声明「子树里渲染的顶栏属于哪个空间」。由 App 的 leading 槽模板（topBarLeadingFor）按空间包一层。 */
 export function DesktopWorkspaceSlotProvider(props: { workspace: DesktopWorkspace; children: ReactNode }) {
   return <DesktopWorkspaceSlotContext.Provider value={props.workspace}>{props.children}</DesktopWorkspaceSlotContext.Provider>;
 }

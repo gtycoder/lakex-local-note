@@ -53,6 +53,8 @@ import { GalleryView } from "./dataTableCard/GalleryView.js";
 import { RecordPanel } from "./dataTableCard/RecordPanel.js";
 import { ViewBar } from "./dataTableCard/ViewBar.js";
 import { ConvertToBitableDialog } from "./dataTableCard/ConvertToBitableDialog.js";
+import { ConvertToDocumentTableDialog } from "./dataTableCard/ConvertToDocumentTableDialog.js";
+import { buildDataTableDocumentTable, type DataTableDocumentTablePlan } from "./dataTableCard/toDocumentTable.js";
 
 /** P0：字段编辑统一复用多维表的 FieldEditorModal（懒加载，见 FieldEditorDialog 头注释）。 */
 const FieldEditorDialog = lazy(() => import("./dataTableCard/FieldEditorDialog.js"));
@@ -335,6 +337,10 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
   const [convertKept, setConvertKept] = useState<{ id: string; title: string } | null>(null);
+  /** 转为文档表格：确认框（plan=当前视图所见快照；确认后用 text/lake 原生表 HTML 替换卡）。 */
+  const [convertDocOpen, setConvertDocOpen] = useState(false);
+  const [convertDocPlan, setConvertDocPlan] = useState<DataTableDocumentTablePlan | null>(null);
+  const [convertDocError, setConvertDocError] = useState<string | null>(null);
   /** 画册 / 看板记录面板：同一时刻只开一条记录（null = 关闭）。 */
   const [openRecordId, setOpenRecordId] = useState<string | null>(null);
   /** 字段编辑器（null = 关闭；fieldId=null 表示新增字段）。 */
@@ -947,6 +953,45 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
     setConvertError(null);
   }, [convertBusy]);
 
+  /** 转为文档表格：先 flush 待写值，再按当前视图快照生成 plan（确认后一次内核 text/lake 替换）。 */
+  const openConvertToDocumentTable = useCallback(() => {
+    flush();
+    setConvertDocError(null);
+    setConvertDocPlan(buildDataTableDocumentTable(draftRef.current));
+    setConvertDocOpen(true);
+  }, [flush]);
+
+  const closeConvertToDocumentTable = useCallback(() => {
+    setConvertDocOpen(false);
+    setConvertDocError(null);
+  }, []);
+
+  const confirmConvertToDocumentTable = useCallback(() => {
+    if (!convertDocPlan) return;
+    const cardEl = rootRef.current?.closest("ne-card") as HTMLElement | null;
+    const cardId = cardEl?.id;
+    const ed = editor as { execCommand?: (name: string, ...args: unknown[]) => unknown } | undefined;
+    if (!cardId || typeof ed?.execCommand !== "function") {
+      setConvertDocError("找不到这张卡的节点 id 或编辑器不支持转换（原数据表未改动）");
+      return;
+    }
+    try {
+      // focusCard 让内核把选区落到整张卡；insertAtSelection 的非折叠语义 = 替换选区。
+      // 必须走 text/lake：text/markdown 只有纯文本，无法承载图片/附件 inline 卡。
+      ed.execCommand("focusCard", cardId);
+      const result = ed.execCommand("insertAtSelection", "text/lake", convertDocPlan.html);
+      if (!result && cardEl?.isConnected) {
+        setConvertDocError("转换失败，原数据表未改动");
+        return;
+      }
+      setConvertDocOpen(false);
+      setConvertDocPlan(null);
+      setConvertDocError(null);
+    } catch (error) {
+      setConvertDocError(error instanceof Error && error.message ? error.message : "转换失败，原数据表未改动");
+    }
+  }, [convertDocPlan, editor]);
+
   /**
    * 执行转换。失败时**原卡不动**：错误显示在确认框里，重新转换/取消都仍可用。
    * replace 阶段失败会保留已写入的新文档（避免丢数据），此时禁用确认防止重复创建。
@@ -1046,6 +1091,7 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
         onRenameView={renameView}
         onPatchViewConfig={mobile ? undefined : patchActiveView}
         onConvertToBitable={mobile ? undefined : openConvert}
+        onConvertToDocumentTable={mobile ? undefined : openConvertToDocumentTable}
       />
       <ViewBody value={draft} mode="edit" noteId={noteId} callbacks={gridHandlers} mobile={mobile} />
       {openRecordId && (
@@ -1081,6 +1127,14 @@ export function DataTableCardEditor({ editor, cardValue, updateCardValue, templa
           keptTitle={convertKept?.title ?? null}
           onCancel={closeConvert}
           onConfirm={confirmConvert}
+        />
+      )}
+      {convertDocOpen && convertDocPlan && (
+        <ConvertToDocumentTableDialog
+          plan={convertDocPlan}
+          error={convertDocError}
+          onCancel={closeConvertToDocumentTable}
+          onConfirm={confirmConvertToDocumentTable}
         />
       )}
       {notices.length > 0 && (

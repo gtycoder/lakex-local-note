@@ -43,14 +43,15 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(MENU).not.toContain("LakexMindMapMenu");
     expect(MENU).not.toContain("data-mind-entry");
     expect(FLOAT).toContain("data-lakex-mind-toolbar");
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
       expect(FLOAT).toContain(`data-mind-toolbar-action="${action}"`);
     }
     expect(FLOAT).toContain(".popup-toolbar .stack_horizontal");
     expect(CSS).toContain('[data-lakex-mind-context="true"] .popup-toolbar');
     expect(FLOAT).toContain("data-lakex-mind-context");
     // B10：hasBeenTextEditing 新增只用于文字编辑 Enter 快捷键守卫，不再用它过滤选区。
-    expect((FLOAT.match(/hasBeenTextEditing/g) ?? []).length).toBe(2);
+    // 261223：字号显示校准时在文字编辑中不覆盖选区字号 → 再多一处（3）。
+    expect((FLOAT.match(/hasBeenTextEditing/g) ?? []).length).toBe(3);
     expect(FLOAT).toContain("initialView={panel.view}");
     expect(FLOAT).not.toContain("position: fixed");
   });
@@ -108,33 +109,38 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(PANEL).not.toContain("M2 12C10 12 10 4 22 4");
   });
 
-  it("261222 B17：字号/字体色回原条；T 只保留 B/I/S/U；边框/填充仍是原条原按钮", () => {
-    expect(FLOAT).toContain('data-mind-toolbar-action="text-style"');
+  it("261223：T 行与字体色 A 融合；原条控件（字号/字色/边框/填充/链接/更多）全保留", () => {
+    // T 条按钮移除 → 由字体颜色 A 打开的原 ColorPicker 在其上方带出 B/I/S/U 行。
+    expect(FLOAT).not.toContain('data-mind-toolbar-action="text-style"');
+    expect(FLOAT).toContain("findNativeTextColorPicker");
+    expect(FLOAT).toContain("colorPickerSourceRef");
+    expect(FLOAT).toContain("data-lakex-mind-text-picker");
+    expect(FLOAT).toContain("data-mind-text-mark");
+    expect(FLOAT).not.toContain("injectMoreMenuLink");
+    expect(FLOAT).not.toContain("data-lakex-mind-more-link");
+    expect(FLOAT).not.toContain("data-mind-appearance-link");
     expect(FLOAT).not.toContain('data-mind-toolbar-action="appearance"');
-    expect(FLOAT).not.toContain("data-mind-stroke-color-trigger");
-    expect(FLOAT).not.toContain("data-mind-fill-color-trigger");
     expect(FLOAT).not.toContain("data-mind-text-color-trigger");
     expect(FLOAT).not.toContain("revealNativeColorPicker");
-    expect(FLOAT).toContain("data-mind-text-mark");
-    expect(FLOAT).toContain(".color-select-item");
-    expect(FLOAT).toContain("injectMoreMenuLink");
-    expect(FLOAT).toContain("data-lakex-mind-more-link");
-    expect(FLOAT).not.toContain("data-mind-appearance-link");
     expect(CSS).toContain(".lakex-mind-textstyle {");
     expect(CSS).not.toContain(".lakex-mind-appearance {");
     expect(CSS).not.toContain(".popup-toolbar .popup-font-size,");
     expect(CSS).not.toContain('[aria-label="字体颜色"]');
     expect(CSS).not.toContain('[aria-label="边框"]');
     expect(CSS).not.toContain('[aria-label="填充颜色"]');
-    expect(CSS).toContain('[aria-label="链接"]');
+    // 261223：链接恢复原条原按钮 —— CSS 不再隐藏它。
+    expect(CSS).not.toContain('property-button[aria-label="链接"]');
   });
 
   it("261222 B13/B14：二级菜单统一侧边定位 + 手形工具搬到右上角", () => {
     expect(FLOAT).toContain("chooseMindSidePosition");
     expect(FLOAT).toContain("placeNativeColorPickerBesideMind");
     expect(FLOAT).toContain('style.setProperty("translate"');
-    expect(FLOAT).toContain('view === "text-style" ? 168 : 208');
-    expect(FLOAT).toContain('view === "text-style" || view === "markers"');
+    expect(FLOAT).toContain('if (view === "markers")');
+    expect(CSS).toContain('.island[data-lakex-mind-text-picker="true"]');
+    expect(CSS).toContain('.island[data-lakex-mind-text-picker="true"] > .lakex-mind-textstyle');
+    expect(CSS).toContain('.island[data-lakex-mind-text-picker="true"] .lakex-mind-textstyle__mark[data-active="true"]');
+    expect(FLOAT).toContain("setTextPickerHost");
     expect(FLOAT).toContain('outer.style.position = "fixed"');
     expect(FLOAT).toContain("--lakex-mind-popup-transform");
     expect(FLOAT).toContain("lakexPopupPlaced");
@@ -145,7 +151,6 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(ZOOM).toContain('["手形工具", "Hand"]');
     expect(CSS).toContain('.tool-icon:has(input[aria-label^="手形工具"])');
     expect(CSS).toContain('.lakex-board-zoom-action[data-active="true"]');
-    expect(CSS).toContain("width: 168px;");
   });
   it("根下划线：data-root-shape + 根文字 CSS 补下划线（不是改正文）", () => {
     expect(DECOR).toContain("rootEl.dataset.rootShape");
@@ -157,5 +162,22 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CORE).toContain('preset === "mindmap"');
     expect(CORE).toContain("const root = createEmptyMind(board, [600, 320]);");
     expect(CORE).not.toContain("createMindElement");
+  });
+
+  it("261223：手形工具最左 + 字号显示对齐当前节点 + 选区换对象后重找", () => {
+    expect(ZOOM.indexOf('data-lakex-zoom-action="hand"')).toBeLessThan(ZOOM.indexOf('data-lakex-zoom-action="actual"'));
+    expect(FLOAT).toContain("getFontSizeByMindElement");
+    expect(FLOAT).toContain("syncMindFontSizeDisplay");
+    expect(FLOAT).toContain("freshMindElements");
+    expect(FLOAT).toContain("sameMindSelection");
+    expect(FLOAT).toContain("findElementG");
+  });
+
+  it("261223：删除线渲染与中心节点继承样式（依赖最小补丁）", () => {
+    const reactText = readFileSync(new URL("../../../node_modules/lakex-drawnix-react-text/index.mjs", import.meta.url), "utf8");
+    expect(reactText).toContain('t.strike && (e = /* @__PURE__ */ p("s", { children: e }))');
+    const mind = readFileSync(new URL("../../../node_modules/@plait/mind/fesm2022/plait-mind.mjs", import.meta.url), "utf8");
+    expect(mind).toContain("getMindMeasureFontFamily");
+    expect(mind).not.toContain("if (!PlaitMind.isMind(inheritNode)) {");
   });
 });

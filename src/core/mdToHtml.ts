@@ -49,6 +49,38 @@ function inline(text: string): string {
   return s;
 }
 
+/** 把 GFM 表格行拆成单元格：支持转义 \|，去掉首尾空单元。 */
+function splitTableRow(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells: string[] = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === "\\" && s[i + 1] === "|") { cur += "|"; i += 1; continue; }
+    if (ch === "|") { cells.push(cur.trim()); cur = ""; continue; }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function tableCellHtml(text: string): string {
+  return inline(text.replace(/<br\s*\/?>/gi, "\n")).replace(/\n/g, "<br />");
+}
+
+function isTableDelimiter(cells: string[]): boolean {
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
+}
+
+function tableHtml(header: string[], body: string[][]): string {
+  const width = header.length;
+  const head = header.map((cell) => `<th>${tableCellHtml(cell)}</th>`).join("");
+  const rows = body.map((cells) => `<tr>${Array.from({ length: width }, (_, i) => `<td>${tableCellHtml(cells[i] ?? "")}</td>`).join("")}</tr>`).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 export function mdToHtml(markdown: string): string {
   const blocks: string[] = [];
   const lines = markdown.split(/\r?\n/);
@@ -83,6 +115,22 @@ export function mdToHtml(markdown: string): string {
       i++; // 跳过结束 ```
       blocks.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
       continue;
+    }
+    // GFM 表格（数据表卡 → 文档表格的导出也要成表；图片单元格仍由 inline 处理）
+    if (line.includes("|") && i + 1 < lines.length) {
+      const header = splitTableRow(line);
+      const delim = splitTableRow(lines[i + 1]);
+      if (header.length > 0 && delim.length === header.length && isTableDelimiter(delim)) {
+        flushParagraph(); flushList(listItems, listOrdered); listItems = []; inList = false;
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+          rows.push(splitTableRow(lines[i]));
+          i += 1;
+        }
+        blocks.push(tableHtml(header, rows));
+        continue;
+      }
     }
     // 标题
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
@@ -148,6 +196,9 @@ pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow-x: auto; 
 code { background: #f6f8fa; padding: 2px 5px; border-radius: 4px; font-size: 90%; }
 pre code { background: none; padding: 0; }
 blockquote { margin: 0; padding-left: 12px; border-left: 1px solid #d3d7de; color: #4e5969; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+th, td { border: 1px solid #d3d7de; padding: 6px 8px; vertical-align: top; word-break: break-word; }
+th { background: #f6f8fa; font-weight: 600; text-align: left; }
 </style>
 </head>
 <body>

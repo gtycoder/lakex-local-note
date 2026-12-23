@@ -88,4 +88,20 @@ describe("ImageLightbox：先档位图，原图就绪后替换（Q02）", () => 
     // 第一张原图已就绪且在缓存里 ⇒ 回到它时直接用原图。
     expect(shownSrc()).toBe("original-a.png");
   });
+
+  it("重新打开另一张预览（同一个 index 0）不得沿用上一次的原图（261221 串图修复）", () => {
+    act(() => openImagePreview([{ src: "display-first.png", originalSrc: "original-first.png" }], 0));
+    act(() => images.created[0].onload?.());
+    expect(shownSrc()).toBe("original-first.png");
+
+    // 另一张预览（无 originalSrc）：index 相同也不能显示上一篇的 original-first。
+    act(() => openImagePreview([{ src: "display-next.png" }], 0));
+    expect(shownSrc()).toBe("display-next.png");
+
+    // 另一张有 originalSrc 的预览：先出自己的档位图，原图 onload 后才替换。
+    act(() => openImagePreview([{ src: "display-third.png", originalSrc: "original-third.png" }], 0));
+    expect(shownSrc()).toBe("display-third.png");
+    act(() => images.created.at(-1)?.onload?.());
+    expect(shownSrc()).toBe("original-third.png");
+  });
 });

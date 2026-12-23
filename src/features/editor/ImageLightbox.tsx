@@ -9,16 +9,32 @@
  *   既不白屏、也不让用户停在糊图；原图失败（权限/文件缺失/网络）保持档位图，不报错。
  *   只传 src 的旧调用点行为完全不变。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { lockPageScroll } from "../../lib/pageScrollLock";
 import { dismissImmersivePreview } from "../../lib/immersivePreview";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, X } from "lucide-react";
-import { closeImagePreview, getPreviewActions, navigateImagePreview, subscribeImagePreview, type ImagePreviewState } from "./imagePreview";
+import { closeImagePreview, getPreviewActions, navigateImagePreview, subscribeImagePreview, type ImagePreviewState, type PreviewImage } from "./imagePreview";
 import { createLongPressTimer } from "../../lib/longPressTimer";
+import { assetIpcSpace, parseLocalAssetUrl } from "../../core/assetUrl";
+import { native } from "../../lib/native";
+import { reportNativeActionError } from "../../lib/nativeErrors";
+import { buildAttachmentPreviewItem, type AttachmentPreviewItem } from "../attachment/attachmentPreviewController";
+import { CardContextMenu } from "./CardContextMenu";
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 8;
+
+/** 当前预览图的本地资产身份（右键菜单的复制路径 / 打开位置 / 另存为等动作都要用 ref）。
+ *  优先原图 URL：显示 URL 可能带缩略档，但两者 parse 回同一 noteId/filename；非本地资产返回 null。 */
+function previewMenuItem(image: PreviewImage | undefined): AttachmentPreviewItem | null {
+  if (!image) return null;
+  const source = image.originalSrc || image.src;
+  const ref = parseLocalAssetUrl(source) ?? parseLocalAssetUrl(image.src);
+  if (!ref) return null;
+  const built = buildAttachmentPreviewItem(source, ref.filename, image.size ?? 0, "image");
+  return { ...built, ref, kind: "image" };
+}
 
 export function ImageLightbox() {
   const [state, setState] = useState<ImagePreviewState | null>(null);
@@ -31,7 +47,10 @@ export function ImageLightbox() {
   const [originalReady, setOriginalReady] = useState<{ index: number; src: string } | null>(null);
   /** 长按动作菜单（261124 用户点单）：仅在有注册动作的端（移动）出现；锚点 = 按下点。 */
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** 桌面右键菜单（261221）：与文档图片右键同一份 CardContextMenu / 同一组动作。 */
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => subscribeImagePreview((s) => {
     setState(s);
@@ -64,6 +83,8 @@ export function ImageLightbox() {
   useEffect(() => {
     if (!state) return;
     const onKey = (e: KeyboardEvent) => {
+      // 右键菜单开着时 Esc 先收菜单（停在预览里），再 Esc 才退出预览。
+      if (e.key === "Escape" && contextMenu) { e.preventDefault(); e.stopImmediatePropagation(); setContextMenu(null); return; }
       if (e.key === "Escape" && dismissImmersivePreview()) { e.preventDefault(); e.stopImmediatePropagation(); }
       else if (e.key === "ArrowLeft") navigateImagePreview(-1);
       else if (e.key === "ArrowRight") navigateImagePreview(1);
@@ -72,7 +93,10 @@ export function ImageLightbox() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [state]);
+  }, [state, contextMenu]);
+
+  // 切换图片 / 关闭预览后，右键菜单不得留在上一张图上。
+  useEffect(() => { setContextMenu(null); }, [state]);
 
   useEffect(() => {
     if (!state) return;
@@ -115,8 +139,13 @@ export function ImageLightbox() {
 
   if (!state) return null;
   const image = state.images[state.index];
-  /** 当前展示的 src：原图就绪且索引仍是当前张 ⇒ 用原图，否则用调用方给的档位图。 */
-  const shownSrc = originalReady && originalReady.index === state.index ? originalReady.src : image.src;
+  const contextItem = previewMenuItem(image);
+  /** 当前图片原图地址（同 src 时不预加载）。*/
+  const originalSrc = typeof image.originalSrc === "string" && image.originalSrc !== image.src ? image.originalSrc : null;
+  /** 当前展示的 src：只接受**同一张图、同一 index、同一原图 URL** 的"已就绪"记录。
+   *  261221 修：原图就绪状态只比 index，换一篇预览（同一个 index 0）时会沿用上一篇的旧图；
+   *  既有原图而新图只有档位图时更会一直错图。必须连原图 URL 一起比，不能让旧 index 命中。 */
+  const shownSrc = originalReady && originalReady.index === state.index && originalReady.src === originalSrc ? originalReady.src : image.src;
 
   const onWheel = (e: React.WheelEvent) => {
     if (wheelLockRef.current) return;
@@ -135,7 +164,7 @@ export function ImageLightbox() {
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (scale <= 1) return; // 未缩放不拖拽
+    if (e.button !== 0 || scale <= 1) return; // 未缩放 / 非左键不拖拽（右键要留给菜单）
     dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -163,18 +192,25 @@ export function ImageLightbox() {
     userSelect: "none",
   };
 
+  const onImageContextMenu = (e: ReactMouseEvent<HTMLImageElement>) => {
+    if (!contextItem) return; // 外链 / data URL：交回系统默认菜单
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  };
+
   return createPortal(
-    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览"
+    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" ref={lightboxRef}
       onClick={(e) => {
         // 点击非图片/非工具栏位置 → 关闭预览（模糊背景区域即关闭热区）
         const t = e.target as HTMLElement | null;
         if (!t || typeof t.closest !== "function") return;
-        if (t.closest(".image-lightbox__toolbar") || t.closest("img")) return;
+        if (t.closest(".image-lightbox__toolbar") || t.closest("img") || t.closest("[data-context-menu]")) return;
         closeImagePreview();
       }}
       onWheel={onWheel}>
       <div ref={stageRef} className="image-lightbox__stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
-        <img src={shownSrc} alt="" draggable={false} style={imgStyle}
+        <img src={shownSrc} alt="" draggable={false} style={imgStyle} onContextMenu={onImageContextMenu}
           onClick={() => { if (scale > 1) resetView(); }} />
       </div>
       <div className="image-lightbox__toolbar">
@@ -188,6 +224,25 @@ export function ImageLightbox() {
         <span className="image-lightbox__divider" />
         <button className="image-lightbox__btn image-lightbox__close" onClick={closeImagePreview} aria-label="关闭"><X size={20} /></button>
       </div>
+      {contextMenu && contextItem && (
+        <>
+          <div className="image-lightbox__menu-scrim" onClick={(e) => { e.stopPropagation(); setContextMenu(null); }} />
+          <CardContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            item={contextItem}
+            container={lightboxRef.current}
+            onClose={() => setContextMenu(null)}
+            actions={{
+              openOriginal: (it) => { if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("打开附件", error)); },
+              showInFolder: (it) => { if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("在文件夹中显示附件", error)); },
+              copyImage: (it) => { if (it.ref) void native.copyAssetImage(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制图片", error)); },
+              copyPath: (it) => { if (it.ref) void native.copyAssetPath(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制资源路径", error)); },
+              saveAs: (it) => { if (it.ref) void native.saveAssetAs(it.ref.noteId, it.ref.filename, it.name, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("另存资源", error)); },
+            }}
+          />
+        </>
+      )}
       {menu && getPreviewActions().length > 0 && (
         <>
           {/* 菜单遮罩：只关菜单、不吃预览的背景关闭（stopPropagation）。 */}

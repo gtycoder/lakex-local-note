@@ -29,6 +29,15 @@ import {
   type LakeEditorPrefs,
 } from "./lakeRuntime";
 import { buildClipboardPayload, upgradePastedHtml } from "./clipboardHtml";
+import {
+  DATA_TABLE_CLIPBOARD_MIME,
+  dataTableClipboardHtml,
+  dataTableClipboardText,
+  dataTableClipboardValuesFromRange,
+  insertDataTableClipboardPayload,
+  parseDataTableClipboardPayload,
+  serializeDataTableClipboardPayload,
+} from "./dataTableCardClipboard";
 import { attachTableCopy, deleteSelectionKernelFirst } from "./selectionClipboard";
 import { repairUploadCards } from "./uploadCardRepair";
 import { useUploadJournalRecovery } from "./useUploadJournalRecovery";
@@ -277,20 +286,47 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       host.appendChild(mount);
     }
 
+    /**
+     * 261222：选区恰好是一张数据表卡时，剪贴板同时带「内部卡值 MIME + 对外完整表格 HTML/TSV」。
+     * 外发（微信/Word/Excel）读 HTML/TSV；Lake 自己粘贴时先认内部 MIME -> 重建可编辑数据表卡。
+     * 其余选区继续走原来的 DOM 归一化。选到整篇文档/混合内容不会命中（只认单张完整卡）。
+     */
+    const buildSelectionClipboard = (range: Range): { html: string; plain: string; dataTable: string | null } => {
+      const dataTableValues = dataTableClipboardValuesFromRange(host, range, editorRef.current);
+      if (dataTableValues) {
+        return {
+          html: dataTableClipboardHtml(dataTableValues),
+          plain: dataTableClipboardText(dataTableValues),
+          dataTable: serializeDataTableClipboardPayload(dataTableValues),
+        };
+      }
+      return { ...buildClipboardPayload(range, document), dataTable: null };
+    };
+    const writeSelectionClipboard = (event: ClipboardEvent, payload: ReturnType<typeof buildSelectionClipboard>): void => {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData("text/html", payload.html);
+      event.clipboardData.setData("text/plain", payload.plain);
+      if (payload.dataTable) event.clipboardData.setData(DATA_TABLE_CLIPBOARD_MIME, payload.dataTable);
+    };
     const copyHandler = (event: ClipboardEvent) => {
       const selection = window.getSelection();
       if (!event.clipboardData || !selection || selection.isCollapsed || selection.rangeCount === 0) return;
       const range = selection.getRangeAt(0);
       if (!host.contains(range.commonAncestorContainer)) return;
-      const { html, plain } = buildClipboardPayload(range, document);
-      event.clipboardData.setData("text/html", html);
-      event.clipboardData.setData("text/plain", plain);
+      writeSelectionClipboard(event, buildSelectionClipboard(range));
       event.preventDefault();
       event.stopImmediatePropagation();
     };
     const pasteHandler = (event: ClipboardEvent) => {
       const dt = event.clipboardData;
       if (!dt) return;
+      // 内部剪贴板优先：只有 Lake 自己的「复制数据表卡」才会写这个 MIME；外部应用不认识、不会带。
+      const tablePayload = parseDataTableClipboardPayload(dt.getData(DATA_TABLE_CLIPBOARD_MIME));
+      if (tablePayload && insertDataTableClipboardPayload(editorRef.current, tablePayload)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       const html = dt.getData("text/html");
       if (!html) return;
       const upgraded = upgradePastedHtml(html);
@@ -307,9 +343,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       if (!event.clipboardData || !selection || selection.isCollapsed || selection.rangeCount === 0) return;
       const range = selection.getRangeAt(0);
       if (!host.contains(range.commonAncestorContainer)) return;
-      const { html, plain } = buildClipboardPayload(range, document);
-      event.clipboardData.setData("text/html", html);
-      event.clipboardData.setData("text/plain", plain);
+      writeSelectionClipboard(event, buildSelectionClipboard(range));
       event.preventDefault();
       event.stopImmediatePropagation();
       deleteSelectionKernelFirst(editorRef.current);

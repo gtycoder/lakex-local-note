@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTableSelectionHighlightGuard } from "./tableSelectionHighlightGuard";
 
 let host: HTMLElement;
@@ -15,6 +15,10 @@ let wrap: HTMLElement;
 let deleteButton: HTMLElement;
 let overlay: HTMLElement;
 let rowBar: HTMLElement;
+let rowController: HTMLElement;
+let rowAddButton: HTMLElement;
+let columnController: HTMLElement;
+let columnAddButton: HTMLElement;
 let dispose: (() => void) | null = null;
 
 const HIGHLIGHT = [
@@ -35,14 +39,19 @@ function makeFixture(): void {
 
   const tableUi = document.createElement("div");
   tableUi.className = "ne-ui-table";
-  const controller = document.createElement("div");
-  controller.className = "ne-ui-table-row-controller";
+  rowController = document.createElement("div");
+  rowController.className = "ne-ui-table-row-controller";
   deleteButton = document.createElement("div");
   deleteButton.className = "ne-ui-table-row-delete-button";
-  const addButton = document.createElement("div");
-  addButton.className = "ne-ui-table-row-add-button";
-  controller.append(deleteButton, addButton);
-  tableUi.append(controller);
+  rowAddButton = document.createElement("div");
+  rowAddButton.className = "ne-ui-table-row-add-button";
+  rowController.append(deleteButton, rowAddButton);
+  columnController = document.createElement("div");
+  columnController.className = "ne-ui-table-column-controller";
+  columnAddButton = document.createElement("div");
+  columnAddButton.className = "ne-ui-table-column-add-button";
+  columnController.append(columnAddButton);
+  tableUi.append(rowController, columnController);
 
   const innerWrap = document.createElement("ne-table-inner-wrap");
   const box = document.createElement("ne-table-box");
@@ -135,4 +144,50 @@ describe("tableSelectionHighlightGuard", () => {
       "appendDisposeExtras(editor, setupTableSelectionHighlightGuard(mount));",
     );
   });
+
+  it("离开行列控制器：代发 mouseleave 让内核原 handler 收起加号（261221 无光标常驻）", () => {
+    const leave = vi.fn(() => {
+      rowController.classList.remove("ne-add-row-btn-show");
+      rowAddButton.style.cssText = "";
+    });
+    rowController.addEventListener("mouseleave", leave);
+    rowController.classList.add("ne-add-row-btn-show");
+    rowAddButton.style.cssText = "display: flex;";
+    rowAddButton.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(rowController.classList.contains("ne-add-row-btn-show")).toBe(false);
+    expect(rowAddButton.style.display).toBe("");
+  });
+
+  it("离开列控制器也能收起；在控制器内部移动不误发 mouseleave", () => {
+    const leave = vi.fn(() => columnController.classList.remove("ne-add-column-btn-show"));
+    columnController.addEventListener("mouseleave", leave);
+    columnController.classList.add("ne-add-column-btn-show");
+    columnAddButton.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: columnController }));
+    expect(leave).not.toHaveBeenCalled();
+    columnAddButton.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    expect(leave).toHaveBeenCalledTimes(1);
+    // 再来的 mouseout（类已清）不重复触发。
+    columnAddButton.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("滚动 / 失焦 / 点其它区域也收残留加号；点控制器本身不先收（click 仍需命中）", () => {
+    const leave = vi.fn(() => rowController.classList.remove("ne-add-row-btn-show"));
+    rowController.addEventListener("mouseleave", leave);
+    rowController.classList.add("ne-add-row-btn-show");
+    host.dispatchEvent(new Event("scroll"));
+    expect(leave).toHaveBeenCalledTimes(1);
+    rowController.classList.add("ne-add-row-btn-show");
+    window.dispatchEvent(new Event("blur"));
+    expect(leave).toHaveBeenCalledTimes(2);
+    rowController.classList.add("ne-add-row-btn-show");
+    rowController.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(leave).toHaveBeenCalledTimes(2);
+    rowController.classList.remove("ne-add-row-btn-show");
+    rowController.classList.add("ne-add-row-btn-show");
+    rowBar.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(leave).toHaveBeenCalledTimes(3);
+  });
+
 });

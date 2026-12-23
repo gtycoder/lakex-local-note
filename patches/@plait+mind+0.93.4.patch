@@ -1,0 +1,64 @@
+diff --git a/node_modules/@plait/mind/fesm2022/plait-mind.mjs b/node_modules/@plait/mind/fesm2022/plait-mind.mjs
+index 607d8ee..faf3a8b 100644
+--- a/node_modules/@plait/mind/fesm2022/plait-mind.mjs
++++ b/node_modules/@plait/mind/fesm2022/plait-mind.mjs
+@@ -762,12 +762,10 @@ const copyNewNode = (node) => {
+ };
+ const insertMindElement = (board, inheritNode, path) => {
+     const newNode = {};
+-    if (!PlaitMind.isMind(inheritNode)) {
+-        INHERIT_ATTRIBUTE_KEYS.forEach((attr) => {
+-            newNode[attr] = inheritNode[attr];
+-        });
+-        delete newNode.layout;
+-    }
++    INHERIT_ATTRIBUTE_KEYS.forEach((attr) => {
++        newNode[attr] = inheritNode[attr];
++    });
++    delete newNode.layout;
+     const newElement = createMindElement('', newNode);
+     Transforms.insertNode(board, newElement, path);
+     clearSelectedElement(board);
+@@ -799,6 +797,7 @@ const divideElementByParent = (elements) => {
+     }
+     return { parentElements, abstractIncludedGroups };
+ };
++const getMindMeasureFontFamily = () => { try { const candidates = [document.querySelector(".lakex-drawnix-core .plait-text-container"), document.querySelector(".lakex-drawnix-core .drawnix"), document.documentElement]; for (const node of candidates) { if (!node) { continue; } const computed = window.getComputedStyle(node); const family = computed.fontFamily; const cssVar = computed.getPropertyValue("--lake-font-family").trim(); if (family && family !== DEFAULT_FONT_FAMILY) { return family; } if (cssVar) { return cssVar; } } } catch {} return DEFAULT_FONT_FAMILY; };
+ const getDefaultFontSizeForMindElement = (element) => {
+     if (PlaitMind.isMind(element)) {
+         return ROOT_TOPIC_FONT_SIZE;
+@@ -864,7 +863,7 @@ const NodeSpace = {
+         return nodeAndText + NodeSpace.getTopicDynamicWidth(board, element) + nodeAndText;
+     },
+     getNodeHeight(board, element) {
+-        const topicSize = getElementSize(board, element.data.topic, { fontSize: DEFAULT_FONT_SIZE, fontFamily: DEFAULT_FONT_FAMILY }, NodeSpace.getTopicMaxDynamicWidth(board, element));
++        const topicSize = getElementSize(board, element.data.topic, { fontSize: DEFAULT_FONT_SIZE, fontFamily: getMindMeasureFontFamily() }, NodeSpace.getTopicMaxDynamicWidth(board, element));
+         const normalizedSize = normalizeWidthAndHeight(board, element, topicSize.width, topicSize.height);
+         const nodeAndText = getVerticalSpaceBetweenNodeAndText(board, element);
+         if (MindElement.hasImage(element)) {
+@@ -873,14 +872,14 @@ const NodeSpace = {
+         return nodeAndText + normalizedSize.height + nodeAndText;
+     },
+     getTopicDynamicWidth(board, element) {
+-        const topicSize = getElementSize(board, element.data.topic, { fontSize: getDefaultFontSizeForMindElement(element), fontFamily: DEFAULT_FONT_FAMILY }, NodeSpace.getTopicMaxDynamicWidth(board, element));
++        const topicSize = getElementSize(board, element.data.topic, { fontSize: getDefaultFontSizeForMindElement(element), fontFamily: getMindMeasureFontFamily() }, NodeSpace.getTopicMaxDynamicWidth(board, element));
+         const normalizedSize = normalizeWidthAndHeight(board, element, topicSize.width, topicSize.width);
+         const width = element.manualWidth || normalizedSize.width;
+         const imageWidth = MindElement.hasImage(element) ? element.data.image?.width : 0;
+         return Math.max(width, imageWidth);
+     },
+     getTopicHeight(board, element) {
+-        const topicSize = getElementSize(board, element.data.topic, { fontSize: DEFAULT_FONT_SIZE, fontFamily: DEFAULT_FONT_FAMILY }, NodeSpace.getTopicMaxDynamicWidth(board, element));
++        const topicSize = getElementSize(board, element.data.topic, { fontSize: DEFAULT_FONT_SIZE, fontFamily: getMindMeasureFontFamily() }, NodeSpace.getTopicMaxDynamicWidth(board, element));
+         const normalizedSize = normalizeWidthAndHeight(board, element, topicSize.width, topicSize.height);
+         return normalizedSize.height;
+     },
+@@ -2956,7 +2955,7 @@ class NodeMoreGenerator extends Generator {
+         }
+         const { width, height } = measureElement(this.board, buildText(text), {
+             fontSize: Number(FontSizes.fontSize12),
+-            fontFamily: DEFAULT_FONT_FAMILY
++            fontFamily: getMindMeasureFontFamily()
+         });
+         const badgeText = createText(center[0] - width / 2, y, stroke, `${text}`);
+         badgeText.setAttribute('style', `font-size: ${Number(FontSizes.fontSize12)}px;`);

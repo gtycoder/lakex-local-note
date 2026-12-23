@@ -25,7 +25,7 @@
 - 内核 vendored 并 pin（v1.99.0）：**不要随意升级**；必须改行为按 `vendor/lakex-doc-react/LOCAL-CHANGES.md` 最小改；**不清理依赖侧冗余/未用路径/死代码**（不要再提议）。
 - **闭源内核分发**：三处 vendored 产物随仓库与构建产物公开分发（未获授权，风险自担，见 `NOTICE`）。双远端：Gitee `origin` + GitHub `github`；**remote 不入库** ⇒ 每个 clone 跑 `npm run setup:remotes`；`git push origin <branch>` 双推，**GitHub 只在推 tag 时打包**；`backup:lakex` / `setup:lakex` 做仓库外归档与恢复。
 - **表格 = Univer**（`@univerjs/*` 精确锁）：动前读 `src/features/usheet/usheetKernelContract.ts`（每处触点写了失效表现）；升级只走 `docs/USHEET-UPGRADE.md` playbook（`univerContract.test.ts` + `scripts/usheet-kernel-probes.mjs`），一次全升、**不要 npm update**。
-- **依赖补丁 4 处 / 两个目录（不新增）**：`patches/` 3 处（`@univerjs+ui` 浮层容器/标签收起、`@plait+draw` 画板蓝点快创、`lakex-drawnix` 删除按 UA 过滤 hand 工具 ⇒ 移动端工具条与桌面同款）+ `vendor/lakex-doc-react/patches/` 1 处（`@xiangfa+mindmap` 的 `disableAutoFit`）。重建 = `PATH=/usr/bin:$PATH npx patch-package --patch-dir patches`（vendor 侧换目录）；**补丁打上但未命中不会报错**，必须逐条验语义（如 drawnix 升级后 grep 计数 = 0 且设备出现「手形工具 — H」）；**除这 4 处不再新增 patch**（新增先过 §3#17 并登记作用/重建/升级验法）。
+- **依赖补丁 6 处 / 两个目录（不新增）**：`patches/` 5 处（`@univerjs+ui` 浮层容器/标签收起、`@plait+draw` 画板蓝点快创、`lakex-drawnix` 删 UA 过滤 hand + 拖拽隐藏浮条 pointerup 复位、`@plait/mind` 根继承样式 + 按实测字体族量文本、`lakex-drawnix-react-text` renderLeaf 补 `strike`→`<s>`）+ `vendor/lakex-doc-react/patches/` 1 处（`@xiangfa+mindmap` 的 `disableAutoFit`）。重建 = `PATH=/usr/bin:$PATH npx patch-package --patch-dir patches`（vendor 侧换目录）；**补丁打上但未命中不会报错**，必须逐条验语义；**除这 6 处不再新增 patch**（新增先过 §3#17 并登记作用/重建/升级验法）。
 - 多维表行窗口：动视口/屏外交互前读 `docs/BITABLE-VIEWPORT.md` —— 记录全集不裁剪，主表/选择器共用一套有界行窗口；只读与保存/历史协议不因性能改动放宽。
 - 文档分工：README 概览（不维护进度/计数）· HANDOFF 唯一交接 · AGENTS 长期红线；**已完成的研究/计划/spike/审计直接删**（git 可查），不建 archive。
 

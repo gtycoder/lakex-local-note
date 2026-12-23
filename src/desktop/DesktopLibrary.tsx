@@ -13,7 +13,7 @@ export interface DesktopLibraryProps {
   activeNoteId: string | null;
   tocEnabled: boolean;
   outlineEnhance: boolean;
-  /** 261218：云同步已移到 trailing；App 不再传 leading（仍可选的通用槽）。 */
+  /** 261221：左上工作区菜单 + 云同步/磁盘状态由 App 通过这个通用槽注入。 */
   topbarLeading?: ReactNode;
   topbarTrailing: ReactNode;
   wideMode: boolean;

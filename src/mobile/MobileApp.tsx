@@ -108,9 +108,15 @@ const TrashPreviewPage = retryableModule(() => import("./trash/TrashPreviewPage"
  * 退出 App（Android：结束任务）。
  * 两个调用点共用同一实现：① 首页返回键（原有）；② **快捷入口「保存后退出」**（用户 261013 定稿）。
  */
-function exitApp(): void {
+function exitApp(): Promise<boolean> {
   // @capacitor/app 动态引入：本模块被静态引，这里也静态引会让其它模块对它的懒加载分包失效。
-  void import("@capacitor/app").then(({ App }) => App.exitApp?.()).catch(() => undefined);
+  return import("@capacitor/app")
+    .then(({ App }) => {
+      if (typeof App.exitApp !== "function") return false;
+      App.exitApp();
+      return true;
+    })
+    .catch(() => false);
 }
 
 export type Route =
@@ -503,6 +509,8 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    *  ② 这次会话**不主动发起同步**（见 `useAutoSync` 的 capture 会话判定：入口 / 回前台 / 进后台三处都跳过）。
    */
   const captureLaunchedRef = useRef(initialCapture);
+  /** 快捷 capture 已发出 exitApp：退出完成前重复的取消 / 返回必须被忽略（否则会落入首页分支闪一帧）。 */
+  const captureExitPendingRef = useRef(false);
   /** 快捷入口取数流代际：新触发/手动关闭都 +1，作废未落定的旧流（迟到的相机/剪贴板结果不许落进新会话）。 */
   const captureFlowGenRef = useRef(0);
 
@@ -511,10 +519,25 @@ export function MobileApp({ initialCapture = false, initialCaptureMode = null }:
    * **快捷入口这次会话 = 直接退 App 回桌面**（"记完就走"，不再落进 App 的小记列表页）。
    */
   function closeCapture() {
+    if (captureExitPendingRef.current) return;
+    captureFlowGenRef.current += 1; // 未落定的取数流一并作废：关闭后迟到的相机/剪贴板结果不许落种子
+    if (captureLaunchedRef.current) {
+      // 快捷入口：exitApp 的 @capacitor/app 是动态 import ⇒ 异步退 App。**先不把 captureOpen 置 false**，
+      // 否则退 App 前会先渲染一帧首页（用户 261221 实测闪主页）。留在写作界面直接退，画面不经过主页。
+      captureExitPendingRef.current = true;
+      void exitApp().then((attempted) => {
+        if (attempted) return; // Activity 正在 finish：保留写作卡画面直到系统离开，绝不露出首页
+        // 插件缺失 / 调起失败：清 pending 并回落首页，避免永远卡在写作卡。
+        captureExitPendingRef.current = false;
+        captureLaunchedRef.current = false;
+        setCaptureOpen(false);
+        setCaptureSeed(null);
+        void refreshAll();
+      });
+      return;
+    }
     setCaptureOpen(false);
     setCaptureSeed(null);
-    captureFlowGenRef.current += 1; // 未落定的取数流一并作废：关闭后迟到的相机/剪贴板结果不许落种子
-    if (captureLaunchedRef.current) { captureLaunchedRef.current = false; exitApp(); return; }
     void refreshAll();
   }
 

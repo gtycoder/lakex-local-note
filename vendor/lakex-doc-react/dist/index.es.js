@@ -183439,7 +183439,7 @@ var Kn = {
 	writeHtml: (e) => e?.code ? `<div style="padding:12px;background:#fafafa;border-radius:8px;">
       <pre style="margin-top:8px;font-size:12px;color:#666;">${e.code}</pre>
     </div>` : "<div>文本绘图</div>"
-} }, tr = e.lazy(() => import("./DrawnixBoardCore-i7YchQWJ.js")), nr = class extends e.Component {
+} }, tr = e.lazy(() => import("./DrawnixBoardCore-CU3ZVrnQ.js")), nr = class extends e.Component {
 	constructor(...e) {
 		super(...e), this.handleChange = (e) => {
 			let { cardValue: t, updateCardValue: n } = this.props;
@@ -183478,7 +183478,7 @@ var Kn = {
 			})
 		});
 	}
-}, rr = e.lazy(() => import("./DrawnixBoardCore-i7YchQWJ.js")), ir = class extends e.Component {
+}, rr = e.lazy(() => import("./DrawnixBoardCore-CU3ZVrnQ.js")), ir = class extends e.Component {
 	render() {
 		let { cardValue: e, editor: n } = this.props, r = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US", i = n?.theme?.currentThemeSchema?.colorScheme === "dark" ? "dark" : "light";
 		return /* @__PURE__ */ g("div", {
@@ -197075,6 +197075,6 @@ function Ta(e) {
 }
 // src/index.ts
 function Ea() {
-	return import("./DrawnixBoardCore-i7YchQWJ.js");
+	return import("./DrawnixBoardCore-CU3ZVrnQ.js");
 }
 export { mi as BlockContextMenu, aa as BlockHoverHandle, Ca as BookmarkToolbar, Bn as CardResizer, L as DeafultImageConfig, ke as DefaultAudioConfig, vr as DefaultEnvAdapterConfig, P as DefaultFileConfig, F as DefaultHeadingConfig, R as DefaultInputConfig, xr as DefaultTocConfig, Sr as DefaultViedoConfig, Oe as Doc, nr as DrawingBoardEditor, ir as DrawingBoardViewer, Cr as GetDefaultEditorConfig, br as GetDefaultSlashConfig, Ta as LakexEditor, Nr as SAFE_BLOCK_ACTIONS, fr as drawingBoardCard, Vn as findCardId, pr as flowchartBoardCard, Ea as loadDrawnixBoardCore, Un as mindMapCard, hr as mindmapBoardCard, er as textToDiagramCard, mr as umlBoardCard };

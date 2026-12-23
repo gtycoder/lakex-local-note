@@ -348,3 +348,18 @@ describe("单块表格：菜单「复制」从正文取整表（261122）", () =
     vi.unstubAllGlobals();
   });
 });
+
+
+describe("261222 数据表卡块菜单复制：不再当成单图片块", () => {
+  it("单张数据表卡（含 img）点「复制」→ 走 copy 事件整卡管线，不调用 copyAssetImage", () => {
+    const { container, item } = setupDom({ highlighted: 1 });
+    container.innerHTML = '<ne-card id="c-table" data-card-name="customBlock" class="ne-brick-highlight"><div class="lake-data-table"><table class="lake-data-table__table"><tbody><tr><td>x</td></tr></tbody></table><img src="http://127.0.0.1:19876/123e4567-e89b-12d3-a456-426614174000/1700_ab.png"></div></ne-card>';
+    const detach = attachBlockCopyBridge(container);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    item.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.execCommand).toHaveBeenCalledWith("copy");
+    expect(native.copyAssetImage).not.toHaveBeenCalled();
+    detach();
+  });
+});

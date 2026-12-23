@@ -96,8 +96,25 @@ describe("小记 capture 路径（261010 统一为内核卡片）", () => {
     expect(MOBILE_APP).toMatch(/onCloseCapture: closeCapture/); // 系统返回键
     expect(MOBILE_APP).toMatch(/onCancel=\{closeCapture\}/); // 「取消」按钮
     const from = MOBILE_APP.indexOf("function closeCapture()");
-    const body = MOBILE_APP.slice(from, from + 420);
-    expect(body, "快捷入口会话的手动退出必须退 App（「假单独模块」）").toMatch(/captureLaunchedRef[\s\S]{0,160}exitApp\(\)/);
+    const end = MOBILE_APP.indexOf("\n  }", from);
+    const body = MOBILE_APP.slice(from, end);
+    expect(body, "快捷入口会话的手动退出必须退 App（「假单独模块」）").toMatch(/captureLaunchedRef[\s\S]{0,300}exitApp\(\)/);
+  });
+
+  it("快捷入口退出不得先 setCaptureOpen(false)：异步 exitApp 前会闪一帧主页（261221）", () => {
+    const from = MOBILE_APP.indexOf("function closeCapture()");
+    const end = MOBILE_APP.indexOf("\n  }", from);
+    const body = MOBILE_APP.slice(from, end);
+    const branchAt = body.indexOf("if (captureLaunchedRef.current)");
+    const exitAt = body.indexOf("void exitApp()", branchAt);
+    expect(branchAt).toBeGreaterThan(-1);
+    expect(exitAt).toBeGreaterThan(branchAt);
+    // 同步分支（进 then 回调前）不得把写作卡关掉。
+    expect(body.slice(branchAt, exitAt)).not.toContain("setCaptureOpen(false)");
+    expect(body).toMatch(/captureExitPendingRef\.current = true;[\s\S]{0,80}void exitApp\(\)/);
+    expect(body).toMatch(/if \(attempted\) return;[\s\S]{0,300}setCaptureOpen\(false\)/); // only failed-exit fallback
+    expect(body).toContain("if (captureExitPendingRef.current) return;"); // repeat cancel / back stays in writing UI
+    expect(body.indexOf("if (captureExitPendingRef.current) return;")).toBeLessThan(branchAt);
   });
 
   it("新建小记自动聚焦（快捷 capture 与页面「新建小记」共用同一写作卡，两条路一起补）", () => {

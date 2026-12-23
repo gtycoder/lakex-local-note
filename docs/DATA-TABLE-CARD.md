@@ -11,7 +11,7 @@
   三项**自成独立分组「数据视图」**（`group-datatable`，排在插入面板最末），不挂在「小工具」（261209 用户点单：别都堆在一个组里；261210 移到最末）。
 - **插入哪个就是哪个**（261210 用户点单）：模板只建自己那一个视图；卡头页签 = `value.views` 里**真实存在的视图**，不再常驻表格/看板/画册三个类型按钮（此前点一下就新建视图）。新增视图只能从「＋ 新增视图」菜单里显式选类型；**同类型可建多个**（默认名重复自动编号：画册 → 画册 2）。页签右侧「⋯」菜单 = 重命名 / 删除视图（至少保留 1 个；删 active 回落邻居；只删视图配置，不动记录）。
 - **画册默认两张卡有名字**（261210 用户点单）：画册模板 = 文本列 + 附件列（2 列）× 3 行，主字段预填「卡片 1/2/3」（可随意改）；表格 / 看板模板仍是空表结构。
-- **卡头操作靠右**（261210 用户点单）：视图页签在左，筛选 / 排序 / 转为多维表收进右侧工具组（`margin-left:auto`、按钮间距 2px）。
+- **卡头操作靠右**（261210 用户点单）：视图页签在左，筛选 / 排序 / 转为文档表格 / 转为多维表收进右侧工具组（`margin-left:auto`、按钮间距 2px）。
 - 视图：grid / kanban / gallery（可多视图，同类型可重复）；kanban 按单选字段分组，gallery 封面 = 图片/附件字段第一张（`?w=` 缩略）。
 
 ## 2. 卡值（随正文落盘）
@@ -79,12 +79,28 @@ interface DataTableCardValue {
 - **表面风格 = 本卡**：面板 / 附件展开浮层都走 `--lake-*` 中性面（0.5px 边、白底、`--lake-radius-*`、胶囊按钮的 hover 才是 `--lake-bg-hover`），
   不沿用多维表抽屉的灰标题条 / 浅蓝 body（`popoverClassName="lake-data-table__attach-expand"` 只作用于数据表卡）。
 
+## 4.7 剪贴板与转为文档表格（261222）
+
+- **复制数据表卡**：`EditorTab` 的 copy/cut 在选区**恰好是一张完整数据表卡**时，同时写多种剪贴板表示：
+  `text/html` = `dataTableWriteHtml`（完整数据表 HTML，外发用）；`text/plain` = `dataTableWriteText`（TSV）；
+  `application/x-lakex-data-table+json` = 内部卡值载荷（`{ version:1, cards:[原卡值] }`，单卡）。
+  外部应用不认识内部 MIME，只用 HTML/TSV；Lake 自己的粘贴（EditorTab paste capture）先读这个 MIME，
+  校验后 `insertCard("customBlock", 原卡值, true)` 重建**可编辑数据表卡**。混合选区 / Ctrl+A 不命中（防吞内容）。
+  块手柄菜单「复制」遇数据表卡时不走单图片分支（它有 `<img>` 但不是单图块），改走同一份 copy 事件管线。
+  `normalizeClipboardHtml` 的「NE-CARD 有 img 就压成一张图」捷径对 `lake-data-table` 关闭。
+- **转为文档表格**：ViewBar 新入口（桌面编辑态，`onConvertToDocumentTable`）。确认框展示「当前视图可见 N 行 × M 字段」；
+  `buildDataTableDocumentTable` 输出 `text/lake` 原生 `<table class="lake-table">` HTML：按当前视图筛选/排序 + 隐藏字段排除，普通格为 `<p><span>`，
+  **图片/附件字段按 `attachmentRefsOf` 转成 inline image / file 卡**（`buildLakeImageCardValue` / `buildDoneFileCardValue` + `encodeCardValue`，不再转成文件名文本）；
+  然后 `focusCard(cardId)` → `insertAtSelection("text/lake", html)` 替换原卡（一次可撤销事务；空表也保留表头行）。
+  **261222 修正**：初版走 `text/markdown` 会把图片/附件写成文件名 ⇒ 用户实测丢资源；现走 `text/lake`，已用 live `kernel.readData` 验证 2 行 2 列 + image/file 卡均可读。
+  多视图/筛选/排序配置不保留；只读/移动端不渲染此入口。
+
 ## 5. 移动端
 
 - 移动端阅读态走内核 Viewer，显示当前保存的视图及数据。编辑态从内核编辑入口加载同一份卡组件。
 - 窄屏：表格横滚 + sticky 表头 + 50vh 卡内滚动；看板 240px 横滚列；画册 2 列 4:3。
 - 移动端 dock「＋ → 数据表」可插入（内核 `insertCard("customBlock", …)`，轻量 init，不引卡 UI）；小记写作卡共用 dock，也会出现该项。
-- 移动端编辑态可改单元格/加行加字段/字段菜单/附件；阅读态严格只读；筛选/排序/转多维表不在移动端渲染。
+- 移动端编辑态可改单元格/加行加字段/字段菜单/附件；阅读态严格只读；筛选/排序/转为文档表格/转为多维表不在移动端渲染。
 
 ## 6. 尚未实现（待办）
 

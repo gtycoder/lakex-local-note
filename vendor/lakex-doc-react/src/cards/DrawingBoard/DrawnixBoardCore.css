@@ -203,6 +203,14 @@
   font: inherit;
 }
 
+/* 261223：导出菜单 portal 到 .lakex-drawnix-core 并绝对定位（内联 left/top）；
+   不能再留在 .draw-toolbar 的 overflow 滚动容器里（右侧被裁、还撑出滚动空白）。 */
+.lakex-drawnix-export__menu--floating {
+  left: 0;
+  top: 0;
+  z-index: 200;
+}
+
 .lakex-material-trigger-wrap {
   position: relative;
   z-index: 40;
@@ -2212,8 +2220,43 @@ ne-card-root:has(.lakex-material-library__backdrop) {
 }
 
 /* 261222 B6：恢复自建 T（字号/B·I·U/文字色），并把原「边框/填充/链接」融合成「外观」按钮。 */
-.lakex-mind-toolbar-panel[data-panel-view="text-style"] {
-  width: 168px;
+/* 261223：T 与 A 合成一体 —— TextStylePanel 直接 portal 进原 ColorPicker 的 island（同一张卡）
+   最上方；island 原为 block 改 flex column + order:-1，下面接原 slider / 色板。 */
+.island[data-lakex-mind-text-picker="true"] {
+  display: flex;
+  flex-direction: column;
+}
+.island[data-lakex-mind-text-picker="true"] > .lakex-mind-textstyle {
+  order: -1;
+  padding: 4px 2px 4px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--color-gray-20, #e8eaed);
+}
+/* 原来的 30×28 / 16px mark 尺寸挂在 .lakex-board-context-menu 下；离开那个 wrapper 后在 island 内补回同尺寸。 */
+.island[data-lakex-mind-text-picker="true"] .lakex-mind-textstyle__mark {
+  width: 30px;
+  min-width: 30px;
+  height: 28px;
+  min-height: 28px;
+  font-size: 16px;
+  /* 离开 .lakex-board-context-menu 的 button 基线样式后，把原 T 面板的无边框/透明底/居中外观补回来。 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+}
+/* 上面的 island 级 reset 特异性压过通用 [data-active="true"] 的浅蓝底/蓝字 →
+   在 island 作用域把「已加粗/斜体/删除线/下划线」高亮补回来。 */
+.island[data-lakex-mind-text-picker="true"] .lakex-mind-textstyle__mark[data-active="true"] {
+  background: #eaf2ff;
+  color: #3370ff;
 }
 .lakex-mind-textstyle {
   padding: 5px 3px;
@@ -2275,11 +2318,8 @@ ne-card-root:has(.lakex-material-library__backdrop) {
   font-size: 14px;
 }
 
-/* 261222 B17：字号/字体色也回原条（原 Drawnix 控件）；仅「链接」留藏在更多菜单。 */
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="链接"],
-.lakex-drawnix-core[data-lakex-mind-context="true"] .popup-toolbar .property-button[aria-label="Insert Link"] {
-  display: none;
-}
+/* 261223：链接恢复为原条原按钮（取消上面 B17 的 display:none 隐藏与更多菜单注入）；
+   「字体颜色」A 打开原 ColorPicker 时，T 的 B/I/S/U 行贴在它的上方（见 FloatingToolbar 的 check）。 */
 
 /* 261222 B7：颜色项不再自绘色板，改为唤起原 Drawnix ColorPicker（自带色盘+不透明度滑条）。 */
 .lakex-mind-textstyle__color-trigger {

@@ -1,15 +1,16 @@
 /**
- * 活动轨上下两区顺序的**设备本地存储 + 订阅**（261213 用户点单：元素可自定义顺序、跨区交换）。
+ * 活动轨顺序的**设备本地存储 + 订阅**（261213 用户点单：元素可自定义顺序）。
  *
  * 与侧栏宽/默认空间同范式：localStorage 独立键、**不进 S3 / 不参与同步**（换设备各自保留自己的排列）。
- * 判据/归一化单一来源 = desktop/spaceNav 的 normalizeRailZones（未知 id 丢掉、缺的按默认分区补回；兼容旧单数组值）。
+ * 判据/归一化单一来源 = desktop/spaceNav 的 normalizeRailOrder（未知 id 丢掉、缺的按默认顺序补回；
+ * 旧版 `{ top, bottom }` 值仍读得回，只保留五个一级空间）。
  */
-import { normalizeRailZones, sameRailZones, type DesktopRailZones } from "../desktop/spaceNav";
+import { normalizeRailOrder, sameRailOrder, type DesktopRailItemId } from "../desktop/spaceNav";
 
 export const RAIL_ORDER_STORAGE_KEY = "lakex-local-notes-v3.rail-order";
 
 type Listener = () => void;
-let cache: DesktopRailZones | null = null;
+let cache: DesktopRailItemId[] | null = null;
 const listeners = new Set<Listener>();
 
 function storageGet(): string | null {
@@ -20,22 +21,22 @@ function storageGet(): string | null {
   }
 }
 
-/** 读当前两区顺序（同步、稳定引用；损坏/不可用 ⇒ 默认两区）。 */
-export function getRailZones(): DesktopRailZones {
+/** 读当前轨道顺序（同步、稳定引用；损坏/不可用 ⇒ 默认顺序）。 */
+export function getRailOrder(): DesktopRailItemId[] {
   if (cache) return cache;
   let parsed: unknown = null;
   const raw = storageGet();
   if (raw) {
     try { parsed = JSON.parse(raw); } catch { parsed = null; }
   }
-  cache = normalizeRailZones(parsed);
+  cache = normalizeRailOrder(parsed);
   return cache;
 }
 
-/** 写两区顺序：归一化后落 localStorage 并通知订阅者（写失败不影响内存态）。 */
-export function setRailZones(zones: DesktopRailZones): void {
-  const next = normalizeRailZones(zones);
-  const changed = !cache || !sameRailZones(cache, next);
+/** 写轨道顺序：归一化后落 localStorage（平铺数组）并通知订阅者（写失败不影响内存态）。 */
+export function setRailOrder(order: DesktopRailItemId[]): void {
+  const next = normalizeRailOrder(order);
+  const changed = !cache || !sameRailOrder(cache, next);
   cache = next;
   try {
     if (typeof window !== "undefined") window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(next));
@@ -45,7 +46,7 @@ export function setRailZones(zones: DesktopRailZones): void {
   if (changed) for (const listener of listeners) listener();
 }
 
-export function subscribeRailZones(listener: Listener): () => void {
+export function subscribeRailOrder(listener: Listener): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }

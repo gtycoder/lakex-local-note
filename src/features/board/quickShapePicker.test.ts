@@ -58,7 +58,7 @@ describe("蓝点快创图形选择面板", () => {
     expect(PICKER).toMatch(/ShapePreview/);
     expect(CATALOG).toMatch(/export const categories/);
     expect(CATALOG).toMatch(/export function ShapePreview/);
-    // Esc / 点外面关闭；不选 = 保持复制出来的形状（不破坏既有习惯）
+    // Esc / 点外面关闭 = 取消（261223 用户：点其它位置不应自动出图形）
     expect(PICKER).toMatch(/event\.key === "Escape"/);
     expect(PICKER).toMatch(/pointerdown/);
   });
@@ -78,8 +78,15 @@ describe("蓝点快创图形选择面板", () => {
     expect(CORE).toMatch(/setAutoCompleteCommitHost\(board, \{/);
     expect(CORE).toMatch(/requestShapeChoice: \(context\) =>/);
     expect(CORE).toMatch(/target\.commit\(shape\)/);
-    // 关掉面板不选 = 保持上游行为（落地源形状副本）
-    expect(CORE).toMatch(/target\?\.commit\?\.\(\)/);
+    // 261223：关掉面板不选 = 取消，绝不能借 commit() 自动落一个源形状副本。
+    expect(CORE).not.toMatch(/target\?\.commit\?\.\(\)/);
+    const dismissStart = CORE.indexOf("const handleQuickShapeDismiss");
+    const dismissEnd = CORE.indexOf("}, []);", dismissStart);
+    expect(dismissStart).toBeGreaterThan(0);
+    expect(dismissEnd).toBeGreaterThan(dismissStart);
+    const dismissBody = CORE.slice(dismissStart, dismissEnd);
+    expect(dismissBody).toContain("setQuickShape(null)");
+    expect(dismissBody).not.toContain("commit");
   });
 
   it("最近使用里永远有「和自己一样」的源形状（一键复用源形状，替代悬停预览）", () => {

@@ -5,6 +5,8 @@ import { flushPendingLockedTextCommits } from "../features/editor/lockedTextFlus
 
 export interface DocumentTabLike {
   noteId: string;
+  /** 标签归属空间（261109）。缺省 = 文档空间；关闭活动标签时按它选相邻标签。 */
+  space?: "library" | "diary";
   title: string;
   content: string;
   dirty: boolean;
@@ -75,11 +77,16 @@ export function useDocumentTabs<T extends DocumentTabLike>({
     if (closedIndex === -1) return;
     let nextActiveId: string | null = null;
     if (activeNoteId === noteId) {
-      const without = currentTabs.filter((item) => item.noteId !== noteId);
-      nextActiveId = without[Math.min(closedIndex, without.length - 1)]?.noteId ?? null;
+      // 261221：只在本空间内选相邻标签。原逻辑从全部 openTabs 取邻居 ⇒ 可能选中另一空间（日记）的 tab，
+      // 当前空间的 libraryTabs 会把它过滤掉 ⇒ 全部 tab-panels 隐藏 = 整片空白，直到再切空间才恢复。
+      const activeSpace = currentTabs[closedIndex].space ?? "library";
+      const sameSpace = currentTabs.filter((item) => (item.space ?? "library") === activeSpace);
+      const spaceIndex = sameSpace.findIndex((item) => item.noteId === noteId);
+      const without = sameSpace.filter((item) => item.noteId !== noteId);
+      nextActiveId = without[Math.min(spaceIndex, without.length - 1)]?.noteId ?? null;
     }
     setTabs((tabs) => tabs.filter((item) => item.noteId !== noteId));
-    if (nextActiveId !== null) setActiveNoteId(nextActiveId);
+    if (activeNoteId === noteId) setActiveNoteId(nextActiveId);
   }, [activeNoteId, clearScrollMemory, persistTab, saveTimers, setActiveNoteId, setTabs, tabsRef]);
 
   return { handleTabChange, reorderTabs, closeTab };

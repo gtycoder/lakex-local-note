@@ -199,4 +199,10 @@ describe("日记空间接线", () => {
     expect(DIARY_HANDLERS).toContain("await native.renameTreeNode(id, nextTitle)");
     expect(DIARY_HANDLERS).toContain("previousTitle: plan.entry.title");
   });
+
+  it("261221：active 标签悬空（如关闭后选到别空间）用 layout effect 立即回落，不留全隐空白", () => {
+    expect(APP).toContain("[desktopWorkspace, activeNoteId, openTabs, diaryNoteIds]");
+    expect(APP).toContain('const inSpace = openTabs.filter((tab) => space === "diary" ? isDiaryTab(tab) : !isDiaryTab(tab));');
+    expect(APP).toMatch(/useLayoutEffect\(\(\) => \{[\s\S]*?setActiveNoteId\(next\);/);
+  });
 });

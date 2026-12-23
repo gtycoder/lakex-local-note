@@ -1,61 +1,48 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RAIL_ORDER,
-  DEFAULT_RAIL_ZONES,
   DESKTOP_PRIMARY_NAV,
   DESKTOP_RAIL_ITEMS,
-  moveRailItemInZones,
-  normalizeRailZones,
-  railZoneOf,
-  removeRailItem,
-  sameRailZones,
+  moveRailItem,
+  normalizeRailOrder,
+  sameRailOrder,
 } from "./spaceNav";
 
-describe("活动轨两区/顺序（单一来源）", () => {
-  it("默认：上区 = 小记 / 知识库 / 标签 / AI 写作 / 日记；下区 = 资源 / 回收站 / 设置（261215）", () => {
-    expect(DEFAULT_RAIL_ZONES.top).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary"]);
-    expect(DEFAULT_RAIL_ZONES.bottom).toEqual(["resources", "trash", "settings"]);
-    expect(DEFAULT_RAIL_ORDER).toEqual([...DEFAULT_RAIL_ZONES.top, ...DEFAULT_RAIL_ZONES.bottom]);
-    expect(DESKTOP_RAIL_ITEMS.map((item) => item.label)).toEqual([
-      "小记", "知识库", "标签", "AI 写作", "日记", "资源", "回收站", "偏好设置",
+describe("活动轨顺序（单一来源）", () => {
+  it("默认只保留五个一级空间：小记 / 知识库 / 标签 / AI 写作 / 日记", () => {
+    expect(DEFAULT_RAIL_ORDER).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary"]);
+    expect(DESKTOP_RAIL_ITEMS.map((item) => item.label)).toEqual(["小记", "知识库", "标签", "AI 写作", "日记"]);
+    expect(DESKTOP_PRIMARY_NAV.map((item) => item.id)).toEqual([...DEFAULT_RAIL_ORDER]);
+    expect(DEFAULT_RAIL_ORDER).not.toContain("resources");
+    expect(DEFAULT_RAIL_ORDER).not.toContain("trash");
+    expect(DEFAULT_RAIL_ORDER).not.toContain("settings");
+  });
+
+  it("normalizeRailOrder：未知 / 重复 / 旧工具 id 丢弃，缺失按默认顺序补回；坏值回落默认", () => {
+    expect(normalizeRailOrder(undefined)).toEqual(DEFAULT_RAIL_ORDER);
+    expect(normalizeRailOrder("nope")).toEqual(DEFAULT_RAIL_ORDER);
+    expect(normalizeRailOrder(["library", "library", "resources", "trash", "settings", 42, "unknown"])).toEqual([
+      "library", "quick-notes", "tags", "ai-writing", "diary",
     ]);
-    expect(DESKTOP_PRIMARY_NAV.map((item) => item.id)).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary"]);
   });
 
-  it("normalizeRailZones：未知/重复丢弃、缺失按默认分区补回；坏值回落默认两区", () => {
-    expect(normalizeRailZones(undefined)).toEqual(DEFAULT_RAIL_ZONES);
-    expect(normalizeRailZones("nope")).toEqual(DEFAULT_RAIL_ZONES);
-    expect(normalizeRailZones({ top: [42, "library", "library", "unknown"], bottom: ["trash"] })).toEqual({
-      top: ["library", "quick-notes", "tags", "ai-writing", "diary"],
-      bottom: ["trash", "resources", "settings"],
-    });
+  it("旧版两区形状 { top, bottom }：按 top → bottom 取五个一级空间，缺的补默认项", () => {
+    expect(normalizeRailOrder({ top: ["diary", "resources"], bottom: ["library", "trash", "settings", "quick-notes"] })).toEqual([
+      "diary", "library", "quick-notes", "tags", "ai-writing",
+    ]);
+    expect(normalizeRailOrder({ top: ["library"], bottom: [] })).toEqual(["library", "quick-notes", "tags", "ai-writing", "diary"]);
   });
 
-  it("最老的单数组偏好恢复成两区默认布局", () => {
-    const legacy = ["settings", "trash", "library", "tags", "diary", "quick-notes", "ai-writing", "resources"];
-    const zones = normalizeRailZones(legacy);
-    expect(zones).toEqual(DEFAULT_RAIL_ZONES);
+  it("moveRailItem：前移 / 后移 / 移到末尾；不改入参", () => {
+    const order = [...DEFAULT_RAIL_ORDER];
+    expect(moveRailItem(order, "tags", "library")).toEqual(["quick-notes", "tags", "library", "ai-writing", "diary"]);
+    expect(moveRailItem(order, "quick-notes", null)).toEqual(["library", "tags", "ai-writing", "diary", "quick-notes"]);
+    expect(order).toEqual(DEFAULT_RAIL_ORDER);
   });
 
-  it("moveRailItemInZones：区内换位 / 跨区移动 / 移动到末尾；不改入参", () => {
-    const zones = { top: [...DEFAULT_RAIL_ZONES.top], bottom: [...DEFAULT_RAIL_ZONES.bottom] };
-    const within = moveRailItemInZones(zones, "tags", "top", "library");
-    expect(within.top.slice(0, 3)).toEqual(["quick-notes", "tags", "library"]);
-    const across = moveRailItemInZones(zones, "library", "bottom", "trash");
-    expect(across.top).not.toContain("library");
-    expect(across.bottom).toEqual(["resources", "library", "trash", "settings"]);
-    const toEnd = moveRailItemInZones(zones, "quick-notes", "bottom", null);
-    expect(toEnd.bottom.at(-1)).toBe("quick-notes");
-    expect(railZoneOf(across, "library")).toBe("bottom");
-    expect(railZoneOf(zones, "library")).toBe("top");
-    // 纯函数：入参不变。
-    expect(zones.top[0]).toBe("quick-notes");
-  });
-
-  it("removeRailItem / sameRailZones 基础语义", () => {
-    const zones = normalizeRailZones(DEFAULT_RAIL_ZONES);
-    expect(removeRailItem(zones, "trash").bottom).toEqual(["resources", "settings"]);
-    expect(sameRailZones(zones, normalizeRailZones(zones))).toBe(true);
-    expect(sameRailZones(zones, moveRailItemInZones(zones, "settings", "top", null))).toBe(false);
+  it("sameRailOrder 基础语义", () => {
+    const order = [...DESKTOP_PRIMARY_NAV.map((item) => item.id)];
+    expect(sameRailOrder(order, normalizeRailOrder(order))).toBe(true);
+    expect(sameRailOrder(order, moveRailItem(order, "diary", "library"))).toBe(false);
   });
 });

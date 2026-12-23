@@ -71,6 +71,18 @@ it("快速扫过的块不出柄，停留后才绑定最终块", () => {
   expect(handle().style.opacity).toBe("1");
 });
 
+it("表格整块的块句柄上移 16px（避开行号加号；261222 回调近一点）", () => {
+  const table = document.createElement("ne-table-hole");
+  document.querySelector(".ne-engine")!.append(table);
+  vi.spyOn(table, "getBoundingClientRect").mockReturnValue(new DOMRect(180, 150, 500, 100));
+  move(table);
+  settle();
+  expect(handle().style.opacity).toBe("1");
+  // wrap 原点 (80,50)，table rect top=150：150−50−16(上移) = 84；left = 180−50−34−20(table offset) = 46。
+  expect(handle().style.top).toBe("84px");
+  expect(handle().style.left).toBe("46px");
+});
+
 it("内层滚动时保留原内容坐标，停滚后在静止指针处重新命中", () => {
   move(a);
   settle();

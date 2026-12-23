@@ -40,7 +40,7 @@ function publishTitleOf(markdown: string): string {
 export interface AiWritingWorkspaceProps {
   active: boolean;
   treeNodes: readonly TreeNode[];
-  /** 261218：云同步已移到 trailing；App 不再传 leading（保留可选槽）。 */
+  /** 261221：左上工作区菜单 + 云同步/磁盘状态由 App 通过这个槽注入。 */
   topbarLeading?: ReactNode;
   /** 261217/261218：顶栏最右侧 = 全文搜索 + 云同步。 */
   topbarTrailing?: ReactNode;

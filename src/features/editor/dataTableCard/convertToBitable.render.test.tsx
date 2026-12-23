@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
 import { ViewBar } from "./ViewBar.js";
 import { ConvertToBitableDialog } from "./ConvertToBitableDialog.js";
+import { ConvertToDocumentTableDialog } from "./ConvertToDocumentTableDialog.js";
+import { buildDataTableDocumentTable } from "./toDocumentTable.js";
 
 const HOST = "note-host";
 const FILE = "1700000000000_abcdef12.png";
@@ -158,5 +160,49 @@ describe("ConvertToBitableDialog", () => {
     expect(buttonByText("关闭")).toBeTruthy();
     expect((buttonByText("转换") as HTMLButtonElement).disabled).toBe(true);
     expect(document.body.textContent).toContain("已创建并写入数据");
+  });
+});
+
+describe("261222 数据表卡 ViewBar：转为文档表格入口", () => {
+  it("编辑态有回调时出现入口，点击只发回调", () => {
+    const onConvertDoc = vi.fn();
+    act(() => root.render(createElement(ViewBar, { value: fixture(), mode: "edit", onPatchViewConfig: () => true, onConvertToDocumentTable: onConvertDoc })));
+    const button = buttonByText("转为文档表格")!;
+    expect(button).toBeTruthy();
+    expect(button.title).toContain("按当前视图可见内容");
+    act(() => { button.click(); });
+    expect(onConvertDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it("只读态 / 无回调时不显示入口", () => {
+    act(() => root.render(createElement(ViewBar, { value: fixture(), mode: "view", onConvertToDocumentTable: () => {} })));
+    expect(buttonByText("转为文档表格")).toBeUndefined();
+    act(() => root.render(createElement(ViewBar, { value: fixture(), mode: "edit", onPatchViewConfig: () => true })));
+    expect(buttonByText("转为文档表格")).toBeUndefined();
+  });
+});
+
+describe("ConvertToDocumentTableDialog", () => {
+  const renderDialog = () => {
+    const props = {
+      plan: buildDataTableDocumentTable(fixture()),
+      error: null as string | null,
+      onCancel: vi.fn(),
+      onConfirm: vi.fn(),
+    };
+    act(() => root.render(createElement(ConvertToDocumentTableDialog, props)));
+    return props;
+  };
+
+  it("说明当前视图范围、附件字段降级与不可保留项；确认/取消各有回调", () => {
+    const props = renderDialog();
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("当前视图「表格」可见的 3 行 × 4 个字段");
+    expect(text).toContain("图片 / 附件字段会原样转成文档表格里的图片卡 / 附件卡");
+    expect(text).toContain("多个视图、筛选/排序设置");
+    act(() => { buttonByText("转换")!.click(); });
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    act(() => { buttonByText("取消")!.click(); });
+    expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -75,9 +75,12 @@ export function initialSidebarMode(): SidebarMode {
 
 export function initialSidebarWidth(): number {
   // ⚠️ 不能直接 Number(localStorage.getItem(...))：没存过时 getItem 返回 null，而 Number(null) === 0，
-  // Number.isFinite(0) 为真 ⇒ 首次启动会被钳到**最小值**（实测：目录一直是 160 而不是默认 224）。
+  // Number.isFinite(0) 为真 ⇒ 首次启动会被钳到**最小值**（实测：目录一直是 160 而不是默认 252）。
   const raw = localStorage.getItem("lakex-local-notes-v3.sidebar-width");
   const stored = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
+  // 261221：默认宽从 224 恢复到收窄前的 252。旧版本退出时会把当时的 224 默认值落盘 ⇒ 若把 224
+  // 当普通手动宽度照收，用户永远看不到恢复后的默认。只把精确的旧默认 224 视同未设置；其它宽度尊重。
+  if (Number.isFinite(stored) && Math.round(stored) === 224) return SIDEBAR_DEFAULT_WIDTH;
   return Number.isFinite(stored)
     ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, stored))
     : SIDEBAR_DEFAULT_WIDTH;

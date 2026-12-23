@@ -46,6 +46,8 @@ export interface ViewBarProps {
   onPatchViewConfig?: (patch: { filters?: BitableFilterNode[]; filterOperator?: BitableFilterJoin; sorts?: BitableSortRule[] }) => boolean;
   /** 编辑态：「转为多维表文档」入口（父层负责确认框与执行）；只读态不传 = 不渲染。 */
   onConvertToBitable?: () => void;
+  /** 编辑态：「转为文档表格」入口（当前视图所见 → 内核 text/lake 原生文档表格，含 inline 媒体卡）。 */
+  onConvertToDocumentTable?: () => void;
 }
 
 const VIEW_TABS: ReadonlyArray<{ type: BitableViewType; label: string; Icon: typeof Table2 }> = [
@@ -56,7 +58,7 @@ const VIEW_TABS: ReadonlyArray<{ type: BitableViewType; label: string; Icon: typ
 
 type PanelKind = "filter" | "sort";
 
-export function ViewBar({ value, mode, onSwitchView, onCreateView, onDeleteView, onRenameView, onPatchViewConfig, onConvertToBitable }: ViewBarProps) {
+export function ViewBar({ value, mode, onSwitchView, onCreateView, onDeleteView, onRenameView, onPatchViewConfig, onConvertToBitable, onConvertToDocumentTable }: ViewBarProps) {
   const view = activeViewOf(value);
   const activeKind = renderKindOf(view);
   const views = value.views ?? [];
@@ -67,6 +69,7 @@ export function ViewBar({ value, mode, onSwitchView, onCreateView, onDeleteView,
   const canCreate = !readOnly && typeof onCreateView === "function";
   const canEditRules = !readOnly && typeof onPatchViewConfig === "function";
   const canConvert = !readOnly && typeof onConvertToBitable === "function";
+  const canConvertDocTable = !readOnly && typeof onConvertToDocumentTable === "function";
   const canRename = !readOnly && typeof onRenameView === "function";
   const canDelete = !readOnly && typeof onDeleteView === "function";
   /** 页签菜单只在能切页签的编辑态出现（只读态仍是零按钮的静态展示）。 */
@@ -255,8 +258,8 @@ export function ViewBar({ value, mode, onSwitchView, onCreateView, onDeleteView,
         </Menu>
       )}
 
-      {(canEditRules || canConvert) && (
-        /* 工具组靠右（261210 用户点单）：页签在左，筛选/排序/转为多维表在右，按钮之间只留 2px。 */
+      {(canEditRules || canConvert || canConvertDocTable) && (
+        /* 工具组靠右（261210 用户点单）：页签在左，筛选/排序/转换在右，按钮之间只留 2px。 */
         <span className="lake-data-table__viewtools">
           {canEditRules && (
             <>
@@ -289,6 +292,17 @@ export function ViewBar({ value, mode, onSwitchView, onCreateView, onDeleteView,
                 {counts.sorts > 0 && <span className="lake-data-table__viewtool-count" aria-hidden="true">{counts.sorts}</span>}
               </button>
             </>
+          )}
+          {canConvertDocTable && (
+            <button
+              type="button"
+              className="ln-btn ln-btn--ghost ln-btn--compact"
+              title="转为文档表格（按当前视图可见内容；原数据表卡会被替换，可用撤销恢复）"
+              onClick={() => onConvertToDocumentTable?.()}
+            >
+              <Table2 size={14} aria-hidden="true" />
+              <span>转为文档表格</span>
+            </button>
           )}
           {canConvert && (
             <button

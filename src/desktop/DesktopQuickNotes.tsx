@@ -10,7 +10,7 @@ export interface DesktopQuickNotesProps {
   /** 工作区级可见性（keep-alive：隐藏时不建内核实例，避免按 0 宽度算死工具条布局） */
   visible?: boolean;
   quickNotesRef: RefObject<QuickNotesWorkspaceHandle | null>;
-  /** 261218：云同步已移到 trailing；App 不再传 leading（保留可选槽）。 */
+  /** 261221：左上工作区菜单 + 云同步/磁盘状态由 App 通过这个槽注入。 */
   topbarLeading?: ReactNode;
   /** 261217/261218：顶栏最右侧 = 全文搜索 + 云同步（与其它空间共用 App 的 trailing 尾段）。 */
   topbarTrailing?: ReactNode;

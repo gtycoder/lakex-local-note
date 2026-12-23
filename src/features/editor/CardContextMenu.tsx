@@ -40,8 +40,10 @@ export function cutCardElement(el: HTMLElement): void {
 }
 
 /** 卡片菜单：剪切 / 复制 ▸ / 使用默认程序打开 / 打开文件位置 / 另存为… */
-export function CardContextMenu({ x, y, item, actions, onClose }: {
+export function CardContextMenu({ x, y, item, actions, onClose, container }: {
   x: number; y: number; item: AttachmentPreviewItem; actions: CardMenuActions; onClose: () => void;
+  /** 自定义 portal 宿主（图片预览内右键：挂进 lightbox 的层叠上下文，菜单才在 lightbox 之上）。 */
+  container?: HTMLElement | null;
 }) {
   const ref = item.ref;
   // 坐标菜单统一走「先量尺寸、贴底翻上方」的共用定位（不再按 260 估算高度夹取）
@@ -54,7 +56,7 @@ export function CardContextMenu({ x, y, item, actions, onClose }: {
   if (ref && actions.copyPath) copyItems.push({ label: "复制路径", icon: <Link2 size={15} />, fn: actions.copyPath });
 
   return (
-    <Menu surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={style ?? undefined}>
+    <Menu surfaceClassName="context-menu" surfaceRef={surfaceRef} onDismiss={onClose} style={style ?? undefined} container={container}>
       {actions.cut && (
         <button className="ln-menu__item" role="menuitem" onClick={() => run(actions.cut)}><Scissors size={15} /><span>剪切</span></button>
       )}

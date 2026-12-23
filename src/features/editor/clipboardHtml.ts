@@ -156,7 +156,11 @@ function normalizeNode(node: Node, document: Document): Node | null {
   if (!(node instanceof Element) || node.matches(HIDDEN_SELECTORS)) return null;
 
   if (node.tagName === "IMG") return normalizeImage(node as HTMLImageElement, document);
-  if (node.tagName === "NE-CARD" || node.getAttribute("data-card-name") === "image") {
+  // 261222：这个分支原本只看「ne-card 里有 img」。数据表卡（lake-data-table）也含图片缩略图，
+  // 会被整卡压成那一张图（用户报「复制多维表后只剩一张图片」）。数据表卡不能走图片卡捷径；
+  // 只保留真正的 image 卡 / 不含数据表的旧卡形状。
+  if (node.getAttribute("data-card-name") === "image"
+    || (node.tagName === "NE-CARD" && !node.querySelector(".lake-data-table"))) {
     const image = node.querySelector("img");
     return image ? normalizeImage(image, document) : normalizeChildren(node, document, "div");
   }

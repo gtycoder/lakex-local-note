@@ -35,9 +35,6 @@
   max-width: min(133px, 34vw);
 }
 
-/* 未保存标记：Tab 标签上的小圆点 */
-.tab-item .tab-pin {flex: none;}
-
 .tab-item .tab-custom-icon { flex: none; font-size: var(--lake-font-size-small); line-height: 1; }
 
 .tab-item.pinned .tab-close { display: none; }
@@ -151,7 +148,6 @@
 
 .tab-close { top: 50%; right: 4px; border-radius: 50%; }
 
-.tab-item.active .tab-close { opacity: .38; }
 
 .tab-close:hover { background: var(--lake-neutral-veil-2); }
 

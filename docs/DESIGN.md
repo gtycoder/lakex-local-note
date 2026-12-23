@@ -240,19 +240,21 @@ components:
 同步明细使用固定标签列与可换行数值列，面板宽度仍为320px，不改同步信息与语义。
 
 固定外壳：**活动轨** / 顶栏 / 标签条 / 面包屑 / 目录 / 正文 / 大纲 / 状态栏。**区域与构图是冻结的**——
-本设计系统不重排它们（唯一登记例外 = 261213 用户裁决的一级空间活动轨，见 Navigation）。
+本设计系统不重排它们（登记例外 = 261213 一级空间活动轨、261221 左上工作区菜单/顶栏重排，见 Navigation）。
 空间节奏由 `--lake-space-*`（2/4/6/8/12/16/20/24/32/40）承担；
 控件高度由 `--lake-ctl-h`（27）与 `--lake-ctl-h-sm`（22）两个令牌统一，**字段类在多维表表单场景可放宽到 30**。
 
-### Navigation（一级空间活动轨，261213 用户裁决）
+### Navigation（一级空间活动轨 + 左上工作区菜单，261213 / 261221 用户裁决）
 
-左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。上组 = 小记 / 知识库 / 标签 / AI 写作 / 日记（261215 用户定稿；设置里关闭的空间不渲染）；下组贴底（默认 资源 / 回收站 / 设置，见下）。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**261218 用户改口：选中 = 主题色图标 + `--lake-bg-selected` 淡底 + 0.5px 极浅主色内描边（同文档树 `.note-row.active` 的选中态口径；不学思源重色块）**；资源/回收站/设置仍用 lucide。提示 = `.ln-tip`（含 ⌘ 提示）。**顶栏左侧不显示空间说明**（261213 用户定稿：图标+名称整块删除，只保留同步状态）；空间入口只在活动轨，⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（快捷键固定：⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，不随轨道默认顺序或拖动变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置与分区），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
+左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。261221 用户裁决：轨道只列五个一级空间（小记 / 知识库 / 标签 / AI 写作 / 日记；设置里关闭的空间不渲染），资源 / 回收站 / 设置移入左上工作区菜单。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**261218 用户改口：选中 = 主题色图标 + `--lake-bg-selected` 淡底 + 0.5px 极浅主色内描边（同文档树 `.note-row.active` 的选中态口径；不学思源重色块）**；工作区菜单中的 资源 / 回收站 / 设置 用 lucide 图标。提示 = `.ln-tip`（含 ⌘ 提示）。⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，固定映射不随顺序变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
 
-**活动轨选中态（261218 用户改口，推翻 261213「不垫色块」）**：当前空间 = `.activity-rail .activity-rail__btn.is-selected` 走文档选中态三件套 —— `--lake-bg-selected` 底 + `--lake-fg-selected` 图标 + `box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--lake-accent) 30%, transparent)` 极浅主色内描边（同 `.tab-item.pinned.active` 的描边口径）。选中再 hover 用 `--lake-bg-selected-hover`；未选中 hover 仍是 `--lake-accent-tint`（内描边把「选中」与「悬停淡底」分开）。只改桌面 activity rail，移动 Dock 不动。
+**活动轨选中态（261218 用户改口，推翻 261213「不垫色块」）**：当前空间 = `.activity-rail .activity-rail__btn.is-selected` 走文档选中态三件套 —— `--lake-bg-selected` 底 + `--lake-fg-selected` 图标 + `box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--lake-accent) 30%, transparent)` 极浅主色内描边。选中再 hover 用 `--lake-bg-selected-hover`；未选中 hover 仍是 `--lake-accent-tint`（内描边把「选中」与「悬停淡底」分开）。只改桌面 activity rail，移动 Dock 不动。
 
-**顶栏右侧（261218）**：`分屏（仅知识库）→ 全文搜索 → 云同步`，七个空间都展示云图标（从 leading 左侧槽迁到 trailing 搜索右侧，全空间同位置）；`topBarTrailingFor(workspace)` 统一包 `DesktopWorkspaceSlotProvider`，7 份 keep-alive 副本只有活动份可见并接管 `syncBtnRef`。
+**顶栏（261221 用户裁决；同日二改）**：左上 = `Lakex ▾` 工作区菜单 + 云同步 / 磁盘状态，紧挨为一组；`Lakex` 入口按思源两态：无光标时透明纯文本（无框无底），hover 才浮出 `--lake-bg-hover` 轻块底；展开用 `--lake-bg-selected` 淡底。七个空间共享 `DesktopTopBarLeading` 一个渲染点，`DesktopWorkspaceSlotProvider` 只包 leading 槽（只有活动副本接管 `syncBtnRef`）。菜单一级平铺：资源 → 回收站 → 分隔线 → 设置（⌘,）。未配置 S3 或关闭云同步 = 磁盘图标（`isCloudActive` 判据，文案「当前仅本地」）；开启才显示云状态。右上只剩 全文搜索（知识库再加 分屏）。原先「云在搜索右侧」「顶栏左侧无菜单」作废。
 
-**轨分上下两区**：上区贴顶（默认五个一级空间）、下区贴底（默认 **资源 / 回收站 / 设置**，261215 用户定稿），中间弹性留白。**元素顺序与分区都设备本地自定义**：区内拖动换位、**跨区拖动交换**（越过留白中线即换区）/ `⌥↑⌥↓`（到边界跨区），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = `{ top, bottom }`；不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 180ms `ease-out` 让位；`prefers-reduced-motion` 下关闭补间。
+**轨道顺序（261221 单列表）**：五个一级空间单列、设备本地自定义；区内拖动换位 / `⌥↑⌥↓` 列表内换位（到边界停住），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = 平铺 id 数组；旧 `{ top, bottom }` 读入时按 top→bottom 过滤掉工具 id，不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 180ms `ease-out` 让位；`prefers-reduced-motion` 下关闭补间。
+
+**标签页状态（261221–261222 用户三轮定稿）**：选中 = `.tab-item.active` 更深一档 accent 淡底（`--lake-bg-selected-hover`）+ accent 58% 描边 + accent-text 600；**无底部横线**（261222 用户否定），hover 再加深；不是实心深底反白。钉住 = `.tab-item.pinned` 浅一档 `--lake-bg-selected` 底 + accent 48% 描边 + accent-text 600 + 12px 线性图钉 `.tab-pin`（accent-text 68%，当前页签内 95%，无圆章底色）。261222 末轮定稿：去掉圆形色章，用「普通透明 → 钉住浅底 → 当前深底」三层底色 + 小线性图钉区分，避免独立色块太突兀。未选中普通态维持 medium。
 
 **轨 = 目录浮层召唤区**：文档空间里指针停在轨上 `RAIL_REVEAL_DWELL_MS`（240ms）即浮出目录浮层（左缘跟手把手已删除；其他空间不触发）。
 

@@ -1,25 +1,14 @@
 /**
- * 全屏（macOS 独立 Space）下的窗口 chrome 收口（261023）。
+ * 全屏（macOS 独立 Space）下的窗口 chrome 收口（261023 起；261221 用户撤回顶栏部分）。
  *
- * 全屏时系统把标题栏/红绿灯一起隐藏 ⇒ 所有「为红绿灯让位」的内距都必须撤掉，
- * 否则左侧会留一块空缺口（用户口径：仿思源，从最左侧开始）。
- * 归属判据 = `:root.window-fullscreen`（主进程 enter/leave-full-screen 广播，见 App.tsx）。
+ * 261221 用户裁决：全屏后顶栏不再「向左适配」收窄红绿灯让位 —— 那样太靠左不好用，
+ * 就按默认窗口态保留左侧 82px 红绿灯位置（留白）。⇒ 本文件不再覆盖 .platform-mac/.platform-win
+ * .tab-bar；顶栏内距的唯一来源仍是 src/styles/app/tabs.css。
  *
- * 新增「为红绿灯让位」的界面时，在下面补一条同款覆盖；窗口/最大化态保持原让位值。
+ * 仅保留附件预览的全屏收口：预览工具栏正常窗口为红绿灯让位 82px；全屏时系统按钮隐藏，
+ * 不收回会让标题在左边缘空出大缺口（73f630391 仍保留的「预览不留缺口」）。归属判据 =
+ * :root.window-fullscreen（主进程 enter/leave-full-screen 广播，见 App.tsx）。
  */
-:root.window-fullscreen .platform-mac .tab-bar {
-  /* 与非 mac 标题栏同组：10px + 不拖拽（全屏没有标题栏可拖）。 */
-  padding-left: 10px;
-  -webkit-app-region: no-drag;
-}
-
-:root.window-fullscreen .platform-win .tab-bar {
-  /* win32 全屏（F11）：原生窗口控制按钮随系统隐藏 ⇒ 撤掉右侧 138px 让位；全屏没有标题栏可拖。 */
-  padding-left: 10px;
-  padding-right: 10px;
-  -webkit-app-region: no-drag;
-}
-
 :root.window-fullscreen .attachment-preview.is-mac .attachment-preview__toolbar {
   /* 预览工具栏回到基础内距 16px（正常窗口是 82px，见 attachment-preview.css 的说明）。 */
   padding-left: 16px;

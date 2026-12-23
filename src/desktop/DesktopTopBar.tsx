@@ -1,7 +1,8 @@
-/** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出；261218 云同步图标移到 trailing 搜索右侧）。
- *  261213 用户定稿：一级空间入口搬到左侧常驻活动轨（DesktopActivityRail）；
- *  顶栏左侧不再显示空间说明（261213 第四轮删除图标+名称，只留同步段）。 */
-import { Columns2, Search } from "lucide-react";
+/** 桌面顶栏（§20 Phase C 收尾：topBarLeading 与右侧搜索钮从 App.tsx 移出）。
+ *  261213 用户定稿：一级空间入口搬到左侧常驻活动轨（DesktopActivityRail）。
+ *  261221 用户定稿：左上角改回「工作区菜单 + 云同步状态」一组；资源 / 回收站 / 设置从活动轨移入菜单。
+ *  顶栏右侧只留分屏（知识库）与全文搜索；七个空间共用同一份 left 元素与槽位 provider。 */
+import { ChevronDown, Columns2, Paperclip, Search, Settings, Trash } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Menu } from "../components/ui/Overlay";
 import { Tooltip } from "../components/ui/Tooltip";
@@ -10,6 +11,7 @@ import { SyncStatusPopover } from "../components/app/SyncStatusPopover";
 import { topBarLeadingSlotView, useDesktopWorkspaceSlot } from "./desktopWorkspaceSlot";
 import type { DesktopWorkspace } from "./desktopTypes";
 import type { SyncStatus, SyncPendingSummary } from "../lib/types";
+import { detectPlatform, DISPLAY_ONLY_SHORTCUTS } from "../lib/shortcuts/registry";
 
 export interface DesktopTopBarLeadingProps {
   desktopWorkspace: DesktopWorkspace;
@@ -21,14 +23,107 @@ export interface DesktopTopBarLeadingProps {
   cloudConfigured: boolean;
   conflictSnapshots: Array<{ noteId: string; title: string }>;
   onSync: () => void;
+  /** 工作区菜单「设置」：走通用设置分类。 */
   onOpenSettings: () => void;
+  /** 同步浮层「去设置云同步 / 同步设置」：直达同步分类。 */
+  onOpenSyncSettings: () => void;
+  onOpenResources: () => void;
+  onOpenTrash: () => void;
   onOpenHistory: (noteId: string) => void;
   onOpenNote: (noteId: string) => void;
 }
 
-/** 顶栏云同步图标段（261218 从 leading 移到 trailing，排在全文搜索之后；261213 空间说明已删）。
- *  同一个悬浮弹窗（复用 SyncStatusPopover）：云同步已启用且配置有效 = 云端同步内容；
- *  否则 = 本地空间图标 + 「当前仅本地」内容 + 「去设置云同步」入口。
+interface DesktopWorkspaceMenuProps {
+  visible: boolean;
+  onOpenResources: () => void;
+  onOpenTrash: () => void;
+  onOpenSettings: () => void;
+}
+
+/** 左上工作区菜单：资源 / 回收站 / 设置（一层平铺，设置用分隔线收尾）。 */
+function DesktopWorkspaceMenu({ visible, onOpenResources, onOpenTrash, onOpenSettings }: DesktopWorkspaceMenuProps) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuElRef = useRef<HTMLElement | null>(null);
+  const { surfaceRef, style, placed } = usePopoverPosition({ open, anchor: triggerRef.current, align: "start", gap: 6, margin: 8 });
+  const setMenuSurface = useCallback((el: HTMLElement | null) => {
+    menuElRef.current = el;
+    surfaceRef(el);
+  }, [surfaceRef]);
+  const settingsShortcut = DISPLAY_ONLY_SHORTCUTS.find((item) => item.settingId === "shortcut-settings");
+  // 仅 macOS 有应用的「设置」菜单 accelerator 接线；Windows 展示 Ctrl+, 会是一个按了没反应的假提示。
+  const shortcutHint = settingsShortcut && detectPlatform() === "mac" ? settingsShortcut.mac : "";
+
+  useEffect(() => {
+    if (!visible) setOpen(false);
+  }, [visible]);
+
+  // 打开后把焦点送进菜单：键盘点击/鼠标点击都能立刻用 ↑↓ 导航；Esc 关闭由 Overlay 统一处理。
+  useEffect(() => {
+    if (!open || !placed) return;
+    menuElRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
+  }, [open, placed]);
+
+  const dismissMenu = useCallback(() => {
+    setOpen(false);
+    // 只有焦点本来就在菜单里（Esc / 外点）时才交还触发器；点按钮去开设置对话框时不抢焦点。
+    if (menuElRef.current?.contains(document.activeElement)) triggerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const choose = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="toolbar__item workspace-menu-trigger"
+        data-workspace-menu-trigger="true"
+        aria-label="Lakex 工作区菜单"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) { setOpen(false); triggerRef.current?.focus({ preventScroll: true }); }
+          else setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (!open && event.key === "ArrowDown") { event.preventDefault(); setOpen(true); }
+        }}
+      >
+        <span>Lakex</span>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      <Menu
+        open={open}
+        label="工作区菜单"
+        className="workspace-menu"
+        onDismiss={dismissMenu}
+        surfaceRef={setMenuSurface}
+        style={style ?? undefined}
+        ignoreOutside={(target) => Boolean(triggerRef.current?.contains(target))}
+      >
+        <button type="button" role="menuitem" className="ln-menu__item" data-workspace-menu-action="resources" onClick={() => choose(onOpenResources)}>
+          <Paperclip size={15} aria-hidden="true" /><span className="ln-menu__label">资源</span>
+        </button>
+        <button type="button" role="menuitem" className="ln-menu__item" data-workspace-menu-action="trash" onClick={() => choose(onOpenTrash)}>
+          <Trash size={15} aria-hidden="true" /><span className="ln-menu__label">回收站</span>
+        </button>
+        <div className="ln-menu__sep" role="separator" />
+        <button type="button" role="menuitem" className="ln-menu__item" data-workspace-menu-action="settings" onClick={() => choose(onOpenSettings)}>
+          <Settings size={15} aria-hidden="true" /><span className="ln-menu__label">设置</span>
+          {shortcutHint && <span className="ln-menu__hint">{shortcutHint}</span>}
+        </button>
+      </Menu>
+    </>
+  );
+}
+
+/** 左上工作区组（261221）：工作区菜单在左，云同步 / 磁盘状态紧贴其右。
+ *  同一个悬浮弹窗（复用 SyncStatusPopover）：已配置且开启 = 云端同步内容；
+ *  未配置 S3 或关闭云同步 = HardDrive 磁盘图标 + 「当前仅本地」+「去设置云同步」（判据 = isCloudActive）。
  *
  *  DT-09：七个空间共用**同一个**渲染点（App 里只构造一份元素）。本组件按
  *  `DesktopWorkspaceSlotProvider` 声明的槽位推导 `visible` 与共享 ref 归属，
@@ -37,12 +132,18 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   const {
     desktopWorkspace, syncBtnRef, sync,
     pendingSummary, cloudEnabled, cloudConfigured, conflictSnapshots,
-    onSync, onOpenSettings, onOpenHistory, onOpenNote,
+    onSync, onOpenSettings, onOpenSyncSettings, onOpenResources, onOpenTrash, onOpenHistory, onOpenNote,
   } = props;
   const slot = useDesktopWorkspaceSlot();
   const { visible, sharedRefs } = topBarLeadingSlotView(desktopWorkspace, slot);
   return (
     <>
+      <DesktopWorkspaceMenu
+        visible={visible}
+        onOpenResources={onOpenResources}
+        onOpenTrash={onOpenTrash}
+        onOpenSettings={onOpenSettings}
+      />
       <SyncStatusPopover
         buttonRef={sharedRefs ? syncBtnRef : undefined}
         visible={visible}
@@ -56,7 +157,7 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
         conflictSnapshots={conflictSnapshots}
         conflictSnapshotText={conflictSnapshots.length > 0 ? "检测到远端版本差异，已保留历史快照" : null}
         onSync={onSync}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={onOpenSyncSettings}
         onOpenHistory={onOpenHistory}
         onOpenNote={onOpenNote}
       />

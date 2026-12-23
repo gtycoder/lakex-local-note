@@ -7,6 +7,19 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261223 · 发版前两路只读 review（desktop/styles 与 editor/deps）+ 查漏补缺 → v2.1.1。** 两路 review 无 blocker；采纳并修 2 项：① `mdToHtml` 的 GFM 表格分隔行未校验列数 = 表头列数（`| a | b |\n|---|` 误当表格）→ `delim.length === header.length` + 回归；② 左侧工作区菜单在 Windows 显示 `Ctrl+,` 但该快捷键只有 macOS 应用菜单接线 → 仅 mac 显示提示。未改的已知低优先项：`window-fullscreen` 撤回后 Windows 全屏 `tab-bar` 右侧 138px 仍留（261221 用户撤回决定）；侧栏 224 旧默认值视同未设置（既定取舍）；`toDocumentTable` 全隐字段回退全字段与文案口径；表格滚动清理的 host query 开销；部分源码断言级测试缺口。review 后全量 Vitest 1,232 files / 8,143 passed / 35 skipped；tsc 0；`npm run typecheck:electron` 0；双 build + 全部 gates 过。
+
+- **261223（四）· 蓝点快创面板不选就取消。** 用户 gif：没选图形、点其它位置却直接落出一个图形。根因 handleQuickShapeDismiss 里 `target?.commit?.()`（不传 shape = 源形状副本）。改成只 setQuickShape(null)（取消不落图形）；面板内选形状仍 commit(shape)。护栏 quickShapePicker.test 改断言。tsc 0；board 16/100 pass；vendor 已重建。契约 §5.88。
+
+- **261223（二续）· island 内 T 标记按钮恢复原样式 + active 高亮。** 用户随后「加粗后应该有样式变化」：island reset 特异性盖掉 [data-active] → 补 island 作用域 active 浅蓝底/蓝字（实测 active true, bg rgb(234,242,255), color rgb(51,112,255)）。 用户图「太丑了，保持原来的样式」：portal 进 island 后离开 `.lakex-board-context-menu` wrapper，丢按钮基线（border:0/transparent…）→ 灰框丑按钮。给 island 内 `.lakex-mind-textstyle__mark` 补回 display flex center / padding0 / border0 / radius5 / background transparent / font inherit；截图确认与原 T 面板一致。
+- **261223（三）· 画板内文字选区不再弹文档选区浮栏。** 用户图：节点文字「链接」选中后出现文档 `.selection-toolbar`。`useSelectionToolbar.EXCLUDED_SELECTOR` 加 `.lakex-drawnix-core`。实测：选画板文字 → toolbar 0；选普通正文「哎」→ toolbar 1（未受影响）。护栏 selectionToolbar.wiring.test 新增断言。全量 Vitest 1,232 files / 8,142 passed / 35 skipped；tsc 0；双 build/gates 过。契约 §5.86-5.87。
+
+- **261223（二）· T 与 A 融合成一体 + 链接恢复。** 用户先要「T 和 A 融合，上原 T、下原 A，图标用原 A，链接恢复」（原浮动栏不变只加功能），再强调「做成一体的」。实现：删自建 text-style 按钮；原「字体颜色」A 打开原 ColorPicker 时，把 T 的 B/I/S/U 行 portal 进同一个 ColorPicker island（island flex column + T order:-1 + 底分隔线；186×222 原岛）；pointerup 来源 ref 区分字体色/边框/填充不误弹；T 行加 stop 选择器防清选区；openPanel 前 Esc 收 picker。链接：删 B17 隐藏 CSS + injectMoreMenuLink → 回原条原按钮。测试 16 files/100 pass；全量 1,232/8,141 pass；tsc/build/gates 过。⚠️ 改 island 一体后 sessionLocked=true（屏幕锁了，document.hidden）未能界面复验；锁屏前两框版已实测：A→色板 186×222 + T 168×46 gap6、字号 input 18、链接 display flex。契约 §5.85 / LOCAL #63。
+
+- **261223 · 画板导出菜单裁切修复（用户图：点下载没反应 + 出现滚动条、下边空白）。** 根因 = `feature.css` 给文档内嵌画板 `.draw-toolbar` 的 `overflow-x:hidden; overflow-y:auto; max-height:calc(100%-24px)`（261114 竖轨）把 `.lakex-drawnix-export__menu`（绝对定位在按钮右侧 8px）横向裁掉，同时菜单进 scrollable overflow 把 toolbar 撑出滚动条。`LakexExportMenu` 改菜单 portal 到 `.lakex-drawnix-core`（仍在 BoardEditor host 内，boardExport host 查询照旧），按 trigger rect 内联定位 + 越下沿上推；外点/Esc/scroll/resize 关闭；CSS floating class z-index 200. 实测 menu 在 core 内、elementFromPoint BUTTON、scrollHeight=clientHeight（无竖滚动条）、点项调 saveAsSvg。契约 §5.84 / LOCAL #62；guard `lakexExportMenu.render.test.tsx`。全量 Vitest 1,232 files / 8,141 passed / 35 skipped；tsc 0。
+
+- **261223 · 思维导图 5 项修复（未发版，用户截图 + 补充「子节点继承样式」）。** ① 偶发悬浮菜单不出现：check 按 id 比 signature → transform 换 element 同 id 不重塞选区（`getElementG` 读不到→`placeMindPopup` early return）；改 `freshMindElements` + `sameMindSelection` 身份比较 + `findElementG` DOM 兜底；另补 lakex-drawnix 让 popup pointerUp 复位不再依赖滞后 `s.current`（快拖永不复位）。② `LakexBoardZoomActions` DOM 顺序改 hand→actual→fit（手形最左，实测 540<580<620）。③ 字号：Drawnix 无 font-size mark 时显示 14（`DEFAULT_FONT_SIZE`），中心节点实际 18 → + 走 `setFontSize(15,14)` 反而变小；`syncMindFontSizeDisplay` 用 `getFontSizeByMindElement` 校准 input（编辑时/聚焦时不覆盖）。④ 改样式后内容被裁：MiSans 覆盖 `.plait-text-container` 而 plait 量文本用 `DEFAULT_FONT_FAMILY`（粗体真实 165 只量 158）；`@plait/mind` 改 `getMindMeasureFontFamily()` 读 computed 字体族（`.plait-text-container`→`.drawnix`→documentElement→`--lake-font-family`）。⑤ 删除线：`lakex-drawnix-react-text` renderLeaf 无 strike 分支 → 补 `<s>`。⑥ 子节点继承：`insertMindElement` 仅非 root 才复制 `INHERIT_ATTRIBUTE_KEYS` → root 特判删除（branchShape 等 8 项样式）。**依赖补丁 6 处**：新增 `patches/@plait+mind+0.93.4.patch`、`patches/lakex-drawnix-react-text+0.1.0.patch`，改 `patches/lakex-drawnix+0.1.0.patch`；AGENTS 补丁登记已改 6 处。vendor 已 `npm --prefix vendor/lakex-doc-react run build`（chunk 哈希变）。门禁：`npx tsc --noEmit` 0；`src/features/board` 15 文件 98 passed；隔离 Electron 实测 手形最左 / strike→`<s>` / 加粗宽 167=sw / 字号 input 25（有 mark）。契约 §5.83 / LOCAL #61。全量 Vitest 1,231 files / 8,139 passed / 35 skipped；双 build、ui-metrics、check:core、check:mobileui、check:bundle 过。
+
 
 - **261222 v2.1.0：画板思维导图批发布。** 2.0.7→2.1.0，B19+review commit `3c1ecfb7`，release commit `5b64adca0`，注解 tag `v2.1.0` 已双推。GitHub Actions Release run `51072225441`：Android 3m25s success / Windows 4m56s success；截至 22:15 macOS 仍 queued（Publish 待 macOS 成功）。RELEASE-NOTES 已加 `# LakexLocalNote v2.1.0`。
 - **261222 B19 · 字号步进时浮条闪帧修复。** 改 placeMindPopup 写 CSS 变量 --lakex-mind-popup-transform + data-lakex-popup-placed，CSS !important 压住 Drawnix 重写的 inline transform；trace x unique [610,612]，不再闪到308。契约 §5.81 / LOCAL #60；复核清理见 §5.82。
@@ -157,6 +170,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-23 v2.1.1 发版前（§0 最新条）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
 - 2026-12-22 v2.1.0 已发 tag（release 5b64adca0 / tag v2.1.0 / Actions 51072225441，Android+Windows success，macOS queued）：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B19 字号调整浮条闪帧修复：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B18 浮条横向压缩至312×40：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
@@ -196,7 +210,7 @@
 - **验收状态**：「已合并 / 已双推 / 已发布」≠「用户逐条点收」。设备绿灯只代表装置与计算值，不代表真实第三方环境（分享面板 / 文件选择器 / AI 外部服务 / S3 覆盖恢复）。
 - **平板回退史**：十三批「expanded 改内核固定工具栏」已被十四批整体回退；残留旧路径（内核工具栏、`body.lake-tablet`、`__lakeSetTablet`、`nativeDeviceHint`）若被重新引入 = 第三套口径。
 - **inkDoc v4（写 4、读 1|2|3|4）**：旧端读到 v4 进只读保护 ⇒ 跨端混用要在发布说明写清（含「手机/平板需重装新包」）；改格式只能「新端写新版、旧端只读」并同步 [docs/INK-PAD.md](INK-PAD.md)。
-- **依赖补丁 4 处**（univer ui / plait draw / xiangfa mindmap / lakex-drawnix）：升级后必须 grep 过滤句计数 = 0 且设备上出现「手形工具 — H」；**patch 打上但未命中不会报错**，必须逐条确认语义生效（登记见 AGENTS §2）。
+- **依赖补丁 6 处**（univer ui / plait draw / xiangfa mindmap / lakex-drawnix / @plait-mind / lakex-drawnix-react-text）：升级后必须 grep 过滤句计数 = 0 且设备上出现「手形工具 — H」；**patch 打上但未命中不会报错**，必须逐条确认语义生效（登记见 AGENTS §2）。
 - **设备装置不进 CI**（无 AVD/GPU）：PR 门禁只覆盖 tsc/vitest/双 build/core/ui-metrics/bundle/arch；设备类验证必须人工跑。
 - **`npx cap sync` 会改写 `android/capacitor.settings.gradle`**（`../../lakex-local-notes/node_modules` → `../node_modules`，本机等价）⇒ 每次 android 构建后、提交前 `git checkout -- android/capacitor.settings.gradle`，生成文件不要提交。
 - **并行会话共用工作树**：提交前必须 `git status` 分辨；只 stage 本批文件；共享基线文件（如 `src/styles/cssLayers.test.ts`）被双方各改几行时，用 `git hash-object -w` + `git update-index --cacheinfo` 只提交本批版本；**绝不用 `git add -A`**。

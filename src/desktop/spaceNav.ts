@@ -1,34 +1,25 @@
 /**
- * 桌面一级导航的单一来源（261213 活动轨改版）。
+ * 桌面一级导航的单一来源（261213 活动轨改版；261221 工具入口移入左上工作区菜单）。
  *
- * 入口 = 左侧常驻活动轨（DesktopActivityRail）；顶栏左侧不再显示空间说明（只留同步段），也无空间菜单。
+ * 入口 = 左侧常驻活动轨（DesktopActivityRail）；轨上只保留五个一级空间，顺序由设备本地自定义。
+ * 资源 / 回收站 / 设置不再占轨道：它们改由左上工作区菜单进入。
  * ⌘1–5 → 空间的映射也在这里（useDesktopLifecycle 只 import 它注册 keydown，轨只显示提示）。
  * 可关闭空间（AI 写作 / 日记）由 spaceVisibility 的判据过滤，不在这里另立名单。
- *
- * 轨**分上下两区**（261213 用户定稿；261215 调整默认顺序）：上区默认 小记/知识库/标签/AI 写作/日记，下区默认 资源/回收站/设置；
- * 两区都贴各自边（上区顶部、下区底部），元素顺序**设备本地自定义**，且**可跨区拖动交换**。
- * 判据/归一化 = 本文件的 DEFAULT_RAIL_ZONES / normalizeRailZones / moveRailItemInZones。
  */
-import { Paperclip, Settings, Trash } from "lucide-react";
 import type { SpaceGlyphId } from "../lib/spaceGlyphPaths";
-import type { DesktopWorkspace } from "./desktopTypes";
 import type { DesktopPrimarySpace } from "./spaceVisibility";
 
 export interface DesktopNavItem {
-  id: DesktopWorkspace;
+  id: DesktopPrimarySpace;
   label: string;
-  /** 一级空间的新图标族；设置/回收站/资源没有 glyph，回退到 lucide Icon。 */
-  glyph?: SpaceGlyphId;
-  Icon?: typeof Paperclip;
-  /** ⌘ 快捷键提示（只有一级空间有；工作空间/设置不参与快捷键）。 */
-  hint?: string;
+  /** 一级空间的新图标族（五空间同源）。 */
+  glyph: SpaceGlyphId;
+  /** ⌘ 快捷键提示。 */
+  hint: string;
 }
 
-/** 一级空间条目：id 收窄到 DesktopPrimarySpace，隐藏空间过滤时可直接喂 isVisible()。 */
-export type DesktopPrimaryNavItem = DesktopNavItem & { id: DesktopPrimarySpace };
-
-/** 一级空间（活动轨默认上区，261215 用户定稿：小记 / 知识库 / 标签 / AI 写作 / 日记）；可关闭的两项排最后。 */
-export const DESKTOP_PRIMARY_NAV: readonly DesktopPrimaryNavItem[] = [
+/** 一级空间默认顺序：小记 / 知识库 / 标签 / AI 写作 / 日记；可关闭的两项排最后。 */
+export const DESKTOP_PRIMARY_NAV: readonly DesktopNavItem[] = [
   { id: "quick-notes", label: "小记", glyph: "quick", hint: "⌘2" },
   { id: "library", label: "知识库", glyph: "library", hint: "⌘1" },
   { id: "tags", label: "标签", glyph: "tags", hint: "⌘3" },
@@ -36,47 +27,14 @@ export const DESKTOP_PRIMARY_NAV: readonly DesktopPrimaryNavItem[] = [
   { id: "diary", label: "日记", glyph: "diary", hint: "⌘5" },
 ];
 
-/** 工作空间（活动轨默认下区，261215 用户定稿）：资源 / 回收站；偏好设置默认贴最后。 */
-export const DESKTOP_TOOL_NAV: readonly DesktopNavItem[] = [
-  { id: "resources", label: "资源", Icon: Paperclip },
-  { id: "trash", label: "回收站", Icon: Trash },
-];
+export type DesktopRailItemId = DesktopPrimarySpace;
+export type DesktopRailItemMeta = DesktopNavItem;
+export const DESKTOP_RAIL_ITEMS: readonly DesktopRailItemMeta[] = DESKTOP_PRIMARY_NAV;
 
-/** 活动轨上的伪空间项（不是 DesktopWorkspace，只用于排序/渲染）。 */
-export type DesktopRailItemId = DesktopWorkspace | "settings";
-export interface DesktopRailItemMeta {
-  id: DesktopRailItemId;
-  label: string;
-  glyph?: SpaceGlyphId;
-  Icon?: typeof Paperclip;
-  hint?: string;
-}
+/** 默认平铺顺序（也是唯一顺序）。 */
+export const DEFAULT_RAIL_ORDER: readonly DesktopRailItemId[] = DESKTOP_PRIMARY_NAV.map((item) => item.id);
 
-export const DESKTOP_SETTINGS_NAV: DesktopRailItemMeta = { id: "settings", label: "偏好设置", Icon: Settings };
-
-export const DESKTOP_RAIL_ITEMS: readonly DesktopRailItemMeta[] = [
-  ...DESKTOP_PRIMARY_NAV,
-  ...DESKTOP_TOOL_NAV,
-  DESKTOP_SETTINGS_NAV,
-];
-
-/** 活动轨的两个区（上区贴顶、下区贴底）；元素可跨区移动。 */
-export type DesktopRailZone = "top" | "bottom";
-export interface DesktopRailZones {
-  top: DesktopRailItemId[];
-  bottom: DesktopRailItemId[];
-}
-
-/** 默认：上区 = 小记/知识库/标签/AI 写作/日记；下区 = 资源/回收站/设置（261215 用户定稿）。 */
-export const DEFAULT_RAIL_ZONES: DesktopRailZones = {
-  top: DESKTOP_PRIMARY_NAV.map((item) => item.id),
-  bottom: [...DESKTOP_TOOL_NAV.map((item) => item.id), DESKTOP_SETTINGS_NAV.id],
-};
-
-/** 默认平铺顺序（上区 → 下区；兼容/展示用）。 */
-export const DEFAULT_RAIL_ORDER: readonly DesktopRailItemId[] = [...DEFAULT_RAIL_ZONES.top, ...DEFAULT_RAIL_ZONES.bottom];
-
-/** ⌘1–5 → 一级空间（单一来源；固定映射，不随轨道视觉顺序变化。用户 261114 定稿「可关闭的两项排最后，关掉后 1–3 连续」）。 */
+/** ⌘1–5 → 一级空间（单一来源；固定映射，不随轨道视觉顺序变化）。 */
 export const DESKTOP_SPACE_SHORTCUTS: Readonly<Record<string, DesktopPrimarySpace>> = {
   "1": "library",
   "2": "quick-notes",
@@ -97,60 +55,36 @@ function collectRailIds(raw: unknown, into: DesktopRailItemId[], seen: Set<Deskt
 }
 
 /**
- * 规范化设备本地保存的两区顺序：
- *  · 未知 id 丢弃、重复去掉；缺的按**默认分区**补回（上区默认 5 个空间、下区默认工具+设置）；
- *  · 旧单数组、非对象或无可用项时恢复默认两区。
+ * 规范化设备本地保存的轨道顺序：未知 id 丢弃、重复去掉、缺的按默认顺序补回。
+ * 旧版两区形状 `{ top, bottom }` 仍按 top → bottom 展开后取一级空间，工具项 id 随之丢弃。
  */
-export function normalizeRailZones(raw: unknown): DesktopRailZones {
+export function normalizeRailOrder(raw: unknown): DesktopRailItemId[] {
   const known = new Set<DesktopRailItemId>(DEFAULT_RAIL_ORDER);
   const seen = new Set<DesktopRailItemId>();
-  const top: DesktopRailItemId[] = [];
-  const bottom: DesktopRailItemId[] = [];
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+  const next: DesktopRailItemId[] = [];
+  if (Array.isArray(raw)) {
+    collectRailIds(raw, next, seen, known);
+  } else if (raw && typeof raw === "object") {
     const value = raw as { top?: unknown; bottom?: unknown };
-    collectRailIds(value.top, top, seen, known);
-    collectRailIds(value.bottom, bottom, seen, known);
+    collectRailIds(value.top, next, seen, known);
+    collectRailIds(value.bottom, next, seen, known);
   }
-  for (const id of DEFAULT_RAIL_ZONES.top) if (!seen.has(id)) top.push(id);
-  for (const id of DEFAULT_RAIL_ZONES.bottom) if (!seen.has(id)) bottom.push(id);
-  return { top, bottom };
-}
-
-/** id 当前在哪个区（不在任何区 ⇒ null）。 */
-export function railZoneOf(zones: DesktopRailZones, id: DesktopRailItemId): DesktopRailZone | null {
-  if (zones.top.includes(id)) return "top";
-  if (zones.bottom.includes(id)) return "bottom";
-  return null;
-}
-
-/** 从两区里移除某 id（不改入参）。 */
-export function removeRailItem(zones: DesktopRailZones, id: DesktopRailItemId): DesktopRailZones {
-  return {
-    top: zones.top.filter((item) => item !== id),
-    bottom: zones.bottom.filter((item) => item !== id),
-  };
-}
-
-/**
- * 把 id 移到目标区：insertBeforeId 为同区锚点（移到它之前），null = 该区末尾。
- * 已在该区时等价于区内换位；跨区时自动从原区移除。纯函数，返回新对象。
- */
-export function moveRailItemInZones(
-  zones: DesktopRailZones,
-  id: DesktopRailItemId,
-  targetZone: DesktopRailZone,
-  insertBeforeId: DesktopRailItemId | null,
-): DesktopRailZones {
-  const next = removeRailItem(zones, id);
-  const target = targetZone === "top" ? next.top : next.bottom;
-  const index = insertBeforeId ? target.indexOf(insertBeforeId) : -1;
-  if (index >= 0) target.splice(index, 0, id);
-  else target.push(id);
+  for (const id of DEFAULT_RAIL_ORDER) if (!seen.has(id)) next.push(id);
   return next;
 }
 
-export function sameRailZones(a: DesktopRailZones, b: DesktopRailZones): boolean {
-  return a.top.length === b.top.length && a.bottom.length === b.bottom.length
-    && a.top.every((id, index) => id === b.top[index])
-    && a.bottom.every((id, index) => id === b.bottom[index]);
+/**
+ * 把 id 移到 insertBeforeId 之前（同区换位；null = 移到末尾）。
+ * 返回新数组，不改入参。
+ */
+export function moveRailItem(order: readonly DesktopRailItemId[], id: DesktopRailItemId, insertBeforeId: DesktopRailItemId | null): DesktopRailItemId[] {
+  const next = order.filter((item) => item !== id);
+  const index = insertBeforeId ? next.indexOf(insertBeforeId) : -1;
+  if (index >= 0) next.splice(index, 0, id);
+  else next.push(id);
+  return next;
+}
+
+export function sameRailOrder(a: readonly DesktopRailItemId[], b: readonly DesktopRailItemId[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }

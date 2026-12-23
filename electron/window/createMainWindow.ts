@@ -84,8 +84,8 @@ export async function createWindow(deps: MainWindowDeps): Promise<void> {
     log.app.info(`[boot] main window shown (${reason})`);
     log.perf.info(perfMessage("boot.ready", Date.now() - deps.bootStartedAt, { reason }));
   };
-  /** macOS 原生全屏（独立 Space）时系统把标题栏/红绿灯一起隐藏 ⇒ 把全屏状态广播给渲染层，
-   *  让顶栏不再为红绿灯让位（避免左侧 82px 空缺口）。 */
+  /** macOS 原生全屏（独立 Space）状态 → 广播给渲染层，供全屏附件预览 toolbar 收口。
+   *  261221 用户撤回顶栏向左对齐：顶栏保持默认 82px 红绿灯让位，不再消费该状态。 */
   const sendWindowFullscreen = () => {
     if (!win.isDestroyed()) win.webContents.send("window-fullscreen", win.isFullScreen());
   };

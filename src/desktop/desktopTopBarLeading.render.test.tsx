@@ -1,22 +1,17 @@
 // @vitest-environment jsdom
 /**
- * DT-09 行为护栏：桌面顶栏云同步图标 7 份 → **1 个渲染点**（261218 从 leading 移到 trailing 搜索右侧）。
+ * 261221 顶栏左上「工作区菜单 + 云同步状态」行为护栏（DT-09）。
  *
- * 261213 起空间入口搬到左侧常驻活动轨（DesktopActivityRail）；261218 云图标移到搜索之后、所有空间展示。
- * 本用例锁四件事：
- *  ① 每个空间渲染点复用**同一个**顶栏元素（App 里只构造一份）；DOM 份数 = 空间数，内容都跟活动空间走；
- *  ② 只有「活动空间那一份」接管 App 的共享 ref（`syncBtnRef` —— 同步 toast 锚点）；挂到隐藏副本会量到 0 尺寸；
- *  ③ 只有活动副本可见：切空间即收起旧副本的同步浮窗（等价于旧代码的 `visible={desktopWorkspace === x}`）。
- *  ④ 云在搜索之后（Shell 按 App 的 trailing 顺序：搜索占位 → 云槽位 provider）。
- *
- * 边界：只验证「谁可见 / 谁的 ref / 渲染了哪份内容 / 顺序」这些合并点；真机几何由 check-stylesnap 覆盖。
+ * 部署：七个空间共用 App 里构造的同一份 left 元素，各自用 DesktopWorkspaceSlotProvider 声明槽位；
+ * 只有活动空间那一份可见并接管 syncBtnRef。左上组顺序 = 工作区菜单触发器 → 云/磁盘状态按钮。
+ * 菜单一级平铺：资源 / 回收站 /分隔 / 设置；未配置 S3 或关闭云同步时云按钮必须是磁盘图标。
  */
 import { readFileSync } from "node:fs";
 import { act, type ReactNode, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SyncPendingSummary, SyncStatus } from "../lib/types";
-import { DesktopTopBarLeading } from "./DesktopTopBar";
+import { DesktopTopBarLeading, type DesktopTopBarLeadingProps } from "./DesktopTopBar";
 import type { DesktopWorkspace } from "./desktopTypes";
 import { DesktopWorkspaceSlotProvider, topBarLeadingSlotView } from "./desktopWorkspaceSlot";
 
@@ -25,20 +20,20 @@ const nativeMock = vi.hoisted(() => ({
 }));
 vi.mock("../lib/native", () => ({ native: nativeMock }));
 
-// 261109：+「日记」与「AI 写作」的空间槽位；顶栏内容 = 同步段（空间说明见活动轨）。
 const SLOTS: DesktopWorkspace[] = ["library", "quick-notes", "diary", "ai-writing", "tags", "trash", "resources"];
 const SYNC: SyncStatus = { phase: "idle", message: "", lastSyncedAt: null, pendingChanges: 0 };
 const PENDING: SyncPendingSummary = {
   documents: 0, folders: 0, resources: 0, quickNotes: 0, tags: 0, total: 0, generatedAt: "2026-10-28T00:00:00.000Z",
 };
 const noop = () => undefined;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface LeadingRefs {
   sync: RefObject<HTMLButtonElement>;
 }
 
-/** 顶栏左侧的全部 props（与 App 传参同形）；共享 ref 两种状态下都传，由组件按槽位决定是否接管。 */
-function topBarProps(active: DesktopWorkspace, refs: LeadingRefs) {
+/** 左上组的全部 props（与 App 传参同形）；共享 ref 始终传，由组件按槽位决定是否接管。 */
+function topBarProps(active: DesktopWorkspace, refs: LeadingRefs, overrides: Partial<DesktopTopBarLeadingProps> = {}): DesktopTopBarLeadingProps {
   return {
     desktopWorkspace: active,
     syncBtnRef: refs.sync,
@@ -49,22 +44,27 @@ function topBarProps(active: DesktopWorkspace, refs: LeadingRefs) {
     conflictSnapshots: [] as Array<{ noteId: string; title: string }>,
     onSync: noop,
     onOpenSettings: noop,
+    onOpenSyncSettings: noop,
+    onOpenResources: noop,
+    onOpenTrash: noop,
     onOpenHistory: noop,
     onOpenNote: noop,
+    ...overrides,
   };
 }
 
-/** 与 App 同构：每个 keep-alive 工作空间视图，各自顶栏槽位包一层槽位 provider，复用同一个顶栏元素。 */
+/** 与 App 同构：每个 keep-alive 视图的顶栏 leading 槽各自包一层 provider，复用同一个元素。 */
 function Shell({ active, leading }: { active: DesktopWorkspace; leading: ReactNode }) {
   return (
     <div className="app-shell">
       {SLOTS.map((slot) => (
         <div key={slot} className={"workspace-view" + (slot === active ? "" : " workspace-view--hidden")} data-slot={slot}>
           <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-trailing">
-              <span className="test-topbar-search" aria-hidden="true" />
+            <div className="tabbar-leading">
               <DesktopWorkspaceSlotProvider workspace={slot}>{leading}</DesktopWorkspaceSlotProvider>
             </div>
+            <div className="tab-items" />
+            <div className="tabbar-trailing"><span className="test-topbar-search" aria-hidden="true" /></div>
           </header>
         </div>
       ))}
@@ -75,7 +75,7 @@ function Shell({ active, leading }: { active: DesktopWorkspace; leading: ReactNo
 interface MountedShell {
   container: HTMLElement;
   refs: LeadingRefs;
-  render: (active: DesktopWorkspace) => Promise<void>;
+  render: (active: DesktopWorkspace, overrides?: Partial<DesktopTopBarLeadingProps>) => Promise<void>;
   unmount: () => Promise<void>;
 }
 
@@ -84,8 +84,8 @@ async function mountShell(): Promise<MountedShell> {
   document.body.appendChild(container);
   const root: Root = createRoot(container);
   const refs: LeadingRefs = { sync: { current: null } };
-  const render = async (active: DesktopWorkspace): Promise<void> => {
-    const leading = <DesktopTopBarLeading {...topBarProps(active, refs)} />;
+  const render = async (active: DesktopWorkspace, overrides: Partial<DesktopTopBarLeadingProps> = {}): Promise<void> => {
+    const leading = <DesktopTopBarLeading {...topBarProps(active, refs, overrides)} />;
     await act(async () => {
       root.render(<Shell active={active} leading={leading} />);
     });
@@ -104,6 +104,22 @@ async function mountShell(): Promise<MountedShell> {
 function slotOf(container: HTMLElement, workspace: DesktopWorkspace): HTMLElement | null {
   return container.querySelector<HTMLElement>('[data-slot="' + workspace + '"]');
 }
+function triggerOf(container: HTMLElement, workspace: DesktopWorkspace): HTMLButtonElement {
+  return slotOf(container, workspace)!.querySelector<HTMLButtonElement>("[data-workspace-menu-trigger]")!;
+}
+function menuNow(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="menu"][aria-label="工作区菜单"]');
+}
+function syncButtonOf(container: HTMLElement, workspace: DesktopWorkspace): HTMLButtonElement {
+  return slotOf(container, workspace)!.querySelector<HTMLButtonElement>("[data-sync-status-button]")!;
+}
+async function openMenu(host: MountedShell, active: DesktopWorkspace): Promise<HTMLElement> {
+  const trigger = triggerOf(host.container, active);
+  await act(async () => { trigger.click(); });
+  const menu = menuNow();
+  if (!menu) throw new Error("工作区菜单未打开");
+  return menu;
+}
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -120,7 +136,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("桌面顶栏左侧 4→1（DT-09）", () => {
+describe("桌面顶栏左上组（工作区菜单 + 云同步状态）", () => {
   it("槽位映射：只有活动空间那一份可见并接管共享 ref", () => {
     expect(topBarLeadingSlotView("library", null)).toEqual({ visible: true, sharedRefs: true });
     for (const active of SLOTS) {
@@ -130,37 +146,26 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     }
   });
 
-  it("单一渲染点复用：每个空间一份 trailing（搜索 + 云），leading 为空（空间说明已删除）", async () => {
+  it("七个空间各一份 leading：触发器 → 同步按钮；trailing 只剩搜索占位（没有云）", async () => {
     const host = await mountShell();
     try {
       for (const active of SLOTS) {
         await host.render(active);
-        expect(host.container.querySelectorAll(".tabbar-trailing").length, "顶栏份数：" + active).toBe(SLOTS.length);
-        expect(host.container.querySelectorAll(".tabbar-leading").length, "leading 不再放云").toBe(0);
-        expect(host.container.querySelectorAll(".toolbar__current-space").length, "空间说明已删除").toBe(0);
-        expect(host.container.querySelectorAll(".toolbar__workspace").length).toBe(0);
-        expect(host.container.querySelectorAll(".toolbar__space-ico").length).toBe(0);
-        expect(host.container.querySelectorAll(".toolbar__menu-wrap").length, "空间菜单触发器已删除").toBe(0);
-        // 每个槽位仍是一份完整的顶栏副本（搜索占位之后只剩同步按钮）。
-        expect(SLOTS.map((slot) => slotOf(host.container, slot)?.querySelectorAll("button").length)).toEqual(SLOTS.map(() => 1));
-      }
-    } finally {
-      await host.unmount();
-    }
-  });
-
-  it("云在搜索之后：七个空间 trailing 的 DOM 顺序都是 search → 云按钮", async () => {
-    const host = await mountShell();
-    try {
-      for (const active of SLOTS) {
-        await host.render(active);
-        const trailing = slotOf(host.container, active)?.querySelector(".tabbar-trailing");
-        expect(trailing, "trailing 槽：" + active).not.toBeNull();
-        const search = trailing!.querySelector(".test-topbar-search");
-        const cloud = trailing!.querySelector("[data-sync-status-button]");
-        expect(search, "搜索占位：" + active).not.toBeNull();
-        expect(cloud, "云按钮：" + active).not.toBeNull();
-        expect(search!.compareDocumentPosition(cloud!) & Node.DOCUMENT_POSITION_FOLLOWING, "搜索在云之前：" + active).toBeTruthy();
+        expect(host.container.querySelectorAll(".tabbar-leading").length, "leading 份数：" + active).toBe(SLOTS.length);
+        expect(host.container.querySelectorAll(".tabbar-trailing").length).toBe(SLOTS.length);
+        for (const slot of SLOTS) {
+          const slotEl = slotOf(host.container, slot)!;
+          const leading = slotEl.querySelector<HTMLElement>(".tabbar-leading")!;
+          const trigger = leading.querySelector<HTMLButtonElement>("[data-workspace-menu-trigger]");
+          const sync = leading.querySelector<HTMLButtonElement>("[data-sync-status-button]");
+          expect(trigger, "触发器：" + slot).not.toBeNull();
+          expect(sync, "同步按钮：" + slot).not.toBeNull();
+          expect(trigger!.compareDocumentPosition(sync!) & Node.DOCUMENT_POSITION_FOLLOWING, "触发器在云按钮之前：" + slot).toBeTruthy();
+          expect(leading.querySelectorAll("button").length, "左上组只有两枚按钮：" + slot).toBe(2);
+          expect(slotEl.querySelector(".tabbar-trailing [data-sync-status-button]"), "trailing 不再放云：" + slot).toBeNull();
+          expect(slotEl.querySelector(".toolbar__current-space")).toBeNull();
+          expect(slotEl.querySelector(".toolbar__workspace")).toBeNull();
+        }
       }
     } finally {
       await host.unmount();
@@ -172,10 +177,8 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     try {
       for (const active of SLOTS) {
         await host.render(active);
-        const activeSlot = slotOf(host.container, active);
-        expect(activeSlot, "活动槽位必须存在：" + active).not.toBeNull();
         expect(host.refs.sync.current, "活动槽位的同步按钮锚点：" + active).not.toBeNull();
-        expect(activeSlot!.contains(host.refs.sync.current)).toBe(true);
+        expect(slotOf(host.container, active)!.contains(host.refs.sync.current)).toBe(true);
         for (const other of SLOTS.filter((slot) => slot !== active)) {
           expect(slotOf(host.container, other)?.contains(host.refs.sync.current), "隐藏副本不得接管共享 ref：" + other).toBe(false);
         }
@@ -185,30 +188,136 @@ describe("桌面顶栏左侧 4→1（DT-09）", () => {
     }
   });
 
-  it("切空间即收起旧副本的同步浮窗（非活动副本 visible=false）", async () => {
+  it("工作区菜单：一级平铺 资源 → 回收站 → 分隔线 → 设置，选中后回调且收起", async () => {
+    const onOpenResources = vi.fn();
+    const onOpenTrash = vi.fn();
+    const onOpenSettings = vi.fn();
+    const host = await mountShell();
+    try {
+      await host.render("library", { onOpenResources, onOpenTrash, onOpenSettings });
+      const trigger = triggerOf(host.container, "library");
+      let menu = await openMenu(host, "library");
+      let items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      expect(items.map((item) => item.querySelector(".ln-menu__label")?.textContent)).toEqual(["资源", "回收站", "设置"]);
+      expect(menu.querySelectorAll(".ln-menu__sep").length).toBe(1);
+      expect(menu.querySelector(".ln-menu__hint")?.textContent).toMatch(/^(⌘,|Ctrl\+,)$/);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(items[0]);
+      // 分隔线在回收站与设置之间。
+      const sep = menu.querySelector(".ln-menu__sep")!;
+      expect(items[1]!.compareDocumentPosition(sep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(sep.compareDocumentPosition(items[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await act(async () => { items[0]!.click(); });
+      expect(onOpenResources).toHaveBeenCalledTimes(1);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      await act(async () => { await sleep(180); });
+
+      menu = await openMenu(host, "library");
+      items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      await act(async () => { items[1]!.click(); });
+      expect(onOpenTrash).toHaveBeenCalledTimes(1);
+      await act(async () => { await sleep(180); });
+
+      menu = await openMenu(host, "library");
+      items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+      await act(async () => { items[2]!.click(); });
+      expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    } finally {
+      await host.unmount();
+    }
+  });
+
+  it("Esc 收起菜单并把焦点交还触发器", async () => {
+    const host = await mountShell();
+    try {
+      await host.render("quick-notes");
+      const trigger = triggerOf(host.container, "quick-notes");
+      await openMenu(host, "quick-notes");
+      expect(menuNow()).not.toBeNull();
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(trigger);
+      await act(async () => { await sleep(180); });
+      expect(menuNow()).toBeNull();
+    } finally {
+      await host.unmount();
+    }
+  });
+
+  it("切空间即收起旧副本的工作区菜单与同步浮窗", async () => {
     const host = await mountShell();
     try {
       await host.render("library");
+      await openMenu(host, "library");
+      expect(menuNow()).not.toBeNull();
       await act(async () => { host.refs.sync.current?.click(); });
       expect(document.body.textContent).toContain("数据仅保存在本机");
       await host.render("trash");
-      await act(async () => { await new Promise((r) => setTimeout(r, 220)); });
+      await act(async () => { await sleep(220); });
+      expect(menuNow()).toBeNull();
       expect(document.body.textContent).not.toContain("数据仅保存在本机");
     } finally {
       await host.unmount();
     }
   });
 
-  it("棘轮：App 只剩一个 DesktopTopBarLeading 渲染点；槽位 provider 只在 trailing helper 里模板化一次", () => {
+  it("未配置 S3 或没开启云同步 → 磁盘；已配置且开启 → 云状态图标", async () => {
+    const host = await mountShell();
+    try {
+      await host.render("library");
+      let btn = syncButtonOf(host.container, "library");
+      expect(btn.classList.contains("workspace-local")).toBe(true);
+      expect(btn.querySelector(".lucide-hard-drive")).not.toBeNull();
+      expect(btn.getAttribute("aria-label")).toContain("本地空间");
+
+      await host.render("library", { cloudConfigured: true, cloudEnabled: false });
+      btn = syncButtonOf(host.container, "library");
+      expect(btn.classList.contains("workspace-local")).toBe(true);
+      expect(btn.querySelector(".lucide-hard-drive")).not.toBeNull();
+
+      await host.render("library", { cloudConfigured: true, cloudEnabled: true });
+      btn = syncButtonOf(host.container, "library");
+      expect(btn.classList.contains("workspace-local")).toBe(false);
+      expect(btn.querySelector(".lucide-hard-drive")).toBeNull();
+
+      await host.render("library", { cloudConfigured: false, cloudEnabled: true });
+      btn = syncButtonOf(host.container, "library");
+      expect(btn.classList.contains("workspace-local")).toBe(true);
+      expect(btn.querySelector(".lucide-hard-drive")).not.toBeNull();
+    } finally {
+      await host.unmount();
+    }
+  });
+
+  it("同步浮层「去设置云同步」走 onOpenSyncSettings，而菜单「设置」走 onOpenSettings", async () => {
+    const onOpenSettings = vi.fn();
+    const onOpenSyncSettings = vi.fn();
+    const host = await mountShell();
+    try {
+      await host.render("library", { onOpenSettings, onOpenSyncSettings });
+      await act(async () => { host.refs.sync.current?.click(); });
+      const go = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("去设置云同步"));
+      expect(go).toBeTruthy();
+      await act(async () => { go!.click(); });
+      expect(onOpenSyncSettings).toHaveBeenCalledTimes(1);
+      expect(onOpenSettings).not.toHaveBeenCalled();
+    } finally {
+      await host.unmount();
+    }
+  });
+
+  it("棘轮：App 只有一个 DesktopTopBarLeading 渲染点和一个槽位 provider 模板；七处 leading 接线", () => {
     const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
     const app = read("../App.tsx");
     expect(app.match(/<DesktopTopBarLeading\b/g)?.length ?? 0).toBe(1);
     expect(app.match(/<DesktopWorkspaceSlotProvider\b/g)?.length ?? 0).toBe(1);
-    expect(app).not.toMatch(/topbarLeading=/);
-    expect(app).not.toContain('className="tabbar-leading"');
+    expect(app.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(3);
+    expect(app.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(4);
+    expect(app).toContain("onOpenSettings={() => { setSettingsCategory(\"general\"); setSettingsOpen(true); }}");
+    expect(app).toContain("onOpenSyncSettings={() => { setSettingsCategory(\"sync\"); setSettingsOpen(true); }}");
     expect(read("./DesktopLibrary.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
     expect(read("./DesktopQuickNotes.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
     expect(read("../features/aiWriting/AiWritingWorkspace.tsx")).not.toContain("DesktopWorkspaceSlotProvider");
-    expect(read("../features/aiWriting/AiWritingWorkspace.tsx")).not.toContain("desktop/desktopWorkspaceSlot");
   });
 });

@@ -313,6 +313,25 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
       : null;
     const singleBlock = blocks[0] ?? (liveBlock && container.contains(liveBlock) ? liveBlock : null)
       ?? (activeBlock && activeBlock.isConnected && container.contains(activeBlock) ? activeBlock : null);
+    // ---- 单张数据表卡（261222）：它里面有 <img>，但绝不是「单张图片块」。
+    // 整块选区 + copy 事件走回 EditorTab 的 buildSelectionClipboard：它会写内部卡值 MIME + 完整表格 HTML，
+    // 让 Lake→Lake 恢复可编辑数据表卡、外发是完整表格，而不是被 singleImageAsset 错拘成一张缩略图。
+    if (singleBlock && singleBlock.querySelector(".lake-data-table")) {
+      const selection = window.getSelection();
+      if (selection) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        pressedRange = null;
+        activeImage = null;
+        const range = blocksRange([singleBlock]);
+        const copied = copyRangeThroughCopyEvent(range, selection);
+        if (!copied) writeClipboardPayloadApi(range);
+        clearHighlight(blocks);
+        closeBlockMenu();
+        return;
+      }
+    }
     const singleBlockHasLocalImage = (() => {
       const img = singleBlock?.querySelector("img");
       return !!img && !!parseLocalAssetUrl(img.getAttribute("src") ?? "");

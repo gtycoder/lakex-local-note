@@ -217,8 +217,6 @@
   padding: calc(var(--topbar-height) + 4px) 3px 8px;
 }
 
-/* 261213：上下两区（上区贴顶 / 下区贴底），中间垫底留白；区内顺序与跨区归属都可自定义。 */
-.activity-rail__spacer { flex: 1 1 auto; }
 .activity-rail__btn { cursor: grab; }
 .activity-rail__btn.is-dragging { opacity: .6; cursor: grabbing; }
 .activity-rail[data-dragging="true"] .activity-rail__btn { cursor: grabbing; }

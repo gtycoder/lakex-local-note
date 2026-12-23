@@ -839,3 +839,28 @@ describe("数据表卡：三个插入入口", () => {
     expect(kanban.querySelector(".lake-data-table__kanban")).not.toBeNull();
   });
 });
+
+
+describe("261222 数据表卡：转为文档表格", () => {
+  it("点入口→确认→focusCard + insertAtSelection('text/lake', 原生表 HTML) 替换原卡", () => {
+    const execCommand = vi.fn((..._args: unknown[]) => "ok");
+    act(() => {
+      root.render(createElement("ne-card", { id: "card-123" },
+        createElement(Editor, { editor: { execCommand }, cardValue: createDataTableValue("grid"), updateCardValue: vi.fn() })));
+    });
+    const tools = document.querySelector<HTMLElement>(".lake-data-table__viewtools")!;
+    const trigger = [...tools.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("转为文档表格"))!;
+    expect(trigger).toBeTruthy();
+    act(() => { trigger.click(); });
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="转为文档表格"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog!.textContent).toContain("当前视图「表格」可见的 2 行 × 2 个字段");
+    const confirm = [...dialog!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "转换")!;
+    act(() => { confirm.click(); });
+    expect(execCommand.mock.calls[0]).toEqual(["focusCard", "card-123"]);
+    expect(execCommand.mock.calls[1][0]).toBe("insertAtSelection");
+    expect(execCommand.mock.calls[1][1]).toBe("text/lake");
+    expect(String(execCommand.mock.calls[1][2])).toContain("<table");
+    expect(String(execCommand.mock.calls[1][2])).toContain("字段 1");
+  });
+});

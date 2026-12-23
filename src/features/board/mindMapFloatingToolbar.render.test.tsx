@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
     getShapeByElement: vi.fn((_b: any, e: any) => e?.shape ?? "round-rectangle"),
     getCorrectLayoutByElement: vi.fn((_b: any, e: any) => e?.layout ?? "standard"),
     getAvailableSubLayoutsByElement: vi.fn(() => undefined),
+  getFontSizeByMindElement: vi.fn((_b: any, e: any) => (e?.type === "mind" ? 18 : 14)),
     addSelectedElement: vi.fn(), clearSelectedElement: vi.fn(),
   };
 });
@@ -52,6 +53,7 @@ vi.mock("@plait/mind", () => ({
   getSelectedMindElements: mocks.getSelectedMindElements,
   getShapeByElement: mocks.getShapeByElement,
   getDefaultFontSizeForMindElement: () => 14,
+  getFontSizeByMindElement: mocks.getFontSizeByMindElement,
 }));
 vi.mock("@plait/common", () => ({ getTextEditorsByElement: () => [], getTextManages: mocks.getTextManages }));
 vi.mock("@plait/text-plugins", () => ({
@@ -102,6 +104,9 @@ beforeEach(() => {
   mocks.getShapeByElement.mockImplementation((_b: any, e: any) => e?.shape ?? "round-rectangle");
   mocks.getCorrectLayoutByElement.mockImplementation((_b: any, e: any) => e?.layout ?? "standard");
   mocks.getAvailableSubLayoutsByElement.mockReturnValue(undefined);
+  mocks.getFontSizeByMindElement.mockImplementation((_b: any, e: any) => (e?.type === "mind" ? 18 : 14));
+  mocks.addSelectedElement.mockImplementation((_b: any, els: any) => { mocks.state.selected = Array.isArray(els) ? els : [els]; });
+  mocks.clearSelectedElement.mockImplementation(() => { mocks.state.selected = []; });
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -111,7 +116,7 @@ afterEach(() => {
 });
 
 describe("右上角 zoom 左侧按钮", () => {
-  it("手形工具在右上角：点击走原工具 radio 的 pointer 事件，再点切回选择", () => {
+  it("手形工具在 zoom 栏最左：点击走原工具 radio 的 pointer 事件，再点切回选择", () => {
     const { container, mount, ref } = makeHost();
     const draw = document.createElement("div");
     draw.className = "draw-toolbar";
@@ -150,6 +155,8 @@ describe("右上角 zoom 左侧按钮", () => {
     act(() => root.render(createElement(LakexBoardZoomActions, { board, isZh: true, rootRef: ref })));
     const stack = container.querySelector(".zoom-toolbar .stack_horizontal")!;
     expect(stack.querySelectorAll("[data-lakex-zoom-action]")).toHaveLength(3);
+    // 261223：手形工具放最左侧（DOM 顺序也最前，视觉 + Tab 都能先到）。
+    expect([...stack.querySelectorAll("[data-lakex-zoom-action]")].map((node) => node.getAttribute("data-lakex-zoom-action"))).toEqual(["hand", "actual", "fit"]);
     act(() => stack.querySelector<HTMLButtonElement>('[data-lakex-zoom-action="actual"]')!.click());
     expect(mocks.updateZoom).toHaveBeenCalledWith(board, 1);
     act(() => stack.querySelector<HTMLButtonElement>('[data-lakex-zoom-action="fit"]')!.click());
@@ -166,7 +173,7 @@ describe("思维导图悬浮条", () => {
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(container.getAttribute("data-lakex-mind-context")).toBe("true");
     expect(host.querySelectorAll("[data-lakex-mind-toolbar]")).toHaveLength(1);
-    for (const action of ["layout", "branch", "shape", "text-style", "markers", "abstract"]) {
+    for (const action of ["layout", "branch", "shape", "markers", "abstract"]) {
       expect(host.querySelectorAll(`[data-mind-toolbar-action="${action}"]`)).toHaveLength(1);
     }
     // 原条控件还在（背景/边框/链接/字号/字体色/更多），没被隐藏/替换掉。
@@ -194,22 +201,41 @@ describe("思维导图悬浮条", () => {
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
     expect(document.querySelector('[data-mind-toolbar-action="abstract"]')).toBeNull();
-    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(5);
+    expect(document.querySelectorAll('[data-mind-toolbar-action]')).toHaveLength(4);
   });
 
-  it("T 按钮：只保留 B / I / S / U 四个文字样式，字号和文字色回一级原条", () => {
-    const { mount, ref } = makeHost();
+  it("261223：T 与 A 融合——字体颜色原按钮打开原色板时，上方贴原 T 的 B/I/S/U 行", () => {
+    const { container, mount, ref } = makeHost();
+    const host = container.querySelector(".popup-toolbar .stack_horizontal")!;
+    host.innerHTML = '<button class="property-button" aria-label="字体颜色">A</button><button class="property-button" aria-label="边框">□</button>';
     root = createRoot(mount);
     act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
-    act(() => document.querySelector<HTMLButtonElement>('[data-mind-toolbar-action="text-style"]')!.click());
+    expect(document.querySelector('[data-mind-toolbar-action="text-style"]')).toBeNull();
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="字体颜色"]')!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })));
+    const picker = document.createElement("div");
+    picker.className = "island plait-board-attached";
+    picker.innerHTML = '<button class="color-select-item">c</button>';
+    container.appendChild(picker);
+    act(() => { vi.advanceTimersByTime(150); });
     expect(document.querySelectorAll("[data-mind-text-mark]")).toHaveLength(4);
     expect(document.querySelector('[data-mind-text-mark="strike"]')).not.toBeNull();
+    expect(picker.querySelector(".lakex-mind-textstyle")).not.toBeNull();
+    expect(picker.getAttribute("data-lakex-mind-text-picker")).toBe("true");
+    // 一体：T 行就在原 ColorPicker 的 island 里面（不是另一个悬浮卡片）。
+    expect(document.querySelectorAll(".lakex-mind-toolbar-panel")).toHaveLength(0);
     expect(document.querySelector("[data-mind-text-size-input]")).toBeNull();
-    expect(document.querySelector("[data-mind-text-size-step]")).toBeNull();
     expect(document.querySelector("[data-mind-text-color-trigger]")).toBeNull();
-    expect(document.querySelector("[data-mind-text-align-cycle]")).toBeNull();
     act(() => document.querySelector<HTMLButtonElement>('[data-mind-text-mark="bold"]')!.click());
     expect(mocks.setTextMarks).toHaveBeenCalled();
+    picker.remove();
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(document.querySelector("[data-mind-text-mark]")).toBeNull();
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="边框"]')!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })));
+    container.appendChild(picker);
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(document.querySelector("[data-mind-text-mark]")).toBeNull();
+    picker.remove();
+    act(() => { vi.advanceTimersByTime(150); });
   });
 
   it("261222 B11：回到原条「边框」「填充颜色」两个原按钮，不再有自建外观按钮/面板", () => {
@@ -221,7 +247,7 @@ describe("思维导图悬浮条", () => {
     expect(host.querySelector('[aria-label="边框"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="填充颜色"]')).not.toBeNull();
     expect(document.querySelector('[data-mind-toolbar-action="appearance"]')).toBeNull();
-    expect(document.querySelectorAll("[data-mind-toolbar-action]")).toHaveLength(6);
+    expect(document.querySelectorAll("[data-mind-toolbar-action]")).toHaveLength(5);
   });
   it("Enter 编辑时退出编辑（不换行）；Cmd/Ctrl+Enter 调 editor.insertBreak 换行", () => {
     const exitCallback = vi.fn();
@@ -238,6 +264,24 @@ describe("思维导图悬浮条", () => {
     expect(cmd.defaultPrevented).toBe(true);
     expect(insertBreak).toHaveBeenCalledTimes(1);
     expect(exitCallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("261223：字号输入显示当前节点真实字号（中心节点默认 18，不是 14）", () => {
+    const { container, mount, ref } = makeHost();
+    const host = container.querySelector(".popup-toolbar .stack_horizontal")!;
+    host.innerHTML = '<div class="popup-font-size"><input class="popup-font-size__input" type="number" value="14" /></div>';
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
+    expect(host.querySelector<HTMLInputElement>(".popup-font-size__input")!.value).toBe("18");
+  });
+
+  it("261223：选区对象被 Transforms 换新（同 id）时按 id 重找新对象重塞选区", () => {
+    const { mount, ref } = makeHost();
+    root = createRoot(mount);
+    act(() => root.render(createElement(LakexMindMapFloatingToolbar, { board, isZh: true, dark: false, rootRef: ref })));
+    mocks.state.selected = [{ ...board.children[0] }];
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(mocks.state.selected[0]).toBe(board.children[0]);
   });
 
 });

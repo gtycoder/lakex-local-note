@@ -307,7 +307,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
     ipcRenderer.on("open-settings", listener);
     return () => { ipcRenderer.removeListener("open-settings", listener); };
   },
-  /** 窗口全屏状态（macOS 独立 Space）→ 顶栏据此决定是否保留红绿灯让位。 */
+  /** 窗口全屏状态（macOS 独立 Space）→ 供全屏附件预览 toolbar 收口（261221 起顶栏不再消费）。 */
   onWindowFullscreen: (callback) => {
     const listener = (_event, fullscreen) => callback(Boolean(fullscreen));
     ipcRenderer.on("window-fullscreen", listener);

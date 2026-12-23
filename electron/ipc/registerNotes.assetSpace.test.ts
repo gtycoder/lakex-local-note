@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -70,7 +71,7 @@ function makeHandlers(): Map<string, Captured> {
   return handlers;
 }
 
-function writeFile(rel: string, content = "PNG"): string {
+function writeFile(rel: string, content: string | Buffer = "PNG"): string {
   const full = path.join(root, rel);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content);
@@ -146,5 +147,34 @@ describe("同批 space 感知的其余资产入口", () => {
     await expect(invoke(handlers, "save_asset_as", [DRAFT_ID, "a.png", "展示名.png", "quickNotesStaging"]))
       .resolves.toEqual({ ok: true, path: out });
     expect(fs.readFileSync(out, "utf8")).toBe("STAGED");
+  });
+});
+
+
+describe("copy_asset_image：动图保留原格式（261222）", () => {
+  it("GIF 不再走 nativeImage（会返回空图）→ PNG 兜底 + HTML + 文件 URL + macOS GIF UTI", async () => {
+    const gifPath = writeFile(
+      path.join("note-assets", NOTE_ID, "anim.gif"),
+      Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+    );
+    await expect(invoke(handlers, "copy_asset_image", [NOTE_ID, "anim.gif"])).resolves.toEqual({ ok: true });
+    const calls = (clipboard.write as unknown as { mock: { calls: Array<[Array<{ items: Record<string, unknown> }>]> } }).mock.calls;
+    const item = calls.at(-1)![0][0].items;
+    expect(item["image/png"]).toBeInstanceOf(Blob);
+    const html = String(item["text/html"]);
+    expect(html).toContain("data:image/gif;base64,");
+    expect(item["text/uri-list"]).toBe(pathToFileURL(gifPath).href);
+    if (process.platform === "darwin") {
+      expect(item['electron application/osclipboard;format="com.compuserve.gif"']).toBeInstanceOf(Blob);
+      expect(item['electron application/osclipboard;format="public.gif"']).toBeInstanceOf(Blob);
+      expect((item['electron application/osclipboard;format="com.compuserve.gif"'] as Blob).size).toBeGreaterThan(0);
+    }
+  });
+
+  it("静态 PNG 保持原路径：只有 image/png，不往剪贴板塞 HTML / 文件 URL", async () => {
+    writeFile(path.join("note-assets", NOTE_ID, "still.png"), "PNG");
+    await expect(invoke(handlers, "copy_asset_image", [NOTE_ID, "still.png"])).resolves.toEqual({ ok: true });
+    const calls = (clipboard.write as unknown as { mock: { calls: Array<[Array<{ items: Record<string, unknown> }>]> } }).mock.calls;
+    expect(Object.keys(calls.at(-1)![0][0].items)).toEqual(["image/png"]);
   });
 });

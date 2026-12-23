@@ -95,21 +95,25 @@
   --lakex-editor-table-bar-active: var(--lake-accent);
 }
 
-/* ③b 表格行列选区的「danger」token：内核给「悬停删除行/列」的预览条用它，并不是删除动作。
+/* ③b 表格删除悬停的「danger」token（261221 用户要求还原云端效果）：悬停「删除所选列/行/删除表格」
+   时，整条行列控制条 + 整块区域都应用危险色。它是「删除预览」，不是普通选区色；残留清收由
+   宿主 tableSelectionHighlightGuard（mouseleave → 重派）负责，不能再靠把颜色藏掉来掩盖。
    必须**主题无关且高于内核内联 schema**（内核在 .lakex-default-theme 上写 0-1-0 的未分层声明，
-   且位置就在编辑器根、比本文件更靠近使用点）。261210 只把它写进 ①（dark/warm）⇒ 浅色主题完全没生效，
-   261211 用户仍在浅色下看到红色选区；这里用 :root 抬到 0-2-0，light/dark/warm 一起覆盖。 */
+   且位置就在编辑器根、比本文件更靠近使用点）：用 :root 抬到 0-2-0，light/dark/warm 一起覆盖。 */
 :root .lakex-default-theme,
 :root .lake-editor-mount {
-  --lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);
+  --lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error) 35%, transparent);
 }
 
-/* ③c 表格行列选区的淡色覆盖层：旧实现移开鼠标后覆盖层会留在 DOM（261210 用户报障），
-   当时用 opacity:0 直接隐藏。内核 mouseleave 在 Electron 44 的表格 UI 里实测不派发（261211），
-   真正的收口是宿主侧 tableSelectionHighlightGuard 清理类名（否则残留类会让后续选中行全部变 danger 色）；
-   这里继续隐藏该层，避免任何残留色块。 */
-/* 用 :root 抬到 0-2-0 压过内核未分层 0-1-0 的 opacity:.08（不新增 !important）。 */
-:root .ne-table-highlight { opacity: 0; }
+/* ③c 表格的整列 / 整行 / 整表选区底色：之前沿用 --lakex-editor-selection（文字选中用的中性灰
+   --lake-select-bg）⇒ 只有条变色，整块没有「被选中」的色。这里改走 --lake-bg-selected 主题淡底。
+   文字 ::selection 仍是 --lake-select-bg（261006 定稿），只换结构性表格选区。 */
+:root .ne-ui-table-selection-bg { background-color: var(--lake-bg-selected); }
+
+/* ③d 删除悬停的整块蒙层：vendor .ne-table-highlight 默认 opacity:.08 + danger-light 背景。
+   261210 因 Electron 44 丢 mouseleave 会残留，曾用 opacity:0 把它整层隐藏（于是只剩条变色）；
+   261211 的 tableSelectionHighlightGuard 已能可靠收类/隐藏覆盖层，261221 删除该 opacity:0，
+   恢复 vendor 自身的整列 / 整行 / 整表危险色预览。不要再把这一层藏掉。 */
 
 /* ④ 例外：内核**固定工具栏最左边那个「+」**（插入特色卡片）不参与主题适配，永远保持内核品牌绿。
  *

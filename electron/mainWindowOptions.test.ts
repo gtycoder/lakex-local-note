@@ -89,8 +89,8 @@ describe("overlay 配色 ↔ 主题令牌（glue：改 themes 令牌不同步常
     // 附件预览（portal 全窗浮层）的右侧让位与顶栏同值（138px；组件侧 .is-win 判定见 attachmentPreviewController.test）
     const preview = readFileSync(path.join(ROOT, "src/features/attachment/attachment-preview.css"), "utf8");
     expect(preview).toMatch(/\.attachment-preview\.is-win \.attachment-preview__toolbar \{[^}]*padding-right: 138px/);
-    // 全屏（F11）撤掉让位（window-chrome.css 同款收口）
+    // 261221 用户撤回：全屏（F11）也不再收窄让位（默认保持 138px 右侧空白）。
     const chrome = readFileSync(path.join(ROOT, "src/styles/window-chrome.css"), "utf8");
-    expect(chrome).toMatch(/:root\.window-fullscreen \.platform-win \.tab-bar \{[^}]*padding-right: 10px;[^}]*-webkit-app-region: no-drag;/);
+    expect(chrome).not.toMatch(/:root\.window-fullscreen \.platform-win \.tab-bar/);
   });
 });

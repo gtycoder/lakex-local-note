@@ -160,6 +160,18 @@
 .toolbar__item:disabled { opacity: .4; cursor: default; }
 .toolbar__text { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+/* 261222 用户给思源 GIF：`Lakex ▾` 按「有光标 / 无光标」两态做 —— 平时透明纯文本（无框、无底），
+   hover 才浮出思源式轻块底（--lake-bg-hover）；展开时用选中淡底。不要常显描边/白块。 */
+.workspace-menu-trigger.toolbar__item {
+  padding: 0 7px 0 10px;
+  font-weight: var(--lake-font-weight-medium);
+}
+.workspace-menu-trigger.toolbar__item:hover { background: var(--lake-bg-hover); }
+.workspace-menu-trigger.toolbar__item[aria-expanded="true"] {
+  background: var(--lake-bg-selected);
+  color: var(--lake-accent-text);
+}
+
 /* 壳：回收站空间 —— 与小记同款：藏目录/大纲，正文铺满 */
 .app-shell.trash-space-active .sidebar { display: none; }
 .app-shell.trash-space-active {
@@ -451,46 +463,51 @@
 /* ── 标签页 ─────────────────────────────────────────────────────────── */
 .tab-item {
   border: 0.5px solid transparent;
-  /* P7-e：活动页签的卡圆角按设计取 sm(8px)；此前被 legacy 的 !important 压着，现由本层单一来源表达 */
   border-radius: var(--lake-radius-sm);
   color: var(--lake-text-2);
   background: transparent;
 }
 .tab-item:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
-/* 选中页签：极浅强调色底 + 极浅强调色描边（用户 260923：参考思源给选中标签一个"很浅"的背景/边框提示，
-   不是照抄其配色）。颜色全部由 --lake-* 令牌派生，深浅/暖色主题自动跟随。 */
-/* 页签 active（261006：原 app/shell.css 的同名规则是 legacy 层、被本条完全覆盖，已删）：
- * 白卡底已足够标识当前页；文字保持中性墨色 + 略加字重，避免「浅底 + 描边 + 主色字」多重信号。 */
-.tab-item.active {
-  color: var(--lake-text-1);
-  /* 261213：选中页签改为「磨砂小片」——极浅主色 + 材质高光，比整块实色更轻。 */
-  background-color: color-mix(in srgb, var(--lake-material-float) 78%, var(--lake-accent-tint));
-  background-image: var(--lake-material-sheen);
-  border-color: var(--lake-material-border);
-  box-shadow: inset 0 0.5px 0 var(--lake-material-highlight);
-  backdrop-filter: var(--lake-material-blur);
-}
-.tab-item .tab-dirty-dot { flex: 0 0 6px; width: 6px; height: 6px; background: var(--lake-status-pending); }
-.tab-item .tab-pin { color: var(--lake-text-4); }
 .tab-item:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: -2px; }
-/* 钉住页签（多标签）：主题色浅染（同大纲选中）；chrome 高于 legacy，必须在本层表达 */
-.tab-item.pinned {
-  background: var(--lake-accent-tint);
-  border-color: transparent;
-}
-.tab-item.pinned .tab-pin { color: var(--lake-accent-text); }
-.tab-item.pinned .tab-title { font-weight: var(--lake-font-weight-semibold); }
-/* 多标签统一（用户 260923）：未选中 medium(500) / 选中 semibold(600) / 钉住 semibold(600) */
 .tab-item .tab-title { font-weight: var(--lake-font-weight-medium); }
-.tab-item.active .tab-title { font-weight: var(--lake-font-weight-semibold); }
+.tab-item .tab-dirty-dot { flex: 0 0 6px; width: 6px; height: 6px; background: var(--lake-status-pending); }
+/* 261222 末轮：图钉不再做「圆章」。圆章再降着色也还是一枚独立色块，天然抢眼。
+   改回 12px 线性 Pin 字形、不加底、不占圆圈；颜色 accent-text 68%（当前页签内 95%）。
+   为了仍有区分度，页签底色回到三层：普通透明 → 钉住 --lake-bg-selected → 当前 --lake-bg-selected-hover。 */
+.tab-item .tab-pin {
+  flex: none;
+  color: var(--lake-accent-text);
+  opacity: .68;
+}
+.tab-item.active .tab-pin { opacity: .95; }
+/* 钉住页签：比普通重、比当前浅一档的 accent 淡底 + 48% accent 描边；图钉只是同排小字形。 */
+.tab-item.pinned {
+  color: var(--lake-accent-text);
+  background: var(--lake-bg-selected);
+  border-color: color-mix(in srgb, var(--lake-accent) 48%, transparent);
+}
+.tab-item.pinned .tab-title { font-weight: var(--lake-font-weight-semibold); }
 .tab-item.pinned:hover {
-  color: var(--lake-text-1);
-  background: color-mix(in srgb, var(--lake-accent-tint) 70%, var(--lake-bg-hover));
+  background: var(--lake-bg-selected-hover);
+  border-color: color-mix(in srgb, var(--lake-accent) 62%, transparent);
 }
-.tab-item.pinned.active {
-  background: var(--lake-accent-tint);
-  border-color: color-mix(in srgb, var(--lake-accent) 30%, transparent);
+/* 当前页签（261222 用户第三轮：去掉丑的底部 2px 横线；改「更深一档的 accent 淡底 + accent 描边」）。
+   背景取 --lake-bg-selected-hover（比普通/钉住底再深一级），文字 accent-text 600，hover 再加深一档；
+   不再用底线。 */
+.tab-item.active {
+  color: var(--lake-accent-text);
+  background-color: var(--lake-bg-selected-hover);
+  background-image: none;
+  border-color: color-mix(in srgb, var(--lake-accent) 58%, transparent);
+  backdrop-filter: none;
 }
+.tab-item.active:hover {
+  background-color: color-mix(in srgb, var(--lake-bg-selected-hover) 82%, var(--lake-accent));
+  border-color: color-mix(in srgb, var(--lake-accent) 68%, transparent);
+}
+.tab-item.active .tab-title { font-weight: var(--lake-font-weight-semibold); }
+.tab-item.active .tab-close { color: var(--lake-accent-text); opacity: .68; }
+.tab-item.active .tab-close:hover { background: color-mix(in srgb, var(--lake-accent) 16%, transparent); opacity: 1; }
 /* ── 分屏合并标签（261008 定稿，Edge 式）───────────────────────────────
    分屏的两页在标签栏里是**一个**标签：两段标题 + 中间分隔线 + 一个 ×；
    点它进入分屏区域，点其它标签就是普通切换（不做任何分屏替换）。 */

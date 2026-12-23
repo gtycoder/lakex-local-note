@@ -59,9 +59,10 @@ describe("内核按钮色补钉（kernel-theme，未分层）", () => {
     for (const [pin] of PINS) expect(kernel, "缺少未分层补钉：" + pin).toContain(pin);
   });
 
-  it("表格行列选区不用 danger red，且不残留覆盖层（261210 用户报障）", () => {
-    expect(kernel).toMatch(/:root \.ne-table-highlight \{ opacity: 0; \}/);
-    expect(kernel).not.toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error)");
+  it("删除悬停恢复整块 danger 预览；整列/整行选区用主题淡底（261221 云端对齐）", () => {
+    expect(kernel).not.toMatch(/:root \.ne-table-highlight \{ opacity: 0; \}/);
+    expect(kernel).toContain(":root .ne-ui-table-selection-bg { background-color: var(--lake-bg-selected); }");
+    expect(kernel).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error) 35%, transparent);");
   });
 
   it("danger 预览条映射必须主题无关（261210 只写进 dark/warm ⇒ 261211 浅色仍红）", () => {
@@ -71,7 +72,7 @@ describe("内核按钮色补钉（kernel-theme，未分层）", () => {
     const start = kernel.indexOf(marker);
     expect(start, "缺少主题无关的 danger 映射块").toBeGreaterThan(-1);
     const block = kernel.slice(start, start + 400);
-    expect(block).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-accent) 35%, transparent);");
+    expect(block).toContain("--lakex-editor-table-bar-danger: color-mix(in srgb, var(--lake-status-error) 35%, transparent);");
   });
 
   it("补钉指向的原语类名仍被桌面 TSX 使用（防死补钉）", () => {

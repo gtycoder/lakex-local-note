@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * 261213 活动轨行为护栏（上下两区 + 自定义顺序/跨区交换）：
- *  ① 默认两区：上区 小记/知识库/标签/AI 写作/日记、下区 资源/回收站/设置（中间弹性留白）；
- *  ② 顺序来自设备本地 store（两区可自定义），设置里关闭的空间不渲染但保留分区位置；
- *  ③ 选中态 = 当前空间；点击切空间 / 设置单独回调；
- *  ④ 区内拖动 / 跨区拖动（越过留白中线）/ ⌥↑⌥↓ 均落盘；拖动后那次 click 被吞；
+ * 261221 活动轨行为护栏（单列表 + 设备本地顺序）：
+ *  ① 默认只列五个一级空间；资源 / 回收站 / 设置已迁入左上工作区菜单；
+ *  ② 顺序来自设备本地 store；设置里关闭的空间不渲染；
+ *  ③ 选中态 = 当前空间；点击切空间；
+ *  ④ 拖动 / ⌥↑⌥↓ 换位落盘，边界不动；拖动后那次 click 被吞；
  *  ⑤ 文档空间才接召唤目录的指针 handlers。
  */
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import path from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { RAIL_ORDER_STORAGE_KEY, getRailZones, resetRailOrderStoreForTest } from "../lib/railOrderStore";
+import { RAIL_ORDER_STORAGE_KEY, getRailOrder, resetRailOrderStoreForTest } from "../lib/railOrderStore";
 import { DesktopActivityRail, type DesktopActivityRailProps } from "./DesktopActivityRail";
 
 const hiddenState = vi.hoisted(() => ({ ids: [] as string[] }));
@@ -29,13 +29,11 @@ vi.mock("../hooks/useHiddenDesktopSpaces", () => ({
 let host: HTMLDivElement;
 let root: Root;
 const onSwitchWorkspace = vi.fn();
-const onOpenSettings = vi.fn();
 const onReorderStart = vi.fn();
 const hoverEnter = vi.fn();
 const hoverLeave = vi.fn();
 
-const TOP_LABELS = ["小记", "知识库", "标签", "AI 写作", "日记"];
-const BOTTOM_LABELS = ["资源", "回收站", "偏好设置"];
+const LABELS = ["小记", "知识库", "标签", "AI 写作", "日记"];
 
 beforeAll(() => {
   // jsdom 没有 Web Animations API；轨重排后的 FLIP 让位会调用 animate。
@@ -55,7 +53,6 @@ beforeEach(() => {
   resetRailOrderStoreForTest();
   window.localStorage.clear();
   onSwitchWorkspace.mockReset();
-  onOpenSettings.mockReset();
   onReorderStart.mockReset();
   hoverEnter.mockReset();
   hoverLeave.mockReset();
@@ -77,7 +74,6 @@ function render(overrides: Partial<DesktopActivityRailProps> = {}) {
       <DesktopActivityRail
         desktopWorkspace="library"
         onSwitchWorkspace={onSwitchWorkspace}
-        onOpenSettings={onOpenSettings}
         {...overrides}
       />,
     );
@@ -89,13 +85,11 @@ const buttons = () => [...rail().querySelectorAll<HTMLButtonElement>("button")];
 const labels = () => buttons().map((b) => b.getAttribute("aria-label"));
 const button = (label: string) => rail().querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!;
 
-/** 给 jsdom 按钮造两区几何：上区 y=0..，下区 y=600..（中间即留白）。 */
+/** 给 jsdom 按钮造单列几何：每项 40px。 */
 function mockRects() {
   buttons().forEach((b) => {
-    const label = b.getAttribute("aria-label") ?? "";
-    const topIndex = TOP_LABELS.indexOf(label);
-    const bottomIndex = BOTTOM_LABELS.indexOf(label);
-    const y = topIndex >= 0 ? topIndex * 40 : 600 + bottomIndex * 40;
+    const index = LABELS.indexOf(b.getAttribute("aria-label") ?? "");
+    const y = index * 40;
     b.getBoundingClientRect = () => ({
       top: y, bottom: y + 27, height: 27, y,
       left: 0, right: 38, width: 38, x: 0, toJSON: () => ({}),
@@ -116,25 +110,34 @@ function key(label: string, key: "ArrowUp" | "ArrowDown") {
   act(() => { button(label).dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true })); });
 }
 
-describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () => {
-  it("默认两区：上区五个空间、下区 资源/回收站/设置，中间有弹性留白", () => {
+describe("桌面活动轨（单列表 + 自定义顺序）", () => {
+  it("默认只保留五个一级空间；资源 / 回收站 / 设置不在轨道上", () => {
     render();
-    expect(labels()).toEqual([...TOP_LABELS, ...BOTTOM_LABELS]);
-    const children = [...rail().children];
-    expect(children[TOP_LABELS.length].classList.contains("activity-rail__spacer")).toBe(true);
+    expect(labels()).toEqual(LABELS);
+    expect(labels()).not.toContain("资源");
+    expect(labels()).not.toContain("回收站");
+    expect(labels()).not.toContain("偏好设置");
+    expect(rail().querySelector(".activity-rail__spacer")).toBeNull();
   });
 
-  it("分区顺序来自设备本地 store（自定义两区照原样渲染）", () => {
+  it("顺序来自设备本地 store（自定义顺序照原样渲染）", () => {
+    window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(["diary", "library", "tags", "quick-notes", "ai-writing"]));
+    resetRailOrderStoreForTest();
+    render();
+    expect(labels()).toEqual(["日记", "知识库", "标签", "小记", "AI 写作"]);
+  });
+
+  it("旧版两区存储：按 top → bottom 只取五个一级空间，工具 / 设置 id 丢弃并补缺", () => {
     window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify({
-      top: ["settings", "trash"],
-      bottom: ["library", "quick-notes", "tags", "ai-writing", "diary", "resources"],
+      top: ["diary", "resources"],
+      bottom: ["library", "trash", "settings", "quick-notes"],
     }));
     resetRailOrderStoreForTest();
     render();
-    expect(labels()).toEqual(["偏好设置", "回收站", "知识库", "小记", "标签", "AI 写作", "日记", "资源"]);
+    expect(labels()).toEqual(["日记", "知识库", "小记", "标签", "AI 写作"]);
   });
 
-  it("设置里关闭的空间不渲染（但保留其分区位置）", () => {
+  it("设置里关闭的空间不渲染", () => {
     hiddenState.ids = ["ai-writing"];
     render();
     expect(labels()).not.toContain("AI 写作");
@@ -142,60 +145,54 @@ describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () 
     hiddenState.ids = ["ai-writing", "diary"];
     render();
     expect(labels()).not.toContain("日记");
-    // 重新显示后回到上区原位置（分区由 store 决定，不因隐藏改写）。
     hiddenState.ids = [];
     render();
-    expect(labels().slice(0, 5)).toEqual(TOP_LABELS);
+    expect(labels()).toEqual(LABELS);
   });
 
-  it("选中态 = 当前空间；点击切空间 / 设置单独回调", () => {
+  it("选中态 = 当前空间；点击切空间", () => {
     render({ desktopWorkspace: "tags" });
     const active = button("标签");
     expect(active.getAttribute("aria-current")).toBe("page");
     expect(active.classList.contains("is-selected")).toBe(true);
     act(() => { button("小记").click(); });
     expect(onSwitchWorkspace).toHaveBeenCalledWith("quick-notes");
-    act(() => { button("回收站").click(); });
-    expect(onSwitchWorkspace).toHaveBeenCalledWith("trash");
-    act(() => { button("偏好设置").click(); });
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("⌥↑/⌥↓：区内换位 + 到边界跨区（下区首项↑ → 上区末尾；上区末项↓ → 下区开头）", () => {
+  it("⌥↑/⌥↓：列表内换位，到达边界不动", () => {
     render();
     key("日记", "ArrowUp");
-    expect(getRailZones().top.slice(-2)).toEqual(["diary", "ai-writing"]);
-    // 下移到本区末尾（一次）→ 再下移跨到下方区开头。
-    key("日记", "ArrowDown");
-    expect(getRailZones().top.at(-1)).toBe("diary");
-    key("日记", "ArrowDown");
-    expect(getRailZones().bottom[0]).toBe("diary");
-    // 下区首项上移：跨回上区末尾；下区剩余顺序回到默认。
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing"]);
     key("日记", "ArrowUp");
-    expect(getRailZones().top.at(-1)).toBe("diary");
-    expect(getRailZones().bottom).toEqual(["resources", "trash", "settings"]);
-    // 下区区内换位：回收站上移一位（资源 / 回收站 / 设置 → 回收站 / 资源 / 设置）。
-    key("回收站", "ArrowUp");
-    expect(getRailZones().bottom).toEqual(["trash", "resources", "settings"]);
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "diary", "tags", "ai-writing"]);
+    key("日记", "ArrowDown");
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing"]);
+    key("日记", "ArrowDown");
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary"]);
+    const atLast = getRailOrder();
+    key("日记", "ArrowDown");
+    expect(getRailOrder()).toEqual(atLast);
+    const atFirst = getRailOrder();
+    key("小记", "ArrowUp");
+    expect(getRailOrder()).toEqual(atFirst);
   });
 
-  it("区内拖动：越过目标中点即插入", () => {
+  it("拖动：越过目标中点即插入", () => {
     render();
     mockRects();
     press("知识库", 45);
     dragTo(95);
-    expect(getRailZones().top.slice(0, 4)).toEqual(["quick-notes", "tags", "library", "ai-writing"]);
+    expect(getRailOrder().slice(0, 4)).toEqual(["quick-notes", "tags", "library", "ai-writing"]);
     release();
   });
 
-  it("跨区拖动：越过两区留白中线 ⇒ 进入另一区；拖动开始回调 + 松手后 click 被吞", async () => {
+  it("拖到底：开始回调触发；松手后那次 click 被吞，随后可正常切空间", async () => {
     render({ onReorderStart });
     mockRects();
     press("知识库", 45);
-    dragTo(650);
+    dragTo(500);
     expect(onReorderStart).toHaveBeenCalledTimes(1);
-    expect(getRailZones().top).not.toContain("library");
-    expect(getRailZones().bottom).toEqual(["resources", "library", "trash", "settings"]);
+    expect(getRailOrder().at(-1)).toBe("library");
     release();
     act(() => { button("小记").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     expect(onSwitchWorkspace).not.toHaveBeenCalled();
@@ -226,7 +223,7 @@ describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () 
     mockRects();
     press("小记", 5);
     dragTo(12);
-    expect(getRailZones().top[0]).toBe("quick-notes");
+    expect(getRailOrder()[0]).toBe("quick-notes");
     release();
     act(() => { button("小记").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     expect(onSwitchWorkspace).toHaveBeenCalledWith("quick-notes");
@@ -236,14 +233,15 @@ describe("桌面活动轨（上下两区 + 自定义顺序/跨区交换）", () 
     render();
     mockRects();
     press("知识库", 45);
-    dragTo(650);
+    dragTo(500);
     expect(rail().getAttribute("data-dragging")).toBe("true");
     act(() => { window.dispatchEvent(new Event("blur")); });
     expect(rail().getAttribute("data-dragging")).toBeNull();
-    const after = getRailZones();
+    const after = getRailOrder();
     act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientY: 10, buttons: 0 })); });
-    expect(getRailZones()).toEqual(after);
+    expect(getRailOrder()).toEqual(after);
   });
+
   it("只有传入 hover handlers 时才接指针（文档空间）；事件透传给宿主", () => {
     const hover = { onPointerEnter: hoverEnter, onPointerLeave: hoverLeave, onPointerCancel: vi.fn(), onPointerDown: vi.fn() };
     render({ hover });

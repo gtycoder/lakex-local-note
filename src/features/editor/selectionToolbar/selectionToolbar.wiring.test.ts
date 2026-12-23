@@ -147,3 +147,9 @@ describe("AI 回写「插入到选区后」护栏（261005）", () => {
     expect(SRC).not.toContain("topLevelBlockOf");
   });
 });
+
+describe("画板内文字选区不弹文档选区浮栏（261223）", () => {
+  it("EXCLUDED_SELECTOR 加入 .lakex-drawnix-core（画板 Slate 文字选区 → 文档浮栏不出现）", () => {
+    expect(HOOK).toMatch(/EXCLUDED_SELECTOR = [^\n]*\.lakex-drawnix-core/);
+  });
+});

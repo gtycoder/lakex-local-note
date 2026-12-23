@@ -28,6 +28,22 @@ describe("mdToHtml", () => {
     expect(html).toContain("<pre><code>&lt;p&gt;你好&lt;/p&gt;");
   });
 
+
+  it("GFM 表格（含单元格内图片与转义竖线）→ 原生 table，图片继续由图片过滤规则处理", () => {
+    const md = "| 名称 | 图 |\n| --- | --- |\n| a \\| b | ![](http://127.0.0.1:19876/n/a.png) |";
+    const html = mdToHtml(md);
+    expect(html).toContain("<table><thead><tr><th>名称</th><th>图</th></tr></thead>");
+    expect(html).toContain("<td>a | b</td>");
+    expect(html).toContain('<img src="http://127.0.0.1:19876/n/a.png" alt="" />');
+    expect(html).toContain("</tbody></table>");
+  });
+
+  it("GFM 表头与分隔行列数不一致 → 不当表格渲染（GFM 要求列数相等）", () => {
+    const html = mdToHtml("| a | b |\n|---|");
+    expect(html).not.toContain("<table");
+    expect(html).toContain("<p>");
+  });
+
   it("wrapHtmlPage 输出完整文档", () => {
     const page = wrapHtmlPage("测试", "<p>内容</p>");
     expect(page).toContain("<title>测试</title>");

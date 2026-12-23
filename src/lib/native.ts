@@ -491,7 +491,7 @@ export interface LakeNative {
   onLibraryChanged(callback: (detail: { channel?: string }) => void): () => void;
   /** 正文变更（其它窗口/浏览器端保存后广播；只带 id/hash）→ 调用方按"是否打开"决定是否重读。 */
   onNoteBodyChanged(callback: (detail: import("./types").NoteBodyChangedDetail) => void): () => void;
-  /** 窗口全屏（macOS 独立 Space）状态变化 → 顶栏据此去掉红绿灯让位（返回取消订阅）。 */
+  /** 窗口全屏（macOS 独立 Space）状态变化 → 全屏附件预览 toolbar 收口（261221 起顶栏不再消费）。 */
   onWindowFullscreen(callback: (fullscreen: boolean) => void): () => void;
   /** win32 融合标题栏：把主题色阶（light/dark 档）上报给原生窗口控制按钮配色；非 win32 主进程忽略。 */
   setTitleBarOverlayScheme?(scheme: "light" | "dark"): void;

@@ -1,6 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { addSelectedElement, clearSelectedElement, PlaitBoard, PlaitElement } from "@plait/core";
+import { getFontSizeByMindElement } from "@plait/mind";
 import type { MindElement } from "@plait/mind";
 import { getTextManages } from "@plait/common";
 import LakexMindMapMenu, {
@@ -42,7 +43,7 @@ interface Props {
   rootRef: React.RefObject<HTMLDivElement | null>;
 }
 
-type PanelView = MindMenuView | "text-style";
+type PanelView = MindMenuView;
 
 function TrashGlyph() {
   return (
@@ -61,13 +62,6 @@ function SummaryGlyph() {
   );
 }
 
-function TextGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 6h14M12 6v13M9 19h6" />
-    </svg>
-  );
-}
 
 function AddIconGlyph() {
   return (
@@ -115,39 +109,10 @@ function TextStylePanel({
   );
 }
 
-function findPopupPropertyButton(labels: string[]): HTMLButtonElement | null {
-  const all = document.querySelectorAll<HTMLButtonElement>(".popup-toolbar .property-button");
-  for (const button of all) {
-    if (labels.includes(button.getAttribute("aria-label") ?? "")) return button;
-  }
-  return null;
-}
-
-/** 把「链接」加进 Drawnix 原生更多菜单（不是新的按钮）：菜单出现后 append 一个同 class 的 item。 */
-function injectMoreMenuLink(isZh: boolean): void {
-  const menu = document.querySelector(".popup-toolbar-more-options-menu");
-  if (!menu || menu.querySelector("[data-lakex-mind-more-link]")) return;
-  const container = menu.querySelector(".menu-container") ?? menu;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "menu-item menu-item-base";
-  button.setAttribute("aria-label", isZh ? "链接" : "Link");
-  button.title = isZh ? "链接" : "Link";
-  button.dataset.lakexMindMoreLink = "true";
-  const text = document.createElement("div");
-  text.className = "menu-item__text";
-  text.textContent = isZh ? "链接" : "Link";
-  button.append(text);
-  button.addEventListener("click", () => {
-    const more = findPopupPropertyButton(["更多选项", "More Options"]);
-    more?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    window.setTimeout(() => {
-      const link = findPopupPropertyButton(["链接", "Insert Link"]);
-      link?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      window.setTimeout(() => link?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true })), 80);
-    }, 60);
-  });
-  container.appendChild(button);
+/** 261223：原条「字体颜色」A 的 ColorPicker 与 T 行融合；按最近 pointerup 的按钮区分字体色 / 边框 / 填充。 */
+function findNativeTextColorPicker(root: HTMLElement | null): HTMLElement | null {
+  const item = root?.querySelector<HTMLElement>(".color-select-item");
+  return item?.closest<HTMLElement>(".island.plait-board-attached") ?? null;
 }
 
 
@@ -174,6 +139,50 @@ export function handleMindTextEditingEnter(board: PlaitBoard, event: KeyboardEve
 
 type MindAnchor = { cx: number; top: number; bottom: number; left: number; right: number };
 
+/** 261223：选中元素对象可能已换新（Transforms 替换），先按 id 从 board.children 找最新对象。 */
+function freshMindElements(board: PlaitBoard, selected: MindElement[]): { elements: MindElement[]; changed: boolean } {
+  const freshById = new Map<string, MindElement>();
+  const walk = (nodes: readonly unknown[]) => {
+    for (const raw of nodes) {
+      const node = raw as MindElement & { children?: MindElement[] };
+      if (node && typeof node.id === "string") freshById.set(node.id, node);
+      if (Array.isArray(node?.children)) walk(node.children);
+    }
+  };
+  walk((board.children as unknown[]) ?? []);
+  let changed = false;
+  const elements = selected.map((element) => {
+    const fresh = freshById.get(element.id);
+    if (fresh && fresh !== element) changed = true;
+    return fresh ?? element;
+  });
+  return { elements: changed ? elements : selected, changed };
+}
+
+function sameMindSelection(a: MindElement[] | null, b: MindElement[] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((element, index) => element === b[index]);
+}
+
+/** 261223：部分元素（刚 apply）没挂上 ElementG 时退回 DOM 的 `plait-data-id` 查找。 */
+function findElementG(element: MindElement): Element | null {
+  try {
+    const g = PlaitElement.getElementG(element as never) as Element | null;
+    if (g) return g;
+  } catch {
+    // 下面按 id 兜底
+  }
+  const id = (element as { id?: string }).id;
+  if (!id) return null;
+  try {
+    const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+    return document.querySelector(`[plait-data-id="${escaped}"]`);
+  } catch {
+    return null;
+  }
+}
+
 /** 261222 B5：用本节点 .plait-text-container 的包围盒定 anchor（getElementG 的 bbox 含整棵子树，太远）。 */
 function selectionAnchor(elements: MindElement[]): MindAnchor | null {
   let left = Infinity;
@@ -182,7 +191,7 @@ function selectionAnchor(elements: MindElement[]): MindAnchor | null {
   let bottom = -Infinity;
   for (const element of elements) {
     try {
-      const g = PlaitElement.getElementG(element as never) as Element | null;
+      const g = findElementG(element);
       const textEl = g?.querySelector?.(".plait-text-container") as Element | null;
       const rect = (textEl ?? g)?.getBoundingClientRect();
       if (!rect || (!rect.width && !rect.height)) continue;
@@ -196,6 +205,27 @@ function selectionAnchor(elements: MindElement[]): MindAnchor | null {
   }
   if (!Number.isFinite(left) || !Number.isFinite(top)) return null;
   return { cx: (left + right) / 2, top, bottom, left, right };
+}
+
+/** 261223：原条字号默认 14 只适用于子节点；中心节点默认 18。原条拿 marks 读不到时显示 14，
+ * 点「+」拿 14 当基准 → 15 反而比默认 18 小。选中后按 plait 的 `getFontSizeByMindElement`
+ * 把输入框校准到当前节点真正的字号（编辑文字时不覆盖选区字号）。 */
+function syncMindFontSizeDisplay(board: PlaitBoard, elements: MindElement[], root: HTMLElement | null): void {
+  if (!root || PlaitBoard.hasBeenTextEditing(board)) return;
+  const input = root.querySelector<HTMLInputElement>(".popup-font-size__input");
+  if (!input || document.activeElement === input) return;
+  let size = NaN;
+  try {
+    size = Number(getFontSizeByMindElement(board, elements[0]));
+  } catch {
+    return;
+  }
+  if (!Number.isFinite(size) || size <= 0) return;
+  if (Number(input.value) === size) return;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  if (!setter) return;
+  setter.call(input, String(size));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 /** 261222 B13/B16：T 与标记二级菜单优先放节点右侧，其次左侧，再到下方/上方 —— 必须整块在视口内。 */
@@ -276,6 +306,10 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
   } | null>(null);
   const selectionRef = React.useRef<MindElement[] | null>(null);
   selectionRef.current = selection;
+  /** 261223：融合的 T 行 portal 进这个原 ColorPicker island 里（一张卡）。 */
+  const [textPickerHost, setTextPickerHost] = React.useState<HTMLElement | null>(null);
+  /** 最近一次 pointerup 点在哪个原条属性按钮上（字体颜色 = 融合面板，其它 = 原生 ColorPicker）。 */
+  const colorPickerSourceRef = React.useRef<"font" | "other" | null>(null);
 
   const refreshSelection = React.useCallback(() => {
     if (!board) return;
@@ -283,21 +317,11 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (live) {
       // Transforms 会替换 element 新对象，但 Plait 的 selected-elements 缓存仍是旧引用（id 相同，数据已旧）。
       // 不改的话：字号/删除线改完面板不会看到新状态。按 id 从 board.children 找回新对象并重塞选区。
-      const freshById = new Map<string, MindElement>();
-      const walk = (nodes: readonly unknown[]) => {
-        for (const raw of nodes) {
-          const node = raw as MindElement & { children?: MindElement[] };
-          if (node && typeof node.id === "string") freshById.set(node.id, node);
-          if (Array.isArray(node?.children)) walk(node.children);
-        }
-      };
-      walk((board.children as unknown[]) ?? []);
-      const current = live;
-      const fresh = current.map((element) => freshById.get(element.id) ?? element);
-      if (fresh.some((element, index) => element !== current[index])) {
+      const resolved = freshMindElements(board, live);
+      if (resolved.changed) {
         clearSelectedElement(board);
-        addSelectedElement(board, fresh as never);
-        live = fresh;
+        addSelectedElement(board, resolved.elements as never);
+        live = resolved.elements;
       }
     }
     selectionRef.current = live;
@@ -307,15 +331,37 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
 
   React.useEffect(() => {
     if (!board) return;
-    let lastSig = "";
+    const rememberColorPickerSource = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      const button = target?.closest?.(".popup-toolbar .property-button") as HTMLElement | null;
+      if (!button) return;
+      const label = button.getAttribute("aria-label") ?? button.getAttribute("title") ?? "";
+      colorPickerSourceRef.current = /字体颜色|Font Color/i.test(label) ? "font" : "other";
+    };
+    document.addEventListener("pointerup", rememberColorPickerSource, true);
+    return () => document.removeEventListener("pointerup", rememberColorPickerSource, true);
+  }, [board]);
+
+  React.useEffect(() => {
+    if (!board) return;
+    let lastSelection: MindElement[] | null = null;
     const check = () => {
       // 261222 B4：不能再因 hasBeenTextEditing 把 live 置 null —— 新建节点时正好在文字编辑，
       // 置 null 会把 data-lakex-mind-context 摘掉、原生 popup-toolbar 就复现了（「新建节点后还是原悬浮条」）。
       // 文字编辑中也返回 getMindSelection：新节点的 mind 选区仍在，继续用我们这条。
-      const live = getMindSelection(board);
-      const sig = live ? live.map((element) => element.id).join("|") : "";
-      if (sig !== lastSig) {
-        lastSig = sig;
+      let live = getMindSelection(board);
+      if (live) {
+        // 261223：Transforms 会把 element 对象换成新的，选区缓存仍指旧对象（同 id）。
+        // 以前只按 id 判同 → 不重塞选区，anchor / 字号 / 样式值都读旧数据（「偶发菜单不出现」）。
+        const resolved = freshMindElements(board, live);
+        if (resolved.changed) {
+          clearSelectedElement(board);
+          addSelectedElement(board, resolved.elements as never);
+          live = resolved.elements;
+        }
+      }
+      if (!sameMindSelection(live, lastSelection)) {
+        lastSelection = live;
         setSelection(live);
       }
       const root = rootRef.current;
@@ -328,10 +374,19 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
       if (live && live.length) {
         const popup = nextHost?.closest(".popup-toolbar") as HTMLElement | null;
         if (popup) placeMindPopup(popup, root, live);
+        syncMindFontSizeDisplay(board, live, root);
       }
-      // B7：更多菜单里加「链接」
-      injectMoreMenuLink(isZh);
       if (live && live.length) placeNativeColorPickerBesideMind(live);
+      // 261223：原条「字体颜色」A → 原生 ColorPicker；若刚点的是它，把原 T 的 B/I/S/U 行 portal 进
+      // 同一个 ColorPicker island 的最上方（一张卡、一体）：上边原 T，下边原 A。
+      const textPicker = live && live.length && colorPickerSourceRef.current === "font"
+        ? findNativeTextColorPicker(root)
+        : null;
+      if (textPicker) {
+        textPicker.dataset.lakexMindTextPicker = "true";
+        setPinned(live);
+      }
+      setTextPickerHost((previous) => (previous === textPicker ? previous : textPicker));
     };
     const observer = new MutationObserver(check);
     if (rootRef.current) observer.observe(rootRef.current, { childList: true, subtree: true });
@@ -365,7 +420,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!board) return;
     const stop = (event: Event) => {
       const target = event.target as Element | null;
-      if (!target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-marker-edit, .popup-toolbar-more-options-menu")) return;
+      if (!target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-textstyle, .lakex-mind-marker-edit, .popup-toolbar-more-options-menu")) return;
       if (event.type === "pointerdown" || event.type === "mousedown") {
         const fresh = getMindSelection(board);
         if (fresh && fresh.length) setPinned(fresh);
@@ -394,7 +449,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
       let centreX = detail.rect.left + detail.rect.width / 2;
       let bottom = detail.rect.bottom;
       try {
-        const g = PlaitElement.getElementG(detail.element as never) as Element | null;
+        const g = findElementG(detail.element);
         const r = g?.getBoundingClientRect();
         if (r) {
           centreX = r.left + r.width / 2;
@@ -445,7 +500,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!panel) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (target?.closest?.(".lakex-mind-toolbar-panel, .lakex-mind-toolbar")) return;
+      if (target?.closest?.(".lakex-mind-toolbar-panel, .lakex-mind-toolbar, [data-lakex-mind-text-picker]")) return;
       closePanel();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -479,17 +534,21 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (fresh && fresh.length) setPinned(fresh);
   };
 
-  const openPanel = (view: PanelView, event: React.MouseEvent<HTMLButtonElement>) => {
+  const openPanel = (view: MindMenuView, event: React.MouseEvent<HTMLButtonElement>) => {
     const chosen = getMindSelection(board) ?? selectionRef.current ?? pinned;
     if (!chosen || !chosen.length) return;
+    // 261223：别的面板打开前把仍开着的原生 ColorPicker（含融合 T 行）用 Esc 收掉。
+    if (document.querySelector("[data-lakex-mind-text-picker]")) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
     setPinned(chosen);
     const rect = event.currentTarget.getBoundingClientRect();
-    const width = view === "text-style" ? 168 : 208;
+    const width = 208;
     let left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
     let top = Math.min(window.innerHeight - 320, rect.bottom + 6);
-    if (view === "text-style" || view === "markers") {
+    if (view === "markers") {
       const anchor = selectionAnchor(chosen);
-      const side = anchor ? chooseMindSidePosition(anchor, width, view === "text-style" ? 92 : 132) : null;
+      const side = anchor ? chooseMindSidePosition(anchor, width, 132) : null;
       if (side) { left = side.left; top = side.top; }
     }
     setPanel({ view, left, top });
@@ -537,15 +596,6 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
             onPointerDown={rememberSelection}
             onClick={(event) => openPanel("shape", event)}
           ><ShapeGlyph kind={shape ?? "round-rectangle"} /></button>
-          <button
-            type="button"
-            className="lakex-mind-toolbar__btn"
-            data-mind-toolbar-action="text-style"
-            data-tooltip={isZhLabel("文字样式", "Text style")}
-            aria-label={isZhLabel("文字样式", "Text style")}
-            onPointerDown={rememberSelection}
-            onClick={(event) => openPanel("text-style", event)}
-          ><TextGlyph /></button>
           <button
             type="button"
             className="lakex-mind-toolbar__btn"
@@ -642,20 +692,23 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
           data-panel-view={panel.view}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
         >
-          {panel.view === "text-style" ? (
-            <TextStylePanel board={board} elements={activeElements} isZh={isZh} onRefresh={refreshSelection} />
-          ) : (
-            <LakexMindMapMenu
-              key={panel.view}
-              board={board}
-              elements={activeElements}
-              isZh={isZh}
-              initialView={panel.view}
-              onClose={closePanel}
-            />
-          )}
+          <LakexMindMapMenu
+            key={panel.view}
+            board={board}
+            elements={activeElements}
+            isZh={isZh}
+            initialView={panel.view}
+            onClose={closePanel}
+          />
         </div>,
         document.body,
+      )
+    : null;
+
+  const textStyleNode = textPickerHost && activeElements
+    ? createPortal(
+        <TextStylePanel board={board} elements={activeElements} isZh={isZh} onRefresh={refreshSelection} />,
+        textPickerHost,
       )
     : null;
 
@@ -663,6 +716,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     <>
       {toolbar}
       {panelNode}
+      {textStyleNode}
       {markerEditNode}
     </>
   );

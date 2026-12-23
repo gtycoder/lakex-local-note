@@ -9,7 +9,7 @@ export interface VideoTarget { kind: "video"; rect: Rect; cardId: string; cardEl
 export type SelectionTarget = TextTarget | ImageTarget | VideoTarget;
 
 /** 浮框不出现的上下文：表格 / 代码块有自己的工具条与交互，v1 让位。 */
-const EXCLUDED_SELECTOR = ".ne-codeblock, ne-card[data-card-name='codeblock'], ne-card[data-card-name='table'], .ne-table";
+const EXCLUDED_SELECTOR = ".ne-codeblock, ne-card[data-card-name='codeblock'], ne-card[data-card-name='table'], .ne-table, .lakex-drawnix-core";
 const MEDIA_CARD_SELECTOR = "ne-card[data-card-name='image'], ne-card[data-card-name='video']";
 
 /** 块级命令（与内核固定栏状态按钮同判据）：checked = queryCommandState===1；disabled 见 readState。 */
