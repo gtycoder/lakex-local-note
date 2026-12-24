@@ -304,7 +304,7 @@ components:
 - **不要再自造 `cubic-bezier`**：新建曲线前先证明 `ease-out` 不够（本仓唯一一次例外就是已废止的那条 overshoot）。
 
 ### Rules
-1. **只有「入场 / 展开 / 位移」用 `transition` 或 `animation`**（浮层入场、抽屉、面板、结构展开）；**状态切换一律瞬时**（hover / 选中 / 颜色 / 背景 / 边框 / 阴影**不做过渡**）。只动 `opacity / transform`（颜色类属性只允许瞬时切换），**不动布局属性**（width/height/top/left/margin/padding）。
+1. **只有「入场 / 展开 / 位移」用 `transition` 或 `animation`**（浮层入场、抽屉、面板、结构展开）；**状态切换一律瞬时**（hover / 选中 / 颜色 / 背景 / 边框 / 阴影**不做过渡**）。只动 `opacity / transform`（颜色类属性只允许瞬时切换），**不动布局属性**（width/height/top/left/margin/padding）；不触发布局的 `clip-path` 揭示是 261224 给 AI 写作对话列表的窄例外（用 `inset(... round ...)` 保圆角），不得推广成 transition width。
 2. **浮层入场挂在原语上；退场只做「菜单/气泡」**：入场 = `.ln-overlay-surface` 挂载帧起播（定位 hook 的落位在首帧绘制前完成），**不要用 rAF/相位门控**（隐藏窗口里 rAF 不触发会把菜单卡成不可见）。退场（261208 D1）= `Overlay` 在 `open` 落下的那一帧给表面加 `.is-leaving`（`animation: ln-surface-out var(--lake-motion-quick)`，只动 opacity + `scale(.98)`），等 `animationend` 或 **150ms 兜底**再卸载，期间 `pointer-events: none`（不能点到正在消失的菜单）。**范围红线**：只有 menu/popover 有退场，**对话框/抽屉仍是"关闭即卸载"**，也不要把它做成「所有浮层常驻」；父级把浮层整块卸载（`{open && <Menu/>}` 这类条件渲染）时同步摘除，不补退场、不卡住。
 3. **按压反馈只放在 kit 原语上**（`.ln-btn` / `.ln-iconbtn` 的 `transform`），不在业务组件里另写一套。
 4. **一个交互语义只有一档时长**：同一类元素不只换曲线、不各写毫秒值；新动效先找既有令牌。

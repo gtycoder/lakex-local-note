@@ -237,13 +237,13 @@
 /* ---------------- 右侧对话列表（模仿 DeepSeek 对话页 ScrollNav：https://github.com/deepseek-ai/chat-demo） ---------------- */
 /* 常驻右缘细轨（每条用户提问一根横线）→ 悬停/键盘聚焦展开 → 当前提问品牌色高亮 → 点击跳转。 */
 .aiw-nav { position: absolute; inset-block-start: 50%; inset-inline-end: var(--lake-space-md); transform: translateY(-50%); z-index: 2; display: flex; justify-content: flex-end; max-height: calc(100% - 96px); pointer-events: none; }
-.aiw-nav__list { display: flex; flex-direction: column; align-items: stretch; gap: var(--lake-space-xxs); width: 34px; max-width: calc(100vw - var(--lake-space-huge)); max-height: inherit; margin: 0; padding: var(--lake-space-xs); overflow-x: hidden; overflow-y: auto; list-style: none; border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-lg); background: var(--lake-bg-panel); box-shadow: var(--lake-shadow-popover); pointer-events: auto; transition: width var(--lake-motion-fast) ease-out; scrollbar-width: thin; }
-.aiw-nav.is-open .aiw-nav__list { width: 260px; }
+.aiw-nav__list { display: flex; flex-direction: column; align-items: stretch; gap: var(--lake-space-xxs); width: 260px; max-width: calc(100vw - var(--lake-space-huge)); max-height: inherit; margin: 0; padding: var(--lake-space-xs); overflow-x: hidden; overflow-y: auto; list-style: none; border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-lg); background: var(--lake-bg-panel); box-shadow: var(--lake-shadow-popover); pointer-events: auto; clip-path: inset(0 0 0 calc(100% - 34px) round var(--lake-radius-lg)); transition: clip-path var(--lake-motion-fast) ease-out; scrollbar-width: thin; }
+.aiw-nav.is-open .aiw-nav__list { clip-path: inset(0 0 0 0 round var(--lake-radius-lg)); }
 .aiw-nav__row { flex: none; width: 100%; min-width: 0; }
 .aiw-nav__item { display: flex; align-items: center; justify-content: flex-end; gap: var(--lake-space-xs); width: 100%; min-height: 30px; margin: 0; padding: var(--lake-space-xxs); border: 0; border-radius: var(--lake-radius-sm); background: transparent; color: var(--lake-text-3); font: inherit; text-align: end; cursor: pointer; }
 .aiw-nav__item:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
 .aiw-nav__item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--lake-focus-halo); }
-.aiw-nav__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lake-font-size-small); line-height: var(--lake-line-height-normal); opacity: 0; }
+.aiw-nav__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lake-font-size-small); line-height: var(--lake-line-height-normal); opacity: 0; transition: opacity var(--lake-motion-fast) ease-out; }
 .aiw-nav.is-open .aiw-nav__text { opacity: 1; }
 .aiw-nav__mark { flex: none; width: 8px; height: 2px; border-radius: var(--lake-radius-2xs); background: var(--lake-text-4); }
 .aiw-nav__item:hover .aiw-nav__mark { background: var(--lake-text-1); }

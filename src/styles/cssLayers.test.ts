@@ -188,7 +188,7 @@ const BASELINE: Record<string, { decls: number; dupGroups: number }> = {
   // 分隔条定位类 .aiw-handle 恢复（position:relative + 零宽 flex，kit 命中带依赖它；误删过一次，别再删）；
   // 思考块默认折叠；两个弹窗升级浮动窗（正文一列布局 + 小记 textarea 吃满，尺寸/拖动/缩放来自 useFloatingDialog）。
   // 控件视觉仍全部走 ln-* 原语，未回退第二套。
-  "features/aiWriting/aiWriting.css": { decls: 586, dupGroups: 0 }, // 261216：可收起的历史侧栏和收起态操作组。 // 261224：+68 = 右侧对话列表 .aiw-nav*（常驻细轨/悬停展开/当前提问高亮/点击跳转）。
+  "features/aiWriting/aiWriting.css": { decls: 588, dupGroups: 0 }, // 261216：可收起的历史侧栏和收起态操作组。 // 261224：+68 = 右侧对话列表 .aiw-nav*（常驻细轨/悬停展开/当前提问高亮/点击跳转）；+2 clip-path/opacity 揭示替代 transition width。
   // 261115 A17：+1 = .note-info-dialog 的 container-type: inline-size（折列判据从视口改为弹窗自身宽度）；@media 里同步删掉重复的 grid 折列。
   "styles/dialog.css": { decls: 232, dupGroups: 8 }, // 261105：+3 = .name-prompt-dialog__error；+8 = 打标签弹窗（说明行/错误行/标题行对齐，令牌色；宽度选择器与 rename 并列复用） // 261105：+3 = .name-prompt-dialog__error（弹窗内错误文本：margin/color/font-size，令牌；与重命名同族弹窗共用尺寸选择器，不另写一套） // 261105：管理属性布局就地修改，并删去重复的窄屏 flex-wrap，按当前扫描收紧。   // 261017：+34 = S3 配置迁移弹窗（尺寸 + 多行迁移码输入/提示/错误/动作行；表面与按钮全部复用 .ln-dialog / .ln-btn，无覆盖）  |  +7 = .note-info-history-viewer 容器（260916 W-10：历史内联预览改只读 viewer，替代裸 dangerouslySetInnerHTML；合法新增非覆盖回涨）
   "styles/document-status.css": { decls: 80, dupGroups: 0 },   // 260930：+17 = 状态栏锁标识改可点（button 形态 + hover/focus）+ 解锁浮层内容类   // 260923 W1-L2：-8 = 被 shell 层 chrome.css 同名选择器覆盖；260926：+1 = 画板状态栏右缘对齐画板自己的 20px 栅格（[data-doc-kind="board"] 的 right；合法新增非覆盖回涨）   // 261112 Q1：删被上层压掉的 legacy 死声明后实测下降（审计 03 P1-1；明细见 scripts/ui-metrics.mjs 的 shadowedDecls）
