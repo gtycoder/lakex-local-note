@@ -8,6 +8,7 @@
  * - 视口是**本机记忆**（boardViewStore，L3）：有记忆时不 fit、按记忆喂 plaitViewport、缩放/滚动回写。
  */
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -304,5 +305,21 @@ describe("移动端画板查看/编辑器", () => {
     expect(readBoardView("board-4")?.scroll).toEqual({ left: 0, top: 0 });
     root.unmount();
     resetBoardViews();
+  });
+});
+
+describe("261224 移动端思维导图：右上 zoom 栏适配", () => {
+  const mobileCss = readFileSync(process.cwd() + "/src/mobile/board/board.css", "utf8");
+  const drawnixCss = readFileSync(process.cwd() + "/node_modules/lakex-drawnix/index.css", "utf8");
+
+  it("Drawnix 的移动 UA 规则会隐藏 zoom-toolbar（手形 / 实际尺寸 / 自适应都挂在这里），移动样式必须恢复它", () => {
+    expect(drawnixCss).toContain(".drawnix--mobile.drawnix .zoom-toolbar{display:none}");
+    expect(mobileCss).toContain("body.lake-mobile .lakex-drawnix-core .zoom-toolbar");
+    expect(mobileCss).toMatch(/body\.lake-mobile \.lakex-drawnix-core \.zoom-toolbar \{[^}]*display:\s*flex/);
+  });
+
+  it("≤720px 编辑态下 zoom 栏放到顶部创建栏下方（top:74），只读态没有创建栏回顶部", () => {
+    expect(mobileCss).toMatch(/\.lakex-drawnix-core:not\(\.lakex-drawnix-core--readonly\) \.zoom-toolbar \{\s*top:\s*74px/);
+    expect(mobileCss).toMatch(/\.zoom-toolbar \{\s*display:\s*flex;\s*top:\s*12px;\s*right:\s*12px/);
   });
 });

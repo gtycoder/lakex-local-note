@@ -2618,3 +2618,11 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 修：`handleQuickShapeDismiss` 只 `setQuickShape(null)`，不调用 commit；不选就是取消、什么都不落（点面板里的形状仍走 `handleQuickShapePick → target.commit(shape)` 先选后建）。
 - 护栏：`quickShapePicker.test.ts` 改断言：CORE 不得有 `target?.commit?.()`；dismiss 函数体含 `setQuickShape(null)` 且不含 commit。
 - 门禁：tsc 0；board 16 files / 100 pass；vendor 已重建。
+
+
+## 5.89 261224：思维导图移动端适配——Drawnix 移动 UA 隐藏 `.zoom-toolbar`
+
+- 261222/261223 的 `LakexBoardZoomActions`（手形工具 / 实际尺寸 / 自适应）portal 进 `.zoom-toolbar .stack_horizontal`，但 Drawnix 的 `.drawnix--mobile.drawnix .zoom-toolbar{display:none}` 在移动 UA 下整栏隐藏；B14 的 `.draw-toolbar .tool-icon:has(input[aria-label^="手形工具"]){display:none}` 又没留移动端例外 ⇒ 手机上连手形工具也没有（回归）。
+- 修在 `src/mobile/board/board.css`：`body.lake-mobile .lakex-drawnix-core .zoom-toolbar{display:flex; top:12px; right:12px}`（特异性 0,3,1 压过隐藏规则）；`@media(max-width:720px)` 编辑态 `top:74px` 避让顶部创建栏（top:20 + 高 46），只读态回 top 12；>720px 创建栏是左侧竖轨，不冲突。
+- 设备实测（lake_mobile，412×842）：编辑态 zoom 栏 rect 135,134 / 266×46，draw-toolbar 14,80 / 384×46 不重叠；点手形 → `.plait-board-container.pointer-hand`，再点 → `pointer-selection`；放大 100→110→120、1:1→100、自适应→100（`.zoom-menu-trigger` 文本）；阅读态 zoom 栏 y=72 可见。文档内嵌 `drawing-mindmap-board` 卡同显（左侧竖轨 + 顶右 zoom 栏）。共享部分设备复核：悬浮条 313×40、结构/分支/形状/标记面板都在 412 视口内、标记可设可改。
+- 护栏：`mobileBoardViewer.test.ts` 2 例（vendor 的隐藏规则 + mobile CSS 恢复/定位）；`mobileLayers` 的 board.css 声明基线 38→42。全量 Vitest 1,232 files / 8,145 passed / 35 skipped；tsc 0；check:mobileui/check:core/check:bundle 过。

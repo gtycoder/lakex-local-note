@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261224 · 思维导图移动端适配：恢复被移动 UA 隐藏的 zoom 栏（手形 / 实际尺寸 / 自适应）。** 261222/261223 新增的 `LakexBoardZoomActions` 三个按钮都 portal 到 `.zoom-toolbar .stack_horizontal`，而 Drawnix 的 `.drawnix--mobile.drawnix .zoom-toolbar{display:none}` 在手机上把整栏隐藏；B14 又把 draw-toolbar 原「手形工具」全局隐藏（无移动例外）⇒ 手机上连手形工具都没有。修 = `src/mobile/board/board.css`：`body.lake-mobile .lakex-drawnix-core .zoom-toolbar{display:flex; top:12px; right:12px}`（特异性 0,3,1 压过隐藏规则）；`@media(max-width:720px)` 的编辑态 `top:74px`（避让 top:20 + 高 46 的顶部创建栏），只读态 top 12。lake_mobile（412×842）设备实测：编辑态 zoom 栏 135,134 / 266×46、draw-toolbar 14,80 / 384×46 不重叠；手形点击 → `.plait-board-container.pointer-hand`，再点 → `pointer-selection`；放大 100→110→120、1:1→100、自适应→100；阅读态 y=72 可见；文档内嵌 `drawing-mindmap-board` 卡也显示（左侧竖轨不压）。顺带设备复核：悬浮条 313×40、结构/分支/形状/标记面板都在 412 视口内，标记可设可改。护栏 `mobileBoardViewer.test.ts` 2 例 + `mobileLayers` board.css 38→42。全量 Vitest 1,232 files / 8,145 passed / 35 skipped；tsc 0；check:mobileui / check:core / check:bundle 过。
+
 - **261223 · v2.1.1 已发布（12:39 CST）。** workflow_dispatch rerun `51247446331` success：macOS / Android / Windows / Publish 四 job 全 success；Budget gate `51247440383` success。GitHub Release `494018833`，8 个资产（arm64/x64 dmg+zip、Android APK、Windows exe、latest.json、release-body.md）；latest.json version 2.1.1 / versionCode 21101。tag `v2.1.1` → release commit `7ac91afa`（feat `59fdf152` 前）；随后 smoke 修复 commit `27abb5eb` 在 master（tag 不动）。
 
 - **261223 · v2.1.1 发版流水线：第 1 次 macOS 冒烟失败 → 修 smoke 后 workflow_dispatch 重跑。** 首次 push tag 触发 Release run `51244699054`：Android / Windows success，macOS 在 Packaged smoke 失败——`e2e-electron-smoke.mjs` 仍按 261221 之前的 UI 断言活动轨有「偏好设置」并点它开设置（现设置已移入左上 `Lakex ▾` 工作区菜单）。修 smoke：`.workspace-menu-trigger` → `.workspace-menu`，`[data-workspace-menu-action=settings]` 开设置，断言轨只列 5 个一级空间、菜单含 resources/trash/settings。commit `27abb5eb`（Gitee 直推；GitHub 网络抖动，最后走 API 落到同 SHA）。用 `workflow_dispatch`（ref=master，tag_name=v2.1.1）重跑 = run `51247446331`。
@@ -174,6 +176,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-24 思维导图移动端 zoom 栏适配：全量 Vitest 1,232 files / 8,145 passed / 35 skipped；`npx tsc --noEmit` 0；check:mobileui / check:core / check:bundle 过；lake_mobile 模拟器装包设备实测。
 - 2026-12-23 v2.1.1 已发布（tag 7ac91afa / smoke fix 27abb5eb / Release run 51247446331 success）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
 - 2026-12-22 v2.1.0 已发 tag（release 5b64adca0 / tag v2.1.0 / Actions 51072225441，Android+Windows success，macOS queued）：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
 - 2026-12-22 B19 字号调整浮条闪帧修复：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。

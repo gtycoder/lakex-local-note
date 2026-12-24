@@ -85,3 +85,23 @@
     pointer-events: none;
   }
 }
+
+/* 261224 移动端适配：Drawnix 的 .drawnix--mobile 规则把 .zoom-toolbar 整栏 display:none，
+   261222/261223 新加的「手形工具 / 实际尺寸 / 自适应」（LakexBoardZoomActions portal 到
+   .zoom-toolbar .stack_horizontal）连同原 1:1 缩放控件就全看不见了；而 B14 已把
+   draw-toolbar 里的「手形工具」在两端都隐藏（规则没有移动端例外）⇒ 手机上连手形工具也没了。
+   这里只在移动端把整栏恢复：≤720px 创建栏是顶部横轨（top:20 高 46），zoom 栏落在其下
+   （top:74）避免相压；只读态没有创建栏，回 12；>720px 创建栏是左侧竖轨，右上不受影响。
+   body.lake-mobile 只命中移动壳；特异性（0,3,1）压过 .drawnix--mobile.drawnix .zoom-toolbar
+   的 display:none（0,3,0）。 */
+body.lake-mobile .lakex-drawnix-core .zoom-toolbar {
+  display: flex;
+  top: 12px;
+  right: 12px;
+}
+
+@media (max-width: 720px) {
+  body.lake-mobile .lakex-drawnix-core:not(.lakex-drawnix-core--readonly) .zoom-toolbar {
+    top: 74px;
+  }
+}
