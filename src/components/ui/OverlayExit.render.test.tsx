@@ -125,6 +125,32 @@ describe("菜单/气泡退场：先留相位再卸载", () => {
     expect(surface(), "重开后不能被上一轮的兜底计时卸掉").not.toBeNull();
   });
 
+  it("退场相位保留最近一次的定位 style：open 落下后清 style 也不会跳回默认位置", () => {
+    const style = { position: "fixed" as const, left: 120, top: 80 };
+    act(() => {
+      root.render(createElement(Menu, {
+        open: true, onDismiss: () => undefined, label: "菜单", style,
+        children: createElement("button", { type: "button" }, "选项"),
+      }));
+    });
+    expect(surface()!.style.left).toBe("120px");
+    expect(surface()!.style.top).toBe("80px");
+    // open 落地后 usePopoverPosition 的 layout effect 会把 style 置空（实际会再渲染一次）——退场仍须停原地。
+    act(() => {
+      root.render(createElement(Menu, {
+        open: false, onDismiss: () => undefined, label: "菜单", style: undefined,
+        children: createElement("button", { type: "button" }, "选项"),
+      }));
+    });
+    expect(surface()!.classList.contains("is-leaving")).toBe(true);
+    expect(surface()!.style.left).toBe("120px");
+    expect(surface()!.style.top).toBe("80px");
+    advance(149);
+    expect(surface()!.style.left).toBe("120px");
+    advance(1);
+    expect(surface()).toBeNull();
+  });
+
   it("退场途中父级整块卸载：同步摘除，不卡住", () => {
     renderSurface("menu", true);
     renderSurface("menu", false);

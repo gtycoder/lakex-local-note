@@ -21,7 +21,7 @@
 - 逐个一级空间（知识库 / 小记 / 标签 / AI 写作 / 日记）切换，在 ~20ms、~220ms、~1120ms 采样
   document.getAnimations().map(a => ({name, playState, target, inView: rect ∩ viewport}))。
 - 「离屏还在跑」= playState === 'running' && !inView，目标为 0。另外检查 requestAnimationFrame 空闲 2s 的回调计数（目标 0）。
-- 额外覆盖（尚未做）：浮层开合、滚动列表、同步/加载、输入法、移动端抽屉、隐藏标签页与长会话。
+- 额外覆盖（未做）：滚动列表、同步/加载、输入法、移动端抽屉、隐藏标签页与长会话。
 
 ## 261224 基线（light 数据 + 6 条 AI 写作对话）
 
@@ -38,3 +38,10 @@
 
 - 上轮新增的 AI 写作对话列表 .aiw-nav__list 原用 transition: width —— 违反 DESIGN「不动布局属性」。改成固定 260px + clip-path: inset(0 0 0 calc(100% - 34px) round …) → 展开 inset(0 0 0 0 round …)，不再逐帧 reflow；文本 opacity 用同一 --lake-motion-fast。reduced-motion 的 a11y 层只保留 opacity，clip 立即完成。
 - DESIGN Motion 第 1 条补：clip-path 揭示是这个对话列表的窄例外，不得推广成 transition width。
+
+## 第二轮：交互态（261224）
+
+- **工作区菜单**：开 → ln-surface-in 可见（rect≈[84,35]）；Esc → 修前 ln-surface-out 的 target 变成 [0,820]（视口外，离屏 running 1），150ms 的退场在看不见的地方播。根因：usePopoverPosition 在 open 落下时 setStyle(null)（useLayoutEffect），而 Overlay 还要保留 .is-leaving 表面 150ms。修：Overlay 抓 lastSurfaceStyleRef，leaving 时 style 缺失就续用最近一次定位。修后 Esc+30ms rect≈[82,38] 原点，150ms 兜底归零。护栏：OverlayExit.render.test.tsx 新用例「退场相位保留最近一次的定位 style」。
+- **全局搜索**：开 30ms → 3 条可见 running（ln-dialog-in / ln-scrim-in / ln-indicator-in，离屏 0）；730ms → running 0；Esc 后也无 running 残留。
+- 这轮除上述退场跳位外，没有发现“静止 still running”的泄漏；未做滚动列表/同步/加载/输入法弹收/移动端抽屉手势的态覆盖。
+- **移动端（emulator-5554, 412×842，收键盘后）**：打开「大纲」面板 → side-mask 的 opacity + side-panel--right 的 transform 两条过渡入场（panel x 412→58，起始在视口外是预期滑入，不是泄漏）；settle 后 running 0。

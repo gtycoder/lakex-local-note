@@ -219,6 +219,12 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
    * 父级整块卸载（`{open && <Menu/>}` 这种条件渲染）没有可留的 DOM ⇒ React 同步摘除，这里不参与、不卡住。 */
   const surfaceExit = kind === "menu" || kind === "popover";
   const [leaving, setLeaving] = useState(false);
+  /** 261224：退场相位要留在原地——usePopoverPosition 在 open 落下后会 setStyle(null)，
+   *  若照它给的 style 渲染，.is-leaving 表面会跳回未定位的默认位置，150ms 的 ln-surface-out
+   *  在看不见的地方播（audit：workspace-menu 由 [84,35] 跳到 [0,820]）。抓住最近一次真实定位。 */
+  const lastSurfaceStyleRef = useRef<CSSProperties | undefined>(style);
+  if (style) lastSurfaceStyleRef.current = style;
+  const surfaceStyle = style ?? (leaving ? lastSurfaceStyleRef.current : undefined);
   /** 供 effect cleanup 读「当前是否还在退场相位」（cleanup 闭包拿到的是上一次渲染的值）。 */
   const leavingRef = useRef(false);
   leavingRef.current = leaving;
@@ -392,7 +398,7 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
           aria-modal={isDialog}
           aria-label={label}
           tabIndex={-1}
-          style={style}
+          style={surfaceStyle}
           onKeyDown={isDialog ? onKeyDown : undefined}
         >
           {children}
@@ -410,7 +416,7 @@ export function Overlay({ open = true, kind, onDismiss, label, className, style,
       data-context-menu
       role={kind === "menu" ? "menu" : "dialog"}
       aria-label={label}
-      style={style}
+      style={surfaceStyle}
       onKeyDown={onKeyDown}
     >
       {children}
