@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /** 前端撤销栈纯逻辑（261017）：行为对齐思源 LocalUndo 的"一步一停"，并带光标位置。 */
 import { describe, expect, it } from "vitest";
 import { canRedo, canUndo, createStack, pushSnapshot, redoStep, undoStep } from "./snapshotUndoModel";
@@ -62,5 +63,15 @@ describe("snapshotUndoModel", () => {
     s = pushSnapshot(s, snap("aaaaaa"), { maxEntries: 40, maxTotalChars: 8 });
     expect(s.history[s.history.length - 1].doc).toBe("aaaaaa");
     expect(s.history.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("useSnapshotUndo 滚动位置还原（261224）", () => {
+  it("移动端文档的真实滚动容器是 .doc-pane.active .mobile-doc-body（不是桌面 .ne-editor-wrap）", () => {
+    const src = readFileSync(new URL("./useSnapshotUndo.ts", import.meta.url), "utf8");
+    expect(src).toContain(".doc-pane.active .mobile-doc-body");
+    expect(src).toContain("if (scroller) scroller.scrollTop = scrollTop");
+    // 旧的单列表写法在移动端 .doc-pane.active 里拿不到任何元素（.ne-editor-wrap 不存在）⇒ 撤销后回顶。
+    expect(src).not.toContain('document.querySelector<HTMLElement>(".doc-pane.active .ne-editor-wrap, .ne-editor-wrap")');
   });
 });

@@ -30,6 +30,14 @@ describe("书签卡工具条与 INode 读取器护栏", () => {
     expect(degrade).not.toContain("installBookmarkCardDegrade");
   });
 
+  it("261224：粘贴超链接用链接格式——显式关闭 bookmark.pasteLinkConvert（默认 true 会变块卡）", () => {
+    const runtime = read("./lakeRuntime.ts");
+    expect(runtime).toContain("pasteLinkConvert: false");
+    expect(runtime).toMatch(/deepMerge\(defaultConfig, customOptions\)/); // 默认 config 里是 true，必须显式覆盖
+    // 仍不走 261112 的 DOM 降级；粘贴期只关内核 URL→bookmark 转换。
+    expect(runtime).not.toContain("installBookmarkCardDegrade");
+  });
+
   it("vendor 暴露 BookmarkToolbar 并保留 bookmark/bookmarkInline 的 INode 读取器", () => {
     const dts = readFileSync(new URL("../../../vendor/lakex-doc-react/dist/index.d.ts", import.meta.url), "utf8");
     expect(dts).toContain("BookmarkToolbar");

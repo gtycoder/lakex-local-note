@@ -225,6 +225,12 @@ export function createLakeDocument(
       // 普通 link 文本（丢图标/站点/卡片外观）。粘贴前 clipboardHtml.normalizeYuqueClipboardCards
       // 会把可确定的 bookmarkInline 卡名改写成 yuqueInline（内核读取后同样生成 bookmarkInline 卡）。
       recognizeYuque: true,
+      // 261224 用户裁决：粘贴超链接用「链接格式」，不要自动变卡片（粘贴原则 = 尽量原样，
+      // 后期再自己调整）。内核默认 config 的 bookmark.pasteLinkConvert=true 会把「整段文本
+      // 只有一个 URL」在 readTextProxy 里 createCard('bookmark') 成块卡；显式关掉后仍走 link
+      // 插件 _generateLinkNode → 普通行内链接（ne-link），以后可从链接工具条「转为卡片/标题」。
+      // 必须显式写 false：deepMerge 会把 vendor 默认的 true 合并回来。
+      pasteLinkConvert: false,
       fetchDetailHandler: (src: unknown) => {
         const url = typeof src === "string" ? src : String((src as { url?: unknown })?.url ?? "");
         return Promise.resolve({

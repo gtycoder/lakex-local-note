@@ -67,3 +67,28 @@ describe("isHorizontalScrollable：代码块用 .cm-scroller 判方向（261224�
     expect(isHorizontalScrollable(head, -20)).toBe(false);
   });
 });
+describe("isHorizontalScrollable：通用横滚祖先（261224 排查其他插入块）", () => {
+  it("overflow-x:auto 且该方向还有滚动量 → true（数据表卡 / 文本绘图 / 内联公式等共用）", () => {
+    document.body.innerHTML =
+      '<div id="tablewrap" class="lake-data-table__tablewrap" style="overflow-x:auto">' +
+      '<div id="cell"><span id="cell-text">最右列表格</span></div></div>';
+    const wrap = document.getElementById("tablewrap")!;
+    Object.defineProperty(wrap, "clientWidth", { configurable: true, value: 200 });
+    Object.defineProperty(wrap, "scrollWidth", { configurable: true, value: 500 });
+    wrap.scrollLeft = 0;
+    const target = document.getElementById("cell-text")!;
+    expect(isHorizontalScrollable(target, -20)).toBe(true); // 手指左滑 → 还能往右看
+    expect(isHorizontalScrollable(target, 20)).toBe(false); // 已在最左，右滑让给目录
+    wrap.scrollLeft = 300;
+    expect(isHorizontalScrollable(target, 20)).toBe(true);
+    expect(isHorizontalScrollable(target, -20)).toBe(false);
+  });
+
+  it("有溢出但 overflow-x:visible → 不算（防 1px 误差把普通正文误判）", () => {
+    document.body.innerHTML = '<div id="w"><span id="t">正文</span></div>';
+    const w = document.getElementById("w")!;
+    Object.defineProperty(w, "clientWidth", { configurable: true, value: 200 });
+    Object.defineProperty(w, "scrollWidth", { configurable: true, value: 500 });
+    expect(isHorizontalScrollable(document.getElementById("t")!, -20)).toBe(false);
+  });
+});

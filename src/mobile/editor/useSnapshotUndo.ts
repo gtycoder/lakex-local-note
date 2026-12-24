@@ -104,9 +104,19 @@ function restoreCaret(pos: CaretPos | null, attempt = 0): void {
   } catch { /* 光标还原失败不阻断内容恢复 */ }
 }
 
-/** 记录编辑区滚动位置（文档编辑器可能很高）。 */
+/** 记录编辑区滚动位置（文档编辑器可能很高）。
+ *
+ *  261224 用户：移动端每次撤销跳回文档顶部。根因 = 这里原来只找 .ne-editor-wrap（桌面滚动盒）；
+ *  移动端 DocumentEditor 的真实滚动容器是 section.mobile-doc-body（overflow-y:auto，实测
+ *  scrollHeight 1212 / clientHeight 782）——在移动端 .doc-pane.active 里 .ne-editor-wrap 不存在，
+ *  querySelector 得 null ⇒ 撤销前根本没记到 scrollTop，setDocument 重建 DOM 后自然回到 0。
+ *  先选 .doc-pane.active .mobile-doc-body，再退旧桌面盒（不要在同一个 selector 列表里比 DOM 顺序）。 */
 function scrollContainerOf(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(".doc-pane.active .ne-editor-wrap, .ne-editor-wrap");
+  return (
+    document.querySelector<HTMLElement>(".doc-pane.active .mobile-doc-body") ??
+    document.querySelector<HTMLElement>(".doc-pane.active .ne-editor-wrap") ??
+    document.querySelector<HTMLElement>(".ne-editor-wrap")
+  );
 }
 
 export function useSnapshotUndo(
@@ -152,9 +162,14 @@ export function useSnapshotUndo(
       try {
         editor.setDocument("text/lake", snap.doc);
       } catch (error) { reportMobileActionError("恢复撤销快照", error); }
+      // setDocument 会同步换掉整棵内核 DOM，滚动盒被重置到 0；立即塞回原 scrollTop，
+      // 不能让用户看到一帧"跳顶"（261224「撤销要保证窗口稳定」）——下一次 60ms 的
+      // 焦点/选区恢复完成后再兜一次（focus 可能触发浏览器 scroll-into-view）。
+      if (scroller) scroller.scrollTop = scrollTop;
       // **先恢复内核模型选区**（决定下一个输入落在哪里），再还原可见光标
       applyKernelSelection(editor, snap.sel);
       restoreCaret(snap.pos);
+      if (scroller) scroller.scrollTop = scrollTop;
       window.setTimeout(() => {
         try {
           execEditorCommand(editor, "focus");

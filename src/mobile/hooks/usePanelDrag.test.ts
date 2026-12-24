@@ -159,3 +159,35 @@ describe("261224：代码块横向滚动优先于抽屉手势", () => {
     host.remove(); code.remove(); dragPanel.remove(); dragMask.remove();
   });
 });
+function AllowFromHarness() {
+  usePanelDrag({
+    getPanel: () => document.querySelector<HTMLElement>(".side-panel--left"),
+    getMask: () => null,
+    isOpen: () => false,
+    commit: () => undefined,
+    canOpen: () => true,
+    allowFrom: () => true, // 261103 文档编辑态的真实形状：对 .doc-pane.active 一律返回 true
+  });
+  return null;
+}
+
+describe("261224：data-prevent-swipe 是硬排除，allowFrom 不能豁免（画板横滑）", () => {
+  it("allowFrom() 全 true 时，起手在 [data-prevent-swipe] 内仍不拉抽屉", async () => {
+    const host = document.createElement("div");
+    host.innerHTML = '<div data-prevent-swipe class="lakex-drawnix-core"><svg><rect /></svg></div>';
+    const panel = document.createElement("aside");
+    panel.className = "side-panel side-panel--left";
+    document.body.append(host, panel);
+    const root = createRoot(document.createElement("div"));
+    const { act } = await import("react");
+    await act(async () => { root.render(createElement(AllowFromHarness)); });
+    const svg = host.querySelector("svg")!;
+    touch(svg, "touchstart", 100);
+    const move = touch(svg, "touchmove", 180);
+    expect(move.defaultPrevented).toBe(false);
+    expect(panel.classList.contains("side-panel--swiping")).toBe(false);
+    expect(panel.style.transform).toBe("");
+    await act(async () => { root.unmount(); });
+    host.remove(); panel.remove();
+  });
+});

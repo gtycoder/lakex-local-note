@@ -2631,6 +2631,30 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 - 用户录屏（文档「AI渗透测试」）：在长代码行上左右滑看代码，横滑会同时拉出大纲/目录（"没有办法实现代码块左右查看代码"）。
 - 根因：`src/mobile/hooks/gestureCore.ts` 的 `HSCROLL_CONTENT` 只列 `.ne-codeblock` / `.ne-codeblock-content` 等**外框**。手机 CodeMirror 6 的实际横向滚动容器是 `.cm-scroller`（overflow-x:auto；实测 scrollWidth 2068 / clientWidth 367；外框 getComputedStyle overflow visible 且 scrollWidth===clientWidth）⇒ closest 命中不滚的外框 ⇒ `isHorizontalScrollable` false ⇒ `usePanelDrag` 当抽屉手势（同时原生滚动也可能发生）。
-- 修：HSCROLL_CONTENT 加 `.cm-scroller` 与旧 CodeMirror 5 的 `.CodeMirror-scroll`（closest 由近到远，cm-scroller 先命中）。判定沿用思源 touch.ts 的方向条件：dx<0（手指左滑）且右侧还有代码可看 → true；dx>0 且 scrollLeft>1 → true；到边缘才返回 false 把余下横滑让给抽屉。**不做**通用祖先遍历（1px scrollWidth 误差会把普通横滑误判成可滚，抽屉拉不出）。
+- 修：HSCROLL_CONTENT 加 `.cm-scroller` 与旧 CodeMirror 5 的 `.CodeMirror-scroll`（closest 由近到远，cm-scroller 先命中）。判定沿用思源 touch.ts 的方向条件：dx<0（手指左滑）且右侧还有代码可看 → true；dx>0 且 scrollLeft>1 → true；到边缘才返回 false 把余下横滑让给抽屉。当时不做通用祖先遍历；261224 改为「名单 + 通用 overflowX 祖先」判定（仍要求 scrollWidth>clientWidth+1），见 §5.92。
 - 设备实测（lake_mobile 412×842）：阅读态 scrollLeft 0→158、编辑态 0→166（左滑都只滚代码、大纲不开）；滚到最右后再左滑 → 大纲才开；scrollLeft=0 右滑 → 照常开目录；自动换行/无溢出 → 仍按抽屉手势。阅读态 + 编辑态两种都验过。
 - 护栏：`src/mobile/hooks/gestureCore.hscroll.test.ts` 7 例（起点/中段/右边缘/换行无溢出/1px 误差/头部不在 scroller 内）+ `usePanelDrag.test.ts` 2 例（scroller 可滚时不动抽屉；到边缘才提交 outline）。全量 Vitest 1,233 files / 8,154 passed / 35 skipped；tsc 0。
+
+## 5.91 261224：粘贴超链接用链接格式（两端；261114 书签卡规则仍保留）
+
+- **用户**：「超链接粘贴进来使用链接格式，不要直接使用卡片，粘贴的原则应该是尽量原样粘贴，然后后期可以根据需要自己调整。」
+- **根因**：vendor 默认编辑器配置 `GetDefaultEditorConfig` 的 `bookmark.pasteLinkConvert = true`。link 插件的 text-read-proxy 对「整段文本恰好只有一个 URL」调 `createCard('bookmark', …)` 得块卡；`lakeRuntime` 的 `bookmark` customOptions 没写这个键，`deepMerge(defaultConfig, customOptions)` 继承了 true。
+- **修**：`src/features/editor/lakeRuntime.ts` 的 bookmark 配置显式 `pasteLinkConvert: false`（**必须显式**：删掉会被默认 true 合并回来）。同一个 `createLakeDocument` 同时供桌面 EditorTab 与移动 LakeEditor ⇒ 两端生效；URL 文本走 `_generateLinkNode` 得普通行内 `link` 节点。
+- **未动**：261114 的语雀 bookmarkInline/block 卡规则（`recognizeYuque` / normalizeYuqueClipboardCards / 卡工具条）保持——「原样粘贴」把原本就是卡片的语雀链接保留为卡；仅关闭「把 URL 文本自动升成卡」。
+- **设备实测（mobile，412×842）**：合成 paste `text/plain=https://example.com/link-paste-test` → DOM 只有 `ne-link`（链接文字=URL，href=URL），`ne-card[data-card-name=bookmark|bookmarklink]` = 0；保存后的 getDocument HTML 是 `<a href=… target=_blank><span>…</span></a>`。另贴 HTML `<a href="https://example.com/anchor-target">链接文字</a>` → `ne-link` 2、文字保留「链接文字」、无卡。
+- 护栏：`bookmarkCardToolbar.test.ts` 增「粘贴超链接用链接格式——显式关闭 bookmark.pasteLinkConvert」断言（并继续禁止旧 installBookmarkCardDegrade）。
+
+## 5.92 261224：移动端画板横滑同型问题 + 其他插入块横滚排查
+
+- **症状**：文档内嵌画板（Drawnix，含思维导图卡）左右横滑会拉出目录/大纲，和 5.90 的代码块同型。
+- **根因**：DrawnixBoardCore 根节点有 `data-prevent-swipe`，`usePanelDrag` 的 `EXCLUDE` 也含它——但 261103 的 `useWorkspaceChrome.allowFrom` 对 `.doc-pane.active` 里任何目标都返回 true，豁免了整套 EXCLUDE（包括 data-prevent-swipe）⇒ 嵌入画板的硬 opt-out 失效，横滑落入抽屉手势。
+- **修**：1) `usePanelDrag`：把 `[data-prevent-swipe]` 拆成 HARD_EXCLUDE，`onStart` 在 allowFrom 之前先判并永远取消；allowFrom 只豁免 input/contenteditable 的排除。2) `isHorizontalScrollable`：升级为「名单 + 沿祖先找 computed overflowX ∈ auto|scroll|overlay 且该方向还有滚动量」（思源 touch.ts isHorizontalScrollable 口径）；仍强制 scrollWidth > clientWidth+1 防 1px 误差，overflow visible 不算。覆盖：数据表卡 `.lake-data-table__tablewrap` / `__viewbar` / `__kanban-columns` / `__attachments`、原生表 ne-table-inner-wrap、文本绘图、内联公式、.av__scroll/kanban、CodeMirror 等。
+- **设备实测（lake_mobile 412×842）**：内嵌画板（data-prevent-swipe=true）横滑后 outline/sidebar=false；选「手形工具」后横滑 viewport scrollLeft 218→392（仍可平移）。数据表卡 tablewrap sw594/cw359 → 左滑 scrollLeft 0→158，outline=false。
+- **护栏**：gestureCore.hscroll.test.ts 9 例（+ 通用 overflow 祖先 2 例）、usePanelDrag.test.ts 6 例（+ hard exclude 1 例）。
+
+## 5.93 261224：移动端撤销跳回文档顶部（窗口稳定）
+
+- **根因**：`useSnapshotUndo.scrollContainerOf()` 返回 `.doc-pane.active .ne-editor-wrap, .ne-editor-wrap`；手机 DocumentEditor 的真实滚动盒是 `section.mobile-doc-body`（`overflow-y:auto`；实测长文 scrollHeight 1212 / clientHeight 782），`doc-pane.active .ne-editor-wrap` 不存在 ⇒ 得 null ⇒ 撤销前 scrollTop 永远按 0 记，setDocument 重建 DOM 后自然到顶。
+- **修**（`src/mobile/editor/useSnapshotUndo.ts`）：`scrollContainerOf` 先取 `.doc-pane.active .mobile-doc-body`，没有才退旧 .ne-editor-wrap（别在同一 querySelector 选择器列表里比 DOM 顺序）；`editor.setDocument()` 同步换 DOM 后**立刻**把 scrollTop 写回（原来只在 60ms 的 caret 恢复回调里写），restoreCaret 后、60ms focus 后再兜。60ms 的 `execEditorCommand('focus')` 可能 scroll-into-view，所以后面还要再写一次。
+- **设备实测（60 段长文，编辑态）**：scrollTop=600 时在可见段内改字（execCommand insertText）→ 点击「撤销」：t0 600、30ms 599.2、80ms 593.9、之后到 480ms 稳定 593.9；字符已撤掉；不再回 0。修前 scrollContainerOf=null。
+- **护栏**：snapshotUndoModel.test.ts 增 source assert（.doc-pane.active .mobile-doc-body 与 scrollTop 写回存在、旧 selector 串不再出现）。

@@ -31,8 +31,9 @@ export function getTouchAxis(xDiff: number, yDiff: number, threshold = GESTURE_A
   return Math.abs(xDiff) > Math.abs(yDiff) ? "x" : "y";
 }
 
-/** 横向滚动的内容件（对齐思源对 table/code/AV 的显式判定，不做通用祖先 overflow 遍历——
- *  通用遍历会命中 1px 级 scrollWidth 误差，反而把正常滑动误判为“可滚动内容”而拉不出抽屉）。
+/** 已知的横向滚动内容件（快路径）。之前把「通用祖先 overflow 遍历」整个否掉了，理由是
+ *  1px 级 scrollWidth 误差；261224 起重做为「先查名单 → 再沿祖先找 overflowX 且方向还能滚」，
+ *  判据始终要求 scrollWidth > clientWidth+1 且 overflowX ∈ auto|scroll|overlay（不再只靠名单）。
  *
  *  261224：CodeMirror 6 代码块的实际横向滚动容器是 **.cm-scroller**（overflow-x:auto），
  *  而 .ne-codeblock / .ne-codeblock-content 的 scrollWidth === clientWidth（它们只是外框）。
@@ -42,16 +43,38 @@ export function getTouchAxis(xDiff: number, yDiff: number, threshold = GESTURE_A
  *  注意：必须比 .ne-codeblock 更靠近 target 的 .cm-scroller 被 closest 先命中。 */
 const HSCROLL_CONTENT = ".ne-table-wrap, .ne-table-hole, .ne-codeblock, .ne-codeblock-content, .cm-scroller, .CodeMirror-scroll, .av__scroll, .av__kanban, .viewer-container";
 
+/** 这个层朝 dx 方向是否还能继续横滚（scrollWidth 恰多 1px 的测量误差不算）。 */
+function canScrollHorizontally(element: HTMLElement, dx: number): boolean {
+  if (element.scrollWidth <= element.clientWidth + 1) return false;
+  if (dx < 0 && Math.ceil(element.clientWidth + element.scrollLeft) < element.scrollWidth) return true;
+  if (dx > 0 && element.scrollLeft > 1) return true;
+  return false;
+}
+
 /**
  * 手势落点是否处于“可横向滚动”的内容里（对齐思源 isHorizontalScrollable）：
  * 命中且该内容在滑动方向仍可继续滚动 → 交给原生横向滚动，不触发抽屉。dx = currentX - startX。
  */
 export function isHorizontalScrollable(target: Element | null, dx: number): boolean {
   if (!target || typeof target.closest !== "function") return false;
-  const element = target.closest<HTMLElement>(HSCROLL_CONTENT);
-  if (!element || element.scrollWidth <= element.clientWidth + 1) return false;
-  if (dx < 0 && Math.ceil(element.clientWidth + element.scrollLeft) < element.scrollWidth) return true;
-  if (dx > 0 && element.scrollLeft > 1) return true;
+  const known = target.closest<HTMLElement>(HSCROLL_CONTENT);
+  if (known && canScrollHorizontally(known, dx)) return true;
+  // 261224 排查其他插入块：数据表卡（.lake-data-table__tablewrap / __viewbar / __kanban-columns）、
+  // 文本绘图、行内公式、原生 table 的 ne-table-inner-wrap 等，真正可横滚的层各不相同且不在名单里。
+  // 按思源 touch.ts isHorizontalScrollable 的口径沿祖先找：**必须**是 computed overflowX 为
+  // auto/scroll/overlay 且该方向还有滚动量——只有 scrollWidth 大一点（overflow visible）不算，
+  // 所以不会因为 1px 误差把普通正文滑动误判成“可滚”而拉不出抽屉。
+  let node: Element | null = target;
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (node !== known) {
+      const overflowX = getComputedStyle(node).overflowX;
+      if (
+        (overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay") &&
+        canScrollHorizontally(node as HTMLElement, dx)
+      ) return true;
+    }
+    node = node.parentElement;
+  }
   return false;
 }
 

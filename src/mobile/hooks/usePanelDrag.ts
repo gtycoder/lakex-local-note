@@ -21,14 +21,20 @@ export interface PanelDragHandlers {
   /** 该侧是否允许被手势「拉开」（缺省全部允许）。只约束打开；已展开的面板仍可滑走关闭。 */
   canOpen?: (side: PanelSide) => boolean;
   /** 起手点命中 EXCLUDE（输入框/正文 contenteditable…）时，返回 true 可**豁免**排除。
-   *  261103：Lake 文档不涉及左右横滑 ⇒ 文档编辑态允许从正文起手拉侧栏。 */
+   *  261103：Lake 文档不涉及左右横滑 ⇒ 文档编辑态允许从正文起手拉侧栏。
+   *  ⚠️ 不能豁免 data-prevent-swipe：它是嵌入件（画板等）的硬性 opt-out，见 onStart。 */
   allowFrom?: (target: Element | null) => boolean;
 }
 
 const SETTLE_MS = 200;         // 归位动画时长上限（CSS 是 150ms）
 const SWIPING = "side-panel--swiping";
 const MASK_SWIPING = "side-mask--swiping";
-const EXCLUDE = 'input, textarea, select, [contenteditable="true"], [data-prevent-swipe]';
+const EXCLUDE = 'input, textarea, select, [contenteditable="true"]';
+/** 硬排除：data-prevent-swipe 是嵌入块/浮层主动声明的「别抢我的横滑」。261103 的 allowFrom
+ *  （文档编辑态从正文起手可拉侧栏）只豁免上面的 contenteditable 排除——但该 allowFrom
+ *  对 doc-pane 一律返回 true，把 data-prevent-swipe 也一起豁免了 ⇒ 文档内嵌画板横滑被
+ *  拉出目录/大纲（261224 用户复报，和代码块同型）。这里永远优先判它。 */
+const HARD_EXCLUDE = '[data-prevent-swipe]';
 
 export function usePanelDrag(handlers: PanelDragHandlers): void {
   const ref = useRef(handlers);
@@ -74,6 +80,7 @@ export function usePanelDrag(handlers: PanelDragHandlers): void {
       const t = e.touches[0];
       if (!t) return;
       const target = targetOf(e);
+      if (target?.closest?.(HARD_EXCLUDE)) { stop(); cancelled = true; return; }
       if (target?.closest?.(EXCLUDE) && !(ref.current.allowFrom?.(target) ?? false)) { stop(); cancelled = true; return; }
       // 存在文本选区时不滑出抽屉（对齐思源：选中内容优先）
       if (window.getSelection()?.toString()) { stop(); cancelled = true; return; }
