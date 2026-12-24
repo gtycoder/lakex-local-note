@@ -44,6 +44,7 @@ import { useUploadJournalRecovery } from "./useUploadJournalRecovery";
 import { addAssetAccessToken, stripAssetAccessToken } from "../../lib/assetPort";
 import { registerOutlineTab, unregisterOutlineTab } from "../outline/registry";
 import { useOutline } from "../outline/useOutline";
+import { pulseOutlineSource } from "./outlineSourcePulse";
 import { flushViewerTiles, scrollIntoViewByNodeId, stabilizeNodeAlignment } from "./lakeTileRender";
 // 书签卡浮动工具条由 vendor 包装层提供（内核本版无原生 getCardToolbarConfig）；我们不用 LakexEditor
 // 包装层，所以必须自己挂载，否则 bookmark 卡就是「没有菜单、无法转换回链接/标题」的死卡。
@@ -190,15 +191,20 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
 
   /** 大纲跳转的异步补偿（锁定态分帧渲染期间会逐帧等目标块）在卸载时统一取消。 */
   const cancelOutlineScrollRef = useRef<(() => void) | null>(null);
+  const cancelOutlinePulseRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {
     cancelOutlineScrollRef.current?.();
     cancelOutlineScrollRef.current = null;
+    cancelOutlinePulseRef.current?.();
+    cancelOutlinePulseRef.current = null;
   }, []);
 
   const handleOutlineNavigate = (id: string): void => {
     const editor = editorRef.current;
     const host = hostRef.current;
     if (!editor || !host) return;
+    cancelOutlinePulseRef.current?.();
+    cancelOutlinePulseRef.current = pulseOutlineSource(host, id);
     // 折叠标题先展开（接管原生 tocPositionChange → headingUnfold 链路）
     try {
       lakeBridge(editor).renderer?.execCommand?.("headingUnfold", id);

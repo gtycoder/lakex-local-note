@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight } from "lucide-react";
 import { OutlineController, type OutlineNode } from "./OutlineController";
 import { escapeId } from "../../lib/cssEscape";
+import { createFrameScheduler } from "../../lib/frameScheduler";
+import { OutlineHeightIndex } from "./outlineVirtualWindow";
 
 interface OutlineListProps {
   controller: OutlineController;
@@ -57,13 +59,77 @@ export function OutlineList({ controller, onNavigate }: OutlineListProps) {
   const selectedId = controller.getSelectedId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const smoothNextRef = useRef(false);
+  const topGapRef = useRef<HTMLDivElement>(null);
+  const bottomGapRef = useRef<HTMLDivElement>(null);
+  const heightIndexRef = useRef<OutlineHeightIndex | null>(null);
+  if (!heightIndexRef.current || heightIndexRef.current.count !== items.length) {
+    heightIndexRef.current = new OutlineHeightIndex(items.length);
+  }
+  const heightIndex = heightIndexRef.current;
+  const [viewport, setViewport] = useState({ top: 0, height: 0 });
+  const [, setMeasurement] = useState(0);
   void version;
+  const windowed = viewport.height > 0 && items.length > 0;
+  const range = windowed ? heightIndex.window(viewport.top, viewport.height) : null;
+  const start = range?.start ?? 0;
+  const end = range?.end ?? items.length;
+
+  // 261224：滚动只改虚拟窗口（rAF 合帧 + 隐藏窗口兜底），不再每帧重排整列 1000 个节点。
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const scheduler = createFrameScheduler();
+    const read = () => setViewport((prev) => {
+      const next = { top: body.scrollTop, height: body.clientHeight };
+      return prev.top === next.top && prev.height === next.height ? prev : next;
+    });
+    const schedule = () => scheduler.schedule(read);
+    read();
+    body.addEventListener("scroll", schedule, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+    ro?.observe(body);
+    return () => {
+      scheduler.cancel();
+      body.removeEventListener("scroll", schedule);
+      ro?.disconnect();
+    };
+  }, []);
+
+  // 实测当前窗口的行高；前缀和更新后若首可见行之前的高度变了，用 scrollTop 补偿保锚。
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const rows = new Map<number, number>();
+    for (const el of body.querySelectorAll<HTMLElement>(".outline-item[data-outline-index]")) {
+      const i = Number(el.dataset.outlineIndex);
+      const h = el.getBoundingClientRect().height;
+      if (Number.isInteger(i) && h > 0) rows.set(i, h);
+    }
+    const measured = heightIndex.measure(rows, range?.firstVisible ?? 0);
+    if (topGapRef.current) topGapRef.current.style.height = windowed ? (range?.offsetTop ?? 0) + "px" : "0px";
+    if (bottomGapRef.current) {
+      bottomGapRef.current.style.height = windowed ? Math.max(0, heightIndex.totalHeight() - heightIndex.rowTop(end)) + "px" : "0px";
+    }
+    if (measured.delta) body.scrollTop += measured.delta;
+    if (measured.changed) setMeasurement((v) => v + 1);
+  });
 
   useLayoutEffect(() => {
     if (!selectedId) return;
     const body = bodyRef.current;
     const el = body?.querySelector(`.outline-item[data-id="${escapeId(selectedId)}"]`) as HTMLElement | null;
-    if (!body || !el) return;
+    if (!body) return;
+    if (!el) {
+      const i = items.findIndex((node) => node.id === selectedId);
+      if (i < 0) return;
+      const center = heightIndex.rowTop(i) - Math.max(0, (body.clientHeight - heightIndex.rowHeight(i)) / 2);
+      body.scrollTop = Math.max(0, center);
+      setViewport((prev) => {
+        const next = { top: body.scrollTop, height: body.clientHeight };
+        return prev.top === next.top && prev.height === next.height ? prev : next;
+      });
+      return;
+    }
     const vp = body.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     if (r.top <= vp.top + 10 || r.bottom >= vp.bottom - 10) {
@@ -75,15 +141,18 @@ export function OutlineList({ controller, onNavigate }: OutlineListProps) {
         body.scrollTop += delta;
       }
     }
-  }, [selectedId, items]);
+  }, [selectedId, version, heightIndex]);
 
   return (
     <div ref={bodyRef} className="outline-list">
       {items.length === 0 ? (
         <div className="outline-panel__empty">{controller.getFilterText() ? "无匹配条目" : "暂无大纲"}</div>
       ) : (
-        items.map((node, i) => {
-          const indent = 8 + (node.depth - 1) * INDENT_STEP;
+        <>
+          <div ref={topGapRef} data-outline-gap="top" aria-hidden="true" />
+          {items.slice(start, end).map((node, localIndex) => {
+            const i = start + localIndex;
+            const indent = 8 + (node.depth - 1) * INDENT_STEP;
           const selected = node.id === selectedId;
           const segs = computeGuides(items, i, (id) => controller.isCollapsed(id));
           return (
@@ -91,6 +160,7 @@ export function OutlineList({ controller, onNavigate }: OutlineListProps) {
               key={node.id}
               className={`outline-item${selected ? " outline-item--selected" : ""}${node.hasChildren ? " has-children" : ""}`}
               data-id={node.id}
+              data-outline-index={i}
               style={{ paddingLeft: indent, ...guideStyle(segs) }}
               onClick={() => {
                 smoothNextRef.current = true;
@@ -120,7 +190,9 @@ export function OutlineList({ controller, onNavigate }: OutlineListProps) {
               <span className="outline-item__text">{node.text || "\u00a0"}</span>
             </div>
           );
-        })
+          })}
+          <div ref={bottomGapRef} data-outline-gap="bottom" aria-hidden="true" />
+        </>
       )}
     </div>
   );

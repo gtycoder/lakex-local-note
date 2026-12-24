@@ -62,3 +62,9 @@
 - **SplitPane 拖拽 preview→commit**：`onPreview` 不再 `setWidth`；改为直接 `ref.style.setProperty("--split-left", next + "px")`，`pointermove` 期间不触发 React commit，松手才更新 state + 写 localStorage。`splitPane.preview.render.test.tsx` 用 React Profiler 断言 pointermove 无 commit、松手才把 240→290 落盘。原 `splitPane.test.ts` 7 例仍过。
 - **内容锚点** `src/lib/scrollAnchor.ts`：视口 40% 线上的块 id + 块内比例；`useSnapshotUndo` 的 restoreScroll = 原 scrollTop 立即写回 + 之后按锚点修正高度差（撤销/重排后回到原阅读行，不再只靠绝对像素）。测试 `scrollAnchor.test.ts` 2 例 + snapshot undo source guard 更新。
 - 下一步（未做）：OutlineList 虚拟化、跨文档快照过渡、Source Pulse、Acceptance Ledger / ABBA 性能对比。
+
+## 第五轮：大纲虚拟化 + Source Pulse（261224）
+
+- **OutlineList 虚拟化**：新增 `outlineVirtualWindow.ts`（`OutlineHeightIndex`：Float64Array 行高 + 前缀和，二分找首尾可见行；上/下 overscan 6 行；实测行高只重算变化行之后的前缀和并返回首可见行前的 delta 用于 scrollTop 保锚）。`OutlineList` 用 useLayoutEffect 读实测高度、状态仅保存 viewport（scroll 事件经 `createFrameScheduler` + ResizeObserver 合帧），一个窗口只挂约 26 行（500 条 / 500px 高 + overscan 测试实测 <60 行）；上下 gap 元素直接设 `style.height`，不走 React inline style。选中窗口外条目走 Index 求偏移滚入并显示；选中自动居中 effect 依赖 `version` 不是每次 render 新建的 `items`，用户滚走不会拉回。测试 4 例（纯算术 2 + 500 条 render 2）。
+- **跳转源头脉冲**：新增 `features/editor/outlineSourcePulse.ts`，从大纲点标题后对命中块做一次 2150ms 背景色淡出（WAAPI，无循环）；目标慢一帧进 DOM 时 16×50ms 重试；`prefers-reduced-motion` 直接跳过；在 EditorTab 通过 ref 取消离开/再次点选的旧脉冲。测试 3 例。
+- 仍未做：跨文档快照过渡、Acceptance Ledger、ABBA 性能对比。
