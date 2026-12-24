@@ -87,6 +87,11 @@ describe("buildAiWritingMessages", () => {
     expect(messages[messages.length - 1].content).toBe("写个周报");
   });
 
+  it("261224：系统提示明确禁止把整篇回答包在 markdown 代码块里", () => {
+    expect(AI_WRITING_SYSTEM_PROMPT).toContain("不要把整篇回答包在");
+    expect(AI_WRITING_SYSTEM_PROMPT).toContain("markdown 代码块");
+  });
+
   it("提示词作为本轮要求并入用户消息；多文档模式附加资料块", () => {
     const messages = buildAiWritingMessages({
       mode: "docs",

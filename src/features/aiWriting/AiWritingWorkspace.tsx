@@ -1,6 +1,10 @@
 /**
  * AI 写作空间（桌面，v1）：左栏历史 + 主区对话。
  *
+ * 对话页面的整体布局与交互模仿 DeepSeek 开源的 chat-demo 项目（MIT）：
+ *   https://github.com/deepseek-ai/chat-demo
+ * （Markdown 解析/流式渲染的来源同见 src/lib/markdown/ 对应文件头。）
+ *
  * 语雀同款交互；落点全部本地：
  * - 会话/消息 = 本地 SQLite（不进 S3）；
  * - 生成文档 = 选知识库（笔记本）→ Markdown 转 Lake 正文 → 新建文档；
@@ -27,6 +31,7 @@ import { useAiWriting } from "./useAiWriting";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
 import { loadPinnedIds, prunePinnedIds, savePinnedIds, togglePinnedId } from "./aiWritingPins";
 import { subscribeAiWritingHistory } from "./aiWritingHistoryTransfer";
+import { AiWritingDialogueNav } from "./AiWritingDialogueNav";
 import { SplitPane } from "../../components/ui/SplitPane";
 
 const SIDEBAR_COLLAPSED_KEY = "lakex-local-notes-v3.aiwriting.sidebar-collapsed";
@@ -111,7 +116,7 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
   const quickNoteAbortRef = useRef<AbortController | null>(null);
 
   // 流式/新消息时贴底（P2）：原来的 nearBottom 近似已删，统一复用 useStickToBottom
-  // （来源 deepseek-ai/chat-demo 的 MessageList；阈值 80px、用户上滚立即脱离、回到底部重新吸附，
+  // （来源 https://github.com/deepseek-ai/chat-demo 的 MessageList；阈值 80px、用户上滚立即脱离、回到底部重新吸附，
   //  监听器 passive、卸载时清 ResizeObserver/事件）。这里只提供滚动容器与内容信号。
   const lastMessage = controller.messages[controller.messages.length - 1];
   const stickSignal = [
@@ -360,6 +365,7 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
             )}
           </>
         )}
+        {controller.ready && <AiWritingDialogueNav messages={controller.messages} scrollRef={scrollRef} />}
       </main>
       </SplitPane>
 

@@ -296,7 +296,7 @@ export function AiAssistantDialog({ open, request, scope, onClose }: {
 
   /**
    * 贴底跟随（P2）：对话正文滚动容器 = `.ai-dialog__body`。
-   * 来源 deepseek-ai/chat-demo 的 MessageList（stickyRef + ResizeObserver + 用户上滚脱离），
+   * 来源 https://github.com/deepseek-ai/chat-demo 的 MessageList（stickyRef + ResizeObserver + 用户上滚脱离），
    * 通用化后见 hooks/useStickToBottom.ts；这里只提供内容信号与 enabled。
    * 信号 = 轮数 + 最后一条长度 + 生成状态：流式每个 delta 都会变，用户上滚后不再强制滚。
    */

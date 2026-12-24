@@ -25,7 +25,7 @@
 
 ### 1.1 机制（保持不变）
 
-`src/lib/markdown/useThrottledMarkdown.ts`（来源 deepseek-ai/chat-demo，MIT）：
+`src/lib/markdown/useThrottledMarkdown.ts`（来源 https://github.com/deepseek-ai/chat-demo，MIT）：
 每次真正提交后量 `cost = 本次渲染+提交耗时`，算下次允许更新时间点：
 
 ```

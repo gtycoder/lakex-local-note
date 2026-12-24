@@ -28,6 +28,14 @@ describe("MarkdownView 共享渲染器", () => {
     expect(out).toContain('<span class="md-code__line">const a = 1;</span>');
   });
 
+  it("261224：整篇的 ```markdown 包壳要剥掉，按展示样式渲染（不是 md 原标志代码块）", () => {
+    const out = html("```markdown\n## 五、可直接改用的分享稿\n\n**结论**：可直接用。\n\n- 甲\n- 乙\n```");
+    expect(out).toContain("<h2>五、可直接改用的分享稿</h2>");
+    expect(out).toContain("<strong>结论</strong>");
+    expect(out).toContain("<ul><li>甲</li><li>乙</li></ul>");
+    expect(out).not.toContain('md-code__language">markdown');
+  });
+
   it("GFM 表格的表头语义与对齐一致，支持单元格编号与转义", () => {
     const out = html("| 项 | 结果 |\n| :-- | --: |\n| 1 | A \\| B |");
     expect(out).toContain('<table class="md-table">');

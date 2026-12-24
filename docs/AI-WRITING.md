@@ -1,6 +1,7 @@
 # AI 写作（桌面，v1）
 
 > 261109 立项。蓝本 = 语雀 `/dashboard/ai` 实测交互（走查记录见仓库外 `.ai-writing-recon/NOTES.md`，本文件只写我们自己的契约与决策）。
+> 261224：对话页面整体互动/布局与流式 Markdown 渲染的参考项目 = **https://github.com/deepseek-ai/chat-demo**（DeepSeek 开源，MIT，提交 `cdf9617`）——代码文件头的出处说明同见此地址；右侧「对话列表」也按 DeepSeek 对话页的 ScrollNav 交互实现。
 > 红线：本地优先（会话只在本地 SQLite，不进 S3）；AI Key 只在主进程；手机端**不做**（移动端已有 AI 助手）。
 
 > 每轮生成持有自己的流式合帧器。切换会话时撤销旧轮待提交片段，旧轮的迟到回执仍可保存该轮结果，但不会操作新一轮的合帧器。当前轮结束或停止时提交最新片段与最终结果。
@@ -21,6 +22,7 @@
   - 主区顶部固定显示「对话写作」「多文档推理」分段控件。
   - 空态：大标题 → 输入卡 → 「点一点试试」。
   - 会话态：消息流 + 底部输入卡（固定底）。
+  - **右侧「对话列表」**（261224）：对话中 >=2 条用户提问时，主区右缘出现细轨（每条提问一根横线）；悬停 / 键盘聚焦展开 260px 列表（单行省略、title 显示全文）。按滚动容器 40% 阅读线选最近的提问高亮（`aria-current=location`）；点击平滑跳到对应 `data-aiw-message-id` 的消息，跳转 800ms 内冻结高亮防抖。`AiWritingDialogueNav` + `aiWritingDialogueList.ts`；DeepSeek 官网 ScrollNav 同款交互。
 - 输入卡：提示词库入口、可选文档 chip（多文档模式）、textarea（占位「从这里开始对话」）、发送/停止。
   **提示词 = 点卡片直接把完整提示词写进输入框**（261110 用户定稿；已有文字则换行追加、不覆盖；面板随即关闭并聚焦输入框）。旧的「挂 chip」只保留给历史会话（存过 `promptText` 的仍显示 chip、可移除），新点击不再产生 chip。
 - 消息：用户右侧用主题淡色气泡，助手正文左对齐。上方显示当轮思考状态和用时，底部显示回复完成时间和操作条。
@@ -45,7 +47,8 @@ ai_writing_messages(id TEXT PK, conversation_id TEXT, role TEXT, content TEXT,
 
 ## 请求组装（`core/aiWriting`，纯函数）
 
-- 系统提示：写作助手 + **输出 Markdown**（渲染层按 Markdown 渲染）。
+- 系统提示：写作助手 + **输出 Markdown**（渲染层按 Markdown 渲染）。**禁止把整篇回答包在 markdown 代码块里**（261224；模型偶尔这么干 ⇒ 屏幕只看到 md 原标志）。
+- 展示层也会防御：`src/lib/markdown/unwrapMarkdownFence.ts` 把「整篇只有唯一一个 md/markdown 围栏」剥壳后再解析；有前言或真正代码块不动。`AiMessageView` 的复制 / 复制为 Lake / 生成文档 / 保存小记也吃剥壳后正文。
 - 多文档：`【资料 1】标题\n正文`，单篇 ≤ 12000 字、合计 ≤ 40000 字、最多 20 篇（超出截断并提示）。
 - 历史轮次受字符预算约束（最近若干轮）。
 - **图片附件（261116 Phase 1）**：只挂**本轮** user 消息 —— 请求 = `[{type:"text"},{type:"image",asset},…]`；

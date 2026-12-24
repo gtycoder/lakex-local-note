@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 /**
  * 「贴底跟随」（sticky bottom）——P2。
  *
- * 来源：deepseek-ai/chat-demo（MIT）的
+ * 来源：https://github.com/deepseek-ai/chat-demo（MIT）的
  * `src/components/messages/MessageList.tsx`：`stickyRef` 记住是否跟随底部；
  * ResizeObserver 观察滚动容器与内容，尺寸变化时若仍跟随就 `scrollTop = scrollHeight`；
  * 用户自己往上滚则脱离，滚回底部附近重新吸附。

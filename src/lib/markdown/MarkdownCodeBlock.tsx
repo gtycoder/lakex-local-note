@@ -1,4 +1,4 @@
-// Adapted from deepseek-ai/chat-demo (MIT), cdf9617. See public/vendor/deepseek-chat-demo/LICENSE.
+// Adapted from https://github.com/deepseek-ai/chat-demo (MIT), cdf9617. See public/vendor/deepseek-chat-demo/LICENSE.
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TokenStream } from "prismjs";
 import { ensureHighlight, getHighlightLang } from "./codeHighlight";

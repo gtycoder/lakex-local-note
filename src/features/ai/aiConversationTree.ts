@@ -8,7 +8,7 @@
  * - 重新生成 = 同一用户提问下追加助手兄弟并选中它（旧回答保留）；
  * - 编辑提问 = 同一 parentId 下追加用户兄弟并选中它（后续消息走新分支，旧分支保留）。
  *
- * 参考 deepseek-ai/chat-demo 的 `src/services/chat/branches.ts`，但**不**照搬 zustand / IndexedDB：
+ * 参考 https://github.com/deepseek-ai/chat-demo 的 `src/services/chat/branches.ts`，但**不**照搬 zustand / IndexedDB：
  * 这里全是纯函数，React 状态由 useAiConversation 持有。聊天记录是本地数据 ⇒ 格式只认当前
  * schemaVersion，旧格式读取时直接给空会话，**不写迁移**（AGENTS §3#7「能删了重建就不写兼容」）。
  */

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 /**
  * 流式 Markdown 按「渲染耗时」节流（P1）。
  *
- * 来源：deepseek-ai/chat-demo（MIT）的
+ * 来源：https://github.com/deepseek-ai/chat-demo（MIT）的
  * `src/components/markdown/useThrottleMarkdownRender.ts`：
  * 记下本次渲染耗时，按「耗时 × 2」算出下次允许更新的时间点（上限 2s）；没到期就挂定时器，
  * 连续 delta 只保留最新内容，到期才提交一次渲染。

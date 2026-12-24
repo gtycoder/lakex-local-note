@@ -1,9 +1,10 @@
-// Adapted from deepseek-ai/chat-demo (MIT), cdf9617. See public/vendor/deepseek-chat-demo/LICENSE.
+// Adapted from https://github.com/deepseek-ai/chat-demo (MIT), cdf9617. See public/vendor/deepseek-chat-demo/LICENSE.
 import { createElement, Fragment, memo, useMemo, type ReactNode } from "react";
 import type { Definition, Parent, PhrasingContent, RootContent, Table } from "mdast";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { MarkdownMath } from "./MarkdownMath";
 import { parseMarkdown } from "./parseMarkdown";
+import { unwrapMarkdownFence } from "./unwrapMarkdownFence";
 import { useThrottledMarkdown } from "./useThrottledMarkdown";
 
 type References = ReadonlyMap<string, Definition>;
@@ -129,21 +130,23 @@ export const MarkdownContent = memo(function MarkdownContent({ source, className
   streaming?: boolean;
 }) {
   const shown = useThrottledMarkdown(source, streaming, { paceBursts: true });
+  // 261224：模型整篇套 ```markdown 时按展示 Markdown 解析；正文里真正的语言代码块不动。
+  const display = useMemo(() => unwrapMarkdownFence(shown), [shown]);
   const parsed = useMemo(() => {
-    if (!shown.trim()) return undefined;
+    if (!display.trim()) return undefined;
     try {
-      const ast = parseMarkdown(shown);
+      const ast = parseMarkdown(display);
       return { ast, links: definitions(ast) };
     } catch {
       return undefined;
     }
-  }, [shown]);
-  if (!shown.trim()) return null;
+  }, [display]);
+  if (!display.trim()) return null;
   return (
     <div className={className}>
       {parsed ? parsed.ast.children.map((node, index) => (
         <Block key={index} node={node} links={parsed.links} streaming={streaming} />
-      )) : <p>{text(shown)}</p>}
+      )) : <p>{text(display)}</p>}
     </div>
   );
 });

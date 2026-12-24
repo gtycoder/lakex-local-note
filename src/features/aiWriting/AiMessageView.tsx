@@ -3,9 +3,10 @@
  *
  * 流式与完成态都使用共用 Markdown 渲染器。
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Feather, FilePlus2, Pencil, RotateCcw } from "lucide-react";
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
+import { unwrapMarkdownFence } from "../../lib/markdown/unwrapMarkdownFence";
 import { AiThinkingBlock } from "./AiThinkingBlock";
 import { FileKindIcon } from "../bitable/FileKindIcon";
 import { aiWritingAttachmentKey, isAiWritingLocalAttachment, type AiWritingMessage } from "../../core/aiWriting";
@@ -50,6 +51,8 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
   }, []);
   const streaming = stream !== null && stream.messageId === message.id;
   const content = streaming ? stream.content : message.content;
+  // 261224：整篇被模型包成 markdown 代码块时，展示与「复制 / 生成文档 / 保存小记」都用拆壳后的正文。
+  const displayContent = useMemo(() => unwrapMarkdownFence(content), [content]);
   if (message.role === "user") {
     const attachRefs = message.attachRefs ?? [];
     // 历史轮里的图片可点开大图：资产图走全尺寸档；本机图片走 /ai-local/<token>（261116 用户反馈：本机图片不能预览）。
@@ -60,7 +63,7 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
       return src ? [{ key: aiWritingAttachmentKey(ref), src }] : [];
     });
     return (
-      <div className="aiw-msg aiw-msg--user">
+      <div className="aiw-msg aiw-msg--user" data-aiw-message-id={message.id}>
         <div className="aiw-user-block">
           {editing ? (
             <ChatPromptEditor initialText={message.content} fieldClass="ln-input__field" cancelClass="ln-btn ln-btn--ghost"
@@ -120,7 +123,7 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
   const interrupted = !busy && !streaming && !content && !message.reasoning && !message.error && !message.stopped;
   /** 复制为 Lake：成功才显示勾（失败静默，不新增 toast 语义）。 */
   const copyAsLake = () => {
-    void onCopyAsLake(content).then((ok) => {
+    void onCopyAsLake(displayContent).then((ok) => {
       if (!ok) return;
       setLakeCopied(true);
       if (lakeTimerRef.current !== null) window.clearTimeout(lakeTimerRef.current);
@@ -139,12 +142,12 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
   const responseTime = new Date(Date.parse(message.createdAt) + (message.durationMs ?? 0));
 
   return (
-    <div className="aiw-msg aiw-msg--assistant">
+    <div className="aiw-msg aiw-msg--assistant" data-aiw-message-id={message.id}>
       <div className="aiw-msg__main">
         <AiThinkingBlock reasoning={message.reasoning ?? ""} label={thinkingLabel} live={streaming} />
         {content && (
           <div className="aiw-answer">
-            <MarkdownView source={content} streaming={streaming} />
+            <MarkdownView source={displayContent} streaming={streaming} />
           </div>
         )}
         {message.stopped && !busy && <p className="aiw-msg__note">已停止生成</p>}
@@ -158,7 +161,7 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
                   <RotateCcw size={14} aria-hidden="true" />
                 </button>
                 {content && (
-                  <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-actions__icon" title="复制" aria-label="复制" onClick={() => onCopy(content)}>
+                  <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-actions__icon" title="复制" aria-label="复制" onClick={() => onCopy(displayContent)}>
                     <Copy size={14} aria-hidden="true" />
                   </button>
                 )}
@@ -176,12 +179,12 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
                 {content && <span className="aiw-actions__sep" aria-hidden="true" />}
                 {content && (
                   <>
-                    <button type="button" className="ln-btn ln-btn--ghost aiw-actions__btn" onClick={() => onPublish(content)}>
+                    <button type="button" className="ln-btn ln-btn--ghost aiw-actions__btn" onClick={() => onPublish(displayContent)}>
                       <FilePlus2 size={14} aria-hidden="true" />
                       <span>生成文档</span>
                     </button>
                     {/* 「保存到小记」与「生成文档」同级（用户 261110：不要强调成主操作），图标 = 小记空间的 Feather。 */}
-                    <button type="button" className="ln-btn ln-btn--ghost aiw-actions__btn" onClick={() => onSaveQuickNote(content)}>
+                    <button type="button" className="ln-btn ln-btn--ghost aiw-actions__btn" onClick={() => onSaveQuickNote(displayContent)}>
                       <Feather size={14} aria-hidden="true" />
                       <span>保存到小记</span>
                     </button>
