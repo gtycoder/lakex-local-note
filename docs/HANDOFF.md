@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261224 · 小记列表菜单去「编辑」+ 块视图右上角收敛 + 小记编辑文档级对齐。** 列表视图行点击默认进编辑，`rowMenu` 去重复「编辑」（仍保留置顶/标签/复制/历史/转文档/删除）。`QuickNoteCard` 右上角只留 添加标签 / 编辑 / 更多小记操作；转为正式笔记、历史版本、删除小记收进 `useAnchoredMenu`（同 `.quick-note-row-menu`）。`QuickNoteEditor` 接文档同一份 editorPrefs（fontSize/showToolbar/floatingToolbar 经 App→DesktopQuickNotes→Workspace→Composer→Editor，不改 live 输入），并补 floatingToolbar（quick-notes 选区 AI 用 allowAi:false 暂关）、桌面图片双击预览、file 卡打开、hover 清理、表格复制、粘贴升级、emoji/math 防失焦、BookmarkToolbar。测试更新 6 文件；全量 1254 files / 8245 passed / 35 skipped，tsc0，ui-metrics/core/arch 过。
+- **261224 · Ponytail 全仓审计 20 条：全修 + 护栏。** 同步：deepCleanup 声明读失败即中止；声明读取失败拆 assetsHash 让下轮重读；cloud-wins 全渠道本地值不上涌；quick 发布用 Set 去重；首次相遇计入本地文件夹。桌面：小记正文级 dirty、conflictSnapshotNotice 保留 space 并路由小记历史、文档冲突恢复重载 tab/baseHash、便携包导入进维护队列、拒绝工作区内备份、换位标记 begin 失败即中止、同秒隔离目录加序号、更新下载逐块大小上限。移动：文档 remote_wins 回填 historyRef、SAF 回调支持 localKey、quick 资产 space + FileProvider、图片菜单仅桌面显示桌面动作。其他：冲突恢复行为测试；小记历史清理全表一次读；删除 AiSparkIcon、其令牌与无引用导出。
 - **261224 · Aexus 借鉴：移动端对应排查。** 补 OutlineSheet 虚拟窗口（复用 OutlineHeightIndex、44px 估计、scrollElement = .mb-sheet__body/.side-panel-body、scheduler 合帧、gap 直接 style、实测 delta 保锚；新 test 500 条 <60 行）；`OutlineSheet.jump` 接同一 `pulseOutlineSource`；`useRouteTransition` 首帧 rAF 换 `createFrameScheduler`。已确认：usePanelDrag direct transform、useSnapshotUndo anchor、DocList/QuickNotes virtual、useKeyboard 合帧有可见面前提；无桌面分栏/tab 场景。
 - **261224 · Aexus 借鉴第四波（收尾）：Acceptance Miss Ledger + ABBA 性能对比。** 新 `docs/ACCEPTANCE-MISS-LEDGER.md` 记 3 条真实漏检（移动端撤销跳顶 / 代码块画板横滑误拉抽屉 / 浮层退场跳视口外），每条「为什么漏检+强制验收+护栏」；新 `scripts/perf-abba.mjs` + `docs/PERF-ABBA.md`（A-B-B-A、warmup、强制 digest 等价、median/MAD/delta%、可选阈值 exit1；4 notes + synthetic smoke）。Aexus 借鉴清单全部落地。
 - **261224 · Aexus 借鉴第三波：跨文档快照过渡。** 新 `features/editor/documentViewTransition.ts`（document.startViewTransition + flushSync；ready 后把 pseudo view-transition 动画 timing 改为 --lake-motion-fast 250ms / --lake-ease-standard；无 API、reduced motion 直接 update）；`MultiTabEditor` TabStrip 的 onTabChange 与分屏 pane 焦点切换走 changeTabWithTransition。测试 3 例，tsc0。仍余：Acceptance Ledger、ABBA 性能对比。
@@ -193,6 +195,8 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-24 Ponytail 全仓审计 20 条修复：全量 Vitest 1,254 files / 8,243 passed / 35 skipped；双 tsc、双 build、Android debug assemble、ui-metrics / check:core / check:mobileui / check:bundle、git diff --check 全过。
+- 2026-12-24 审计 20 条设备级验收（已连接 `lake_mobile` AVD，Android 16/API 36，未连接实体机）：新 debug APK 安装冷启动成功；临时 PNG 小记进入编辑、选字加粗（DOM `ne-bold=true`）、取消后恢复；图片 lightbox 的上下文菜单仅有「使用默认程序打开 / 另存为…」两项，无三个桌面专属项；另存为落 `Pictures/附件.png`（68 B），默认程序打开拉起系统 Resolver，FileProvider 新路径生效；设备 `home-quicknotes` / `settings` 两屏 walkthrough 无新问题（smallTap=既有 3；walkthrough 的「云端与同步」旧标签文案已过期，实际页签为「同步与云端」）。临时小记、导出图片已清。Android 7–9 SAF 分支无法在 API 36 设备复现，仍由 `OpenFilePluginTest` JVM 单测覆盖。
 - 2026-12-24 移动端代码块横滑（.cm-scroller 未列入横向可滚白名单）：全量 Vitest 1,233 files / 8,154 passed / 35 skipped；tsc 0；lake_mobile 编辑态+阅读态设备实测。
 - 2026-12-24 思维导图移动端 zoom 栏适配：全量 Vitest 1,232 files / 8,145 passed / 35 skipped；`npx tsc --noEmit` 0；check:mobileui / check:core / check:bundle 过；lake_mobile 模拟器装包设备实测。
 - 2026-12-23 v2.1.1 已发布（tag 7ac91afa / smoke fix 27abb5eb / Release run 51247446331 success）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
@@ -302,7 +306,7 @@
   - **审计护栏建议清单（40+ 条）未逐条核销**：A/B/C 批修复已各带回归（~25+~22+~20 例）；8 条优先建议（commitFailedUploadKeepsLocalMeta / downloadFailureInPublishedRound / pullRoundKeepsUnsyncedQuick / rollbackKeepsUntouchedQuickDb / dfpRoundTripKeepsOriginalParent / quickSaveKeepsRestorePending / planMixedDriftMetaLock / firstEncounterFolderMapping）均挂在已修的 A1/A2/A4/A5/A6/A7/A8/B1 上、修复批已逐条带回归（测试名未必同名）；其余边缘断言要点在 git 历史各分册「护栏建议」节，补护栏时按需取。
 
 - **mobile-snap 门禁裁决（受阻，先于本批）**：lake_gate(5556) 现为真实个人库（78 文档 / 夹具 0 / 无 `notebook-personal`）⇒ 与已提交基线不可比，`check:mobilesnap` 在 home-doc 态直接报「目录抽屉里没有可点的文档行」。A = 重灌夹具（gate-fixture.mjs，需先适配 `nodeType` 字段与默认笔记本 id 假设）+ 重烤；B = 承认新数据重烤（真实库会进基线）。**未动其数据、未重烤，等裁决。**
-- **格式级改动仍在 `dirty` 之外**：切换/离开的保存闸已统一无条件过闸，但**关窗/退出**的 `onDirtyChange(dirty)` 只看文本镜像 ⇒ 只改样式（加粗等）的正文改动直接退出时可能不存；闭掉需退出路径同步 flush + 比对 body（单独小批）。
+- ~~**格式级改动仍在 `dirty` 之外**~~：261224 已修（`draftEditorsRef.get(draft.id)?.getBody()` 对比 baseline.body，加空草稿占位豁免）。
 - **用户报的丢数据找回口径**：小记无历史快照、保存覆盖不留旧版 ⇒ 应用内能查的只有 text_cache（搜索索引最近保存版）与云端镜像（若当时已同步）；现场还在就先按这两条取证。
 
 **261123 二次批待办**

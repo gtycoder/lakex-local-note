@@ -1,18 +1,20 @@
 import { useEffect, useRef } from "react";
-import { Check, Tag, FilePlus, Pencil, Trash } from "lucide-react";
+import { Check, Tag, Pencil, MoreHorizontal } from "lucide-react";
+import { useAnchoredMenu } from "../../hooks/useAnchoredMenu";
 import type { QuickNoteDocument, QuickNoteImage } from "../../lib/types";
 import { isQuickNoteImageMime } from "../../core/quickNoteModel";
 import { formatListTime } from "../../core/dateFormat";
 import { QuickNotePreview } from "../../features/quickNotes/QuickNotePreview";
 import { openImagePreview } from "../../features/editor/imagePreview";
 
-export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, selecting, checked, onToggleSelect, onEdit, onDelete, onConvert, onAddTag, onFilterTag, onToggleTask }: {
+export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, selecting, checked, onToggleSelect, onEdit, onDelete, onConvert, onHistory, onAddTag, onFilterTag, onToggleTask }: {
   item: QuickNoteDocument; onNeedDetail(): void; revealed: boolean; deletePending: boolean; selecting: boolean; checked: boolean;
-  onToggleSelect(): void; onEdit(): void; onDelete(): void; onConvert(): void;
+  onToggleSelect(): void; onEdit(): void; onDelete(): void; onConvert(): void; onHistory(): void;
   onAddTag(anchor: HTMLElement): void; onFilterTag(name: string): void;
   onToggleTask(checkboxIndex: number, checked: boolean): void;
 }) {
   const cardRef = useRef<HTMLElement | null>(null);
+  const moreMenu = useAnchoredMenu({ gap: 6, margin: 6, align: "end" });
   const needDetailRef = useRef(onNeedDetail);
   needDetailRef.current = onNeedDetail;
   /**
@@ -37,7 +39,8 @@ export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, sel
   const imagesOnly = assets.filter((asset) => isQuickNoteImageMime(asset.mimeType));
   // 仿语雀：时间戳在卡片顶部（"更新于 08-04 14:16"），正文/图片在下
   const stamp = formatListTime(new Date(item.updatedAt || item.createdAt), new Date(), true);
-  return <article
+  return <>
+    <article
     ref={cardRef}
     data-quick-note-id={item.id}
     className={`quick-note-entry${item.isConflict ? " conflict" : ""}${selecting ? " selecting" : ""}${checked ? " is-checked" : ""}${revealed ? " is-revealed" : ""}`}
@@ -50,7 +53,7 @@ export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, sel
       role="checkbox" aria-checked={checked} aria-label={checked ? "取消选择" : "选择这篇小记"}
       onClick={(event) => { event.stopPropagation(); onToggleSelect(); }}
     >{checked && <Check size={13} />}</button>
-    <header><time dateTime={item.updatedAt || item.createdAt}>更新于 {stamp}</time>{item.isConflict && <span className="badge badge--warn quick-note-conflict">同步冲突副本</span>}<div className="quick-note-card-actions"><button className="ln-iconbtn ln-iconbtn--compact" onClick={(event) => { event.stopPropagation(); onAddTag(event.currentTarget); }} aria-label="添加标签" title="添加标签"><Tag size={15} /></button><button className="ln-iconbtn ln-iconbtn--compact" onClick={onConvert} aria-label="转为正式笔记" title="转为正式笔记"><FilePlus size={15} /></button><button className="ln-iconbtn ln-iconbtn--compact" onClick={onEdit} aria-label="编辑小记" title="编辑小记"><Pencil size={15} /></button><button className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--danger" aria-label="删除小记" onClick={onDelete} disabled={deletePending} title={deletePending ? "请先完成当前删除的撤销操作" : "删除小记"}><Trash size={15} /></button></div></header>
+    <header><time dateTime={item.updatedAt || item.createdAt}>更新于 {stamp}</time>{item.isConflict && <span className="badge badge--warn quick-note-conflict">同步冲突副本</span>}<div className="quick-note-card-actions"><button className="ln-iconbtn ln-iconbtn--compact" onClick={(event) => { event.stopPropagation(); onAddTag(event.currentTarget); }} aria-label="添加标签" title="添加标签"><Tag size={15} /></button><button className="ln-iconbtn ln-iconbtn--compact" onClick={onEdit} aria-label="编辑小记" title="编辑小记"><Pencil size={15} /></button><button className="ln-iconbtn ln-iconbtn--compact" {...moreMenu.anchorProps(null, { stopPropagation: true })} aria-label="更多小记操作" title="更多操作"><MoreHorizontal size={15} /></button></div></header>
     {/* 卡片预览 = 自研只读渲染（零内核实例）：白名单块按真实结构显示（列表/待办/引用/标题/行内格式），
         媒体卡按正文顺序就地渲染；白名单外的块显示占位。解析不出内容时回落到纯文本镜像。 */}
     <QuickNotePreview
@@ -75,5 +78,11 @@ export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, sel
         })}
       </div>
     )}
-  </article>;
+    </article>
+    {moreMenu.menu(<>
+      <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); onConvert(); }}>转为正式笔记</button>
+    <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); onHistory(); }}>历史版本</button>
+    <button className="ln-menu__item ln-menu__item--danger" role="menuitem" disabled={deletePending} onClick={() => { moreMenu.close(); onDelete(); }}>删除小记</button>
+  </>, "quick-note-row-menu")}
+  </>;
 }

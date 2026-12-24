@@ -38,8 +38,14 @@ describe("小记编辑器文档级交互接线（261218）", () => {
     expect(EDITOR_TAB).not.toContain("<TextContextMenu");
   });
 
-  it("floatingToolbar 本轮刻意不接（选区浮栏的图片 AI 仍按 note-assets 找附件）", () => {
-    expect(EDITOR_CODE).not.toContain("floatingToolbar");
+  it("261224：桌面小记接文档同一份字体/工具条/浮动工具栏设置 + 同一套交互面", () => {
+    expect(EDITOR_CODE).toContain("floatingToolbar");
+    expect(EDITOR_CODE).toContain("fontSize");
+    for (const name of ["attachImagePreviewClick", "attachFileCardClick", "createCardHoverResidueCleaner", "attachTableCopy", "upgradePastedHtml"]) {
+      expect(EDITOR_CODE).toContain(name);
+    }
+    // 浮动工具栏里只有 AI 暂关（quick-notes 的 AiAssetRef space）；其它宽高/对齐/样式全同文档。
+    expect(read("../editor/lakeRuntime.ts")).toContain("allowAi: !quickNoteUi");
   });
 
   it("图片复制链按空间寻址：imageCopyBridge / blockCopyBridge 用 parseLocalAssetUrl + assetIpcSpace", () => {

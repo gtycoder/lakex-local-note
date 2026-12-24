@@ -170,10 +170,12 @@ function CardItem({ tip, className, selected, disabled, onClick, children }: {
   );
 }
 
-export function SelectionToolbar({ editor, container }: {
+export function SelectionToolbar({ editor, container, allowAi = true }: {
   editor: LakeEditorInstance; container: HTMLElement;
   /** 当前文档 id（AI 面板 P1：按需读取本地全文）。 */
   noteId?: string;
+  /** 小记编辑暂不开放 AI（AiAssetRef 没有 quick-notes space）；其它文档域控件全部共用。 */
+  allowAi?: boolean;
 }) {
   const [menu, setMenu] = useState<string | null>(null);
   /** AI 助手（P0）：点按钮时先冻结浮栏并抓住选区文本，再开对话框。 */
@@ -841,6 +843,7 @@ export function SelectionToolbar({ editor, container }: {
         <span className="selection-toolbar__sep" />
         <KColorButton label="文字颜色" variant="text" color={currentColor(editor, "text")} active={menu === "color" || Boolean(state.color)} hotkey={hot("color")} onApply={() => applyCurrentColor("text")} onOpen={(e) => toggleMenu("color", e.currentTarget)} />
         <KColorButton label="背景色" variant="bg" color={currentColor(editor, "bg")} active={menu === "bgcolor" || Boolean(state.bgColor)} hotkey={hot("bgColor")} onApply={() => applyCurrentColor("bg")} onOpen={(e) => toggleMenu("bgcolor", e.currentTarget)} />
+        {allowAi && (<>
         <span className="selection-toolbar__sep" />
         {/* AI 助手：结果只进对话框，用户再决定复制/替换（不自动改写正文）。 */}
         <KToolbarButton name="ai" title="AI 助手" className={TOGGLE} onClick={() => {
@@ -866,6 +869,7 @@ export function SelectionToolbar({ editor, container }: {
         }}>
           <AiTagIcon size={18} />
         </KToolbarButton>
+        </>)}
       </>
     );
   };
@@ -909,9 +913,11 @@ export function SelectionToolbar({ editor, container }: {
         <CardItem tip="样式" className="ne-card-toolbar-select-item ant-dropdown-trigger" selected={menu === "imgstyle"} onClick={(e) => toggleMenu("imgstyle", e.currentTarget)}><IconImageStyle /><span className="ne-card-toolbar-arrow-down-icon" /></CardItem>
         <CardItem tip="边距" className="ne-card-toolbar-dropdown-item ant-dropdown-trigger" selected={menu === "imgmargin"} onClick={(e) => toggleMenu("imgmargin", e.currentTarget)}><IconImageSpacing /></CardItem>
         <CardItem tip="批量应用" className="ne-card-toolbar-select-item ant-dropdown-trigger" selected={menu === "imgbatch"} onClick={(e) => toggleMenu("imgbatch", e.currentTarget)}><IconImageBatch /><span className="ne-card-toolbar-arrow-down-icon" /></CardItem>
+{allowAi && (<>
         <div className="ne-ui-card-toolbar-divider" />
         <CardItem tip="另存为" className="ne-card-toolbar-item" disabled={!asset} onClick={() => { if (asset) void native.saveAssetAs(asset.noteId, asset.filename, asset.filename, assetIpcSpace(asset)).catch((error) => reportNativeActionError("另存图片", error)); }}><KIcon type="download" /></CardItem>
         <div className="ne-ui-card-toolbar-divider" />
+        </>)}
         {/* AI 入口放**最后**（与文字浮栏一致：分隔线 + AI 收尾）；单张图片作为唯一上下文。 */}
         <CardItem tip="AI" className="ne-card-toolbar-item" disabled={!asset} onClick={() => openAiForImage(t)}><AiTagIcon size={18} /></CardItem>
       </div>

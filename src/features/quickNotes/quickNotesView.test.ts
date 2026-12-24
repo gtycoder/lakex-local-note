@@ -30,6 +30,18 @@ const MOBILE_COMPOSER_SRC = read("../../mobile/home/QuickNoteComposer.tsx");
 const MOBILE_APP_SRC = read("../../mobile/MobileApp.tsx");
 
 describe("小记版式切换（列表 / 小记）", () => {
+
+  it("261224 小记历史快照入口：小记卡/行菜单/移动菜单都有，面板与 sheet 都走 lazy", () => {
+    expect(WORKSPACE_SRC).toContain('>历史版本</button>');
+    expect(WORKSPACE_SRC).toContain('lazy(() => import("./QuickNoteHistoryPanel")');
+    expect(MOBILE_HOME_SRC).toContain('label: "历史版本"');
+    expect(MOBILE_HOME_SRC).toContain('lazy(() => import("./QuickNoteHistorySheet")');
+  });
+
+  it("261224 列表视图进来默认就是编辑：行菜单不再重复「编辑」", () => {
+    expect(WORKSPACE_SRC).not.toContain("startEditing(rowMenuItem)");
+    expect(WORKSPACE_SRC).toContain('>历史版本</button>');
+  });
   it("版式是纯展示偏好：存 localStorage，不进设置/同步", () => {
     expect(WORKSPACE_SRC).toMatch(/const VIEW_KEY = "lakex-local-notes-v3\.quick-notes-view"/);
     expect(WORKSPACE_SRC).toMatch(/writeLocalStorage\(VIEW_KEY/);

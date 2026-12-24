@@ -317,6 +317,11 @@ export function App() {
     await switchDesktopWorkspace("quick-notes");
     await quickNotesRef.current?.revealNote(id);
   }, [switchDesktopWorkspace, quickNotesRef]);
+  /** 261224：同步冲突提示「查看历史」不但在小记内可用：先切到小记空间，再开该条历史版本面板。 */
+  const openQuickNoteHistoryFromNotice = useCallback(async (id: string) => {
+    const switched = await switchDesktopWorkspace("quick-notes");
+    if (switched) await quickNotesRef.current?.openHistory(id);
+  }, [switchDesktopWorkspace, quickNotesRef]);
   /**
    * 261217：全局搜索命中「AI 写作」会话 → 切到 AI 写作空间，再把会话 id 交给空间消费。
    * 只有切换真的成功（小记离开确认未取消）才设 pending，避免在别的空间留下待消费的 id。
@@ -445,6 +450,7 @@ export function App() {
     setSync, setCloudEnabled, setNotes, setTreeNodes, setOpenTabs,
     setConflictSnapshotNotice, setHistoryNoteId, setHistoryOpen, setNotice, setTrashOpen,
     showNoticeWithAction, showNotice, quickNotesRef, openTabsRef,
+    openQuickNoteHistory: (id) => { void openQuickNoteHistoryFromNotice(id); },
     // 261208：同步收到新标签后标签空间（目录/文档关系/小记分组）自动刷新。
     // 标签空间与标签目录共用同一份数据 ⇒ 不在标签页时也要刷（hook 内不按可见性 gate）。
     reloadTagSpace: () => { void tagSpace.reload(); },
@@ -614,6 +620,7 @@ export function App() {
     showNoticeWithAction,
     setHistoryNoteId,
     setHistoryOpen,
+    openQuickNoteHistory: openQuickNoteHistoryFromNotice,
   });
 
   const { handleS3SettingsChanged, handleSyncSettingsChanged, handleEditorReady, toggleNoteLock, handleQuickNoteConverted } = useDesktopHandlers({
@@ -1068,6 +1075,7 @@ export function App() {
             topbarTrailing={topBarTrailingFor("quick-notes")}
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
+            editorPrefs={editorPrefs}
             />
           </DesktopRecoveryBoundary>
         </div>

@@ -5,9 +5,14 @@ import { imageThumbAllowFiles } from "../../core/quickNoteImageThumb.js";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { createLakeDocument, type LakeEditorInstance } from "../editor/lakeRuntime";
 import { installMediaCardCategoryRouter } from "../editor/mediaCardRouting";
-import { attachSelectionClipboard, deleteSelectionKernelFirst } from "../editor/selectionClipboard";
+import { attachSelectionClipboard, attachTableCopy, deleteSelectionKernelFirst } from "../editor/selectionClipboard";
 import { attachImagePreviewClick, extractImagesFromContent } from "../editor/imagePreview";
+import { attachFileCardClick, createCardHoverResidueCleaner } from "../attachment/attachmentPreviewController";
+import { openAssetEntry } from "../attachment/openAssetEntry";
+import { upgradePastedHtml } from "../editor/clipboardHtml";
 import { useEditorContextMenu } from "../editor/editorContextMenu";
+import { useKernelDarkTheme } from "../editor/useKernelDarkTheme";
+import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { isDesktop } from "../../lib/native";
 
 /** 交给父组件的取正文句柄（「有没有内容」与「保存什么」用**同一个来源**，避免两套口径打架）。 */
@@ -58,6 +63,10 @@ interface QuickNoteEditorProps {
   /** 图片显示缩略档位（px；仅移动端小记写作卡传 1024；不传 = 原图显示，桌面零变化）。
    *  allowlist 由 `core/quickNoteImageThumb.ts` 从 `initialBody` 解析：缺 original 的历史卡不加 w。 */
   imageThumbWidth?: number;
+  /** 文档编辑器的同一份正文字号设置（桌面传 settings.fontSize）。 */
+  fontSize?: number;
+  /** 文档编辑器的同一份浮动工具栏设置（桌面传 settings.floatingToolbar）。 */
+  floatingToolbar?: boolean;
   /**
    * 把小记的**内核实例**交给宿主（移动端 dock 要拿它执行命令）。
    * 与 `DocumentEditor` 的 `onEditorInstance` 同一模式；桌面不传即可（保持不受影响）。
@@ -76,7 +85,7 @@ interface QuickNoteEditorProps {
  * `editor.getDocument("text/plain")` 可能拿不到内容 ⇒ 必须再加 DOM `input` 兜底 + DOM 文本回退，
  * 否则「输入了字但判定为空、点发布没反应」。
  */
-export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = true, uploadResource, onTextChange, onReady, showToolbar = true, onEditorInstance, imageThumbWidth }: QuickNoteEditorProps) {
+export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = true, uploadResource, onTextChange, onReady, showToolbar = true, onEditorInstance, imageThumbWidth, fontSize, floatingToolbar }: QuickNoteEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   // 261218：小记编辑右键菜单与文档编辑一致（与 EditorTab 共用同一份：卡片菜单 / 文字菜单 / 重命名）。
   // 仅桌面：移动端文档编辑也没有 onContextMenu 入口，不改变移动端小记的现行为。
@@ -90,6 +99,9 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
    */
   const [everActive, setEverActive] = useState(active);
   useEffect(() => { if (active) setEverActive(true); }, [active]);
+  /** 书签卡工具条需要编辑器实例做 React prop 变更（ref 变化不触发渲染），与 EditorTab/LakeEditor 同写法。 */
+  const [editorState, setEditorState] = useState<LakeEditorInstance | null>(null);
+  const kernelDark = useKernelDarkTheme();
 
   useEffect(() => {
     if (!everActive) return;
@@ -123,25 +135,41 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
       // 移动端早已为此置位（见 QuickNotesWorkspace 前的 HANDOFF §8.8 同款坑）。
       // 261218：桌面小记编辑也挂块悬浮手柄 + 块右键菜单（blockHandle，与文档编辑同款）。
       // 仅桌面：移动端文档编辑器也不传（无 hover 语义，lakeRuntime.ts:575 的 opt-in 门）。
-      // floatingToolbar（选区浮栏）本轮暂不接：选区浮栏的图片 AI 仍按 note-assets 寻址（AiAssetRef 无 space），
-      // 接一半会让小记图卡浮栏出现 AI 失败；待 AI 资产引用支持 space 后再一并开。
-      { disableNativeToc: true, quickNoteUi: ui, disableVirtualRendering: true, showToolbar, ...(isDesktop() ? { blockHandle: true } : {}), ...(imageThumbWidth && imageThumbWidth > 0 ? { imageThumbWidth, imageThumbAllowFiles: imageThumbAllowFiles(initialBody || emptyLakeBody(ownerId)) } : {}) },
+      // 261224 用户：小记编辑也要接文档那套设置与交互面。fontSize / showToolbar / floatingToolbar
+      // 来自同一份 document editorPrefs；选区浮栏的 AI 在 quick notes 里仍关闭（AiAssetRef 尚未带
+      // quick-notes space，避免出「附件不存在」）；其余宽高/对齐/样式/裁剪/旋转等回到同一套。
+      { disableNativeToc: true, quickNoteUi: ui, disableVirtualRendering: true, showToolbar, ...(fontSize ? { fontSize } : {}), ...(floatingToolbar ? { floatingToolbar } : {}), ...(isDesktop() ? { blockHandle: true } : {}), ...(imageThumbWidth && imageThumbWidth > 0 ? { imageThumbWidth, imageThumbAllowFiles: imageThumbAllowFiles(initialBody || emptyLakeBody(ownerId)) } : {}) },
       (request: unknown) => callbacksRef.current.uploadResource(request),
     );
     // 复制/剪切 = 应用侧统一管线（与文档编辑器同一份）：小记里显示的图可能带 ?w=1024，
     // 直接交给内核/WebView 会把**显示缩略**写进剪贴板（粘到微信就糊）；这里统一物化成原图 data URL。
     // cut 删除与其它宿主同走 deleteSelectionKernelFirst（内核命令优先、DOM 兜底，260917）。
     const detachSelectionClipboard = attachSelectionClipboard(host, { deleteSelection: () => deleteSelectionKernelFirst(editor) });
-    // 图片放大预览（261112 用户定稿：**移动端单击看大图、双击编辑**；桌面保持双击看图）。
-    // 小记写作卡是独立内核实例（不走 LakeEditor/EditorTab）⇒ 这条入口要单独接。
-    // 画廊列表取自正文（写作卡不虚拟渲染，但仍按统一口径走 resolver，未保存的新插图也在）。
-    const detachImagePreview = isDesktop()
-      ? () => undefined
-      : attachImagePreviewClick(
-          host,
-          () => { try { return extractImagesFromContent(editor.getDocument("text/lake")); } catch { return []; } },
-          { tap: true },
-        );
+    // 261224：文档编辑器的同一批交互面补到小记编辑：表格整表复制、图片双击预览（移动 tap）、
+    // file 卡点击、hover 残留清理、粘贴升级、表情/公式卡失焦保护。此前这些小记只接了部分，
+    // 比如同一张图在文档能双击看大图、在列表编辑里不行。
+    const detachTableCopy = attachTableCopy(host, () => { try { return editor.getDocument("text/lake"); } catch { return null; } });
+    const detachHoverCleaner = createCardHoverResidueCleaner(host);
+    const detachImagePreview = attachImagePreviewClick(
+      host,
+      () => { try { return extractImagesFromContent(editor.getDocument("text/lake")); } catch { return []; } },
+      isDesktop() ? {} : { tap: true },
+    );
+    const detachFileCard = attachFileCardClick(host, (src, name, size) => { openAssetEntry(src, name, size); });
+    const pasteHandler = (event: ClipboardEvent) => {
+      const dt = event.clipboardData;
+      if (!dt) return;
+      const html = dt.getData("text/html");
+      if (!html) return;
+      const upgraded = upgradePastedHtml(html);
+      if (upgraded !== html) dt.setData("text/html", upgraded);
+    };
+    const preventCardBlur = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && typeof target.closest === "function" && target.closest(".ne-card-unicode-emoji, .ne-math-entry")) event.preventDefault();
+    };
+    host.addEventListener("paste", pasteHandler, true);
+    host.addEventListener("mousedown", preventCardBlur, true);
     // 兜底：DOM 层 input 事件（真实键入必触发）——内核 contentchange 之外的第二条信号。
     host.addEventListener("input", emitText, true);
     /**
@@ -158,6 +186,7 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
     // note 工具条注册）都挂在该钩子上。此前"有正文才 setDocument"⇒ 新建空小记时工具条空白、展开按钮不渲染、
     // 键入也不回传（HANDOFF §2.10 三.2 的根因）。空正文用单一来源 emptyLakeBody，与主进程同构。
     editor.setDocument("text/lake", addAssetAccessToken(initialBody || emptyLakeBody(ownerId)));
+    setEditorState(editor);
     callbacksRef.current.onEditorInstance?.(editor);
     callbacksRef.current.onReady({
       getBody: () => { try { return stripAssetAccessToken(editor.getDocument("text/lake")); } catch { return ""; } },
@@ -168,18 +197,28 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
     callbacksRef.current.onTextChange(readText());
     return () => {
       host.removeEventListener("input", emitText, true);
+      host.removeEventListener("paste", pasteHandler, true);
+      host.removeEventListener("mousedown", preventCardBlur, true);
+      detachFileCard();
+      detachHoverCleaner();
+      detachTableCopy();
       detachImagePreview();
       detachSelectionClipboard();
       detachMediaCardRouter();
       callbacksRef.current.onReady(null);
       callbacksRef.current.onEditorInstance?.(null);
+      setEditorState(null);
       try { (editor.destroy ?? editor.destory)?.call(editor); } catch { /* 已销毁 */ }
     };
-  }, [everActive, ownerId, initialBody, ui, showToolbar, imageThumbWidth]);
+    // 261224：editorPrefs（fontSize / showToolbar / floatingToolbar）故意不进依赖——
+    // 设置面板切换会重渲染这里，但 initialBody 只是进入编辑时的快照（实时正文在 editor 里），
+    // 重建会拿旧 body 覆盖未保存编辑。设置变化从下一次进入/换小记起生效。
+  }, [everActive, ownerId, initialBody, ui, imageThumbWidth]);
 
   return (
     <>
       <div className="quick-note-editor" ref={hostRef} data-owner={ownerId} onContextMenu={onContextMenu} />
+      {editorState && <BookmarkToolbar containerRef={hostRef} editor={editorState} language="zh-cn" dark={kernelDark} />}
       {editorContextMenu.menu}
     </>
   );

@@ -177,7 +177,7 @@ describe("三宿主交互面挂载清单（防漏挂/误挂漂移）", () => {
     ["LakeEditor（共享文档编辑器）", LAKE_EDITOR_SRC,
       ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "installMediaCardCategoryRouter", "BookmarkToolbar"]],
     ["QuickNoteEditor（小记写作卡）", NOTE_EDITOR_SRC,
-      ["attachImagePreviewClick", "installMediaCardCategoryRouter"]],
+      ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "createCardHoverResidueCleaner", "installMediaCardCategoryRouter", "BookmarkToolbar"]],
   ];
 
   it("必须出现的挂载按各宿主允许集齐装（漏挂 = 能力丢失）", () => {
@@ -188,9 +188,9 @@ describe("三宿主交互面挂载清单（防漏挂/误挂漂移）", () => {
     }
   });
 
-  it("允许集外不得出现（有意不挂 = 参数差异；确实要加就先改这里再改宿主）", () => {
+  it("261224 用户要求小记与文档同一套逻辑：原先「有意少挂」的差异已清零", () => {
     for (const name of ["attachFileCardClick", "BookmarkToolbar", "upgradePastedHtml", "createCardHoverResidueCleaner"]) {
-      expect(NOTE_EDITOR_SRC, "QuickNoteEditor（小记写作卡）不挂 " + name + "（有意差异，见 D-03）").not.toContain(name);
+      expect(NOTE_EDITOR_SRC).toContain(name);
     }
   });
 });

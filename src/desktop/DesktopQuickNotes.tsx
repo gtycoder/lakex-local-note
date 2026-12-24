@@ -6,6 +6,8 @@ import { QuickNotesWorkspace, type QuickNotesWorkspaceHandle } from "../features
 import type { TreeNode } from "../lib/types";
 
 export interface DesktopQuickNotesProps {
+  /** 与桌面文档编辑器共用的同一份偏好（字号 / 固定工具条 / 浮动工具栏）。 */
+  editorPrefs?: { fontSize?: number; showToolbar?: boolean; floatingToolbar?: boolean };
   notebooks: TreeNode[];
   /** 工作区级可见性（keep-alive：隐藏时不建内核实例，避免按 0 宽度算死工具条布局） */
   visible?: boolean;
@@ -21,7 +23,7 @@ export interface DesktopQuickNotesProps {
 }
 
 export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
-  const { notebooks, visible = true, quickNotesRef, topbarLeading, topbarTrailing, onDirtyChange, onConverted, cloudReady = true } = props;
+  const { notebooks, visible = true, quickNotesRef, topbarLeading, topbarTrailing, onDirtyChange, onConverted, cloudReady = true, editorPrefs } = props;
   return (
     <>
       <header className="tab-bar desktop-only" aria-label="顶栏">
@@ -29,7 +31,7 @@ export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
         <div className="tab-items" />
         {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>
-      <QuickNotesWorkspace ref={quickNotesRef as Ref<QuickNotesWorkspaceHandle>} notebooks={notebooks} visible={visible} cloudReady={cloudReady} onDirtyChange={onDirtyChange} onConverted={onConverted} />
+      <QuickNotesWorkspace ref={quickNotesRef as Ref<QuickNotesWorkspaceHandle>} notebooks={notebooks} visible={visible} cloudReady={cloudReady} onDirtyChange={onDirtyChange} onConverted={onConverted} editorPrefs={editorPrefs} />
     </>
   );
 }

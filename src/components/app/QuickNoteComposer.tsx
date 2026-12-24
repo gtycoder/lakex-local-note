@@ -16,6 +16,8 @@ interface ComposerProps {
   draft: DraftState;
   /** 工作区可见性：透传给内核实例的挂载开关（隐藏视图里不建实例，见 QuickNoteEditor.active）。 */
   active?: boolean;
+  /** 与桌面文档编辑器共用的偏好（字号 / 固定工具条 / 浮动工具栏）。 */
+  editorPrefs?: { fontSize?: number; showToolbar?: boolean; floatingToolbar?: boolean };
   /** pane＝常驻写作面板（发布行在卡片外，仿语雀）；inline＝编辑既有小记（动作行留在卡片内） */
   variant: "pane" | "inline";
   saving: boolean;
@@ -39,7 +41,7 @@ interface ComposerProps {
   onCancel(): void;
 }
 
-export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant, ui = "card", active = true, uploadResource, tagOptions, onTextChange, onTagIdsChange, onCreateTag, onEditorReady, onSave, onSaveAndSync, onCancel }: ComposerProps) {
+export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant, ui = "card", active = true, editorPrefs, uploadResource, tagOptions, onTextChange, onTagIdsChange, onCreateTag, onEditorReady, onSave, onSaveAndSync, onCancel }: ComposerProps) {
   const [tagPickerAnchor, setTagPickerAnchor] = useState<HTMLElement | null>(null);
   const tagNameOf = (id: string) => tagOptions.find((tag) => tag.id === id)?.name ?? "已删除标签";
   /** ⌘/Ctrl + Enter 触发主按钮（发布/保存）：编辑器可能吞键，故挂捕获阶段兜底。
@@ -107,6 +109,9 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
         uploadResource={uploadResource}
         onTextChange={onTextChange}
         onReady={onEditorReady}
+        fontSize={editorPrefs?.fontSize}
+        showToolbar={editorPrefs?.showToolbar}
+        floatingToolbar={editorPrefs?.floatingToolbar}
       />
       </Suspense>
     </div>

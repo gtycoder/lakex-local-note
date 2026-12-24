@@ -3,14 +3,14 @@
  * 经 QuickNotesWorkspaceHandle 暴露 confirmLeave/refresh/revealNote 给外壳。
  *
  * 边界（不做什么）：排序档位/比较器/本机持久化不在本文件（core/quickNoteSort 两端单一来源）；
- * 「保存并同步」快路径不在 UI 实现（core/s3v3/quickPush 单条推送，UI 只发触发）；小记无历史快照
- * （恢复走云端镜像/搜索索引全文缓存，AGENTS §4 缺正文条目）。
+ * 「保存并同步」快路径不在 UI 实现（core/s3v3/quickPush 单条推送，UI 只发触发）；
+ * 小记冲突历史快照走 quick_note_history（QuickNoteHistoryPanel）；缺正文恢复仍走云端镜像/搜索索引缓存。
  * 单一来源指针：确认 = useConfirm、浮层 = Overlay(NativeDialog)、标签语义 = core/quickNoteTags、
  * 过滤 = core/quickNoteFilters|quickNoteTypeFilter。坑：列表投影不带正文 ⇒ refreshItems 在 setItems 前
  * 预热首屏正文（core/quickNoteDetailPrewarm，AGENTS §4 小记预览条目）；解析器 unsupported 块整条交内核只读兜底。
  */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList, LoaderCircle, MoreHorizontal, Plus, RotateCcw, Search, StickyNote, Tag, Tags, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { QuickNotesVirtualList } from "../../components/app/QuickNotesVirtualList";
@@ -43,6 +43,10 @@ import {
   QUICK_NOTES_LIST_WIDTH_MAX, QUICK_NOTES_LIST_WIDTH_MIN,
   clampQuickNotesListWidth, readQuickNotesListWidth, writeQuickNotesListWidth,
 } from "./quickNotesListWidth";
+import { draftOf } from "../../components/model/quickNoteDraft";
+
+/** 历史版本面板会带内核只读 viewer ⇒ 只在打开时加载（桌面内核 lazy 边界，禁止静态 import）。 */
+const QuickNoteHistoryPanel = lazy(() => import("./QuickNoteHistoryPanel").then((m) => ({ default: m.QuickNoteHistoryPanel })));
 
 export interface QuickNotesWorkspaceHandle {
   /** 返回 true 代表可以离开当前小记页面；false 代表用户选择继续编辑。 */
@@ -51,6 +55,12 @@ export interface QuickNotesWorkspaceHandle {
   refresh(): Promise<void>;
   /** 全局搜索命中一条小记：只定位/高亮并滚到视口，不自动进编辑态。 */
   revealNote(id: string): Promise<void>;
+  /** 261224：打开某篇小记的历史版本面板（同步冲突提示的「查看历史」入口）。 */
+  openHistory(noteId: string): Promise<void>;
+  /** 同步记录里恢复小记前：若正在编辑该篇，先把未保存输入 flush + 保存；false = 保存失败应中止。 */
+  prepareForHistoryRestore(noteId: string): Promise<boolean>;
+  /** 同步记录里恢复小记后，不经过历史面板也可刷新列表/编辑草稿。 */
+  refreshAfterSyncConflictRestore(noteId: string): Promise<void>;
 }
 
 interface QuickNotesWorkspaceProps {
@@ -64,6 +74,8 @@ interface QuickNotesWorkspaceProps {
    * false ⇒「保存并同步」**置灰**并给说明（用户 261013 定稿）；「保存」不受影响（本地是真相）。
    */
   cloudReady?: boolean;
+  /** 桌面文档编辑器的同一份偏好：字号 / 固定工具条 / 浮动工具栏（让列表编辑与小记编辑同套 Lake 体验）。 */
+  editorPrefs?: { fontSize?: number; showToolbar?: boolean; floatingToolbar?: boolean };
 }
 
 
@@ -96,7 +108,7 @@ function indexStamp(iso: string): string {
 }
 
 export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNotesWorkspaceProps>(function QuickNotesWorkspace(props, ref) {
-  const { notebooks: notebookNodes, visible = true, onConverted, onDirtyChange, cloudReady = true } = props;
+  const { notebooks: notebookNodes, visible = true, onConverted, onDirtyChange, cloudReady = true, editorPrefs } = props;
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<QuickNoteListSummary | null>(null);
   /** 待转成正式笔记的小记（多选时是一批） */
@@ -122,6 +134,8 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   /** 标签目录（唯一来源在标签表；随 Manifest 同步）。 */
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
+  /** 261224：当前打开历史版本面板的小记（null = 关）。 */
+  const [historyNoteId, setHistoryNoteId] = useState<string | null>(null);
   /** 确认浮层（DT-02）：替代 window.confirm（放弃未保存小记 / 批量删除）；渲染在面板末尾。 */
   const { confirm, confirmElement } = useConfirm();
   /** 轻提示（标签暂固定全部等）。 */
@@ -223,12 +237,41 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     setRevealNoteId(id);
   }
 
+  /** 261224 审查修复：编辑中直接开历史/恢复时，先把实时正文回写镜像并保存到磁盘，
+   *  否则「恢复前先留档当前版本」存档的是旧磁盘版；确认恢复还会丢掉编辑器里未保存的输入。 */
+  async function prepareForHistoryRestore(noteId: string): Promise<boolean> {
+    if (editingId !== noteId) return true;
+    flushEditorMirrors();
+    return saveBeforeSwitch(); // 保存失败＝留在编辑里（错误已由草稿域给出）
+  }
+
+  async function openHistoryFor(noteId: string): Promise<void> {
+    if (!(await prepareForHistoryRestore(noteId))) return;
+    setHistoryNoteId(noteId);
+  }
+
+  /** 冲突记录/历史面板恢复后：让列表、详情缓存与（若正在编辑）编辑草稿都拿到恢复后的内容。 */
+  async function reloadQuickNoteAfterRestore(id: string): Promise<void> {
+    await refreshItems();
+    const fresh = await list.ensureDetail(id);
+    if (fresh && editingId === id) setEditingDraft(draftOf(fresh));
+  }
+
   useImperativeHandle(ref, () => ({
     async refresh() {
       await Promise.all([refreshItems(), refreshTags()]);
     },
     async revealNote(id: string) {
       await revealNote(id);
+    },
+    async openHistory(noteId: string) {
+      await openHistoryFor(noteId);
+    },
+    async prepareForHistoryRestore(noteId: string) {
+      return prepareForHistoryRestore(noteId);
+    },
+    async refreshAfterSyncConflictRestore(id: string) {
+      await reloadQuickNoteAfterRestore(id);
     },
     async confirmLeave() {
       // 离开小记页同样"默认保存"（用户 260919）：空草稿/没改动它自己会放行（不写库）；保存失败则留在原地。
@@ -644,7 +687,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       <div className="quick-notes-detail">
         {activeIsEditing && editingDraft
           ? <QuickNoteComposer
-              draft={editingDraft} variant="inline" ui="full" active={visible} saving={saving && activeIsEditing} syncing={syncing && activeIsEditing} cloudReady={cloudReady}
+              draft={editingDraft} variant="inline" ui="full" active={visible} editorPrefs={editorPrefs} saving={saving && activeIsEditing} syncing={syncing && activeIsEditing} cloudReady={cloudReady}
               uploadResource={quickNoteUploader(editingDraft.id)}
               tagOptions={tagOptions}
               onTextChange={(text) => setEditingDraft((current) => current ? { ...current, text } : current)}
@@ -654,7 +697,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
               onSave={() => void saveDraft(editingDraft)} onSaveAndSync={() => void saveDraftAndSync(editingDraft)} onCancel={() => void cancelDraft(editingDraft)}
             />
           : <QuickNoteComposer
-              draft={createDraft} variant="pane" ui="full" active={visible} saving={saving && !activeIsEditing} syncing={syncing && !activeIsEditing} cloudReady={cloudReady}
+              draft={createDraft} variant="pane" ui="full" active={visible} editorPrefs={editorPrefs} saving={saving && !activeIsEditing} syncing={syncing && !activeIsEditing} cloudReady={cloudReady}
               uploadResource={quickNoteUploader(createDraft.id)}
               tagOptions={tagOptions}
               onTextChange={(text) => setCreateDraft((current) => ({ ...current, text }))}
@@ -669,7 +712,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <QuickNoteComposer
           draft={createDraft}
           variant="pane"
-          active={visible}
+          active={visible} editorPrefs={editorPrefs}
           saving={saving && !activeIsEditing}
           syncing={syncing && !activeIsEditing}
           cloudReady={cloudReady}
@@ -695,7 +738,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
               ? <div className="ln-empty ln-empty--idle"><Filter size={28} /><strong>未能找到相关小记</strong><span>{searchQuery ? "换个关键词再试。" : "切换筛选条件后再试。"}</span></div>: null}
           renderItem={(item) => editingId === item.id && editingDraft
               ? <article className={"quick-note-entry editing" + (revealNoteId === item.id ? " is-revealed" : "")} key={item.id} data-quick-note-id={item.id}><QuickNoteComposer
-                  draft={editingDraft} variant="inline" active={visible} saving={saving && activeIsEditing} syncing={syncing && activeIsEditing} cloudReady={cloudReady}
+                  draft={editingDraft} variant="inline" active={visible} editorPrefs={editorPrefs} saving={saving && activeIsEditing} syncing={syncing && activeIsEditing} cloudReady={cloudReady}
                   uploadResource={quickNoteUploader(editingDraft.id)}
                   tagOptions={tagOptions}
                   onTextChange={(text) => setEditingDraft((current) => current ? { ...current, text } : current)}
@@ -716,6 +759,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                   onEdit={() => void startEditing(item)}
                   onDelete={() => scheduleDelete(item)}
                   onConvert={() => setConvertItems([item])}
+                  onHistory={() => void openHistoryFor(item.id)}
                   onAddTag={(anchor) => setTagPickerFor({ noteId: item.id, anchor })}
                   onFilterTag={(tagId) => void changeTagFilter({ kind: "tag", id: tagId })}
                   onToggleTask={(checkboxIndex, checked) => void togglePreviewTask(item.id, checkboxIndex, checked)}
@@ -773,7 +817,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     </>, "quick-notes-sort-menu quick-notes-filter-menu")}
     {rowMenuItem && rowMenu.menu(<>
       <button className="ln-menu__item" role="menuitem" onClick={() => { rowMenu.close(); togglePin(rowMenuItem.id); }}>{pinned.has(rowMenuItem.id) ? "取消置顶" : "置顶"}</button>
-      <button className="ln-menu__item" role="menuitem" onClick={() => { rowMenu.close(); void startEditing(rowMenuItem); }}>编辑</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { const anchor = rowMenu.anchor; rowMenu.close(); if (anchor) setTagPickerFor({ noteId: rowMenuItem.id, anchor }); }}>添加标签</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { rowMenu.close(); void copyNoteText(rowMenuItem); }}>复制文本</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { rowMenu.close(); setConvertItems([rowMenuItem]); }}>转为正式笔记</button>
@@ -806,6 +849,18 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       onApply={(next) => { void applyFilterState(next); }}
       onClose={() => setFilterDialogOpen(false)}
     />
+    {historyNoteId && (
+      <Suspense fallback={null}>
+        <QuickNoteHistoryPanel
+          noteId={historyNoteId}
+          onClose={() => setHistoryNoteId(null)}
+          onRestored={(id) => {
+            // 恢复后让列表/详情缓存与（若正在编辑这篇）编辑器都拿到新正文；按内容 hash 失效的 detail cache 会重读。
+            void reloadQuickNoteAfterRestore(id);
+          }}
+        />
+      </Suspense>
+    )}
     {confirmElement}
     {convertItems && convertItems.length > 0 && (
       <NativeDialog onDismiss={() => { if (!saving) setConvertItems(null); }} label={convertItems.length > 1 ? `转为正式文档（${convertItems.length} 篇）` : "转为正式笔记"} className="quick-note-convert-dialog">

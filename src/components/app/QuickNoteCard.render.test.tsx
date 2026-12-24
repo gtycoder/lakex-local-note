@@ -20,6 +20,7 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -33,7 +34,7 @@ const onlyPrimitive = (el: Element): boolean => classesOf(el).every((name) => na
 function render(overrides: Partial<Parameters<typeof QuickNoteCard>[0]> = {}) {
   const props = {
     item, onNeedDetail: vi.fn(), revealed: false, deletePending: false, selecting: false, checked: false,
-    onToggleSelect: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onConvert: vi.fn(),
+    onToggleSelect: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onConvert: vi.fn(), onHistory: vi.fn(),
     onAddTag: vi.fn(), onFilterTag: vi.fn(), onToggleTask: vi.fn(),
     ...overrides,
   };
@@ -52,19 +53,38 @@ describe("QuickNoteCard（261110 第二批）", () => {
     expect(onlyPrimitive(chips[0]!)).toBe(true);
   });
 
-  it("四个动作钮 = ln-iconbtn--compact（类名只含 ln-*），删除带 ln-iconbtn--danger", () => {
+  it("块视图右上角只剩 添加标签 / 编辑小记 / 更多小记操作，其余动作收进菜单", () => {
     const props = render();
     const actions = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-card-actions button")];
-    expect(actions.map((b) => b.getAttribute("aria-label"))).toEqual(["添加标签", "转为正式笔记", "编辑小记", "删除小记"]);
+    expect(actions.map((b) => b.getAttribute("aria-label"))).toEqual(["添加标签", "编辑小记", "更多小记操作"]);
     for (const btn of actions) {
       expect(onlyPrimitive(btn)).toBe(true);
       expect(btn.className).toContain("ln-iconbtn--compact");
     }
-    expect(actions[3]!.className).toContain("ln-iconbtn--danger");
-    act(() => actions[2]!.click());
+    act(() => actions[1]!.click());
     expect(props.onEdit).toHaveBeenCalledTimes(1);
-    act(() => actions[3]!.click());
+
+    const openMenu = () => act(() => actions[2]!.click());
+    const menuItems = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    openMenu();
+    expect(menuItems().map((b) => (b.textContent ?? "").trim())).toEqual(["转为正式笔记", "历史版本", "删除小记"]);
+    expect(menuItems()[2]!.className).toContain("ln-menu__item--danger");
+    act(() => menuItems()[0]!.click());
+    expect(props.onConvert).toHaveBeenCalledTimes(1);
+
+    openMenu(); act(() => menuItems()[1]!.click());
+    expect(props.onHistory).toHaveBeenCalledTimes(1);
+
+    openMenu(); act(() => menuItems()[2]!.click());
     expect(props.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("溢出菜单的删除在 deletePending 时禁用", () => {
+    render({ deletePending: true });
+    const actions = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-card-actions button")];
+    act(() => actions[2]!.click());
+    const del = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => (b.textContent ?? "").includes("删除小记"));
+    expect(del?.disabled).toBe(true);
   });
 
   it("已选态勾选框带 is-on 且只渲染 ln-*", () => {
