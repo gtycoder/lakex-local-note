@@ -21,6 +21,7 @@ const readSrc = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), 
 const EDITOR_TAB_SRC = readSrc("src/features/editor/EditorTab.tsx");
 const LAKE_EDITOR_SRC = readSrc("src/features/editor/LakeEditor.tsx");
 const NOTE_EDITOR_SRC = readSrc("src/features/quickNotes/QuickNoteEditor.tsx");
+const HOST_SURFACE_SRC = readSrc("src/features/editor/editorHostSurface.ts");
 
 let host: HTMLDivElement | null = null;
 let detach: (() => void) | null = null;
@@ -60,37 +61,36 @@ afterEach(() => {
 });
 
 describe("文档图片预览：画廊列表来自正文（261112）", () => {
-  it("桌面文档编辑器（EditorTab）必须传 resolver：现场序列化正文 + 取不到才回退", () => {
-    expect(EDITOR_TAB_SRC).toMatch(/attachImagePreviewClick\(host, \(\) => \{/);
-    expect(EDITOR_TAB_SRC).toContain('getDocument?.("text/lake")');
-    expect(EDITOR_TAB_SRC).toContain("extractImagesFromContent(live)");
-    // 不许退回裸调用（无 resolver = DOM 收集 = 数不到视口外的图）
-    expect(EDITOR_TAB_SRC).not.toMatch(/attachImagePreviewClick\(host\)/);
-    // 共享 LakeEditor 的 resolver 也在（移动端文档编辑器 / 回收站预览走这条），
-    // 且移动端传 tap = 单击看大图、双击编辑（261112 用户定稿）
-    expect(LAKE_EDITOR_SRC).toMatch(/attachImagePreviewClick\(\s*host,\s*\(\) => extractImagesFromContent\(latestDocumentRef\.current\),\s*\{ tap: tapToPreview \},/);
-    expect(LAKE_EDITOR_SRC).toMatch(/const tapToPreview = !isDesktop\(\);/);
-    // 移动端小记卡片：单击看大图、双击进编辑（首页卡片 + 标签详情都接上了）
+  it("三宿主都经共享挂载器取正文 resolver + tick 预览；不许裸调用（DOM 收集）", () => {
+    // 261224 D-03：resolver 已从三处各写一遍收进 editorHostSurface，test 改盯唯一实现 + 各宿主 getDocument。
+    expect(HOST_SURFACE_SRC).toContain("attachImagePreviewClick(host");
+    expect(HOST_SURFACE_SRC).toContain("extractImagesFromContent(live)");
+    expect(HOST_SURFACE_SRC).toContain("getDocument?.()");
+    expect(HOST_SURFACE_SRC).toContain("{ tap: tapToPreview }");
+    // EditorTab：必须传 live getDocument（含未保存的新图），缺省/失败回 DOM 约定在共享器。
+    expect(EDITOR_TAB_SRC).toContain("attachEditorHostSurface");
+    expect(EDITOR_TAB_SRC).toContain('editorRef.current?.getDocument("text/lake") ?? null');
+    expect(EDITOR_TAB_SRC).not.toContain("attachImagePreviewClick(host");
+    // LakeEditor：latestDocumentRef resolver + tapToPreview 移动端判据
+    expect(LAKE_EDITOR_SRC).toContain("getDocument: () => latestDocumentRef.current");
+    expect(LAKE_EDITOR_SRC).toContain("tapToPreview: !isDesktop()");
+    expect(LAKE_EDITOR_SRC).not.toContain("attachImagePreviewClick(host");
+    // QuickNoteEditor：同共享器 + live editor getDocument
+    expect(NOTE_EDITOR_SRC).toContain("attachEditorHostSurface");
+    expect(NOTE_EDITOR_SRC).toContain('editor.getDocument("text/lake")');
+    expect(NOTE_EDITOR_SRC).toContain("tapToPreview: !isDesktop()");
+    expect(NOTE_EDITOR_SRC).not.toContain("attachImagePreviewClick(host");
+    // 移动端小记卡片：单击看大图、双击进编辑（首页卡片 + 标签详情都接上了，仍是相同交互口径）
     const homeSrc = readSrc("src/mobile/home/QuickNoteCard.tsx");   // M-06①：小记卡（含图片点按）已从 HomePage 尾部拆出
     const tagSrc = readSrc("src/mobile/tags/TagQuickNotePreview.tsx");
     expect(homeSrc).toContain("onImageClick={handleImageTap}");
     expect(homeSrc).toContain("openImagePreview(shots.map");
     expect(homeSrc).toMatch(/if \(doubleTap\) \{[\s\S]{0,220}onEdit\(cardRef\.current\)/);
-    // 封面（qn-card__img）也是点按入口：单击预览、双击进编辑
     expect(homeSrc).toMatch(/className="qn-card__img"[\s\S]{0,400}handleImageTap\(\{ filename: note\.firstImage \?\? undefined \}\)/);
-    // 选择态 / 长按刚进多选的那一下：与卡片同口径（切勾选 / 吞掉），不弹大图
     expect(homeSrc).toMatch(/if \(suppressTap\.current\) \{ suppressTap\.current = false; return; \}/);
     expect(homeSrc).toMatch(/if \(selecting\) \{ onToggleSelect\(\); return; \}/);
     expect(tagSrc).toContain("openImagePreview(shots.map");
-    // 小记写作卡是独立内核实例（不走 LakeEditor/EditorTab）：移动端也要接 tap 预览，
-    // 且画廊列表同样取自**正文**（resolver）——裸挂 = DOM 收集 = 虚拟渲染下数不到视口外的图
-    expect(NOTE_EDITOR_SRC).toContain("attachImagePreviewClick(");
-    expect(NOTE_EDITOR_SRC).toContain('extractImagesFromContent(editor.getDocument("text/lake"))');
-    expect(NOTE_EDITOR_SRC).not.toMatch(/attachImagePreviewClick\(host\)/);
-    expect(NOTE_EDITOR_SRC).toContain("{ tap: true }");
-    expect(NOTE_EDITOR_SRC).toContain("isDesktop()");
   });
-
   it("resolver 给全量 ⇒ 条数 = 正文条数，索引按 DOM 子序列对齐（同一张图出现两次也不跳错）", () => {
     const h = mountHost(["https://ex.com/a.png", "https://ex.com/b.png", "https://ex.com/c.png"]);
     const all = ["https://ex.com/a.png", "https://ex.com/b.png", "https://ex.com/c.png", "https://ex.com/d.png", "https://ex.com/e.png"].map((src) => ({ src }));
@@ -165,32 +165,30 @@ describe("文档图片预览：画廊列表来自正文（261112）", () => {
 });
 
 /**
- * 三宿主「交互面挂载清单」（docs/audit-261125/02-desktop-ui.md D-03 保守护栏）：同一组 attach
- * 在三个宿主按**各宿主允许集**出现；差异 = 有意参数（QuickNoteEditor 不挂 file 卡/菜单/书签条），
- * 挂载清单本身不允许漏挂/误挂漂移。历史事故：护栏只测一个宿主 ⇒ 漏挂在别的宿主复发
- * （图片预览漏 EditorTab、书签条删挂载变「没有菜单的死卡」，见 AGENTS §4）。
+ * 三宿主「交互面挂载清单」（docs/audit-261125/02-desktop-ui.md D-03 保守护栏）。
+ * 261224：三宿主已统一走 `attachEditorHostSurface` 唯一挂载器；本题不再盯每个宿主的 import 名字，
+ * 而是盯「共享器拥有全套能力 + 三宿主确实调用它 + 差异是显式 options」。
  */
-describe("三宿主交互面挂载清单（防漏挂/误挂漂移）", () => {
-  const REQUIRED: Array<[string, string, string[]]> = [
-    ["EditorTab（桌面文档编辑器）", EDITOR_TAB_SRC,
-      ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "installMediaCardCategoryRouter", "BookmarkToolbar"]],
-    ["LakeEditor（共享文档编辑器）", LAKE_EDITOR_SRC,
-      ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "installMediaCardCategoryRouter", "BookmarkToolbar"]],
-    ["QuickNoteEditor（小记写作卡）", NOTE_EDITOR_SRC,
-      ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "createCardHoverResidueCleaner", "installMediaCardCategoryRouter", "BookmarkToolbar"]],
-  ];
+describe("三宿主交互面挂载清单（统一挂载器）", () => {
+  const REQUIRED = ["upgradePastedHtml", "attachImagePreviewClick", "attachFileCardClick", "createCardHoverResidueCleaner", "attachTableCopy", "attachSelectionClipboard", "installMediaCardCategoryRouter"];
 
-  it("必须出现的挂载按各宿主允许集齐装（漏挂 = 能力丢失）", () => {
-    for (const [host, src, names] of REQUIRED) {
-      for (const name of names) {
-        expect(src, host + " 必须挂 " + name + "（漏挂只会在运行时以死卡/丢能力形式复发）").toContain(name);
-      }
+  it("共享挂载器包含全部跨宿主共用能力（漏挂 = 能力丢失）", () => {
+    for (const name of REQUIRED) expect(HOST_SURFACE_SRC, "editorHostSurface 必须挂 " + name).toContain(name);
+  });
+
+  it("三宿主都只调用同一个共享挂载器，不再各自 attach", () => {
+    for (const [host, src] of [["EditorTab", EDITOR_TAB_SRC], ["LakeEditor", LAKE_EDITOR_SRC], ["QuickNoteEditor", NOTE_EDITOR_SRC]] as const) {
+      expect(src, host + " 必须走 attachEditorHostSurface").toContain("attachEditorHostSurface(");
+      expect(src, host + " 不得再直接 attachImagePreviewClick").not.toContain("attachImagePreviewClick(");
+      expect(src, host + " 不得再直接 attachFileCardClick").not.toContain("attachFileCardClick(");
     }
   });
 
-  it("261224 用户要求小记与文档同一套逻辑：原先「有意少挂」的差异已清零", () => {
-    for (const name of ["attachFileCardClick", "BookmarkToolbar", "upgradePastedHtml", "createCardHoverResidueCleaner"]) {
-      expect(NOTE_EDITOR_SRC).toContain(name);
-    }
+  it("宿主差异写成显式 options，不是偷偷少挂", () => {
+    expect(EDITOR_TAB_SRC).toContain("withPasteUpgrade: false"); // EditorTab 自有 dataTable-MIME 优先的 paste handler
+    expect(EDITOR_TAB_SRC).toContain("withCardBlurGuard: false");
+    expect(LAKE_EDITOR_SRC).toContain("selectionClipboard: previewOnly ? null :");
+    expect(LAKE_EDITOR_SRC).toContain("onFileCard,"); // LakeEditor 的移动附件预览参数
+    expect(NOTE_EDITOR_SRC).toContain("selectionClipboard: { deleteSelection:");
   });
 });

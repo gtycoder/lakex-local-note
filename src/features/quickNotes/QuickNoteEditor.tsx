@@ -4,12 +4,8 @@ import { emptyLakeBody } from "../../core/lakeDocForm.js";
 import { imageThumbAllowFiles } from "../../core/quickNoteImageThumb.js";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { createLakeDocument, type LakeEditorInstance } from "../editor/lakeRuntime";
-import { installMediaCardCategoryRouter } from "../editor/mediaCardRouting";
-import { attachSelectionClipboard, attachTableCopy, deleteSelectionKernelFirst } from "../editor/selectionClipboard";
-import { attachImagePreviewClick, extractImagesFromContent } from "../editor/imagePreview";
-import { attachFileCardClick, createCardHoverResidueCleaner } from "../attachment/attachmentPreviewController";
-import { openAssetEntry } from "../attachment/openAssetEntry";
-import { upgradePastedHtml } from "../editor/clipboardHtml";
+import { deleteSelectionKernelFirst } from "../editor/selectionClipboard";
+import { attachEditorHostSurface } from "../editor/editorHostSurface";
 import { useEditorContextMenu } from "../editor/editorContextMenu";
 import { useKernelDarkTheme } from "../editor/useKernelDarkTheme";
 import { BookmarkToolbar } from "@dlient/lakex-doc-react";
@@ -141,46 +137,14 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
       { disableNativeToc: true, quickNoteUi: ui, disableVirtualRendering: true, showToolbar, ...(fontSize ? { fontSize } : {}), ...(floatingToolbar ? { floatingToolbar } : {}), ...(isDesktop() ? { blockHandle: true } : {}), ...(imageThumbWidth && imageThumbWidth > 0 ? { imageThumbWidth, imageThumbAllowFiles: imageThumbAllowFiles(initialBody || emptyLakeBody(ownerId)) } : {}) },
       (request: unknown) => callbacksRef.current.uploadResource(request),
     );
-    // 复制/剪切 = 应用侧统一管线（与文档编辑器同一份）：小记里显示的图可能带 ?w=1024，
-    // 直接交给内核/WebView 会把**显示缩略**写进剪贴板（粘到微信就糊）；这里统一物化成原图 data URL。
-    // cut 删除与其它宿主同走 deleteSelectionKernelFirst（内核命令优先、DOM 兜底，260917）。
-    const detachSelectionClipboard = attachSelectionClipboard(host, { deleteSelection: () => deleteSelectionKernelFirst(editor) });
-    // 261224：文档编辑器的同一批交互面补到小记编辑：表格整表复制、图片双击预览（移动 tap）、
-    // file 卡点击、hover 残留清理、粘贴升级、表情/公式卡失焦保护。此前这些小记只接了部分，
-    // 比如同一张图在文档能双击看大图、在列表编辑里不行。
-    const detachTableCopy = attachTableCopy(host, () => { try { return editor.getDocument("text/lake"); } catch { return null; } });
-    const detachHoverCleaner = createCardHoverResidueCleaner(host);
-    const detachImagePreview = attachImagePreviewClick(
+    // 261224 D-03：宿主交互面统一走 attachEditorHostSurface（同一份实现给 EditorTab/LakeEditor/QuickNoteEditor）。
+    const detachHostSurface = attachEditorHostSurface({
       host,
-      () => { try { return extractImagesFromContent(editor.getDocument("text/lake")); } catch { return []; } },
-      isDesktop() ? {} : { tap: true },
-    );
-    const detachFileCard = attachFileCardClick(host, (src, name, size) => { openAssetEntry(src, name, size); });
-    const pasteHandler = (event: ClipboardEvent) => {
-      const dt = event.clipboardData;
-      if (!dt) return;
-      const html = dt.getData("text/html");
-      if (!html) return;
-      const upgraded = upgradePastedHtml(html);
-      if (upgraded !== html) dt.setData("text/html", upgraded);
-    };
-    const preventCardBlur = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && typeof target.closest === "function" && target.closest(".ne-card-unicode-emoji, .ne-math-entry")) event.preventDefault();
-    };
-    host.addEventListener("paste", pasteHandler, true);
-    host.addEventListener("mousedown", preventCardBlur, true);
-    // 兜底：DOM 层 input 事件（真实键入必触发）——内核 contentchange 之外的第二条信号。
-    host.addEventListener("input", emitText, true);
-    /**
-     * **附件按类型成卡**（用户 260920 报「插入附件 mp4 没转成视频卡，只有预览是视频」）：
-     * 内核的「附件」路径（`insertFiles(files,{from:'ui',category:'file'})`）一律产出 file 卡，
-     * 于是 mp4/mp3 在编辑态只是附件条、在卡片预览里却是可播放的视频/音频 —— 两边不一致。
-     * 这个路由本来就是**文档编辑器**在用的（`mediaCardRouting`，按扩展名把音频/视频/图片改写成
-     * 对应 category 再交给内核原生 pre-reader 建卡），小记这套新编辑器漏了挂载 ⇒ 这里补上。
-     * 只在 `mode === "editor"` 的编辑器上装（阅读态/文档侧各自已有自己的挂载点）。
-     */
-    const detachMediaCardRouter = installMediaCardCategoryRouter(editor);
+      editor,
+      getDocument: () => { try { return editor.getDocument("text/lake"); } catch { return null; } },
+      tapToPreview: !isDesktop(),
+      selectionClipboard: { deleteSelection: () => deleteSelectionKernelFirst(editor) },
+    });
     // **空小记也必须装载一次正文**：内核 `document.ready` 只在真正 setDocument 后触发，
     // 而小记版式的三样东西（`ne-note-ui` 版式类 / 右上角「展开」按钮（**仅桌面**：移动端 fullscreen 关闭）/
     // note 工具条注册）都挂在该钩子上。此前"有正文才 setDocument"⇒ 新建空小记时工具条空白、展开按钮不渲染、
@@ -197,14 +161,7 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
     callbacksRef.current.onTextChange(readText());
     return () => {
       host.removeEventListener("input", emitText, true);
-      host.removeEventListener("paste", pasteHandler, true);
-      host.removeEventListener("mousedown", preventCardBlur, true);
-      detachFileCard();
-      detachHoverCleaner();
-      detachTableCopy();
-      detachImagePreview();
-      detachSelectionClipboard();
-      detachMediaCardRouter();
+      detachHostSurface();
       callbacksRef.current.onReady(null);
       callbacksRef.current.onEditorInstance?.(null);
       setEditorState(null);

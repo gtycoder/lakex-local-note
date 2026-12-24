@@ -29,15 +29,16 @@ describe("selectionClipboard（复制/剪切共享管线）", () => {
   });
 
   it("共享宿主挂的是共享桥，不再内联第二份 copy/cut 处理器", () => {
-    expect(LAKE_EDITOR).toContain("attachSelectionClipboard(host");
-    expect(LAKE_EDITOR).toContain("detachSelectionClipboard()");
+    expect(LAKE_EDITOR).toContain("attachEditorHostSurface({");
+    expect(LAKE_EDITOR).toContain("selectionClipboard: previewOnly ? null : { deleteSelection:");
     expect(LAKE_EDITOR).not.toContain("buildClipboardPayload");
     expect(LAKE_EDITOR).not.toContain("copyRichSelection");
+    expect(read("./editorHostSurface.ts")).toContain("attachSelectionClipboard(host");
   });
 
   it("小记写作卡也挂共享桥（否则显示缩略会被 WebView 原生复制外发）", () => {
-    expect(QUICK_NOTE_EDITOR).toContain("attachSelectionClipboard(host");
-    expect(QUICK_NOTE_EDITOR).toContain("detachSelectionClipboard()");
+    expect(QUICK_NOTE_EDITOR).toContain("attachEditorHostSurface({");
+    expect(QUICK_NOTE_EDITOR).toContain("selectionClipboard: { deleteSelection: () => deleteSelectionKernelFirst(editor) }");
   });
 
   it("EditorTab 有独立 copy 管线是显式契约例外（全量接管待裁决点 C；删除仍与共享桥同源）", () => {

@@ -41,8 +41,9 @@ describe("小记编辑器文档级交互接线（261218）", () => {
   it("261224：桌面小记接文档同一份字体/工具条/浮动工具栏设置 + 同一套交互面", () => {
     expect(EDITOR_CODE).toContain("floatingToolbar");
     expect(EDITOR_CODE).toContain("fontSize");
+    expect(EDITOR_CODE).toContain("attachEditorHostSurface({");
     for (const name of ["attachImagePreviewClick", "attachFileCardClick", "createCardHoverResidueCleaner", "attachTableCopy", "upgradePastedHtml"]) {
-      expect(EDITOR_CODE).toContain(name);
+      expect(read("../editor/editorHostSurface.ts")).toContain(name);
     }
     // 浮动工具栏里只有 AI 暂关（quick-notes 的 AiAssetRef space）；其它宽高/对齐/样式全同文档。
     expect(read("../editor/lakeRuntime.ts")).toContain("allowAi: !quickNoteUi");

@@ -25,18 +25,20 @@ describe("LakeEditor interaction=preview（Q07A）", () => {
     // 长按：previewOnly 直接 return（不挂 attachLongPress）
     expect(LAKE_EDITOR).toMatch(/if \(!host \|\| previewOnly\) return;/);
     // 复制/剪切：preview 档不挂 attachSelectionClipboard；挂时 cut 删除走内核优先实现（D-01②）
-    expect(LAKE_EDITOR).toMatch(/const detachSelectionClipboard = previewOnly\s*\? \(\) => undefined\s*: attachSelectionClipboard\(host, \{ deleteSelection: \(\) => deleteSelectionKernelFirst\(editorRef\.current\) \}\);/);
+    expect(LAKE_EDITOR).toContain("selectionClipboard: previewOnly ? null : { deleteSelection: () => deleteSelectionKernelFirst(editorRef.current) }");
+    expect(LAKE_EDITOR).toContain("attachEditorHostSurface({");
     // 两个 effect 都要把 interaction 纳入依赖（切档必须重挂监听）
     expect(LAKE_EDITOR).toContain("}, [previewOnly]);");
     // 261114 二批：journalRecovery / recoveryTick 也进依赖（移动端可恢复图片上传要能触发重建）
     expect(LAKE_EDITOR).toContain("}, [noteId, mode, previewOnly, tocEnabled, prefs?.fontSize, prefs?.showToolbar, journalRecovery, recoveryTick]);");
   });
 
-  it("preview 档保留 tap 图片预览与 file 卡打开", () => {
-    expect(LAKE_EDITOR).toContain("attachImagePreviewClick");
-    expect(LAKE_EDITOR).toContain("attachFileCardClick");
-    // 图片/附件监听不得被 previewOnly 短路（只有长按和 copy/cut 被跳过）
-    expect(LAKE_EDITOR).not.toMatch(/if \(previewOnly\) return;[\s\S]{0,200}attachImagePreviewClick/);
+  it("preview 档保留 tap 图片预览与 file 卡打开（共享挂载器的 options）", () => {
+    expect(LAKE_EDITOR).toContain("tapToPreview: !isDesktop()");
+    expect(LAKE_EDITOR).toContain("onFileCard,");
+    expect(LAKE_EDITOR).toContain("attachEditorHostSurface({");
+    // 共享挂载器调用不得被 previewOnly 短路（只有长按和 copy/cut 被跳过）
+    expect(LAKE_EDITOR).not.toMatch(/if \(previewOnly\) return;[\s\S]{0,200}attachEditorHostSurface/);
   });
 });
 

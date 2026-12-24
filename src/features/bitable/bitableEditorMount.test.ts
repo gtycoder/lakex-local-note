@@ -1011,7 +1011,7 @@ describe("多维表编辑器护栏", () => {
     expect(ATTACH_CTRL).toMatch(/isAssetFilename\(name\)/);
     expect(CARDS).toMatch(/renameBitableAttachment|onRename\(file/);
     expect(PREVIEW).toMatch(/previewImageKey/);
-    expect(EDITOR_TAB).toMatch(/extractImagesFromContent/);
+    expect(readFileSync(new URL("../editor/editorHostSurface.ts", import.meta.url), "utf8")).toMatch(/extractImagesFromContent/);
     expect(PREVIEW).toMatch(/attachImagePreviewClick\(host: HTMLElement, resolveImages\?/);
     // ② 看板：附件类字段上卡**复用同一套 AttachmentChipList**（260930 收敛，见「看板卡片复用同一套」那条护栏），
     //    图片字段仍是缩略图（imageOnly），不再拿文件名占位

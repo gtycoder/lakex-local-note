@@ -193,9 +193,9 @@ describe("小记附件（内核 file 卡）", () => {
 
   it("小记编辑器也挂「附件按类型成卡」路由（260920：插入 mp4 只得到附件卡，预览却是视频）", () => {
     // 路由实现本身是文档/移动端共用的 mediaCardRouting，小记这套新编辑器此前漏挂
-    expect(EDITOR_SRC).toMatch(/import \{ installMediaCardCategoryRouter \} from "\.\.\/editor\/mediaCardRouting"/);
-    expect(EDITOR_SRC).toMatch(/const detachMediaCardRouter = installMediaCardCategoryRouter\(editor\)/);
-    expect(EDITOR_SRC).toMatch(/detachMediaCardRouter\(\)/);
+    expect(EDITOR_SRC).toContain("attachEditorHostSurface({");
+    expect(EDITOR_SRC).toContain("editor,");
+    expect(read("../editor/editorHostSurface.ts")).toContain("installMediaCardCategoryRouter(editor)");
   });
 
   it("字节走 IPC 时传 Uint8Array（不再 Array.from 成 number[]：附件 100MiB 时凭空多出几百 MB 数组）", () => {

@@ -38,7 +38,8 @@ import {
   parseDataTableClipboardPayload,
   serializeDataTableClipboardPayload,
 } from "./dataTableCardClipboard";
-import { attachTableCopy, deleteSelectionKernelFirst } from "./selectionClipboard";
+import { deleteSelectionKernelFirst } from "./selectionClipboard";
+import { attachEditorHostSurface } from "./editorHostSurface";
 import { repairUploadCards } from "./uploadCardRepair";
 import { useUploadJournalRecovery } from "./useUploadJournalRecovery";
 import { addAssetAccessToken, stripAssetAccessToken } from "../../lib/assetPort";
@@ -50,13 +51,9 @@ import { flushViewerTiles, scrollIntoViewByNodeId, stabilizeNodeAlignment } from
 // 包装层，所以必须自己挂载，否则 bookmark 卡就是「没有菜单、无法转换回链接/标题」的死卡。
 import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { useKernelDarkTheme } from "./useKernelDarkTheme";
-import { attachImagePreviewClick, extractImagesFromContent } from "./imagePreview";
-import { attachFileCardClick, createCardHoverResidueCleaner } from "../attachment/attachmentPreviewController";
-import { openAssetEntry } from "../attachment/openAssetEntry";
 import { useEditorContextMenu } from "./editorContextMenu";
 import { DocumentTitle } from "./DocumentTitle";
 import { ensureDocTitleHost } from "./docTitleHost";
-import { installMediaCardCategoryRouter } from "./mediaCardRouting";
 import { readEditorScroll, rememberEditorScroll } from "./editorViewport";
 import { rlog } from "../../lib/log";
 import type { EditorHostProps } from "./editorHost";
@@ -506,11 +503,6 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     host.addEventListener("lake-board-contentchange", boardContentChangeGuard);
     document.addEventListener("pointerdown", documentBoardPointerGuard, true);
     document.addEventListener("keydown", documentBoardKeyGuard, true);
-    // 261122：整表/多格复制由共用接管负责（内核自己的复制只写第一个单元格的文字）。
-    // 数据源 = 内核正文（表格虚拟渲染，DOM 里只有视口附近的行）；拿不到正文时模块内回退 DOM。
-    const detachTableCopy = attachTableCopy(host, () => {
-      try { return editorRef.current?.getDocument("text/lake") ?? null; } catch { return null; }
-    });
     host.addEventListener("copy", copyHandler, true);
     host.addEventListener("cut", cutHandler, true);
     host.addEventListener("paste", pasteHandler, true);
@@ -522,7 +514,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     const prevScroll = hasRealScroller ? currentScroller.scrollTop : lastScrollTopRef.current;
     const mode: "editor" | "viewer" = locked ? "viewer" : "editor";
     let editor: LakeEditorInstance | null = null;
-    let detachMediaCardRouter: (() => void) | undefined;
+    let detachHostSurface: (() => void) | undefined;
     let tocRefreshTimer = 0;
     let disposeTocRefresh: (() => void) | undefined;
     // 延迟销毁（见 cleanup 与 pendingDisposeRef）：settleFrame = 首屏就绪轮询帧，
@@ -811,8 +803,17 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       editorRef.current = editor;
       setEditorState(editor);
       (window as unknown as Record<string, unknown>).__desktopEditor = editor;
-      // 附件路径自动分发：附件插入的音频/视频文件 → 原生音视频卡（编辑器内嵌播放）
-      detachMediaCardRouter = installMediaCardCategoryRouter(editor);
+      // 261224（D-03）：宿主交互面统一挂载器（同一份实现给 EditorTab/LakeEditor/QuickNoteEditor）。
+      // 默认包含：表格复制、hover 清理、图片双击预览、file 卡点击、附件分类路由。
+      // EditorTab 自己的 copy/cut/paste 管线还保留（它多了 dataTable MIME 与本地图片回写），
+      // 所以 paste 升级/blur 守卫不重复挂（行为零变化）。
+      detachHostSurface = attachEditorHostSurface({
+        host,
+        editor,
+        getDocument: () => { try { return editorRef.current?.getDocument("text/lake") ?? null; } catch { return null; } },
+        withPasteUpgrade: false,
+        withCardBlurGuard: false,
+      });
       onEditorReadyRef.current?.(noteId, editor);
     } catch (reason) {
       console.error("Failed to create editor for tab", noteId, reason);
@@ -939,27 +940,6 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     host.addEventListener("focusout", onEditorFocusOut, true);
     healObserver?.observe(host, { childList: true, subtree: true });
     scheduleHealCheck(900);
-    // 点击任意位置清理 Lake 卡片 hover 残留（mouseleave 被系统应用/遮罩吞掉 → 背景一直着色）
-    const detachHoverCleaner = createCardHoverResidueCleaner(host);
-
-    // 图片双击放大预览（桌面编辑/锁定态共用）：宿主级监听 + 共享 Lightbox。
-    // 画廊列表必须取自**正文**：编辑态开了虚拟渲染 + 卡片懒加载，DOM 里只有视口附近那几张
-    // （261112 用户实测：107 张图的文档只数到 8 张、左右切不到）。这里现场序列化一次
-    // getDocument（含**未保存**的新插图，比上次捕获的 latestDocumentRef 新）；取不到就返回空，
-    // attachImagePreviewClick 会按既有约定回退到 DOM 收集（至少还能看当前这张）。
-    // 代价 = 每次双击一次整篇序列化（用户动作、单次；多 MB 文档实测数十 ms，可接受）。
-    const detachImagePreview = attachImagePreviewClick(host, () => {
-      try {
-        const live = editorRef.current?.getDocument?.("text/lake");
-        if (typeof live === "string" && live.length > 0) return extractImagesFromContent(live);
-      } catch { /* 实例重建/销毁中不可读 ⇒ 交给 DOM 回退 */ }
-      return [];
-    });
-    // 附件：file 卡片点击 → 公共入口 openAssetEntry（与多维表/小记同一套分流）
-    const detachFileCard = attachFileCardClick(host, (src, name, size) => {
-      openAssetEntry(src, name, size);
-    });
-
     return () => {
       // 捕获契约：重建（锁/解锁、自愈、换文档）前抓一次当前正文，供新实例 setDocument 续用；
       // 取代旧的「每次按键更新 latestDocumentRef」，保证不丢在途输入。
@@ -1019,9 +999,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           max: Math.max(1, prevScroller.scrollHeight - prevScroller.clientHeight),
         };
       }
-      detachHoverCleaner();
-      detachImagePreview();
-      detachFileCard();
+      detachHostSurface?.();
       window.clearTimeout(boardRestoreTimer);
       window.clearTimeout(boardRestoreFollowupTimer);
       boardRestoreTimer = undefined;
@@ -1048,7 +1026,6 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       healDeferredUntilBlur = false;
       window.clearTimeout(heal.timer);
       heal.timer = undefined;
-      detachTableCopy();
       host.removeEventListener("copy", copyHandler, true);
       host.removeEventListener("cut", cutHandler, true);
       host.removeEventListener("paste", pasteHandler, true);
@@ -1059,7 +1036,6 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       host.removeEventListener("cut", armContentChange, true);
       host.removeEventListener("drop", armContentChange, true);
       onEditorReadyRef.current?.(noteId, null);
-      detachMediaCardRouter?.();
       // 上一轮遗留的 outgoing 先回收：锁→编辑→锁 快速连点时不能把多层实例叠起来。
       pendingDisposeRef.current?.();
       pendingDisposeRef.current = null;

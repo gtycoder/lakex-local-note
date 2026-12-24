@@ -3,19 +3,18 @@ import { AlertCircle } from "lucide-react";
 import { createLakeDocument, destroyLakeEditor, refreshTocSidebar, resumePendingDocumentImageUploads, type LakeEditorInstance, type LakeEditorPrefs } from "./lakeRuntime";
 import { repairUploadCards } from "./uploadCardRepair";
 import { useUploadJournalRecovery } from "./useUploadJournalRecovery";
-import { upgradePastedHtml } from "./clipboardHtml";
-import { attachSelectionClipboard, deleteSelectionKernelFirst } from "./selectionClipboard";
+import { deleteSelectionKernelFirst } from "./selectionClipboard";
+import { attachEditorHostSurface } from "./editorHostSurface";
 import { addAssetAccessToken, stripAssetAccessToken } from "../../lib/assetPort";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { shouldAcceptEditorChange } from "../../core/editorChangeGuard";
-import { attachImagePreviewClick, extractImagesFromContent } from "./imagePreview";
-import { attachFileCardClick, buildAttachmentPreviewItem, createCardHoverResidueCleaner, resolveCardAsset, findCardData, type AttachmentPreviewItem } from "../attachment/attachmentPreviewController";
+import { buildAttachmentPreviewItem, resolveCardAsset, findCardData, type AttachmentPreviewItem } from "../attachment/attachmentPreviewController";
 import { openAssetEntry } from "../attachment/openAssetEntry";
 import { CardContextMenu, cutCardElement } from "./CardContextMenu";
 import { AssetRenameDialog } from "./AssetRenameDialog";
 import { attachLongPress } from "./longPress";
-import { installMediaCardCategoryRouter } from "./mediaCardRouting";
 import { isDesktop, native } from "../../lib/native";
+import { assetIpcSpace } from "../../core/assetUrl";
 // 书签卡浮动工具条：vendor 包装层实现，内核本版无原生卡工具条；宿主不挂载就是无菜单死卡。
 import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { useKernelDarkTheme } from "./useKernelDarkTheme";
@@ -100,65 +99,21 @@ export function LakeEditor({ noteId, content, mode = "editor", interaction = "ed
     const host = hostRef.current;
     if (!host) return;
 
-    // 复制/剪切 = 应用侧统一管线（图片来源见 selectionClipboard.ts 文件头；单一来源，别在这里再写一份）。
-    // preview 档（Q07A）：只读预览不接管 copy/cut（内核原生只读选区行为保留）。
-    // cut 删除与 EditorTab/共享桥同走 deleteSelectionKernelFirst（内核命令优先、DOM 兜底，260917）。
-    const detachSelectionClipboard = previewOnly
-      ? () => undefined
-      : attachSelectionClipboard(host, { deleteSelection: () => deleteSelectionKernelFirst(editorRef.current) });
-    const pasteHandler = (event: ClipboardEvent) => {
-      const dt = event.clipboardData;
-      if (!dt) return;
-      const html = dt.getData("text/html");
-      if (!html) return;
-      const upgraded = upgradePastedHtml(html);
-      if (upgraded !== html) dt.setData("text/html", upgraded);
-    };
-    // 防失焦：表情框（.ne-card-unicode-emoji）和公式框（.ne-math-entry）刚插入后，
-    // mousedown 的浏览器默认行为会让编辑器失焦/折叠选区，导致 Lake 卡片第一次点击
-    // 无法被聚焦（选择器/编辑器面板不打开），必须点别处再点一次才生效。
-    // 在捕获阶段 preventDefault，保留编辑器选区，使卡片首次点击即可打开。
-    const preventCardBlur = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && typeof target.closest === "function") {
-        if (target.closest(".ne-card-unicode-emoji, .ne-math-entry")) event.preventDefault();
-      }
-    };
-    host.addEventListener("mousedown", preventCardBlur, true);
-    host.addEventListener("paste", pasteHandler, true);
-    // 点击任意位置清理 Lake 卡片 hover 残留（打开系统应用/遮罩时 mouseleave 可能被吞）
-    const detachHoverCleaner = createCardHoverResidueCleaner(host);
-    // 图片点击放大预览（桌面/移动端共用）：捕获阶段监听 img.ne-image 点击，
-    // 收集文档内全部图片（画廊）打开共享 Lightbox。不 preventDefault——
-    // Lake 自身的卡片选中/编辑行为照常，预览作为叠加层展示。
-    // 注：不依赖 Lake 内置 allowClickToMaximize（该选项在本构建未传导到渲染层，实测无效）。
-    // 列表取自**正文**（latestDocumentRef 每次 contentchange 都刷新）：虚拟渲染下 DOM 只有视口内的图，
-    // 数不到全部图片就没法左右切换（260928 实测）。
-    // 触发方式（261112 用户定稿：**点击看图片、双击编辑**）：
-    // - 桌面：双击预览（单击留给内核选中图片/拖角改尺寸 —— 用户此前确认过的桌面口径）；
-    // - 移动端：单击预览、双击 = 编辑（交给内核；双击判定窗在 imagePreview 里统一实现）。
-    const tapToPreview = !isDesktop();
-    const detachImagePreview = attachImagePreviewClick(
-      host,
-      () => extractImagesFromContent(latestDocumentRef.current),
-      { tap: tapToPreview },
-    );
-    // 附件：file 卡片点击 → 打开（桌面/移动端共用，媒体内嵌播放、非媒体系统打开）。
-    // - 媒体附件（音频/视频）：应用内嵌播放 overlay（AudioPreview 内联 <audio>/<video>，不跳系统浏览器）
-    // - 非媒体附件（PDF/Office/zip 等）：点击直接系统应用打开（跳过预览弹窗——本地文件无需中间层）
-    // - 桌面默认 directOpen（isDesktop）；移动端显式传 attachment.directOpen=true
+    // 261224（D-03）：宿主交互面走同一份 attachEditorHostSurface，不再在 EditorTab / LakeEditor /
+    // QuickNoteEditor 三处各写一遍同一批 attach（历史上已漏挂过图片预览、书签条）。
+    // 这里保留 LakeEditor 独有的附件预览参数，其余共用。
     const attachment = prefs?.attachment;
     const openAttachmentDefault = (it: AttachmentPreviewItem): void => {
-      if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename)
+      if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref))
         .then((r) => { if (!r.ok) setError(r.error || "打开附件失败"); })
         .catch((reason) => setError(getNativeErrorMessage(reason)));
     };
     const showInFolder = (it: AttachmentPreviewItem): void => {
-      if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename)
+      if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref))
         .catch((reason) => setError(getNativeErrorMessage(reason)));
     };
     const directOpen = attachment?.directOpen ?? isDesktop();
-    const detachFileCard = attachFileCardClick(host, (src, name, size) => {
+    const onFileCard = (src: string, name: string, size: number) => {
       const base = buildAttachmentPreviewItem(src, name, size);
       const displaySrc = (attachment?.resolveDisplayUrl && base.ref)
         ? (attachment.resolveDisplayUrl(base.ref) ?? base.src)
@@ -169,10 +124,10 @@ export function LakeEditor({ noteId, content, mode = "editor", interaction = "ed
         showInFolder: isDesktop() ? showInFolder : null,
         directOpen,
       });
-    });
+    };
 
     let editor: LakeEditorInstance | null = null;
-    let detachMediaCardRouter: (() => void) | undefined;
+    let detachHostSurface: (() => void) | undefined;
     let disposeTocRefresh: (() => void) | null = null;
     let tocRefreshTimer: number | undefined;
     let setting = true;
@@ -207,23 +162,24 @@ export function LakeEditor({ noteId, content, mode = "editor", interaction = "ed
       if (repairedChanged) onChangeRef.current(stripAssetAccessToken(nextDocument));
       editorRef.current = editor;
       setEditorInstance(editor);
-      if (mode === "editor") detachMediaCardRouter = installMediaCardCategoryRouter(editor);
+      detachHostSurface = attachEditorHostSurface({
+        host,
+        editor: mode === "editor" ? editor : null,
+        getDocument: () => latestDocumentRef.current,
+        tapToPreview: !isDesktop(),
+        selectionClipboard: previewOnly ? null : { deleteSelection: () => deleteSelectionKernelFirst(editorRef.current) },
+        onFileCard,
+      });
       onEditorReadyRef.current?.(noteId, editor);
       setError(null);
     } catch (reason) {
       setError(getNativeErrorMessage(reason));
     }
     return () => {
-      host.removeEventListener("mousedown", preventCardBlur, true);
-      detachSelectionClipboard();
-      host.removeEventListener("paste", pasteHandler, true);
-      detachHoverCleaner();
-      detachImagePreview();
-      detachFileCard();
+      detachHostSurface?.();
       window.clearTimeout(tocRefreshTimer);
       disposeTocRefresh?.();
       onEditorReadyRef.current?.(noteId, null);
-      detachMediaCardRouter?.();
       destroyLakeEditor(editor);
       editorRef.current = null;
       setEditorInstance(null);
@@ -238,7 +194,7 @@ export function LakeEditor({ noteId, content, mode = "editor", interaction = "ed
   const attachmentPrefs = prefs?.attachment;
   const openOriginalFromMenu = (it: AttachmentPreviewItem): void => {
     if (attachmentPrefs?.onOpenAttachment) attachmentPrefs.onOpenAttachment(it);
-    else if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename)
+    else if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref))
       .then((r) => { if (!r.ok) setError(r.error || "打开附件失败"); })
       .catch((reason) => setError(getNativeErrorMessage(reason)));
   };
@@ -257,7 +213,7 @@ export function LakeEditor({ noteId, content, mode = "editor", interaction = "ed
             openOriginal: openOriginalFromMenu,
             cut: () => { cutCardElement(cardMenu.el); },
             rename: (it) => { setRenameItem({ item: it, el: cardMenu.el }); },
-            saveAs: (it) => { if (it.ref) void native.saveAssetAs(it.ref.noteId, it.ref.filename, it.name)
+            saveAs: (it) => { if (it.ref) void native.saveAssetAs(it.ref.noteId, it.ref.filename, it.name, assetIpcSpace(it.ref))
               .catch((reason) => setError(getNativeErrorMessage(reason))); },
           }}
           onClose={() => setCardMenu(null)}
