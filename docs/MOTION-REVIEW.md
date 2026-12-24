@@ -74,3 +74,8 @@
 - 新增 `features/editor/documentViewTransition.ts`：用 Chromium View Transitions（`document.startViewTransition`）把旧可见文档保留为浏览器快照，`flushSync` 切 active tab 后与新的活动文档做 opacity 交叉淡出；不 clone 复杂编辑器 DOM、不额外截屏。`transition.ready` 后从 `--lake-motion-fast`（250ms）与 `--lake-ease-standard` 读取时长/曲线改写 UA 动画 timing；无 API 或 `prefers-reduced-motion` 直接 update，不阻断切换。
 - 接入 `MultiTabEditor`：TabStrip 的 `onTabChange` 与分屏 pane 焦点切换都走 `changeTabWithTransition`（同一 tab 不触发）。测试 `documentViewTransition.test.ts` 3 例（无 API fallback / 调用 startViewTransition 并 flush / reduced 跳过）。
 - 仍未做：Acceptance Ledger、ABBA 性能对比。
+
+## 第七轮：验收漏检台账 + ABBA 性能对比（261224）
+
+- 新增 `docs/ACCEPTANCE-MISS-LEDGER.md`：吸收 Aexus 的「用户漏检必须变成强制验收步骤」规则，先记 3 条真实漏检：移动端撤销跳顶、长代码块/画板横滑误拉抽屉、浮层退场跳视口外（每条含当时为什么漏检 + 可执行验收步骤 + 护栏）。
+- 新增 `scripts/perf-abba.mjs` + `docs/PERF-ABBA.md`：A-B-B-A 顺序、可设 blocks/warmup、比较前强制 digest 等价（不一致/缺失即拒绝）、中位数/MAD/原始样本/deltaPercent、可选 max-regression-percent 闸。测试 `scripts/perf-abba.test.ts` 4 例；合成 CLI smoke：等价运行通过、digest 不一致 exit 1。
