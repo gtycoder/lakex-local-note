@@ -33,7 +33,14 @@ export interface SyncConflictsController {
   restore(row: SyncConflictRow): Promise<void>;
 }
 
-export function useSyncConflicts(options: { enabled: boolean; syncToken?: string | null }): SyncConflictsController {
+export function useSyncConflicts(options: {
+  enabled: boolean;
+  syncToken?: string | null;
+  /** 261224：恢复成功后通知宿主刷新对应空间（小记列表/编辑草稿）。 */
+  onRestored?: (row: SyncConflictRow, result: { noteId: string; restoredFromHistory: boolean }) => void;
+  /** 261224：恢复前宿主可先保存正在编辑的小记（false = 保存失败，中止恢复）。 */
+  beforeRestore?: (row: SyncConflictRow) => boolean | Promise<boolean>;
+}): SyncConflictsController {
   const [items, setItems] = useState<SyncConflictRow[]>([]);
   const [unacked, setUnacked] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -75,11 +82,15 @@ export function useSyncConflicts(options: { enabled: boolean; syncToken?: string
     setBusyId(row.id);
     setStatusText(null);
     try {
+      if (options.beforeRestore && (await options.beforeRestore(row)) === false) {
+        setStatusText("当前小记的未保存修改保存失败，未执行恢复；请先处理保存失败。");
+        return;
+      }
       const result = await restoreSyncConflictRow(row.id);
       if (result.ok) {
-        setStatusText(row.space === "quickNotes" ? "已取回本地小记副本。"
-          : "已恢复本地版本（" + (result.restoredFromHistory ? "历史快照" : "回收站副本") + "），下次同步会按本机版本上传。");
+        setStatusText("已恢复本地版本（" + (result.restoredFromHistory ? "历史快照" : "回收站副本") + "），下次同步会按本机版本上传。");
         await reload();
+        options.onRestored?.(row, result);
       } else {
         // 失败必须明说（历史缺失/过期等），不静默。
         setStatusText(restoreFailureText(result));
@@ -89,7 +100,7 @@ export function useSyncConflicts(options: { enabled: boolean; syncToken?: string
     } finally {
       setBusyId(null);
     }
-  }, [reload]);
+  }, [reload, options.onRestored, options.beforeRestore]);
 
   return { items, unacked, error, panelOpen, busyId, statusText, openPanel, closePanel, reload, ackAll, restore };
 }

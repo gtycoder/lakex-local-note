@@ -227,6 +227,18 @@ function mergeQuickTagsIntoState(
 }
 
 export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts: { bodyFailed?: ReadonlySet<string> } = {}): DeviceState {
+  const failedDeclarationIds = new Set((round.apply.failedDeclarations ?? []).map((f) => f.space + ":" + f.id));
+  /** 声明没读到的下载条目：state 里不保留它的新 assetsHash，否则下轮 plan 判「无变化」永不再读声明。
+   *  l.assetsHash 缺失会命中 plan 的 assetsNeedRestore ⇒ 下轮重读声明并补附件。 */
+  const dropFailedDeclarationAssetsHash = <T extends { id: string; assetsHash?: string }>(list: T[], space: "lake" | "quickNotes"): T[] => {
+    if (failedDeclarationIds.size === 0) return list;
+    return list.map((entry) => {
+      if (!failedDeclarationIds.has(space + ":" + entry.id)) return entry;
+      const copy = { ...entry };
+      delete copy.assetsHash;
+      return copy;
+    });
+  };
   // 生命周期写（cloud-deleted）：远端已 purge 的本地副本进回收站 + 打「云端已删除·仅本地」标，
   // 绝不发布（发布 = 复活）。这条与是否发布无关，先行结算。
   const lifecycle = round.plan.writes.filter((w): w is Extract<typeof w, { kind: "set-lifecycle" }> => w.kind === "set-lifecycle");
@@ -325,6 +337,8 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
     // rows this round explicitly swept or that remain trashed in the published world.
     const activeQuickIds = new Set(quickItems.filter((q) => !q.trashedAt).map((q) => q.id));
     const pendingQuickDeletes = (sd.quickDeletes ?? []).filter((id) => !activeQuickIds.has(id) || quickDeleted.has(id));
+    lakeNotes = dropFailedDeclarationAssetsHash(lakeNotes, "lake");
+    quickItems = dropFailedDeclarationAssetsHash(quickItems, "quickNotes");
     return {
       ...sd,
       lake: { ...publishedLake, notes: lakeNotes },
@@ -414,11 +428,13 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
   }
   const activeQuickIds = new Set([...quickById.values()].filter((q) => !q.trashedAt).map((q) => q.id));
   const pendingQuickDeletes = (sd.quickDeletes ?? []).filter((id) => !activeQuickIds.has(id) || quickDeleted.has(id));
+  const nextLakeNotes = dropFailedDeclarationAssetsHash([...lakeById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)), "lake");
+  const nextQuickItems = dropFailedDeclarationAssetsHash([...quickById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)), "quickNotes");
   return {
     ...sd,
     folders: applyFolders(sd.folders),
-    lake: { ...sd.lake, notes: [...lakeById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)), folders: applyFolders(sd.lake.folders) },
-    quickNotes: { ...sd.quickNotes, items: [...quickById.values()].toSorted((a, b) => (a.id < b.id ? -1 : 1)) },
+    lake: { ...sd.lake, notes: nextLakeNotes, folders: applyFolders(sd.lake.folders) },
+    quickNotes: { ...sd.quickNotes, items: nextQuickItems },
     quickDeletes: pendingQuickDeletes,
     pending: round.commit.status === "retry" ? state.pending : round.remainingPending,
     intents: round.intents.intents,

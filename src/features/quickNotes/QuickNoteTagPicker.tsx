@@ -18,10 +18,12 @@ export interface QuickNoteTagPickerProps {
   /** 新建标签（写标签表后返回 ID）。 */
   onCreate: (name: string) => Promise<string>;
   onClose: () => void;
+  /** 提交中：禁掉选项与新建，避免快速连点用旧 selected 快照互相覆盖。 */
+  disabled?: boolean;
 }
 
 /** 桌面标签多选器：搜索/创建/勾选/反选，不拥有持久化语义；小记与文档共用同一套。 */
-export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCreate, onClose }: QuickNoteTagPickerProps) {
+export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCreate, onClose, disabled = false }: QuickNoteTagPickerProps) {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -53,7 +55,7 @@ export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCrea
   }, [placed]);
 
   const create = async () => {
-    if (!candidate || candidateError || creating) return;
+    if (disabled || !candidate || candidateError || creating) return;
     setCreating(true);
     try {
       const tagId = await onCreate(candidate);
@@ -83,6 +85,7 @@ export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCrea
           onKeyDown={(event) => {
             if (event.key === "Enter" && !isImeConfirming(event) && candidate && !candidateError) {
               event.preventDefault();
+              if (disabled) return;
               if (existing) onToggle(existing.id, !selectedSet.has(existing.id));
               else if (!exactExists) void create();
             }
@@ -93,7 +96,7 @@ export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCrea
       </span>
       {(candidateError || error) && <div className="quick-note-tag-picker__error">{error || candidateError}</div>}
       {candidate && !candidateError && !exactExists && (
-        <button className="ln-menu__item" disabled={creating} onClick={() => void create()}>
+        <button className="ln-menu__item" disabled={disabled || creating} onClick={() => void create()}>
           <Plus size={13} /><span className="ln-menu__label">创建标签 “{candidate}”</span>
         </button>
       )}
@@ -107,8 +110,9 @@ export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCrea
               type="button"
               role="option"
               aria-selected={checked}
+              disabled={disabled}
               className={"ln-menu__item" + (checked ? " is-selected" : "")}
-              onClick={() => onToggle(option.id, !checked)}
+              onClick={() => { if (!disabled) onToggle(option.id, !checked); }}
             >
               <span className="ln-ellipsis ln-menu__label">{option.name}</span>
               <span className="quick-note-tag-picker__count">{option.count}</span>

@@ -1,8 +1,8 @@
 /**
  * 261117 D 项：OpenFile 插件（android/app/src/main/java/com/lakexlocalnote/electron/android/OpenFilePlugin.kt）的 JS 封装 —— 只用到「另存为到用户可见目录」。
  *
- * toDownloads = true ⇒ Android 10+ 直接写 MediaStore「下载」目录（文件管理器可见、卸载后仍在，
- * 不弹系统选择器）；低版本自动回退为 SAF 选择器（用户自选位置）。
+ * toDownloads = true ⇒ 直接写 MediaStore「下载」目录（文件管理器可见、卸载后仍在，
+ * 不弹系统选择器）；其它附件走 SAF 选择器（用户自选位置）。
  */
 import { registerPlugin } from "@capacitor/core";
 
@@ -11,7 +11,7 @@ export interface SaveFileResult {
   name?: string;
   /** 实际落盘字节（zip 压缩后大小；与导出前的累计字节不同）。 */
   bytes?: number;
-  /** 用户可见位置：Android 10+ 为 "Download"；低版本 SAF 不返回（由系统面板决定）。 */
+  /** 用户可见位置：toDownloads 时为 "Download"；SAF 不返回（由系统面板决定）。 */
   dir?: string;
   error?: string;
 }

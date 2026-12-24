@@ -182,4 +182,31 @@ describe("MobileDeviceStore ↔ core v3 引擎（双移动端，假 S3）", () =
     expect(item.firstImage).toBe("pic.png");
     await db.close();
   });
+
+  it("recordSyncConflicts：lake remote_wins 落库前补最新 note_history id 作为 historyRef（对齐桌面）", async () => {
+    const { db, store } = await freshDevice();
+    await createNote(db, "h1", "Doc", "v1", null, new Map());
+    const older = await db.prepare(
+      "INSERT INTO note_history (note_id,file_path,content_hash,title,created_at,size) VALUES (?,?,?,?,?,?)",
+    ).run("h1", "history/h1/old.body.gz", "a".repeat(64), "old", "2026-01-01T00:00:00.000Z", 1);
+    const newest = await db.prepare(
+      "INSERT INTO note_history (note_id,file_path,content_hash,title,created_at,size) VALUES (?,?,?,?,?,?)",
+    ).run("h1", "history/h1/new.body.gz", "b".repeat(64), "new", "2026-01-02T00:00:00.000Z", 2);
+    const at = new Date().toISOString();
+    await store.recordSyncConflicts([
+      { noteId: "h1", space: "lake", kind: "remote_wins", at },
+      // 小记事件走 quickArchives 的 historyRef，不应被 lake 的查询改写。
+      { noteId: "q1", space: "quickNotes", kind: "remote_wins", at },
+    ]);
+    const row = await db.prepare(
+      "SELECT history_ref FROM sync_conflicts WHERE note_id='h1' AND space='lake' AND kind='remote_wins'",
+    ).get() as { history_ref: string | null } | undefined;
+    expect(row?.history_ref).toBe(String(Number(newest.lastInsertRowid)));
+    expect(row?.history_ref).not.toBe(String(Number(older.lastInsertRowid)));
+    const quick = await db.prepare(
+      "SELECT history_ref FROM sync_conflicts WHERE note_id='q1' AND space='quickNotes' AND kind='remote_wins'",
+    ).get() as { history_ref: string | null } | undefined;
+    expect(quick?.history_ref).toBeNull();
+    await db.close();
+  }, 30_000);
 });

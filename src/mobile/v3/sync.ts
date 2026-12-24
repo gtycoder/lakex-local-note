@@ -4,6 +4,7 @@ import type { S3v3Remote, S3v3Settings } from "../../core/s3v3Ports.js";
 import type { S3v3DeviceStore } from "../../core/s3v3DeviceStore.js";
 import type { MobileDb } from "../data/dbPortTypes.js";
 import * as historyRepository from "../data/historyRepository.js";
+import * as quickNoteHistoryRepository from "../data/quickNoteHistoryRepository.js";
 import { MobileDeviceStore } from "./mobileDeviceStore.js";
 import { createMobileS3v3Remote, getMobileS3v3RemoteCached, invalidateMobileS3v3RemoteCache } from "./s3v3Remote.js";
 import { countRemoteOps, remoteOpSummary } from "../../core/s3v3/remoteStats.js";
@@ -213,7 +214,11 @@ export async function runMobileV3DeepCleanup(
   await store.init();
   const { remote, bytesOf } = withObjectSizes(opts.remote ?? createMobileS3v3Remote(settings));
   const engine = new S3v3SyncEngine({ remote, device: store, deviceId: opts.deviceId ?? mobileDeviceId() });
-  const extraKeep = await historyRepository.historyAssetRefs(db).catch(() => new Set<string>());
+  const [historyKeep, quickHistoryKeep] = await Promise.all([
+    historyRepository.historyAssetRefs(db).catch(() => new Set<string>()),
+    quickNoteHistoryRepository.listAllQuickNoteHistoryAssetRefs(db).catch(() => new Set<string>()),
+  ]);
+  const extraKeep = new Set([...historyKeep, ...quickHistoryKeep]);
   const result = await engine.deepCleanup({
     dryRun: opts.dryRun,
     extraKeep,

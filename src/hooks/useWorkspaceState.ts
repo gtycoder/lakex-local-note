@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createNoteReloadGuard } from "../core/requestVersion";
 import { loadSettings, type AppSettings } from "../lib/settings";
-import type { DraftJournalEntry, NoteSummary, S3Settings, SyncPendingSummary, SyncStatus, TreeNode, WorkspaceSnapshot } from "../lib/types";
+import type { ConflictSnapshotNotice, DraftJournalEntry, NoteSummary, S3Settings, SyncPendingSummary, SyncStatus, TreeNode, WorkspaceSnapshot } from "../lib/types";
 import type { OpenTab } from "../desktop/desktopTypes";
 import type { QuickNotesWorkspaceHandle } from "../features/quickNotes/QuickNotesWorkspace";
 import type { LakeEditorInstance } from "../features/editor/lakeRuntime";
@@ -15,7 +15,7 @@ export function useWorkspaceState() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   /** 分屏（261008）：左右两栏的文档成对；null = 未分屏。**临时状态**，不落盘、不进 settings。 */
   const [splitPair, setSplitPair] = useState<{ left: string; right: string } | null>(null);
-  const [conflictSnapshotNotice, setConflictSnapshotNotice] = useState<Array<{ noteId: string; title: string }>>([]);
+  const [conflictSnapshotNotice, setConflictSnapshotNotice] = useState<ConflictSnapshotNotice[]>([]);
   const [activeHistoryCount, setActiveHistoryCount] = useState(0);
   const [sync, setSync] = useState<SyncStatus>({ phase: "idle", message: "仅本地保存", lastSyncedAt: null, pendingChanges: 0, progress: null });
   const [cloudEnabled, setCloudEnabled] = useState(true);

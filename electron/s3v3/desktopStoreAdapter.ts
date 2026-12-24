@@ -284,10 +284,10 @@ export class DesktopStoreDevice implements S3v3DeviceStore {
     this.quickNotes.markSyncedIfUnchanged(id, expectedContentHash, false);
   }
 
-  /** 小记冲突副本：本地版本归档为小记回收站里的**新 id**（纯本地，不向云端发布删除/新增）。 */
+  /** 小记冲突归档（261224）：写同一篇小记的历史快照；返回快照 id（engine 写入 sync_conflicts.history_ref）。 */
   async archiveQuickNote(id: string): Promise<string | void> {
     if (!this.quickNotes) return;
-    return this.quickNotes.archiveLocalToTrash(id);
+    return this.quickNotes.archiveLocalToHistory(id) ?? undefined;
   }
 
   /** 261105 P1 第 4 项：同步记录账本落库（标题快照已由引擎给；historyRef 由 Store 按最新历史快照补全）。 */

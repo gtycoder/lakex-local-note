@@ -38,6 +38,7 @@ vi.mock("@plait/core", () => ({
   Transforms: { setNode: mocks.setNode },
   addSelectedElement: mocks.addSelectedElement,
   clearSelectedElement: mocks.clearSelectedElement,
+  deleteFragment: mocks.deleteFragment,
 }));
 
 vi.mock("@plait/mind", () => ({
@@ -217,14 +218,16 @@ describe("右键菜单改版", () => {
     expect(document.querySelector("[data-mind-nav]")).toBeNull();
   });
 
-  it("删除：选区被 pointerup 清掉后仍用打开菜单时的选区快照 → board.deleteFragment(选区)", () => {
+  it("删除：选区被 pointerup 清掉后仍用打开菜单时的选区快照 → 经 @plait/core deleteFragment（会展开绑定依赖）", () => {
     const a = child("a"), b = child("b");
     mountContext([a, b]);
     mocks.state.selected = []; // 模拟菜单点击先去选区
     const del = document.querySelector<HTMLButtonElement>("[data-context-action=\"delete\"]")!;
     expect(del.disabled).toBe(false);
     act(() => del.click());
-    expect(mocks.deleteFragment).toHaveBeenCalledWith([a, b]);
+    expect(mocks.clearSelectedElement).toHaveBeenCalledWith(expect.objectContaining({ children: [a, b] }));
+    expect(mocks.addSelectedElement).toHaveBeenCalledWith(expect.objectContaining({ children: [a, b] }), [a, b]);
+    expect(mocks.deleteFragment).toHaveBeenCalledWith(expect.objectContaining({ children: [a, b] }));
   });
 
   it("没有选区时删除禁用", () => {

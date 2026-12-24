@@ -213,6 +213,24 @@ describe("UpdateService", () => {
     expect(h.calls.filter((url) => url.endsWith(".dmg"))).toHaveLength(1);
   });
 
+  it("响应字节超过清单声明 size ⇒ 立即中止、不重试、不留半成品", async () => {
+    let downloads = 0;
+    const h = makeService({
+      fetchImpl: async (url) => {
+        if (!url.endsWith(".dmg")) return jsonResponse(manifest());
+        downloads += 1;
+        return bytesResponse([CONTENT.subarray(0, 2), new Uint8Array(100)]);
+      },
+    });
+    await h.service.check();
+    await expect(h.service.download()).rejects.toBeInstanceOf(UpdateChecksumError);
+    const state = h.service.getState();
+    expect(state.status).toBe("available");
+    expect(state.lastError).toContain("超过清单声明");
+    expect(downloads).toBe(1);
+    expect(h.io.files.size).toBe(0);
+  });
+
   it("下载失败重试：前两次断流、第三次成功（退避 2s/8s）", async () => {
     let attempts = 0;
     const h = makeService({

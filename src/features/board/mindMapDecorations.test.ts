@@ -86,7 +86,7 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CSS).toContain("gap: 4px;");
   });
 
-  it("261222 B：实际尺寸/自适应在 zoom 左侧；右键删除调用 board.deleteFragment(捕获选区)", () => {
+  it("261222 B：实际尺寸/自适应在 zoom 左侧；右键删除恢复捕获选区并走 core deleteFragment", () => {
     expect(MENU).not.toContain("实际尺寸");
     expect(MENU).not.toContain("自适应");
     expect(CORE).toContain("<LakexBoardZoomActions");
@@ -96,8 +96,12 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CSS).toContain(".lakex-board-zoom-action {");
     expect(CSS).toContain("order: -1;");
     expect(MENU).toContain("data-context-action=\"delete\"");
-    expect(MENU).toContain("board.deleteFragment(actionSelection)");
+    expect(MENU).toContain("clearSelectedElement(board);");
+    expect(MENU).toContain("addSelectedElement(board, actionSelection);");
+    expect(MENU).toContain("deleteFragment(board);");
     expect(MENU).toContain("selectionSnapshot");
+    expect(CORE).toContain('document.querySelector(".lakex-mind-marker-edit")');
+    expect(FLOAT).toContain("event.stopImmediatePropagation();");
   });
 
   it("261222 B3：window 捕获拦截 pointerdown/up（防 Plait 清选区→点条没效果）；分支图标照语雀三叉", () => {

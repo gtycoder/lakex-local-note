@@ -60,6 +60,8 @@ export const WRITE_OPS = [
   "diaryToQuickNote",
   // 历史快照
   "deleteHistory", "saveHistorySettings", "snapshotNote", "cleanupHistory",
+  // 261224：小记历史快照（冲突归档）——恢复/删除是本地写。
+  "restoreQuickNoteHistory", "deleteQuickNoteHistory",
   // 孤儿资产（P7：PDF 导入失败/取消按 filename 定向清理本轮已上传页图）
   "deleteOrphanAsset", "cleanOrphanAssets", "cleanNoteOrphans",
   "deleteQuickOrphanAsset", // 261214：删小记孤儿文件（写域；列表 listQuickOrphanAssets 只读，归 none）
@@ -133,6 +135,8 @@ export const NONE_OPS = [
   // 261105 文档标签关系只读（目录行「打标签…」预选用；不写库、不出网）
   "listNoteTagLinks",
   "listNoteHistory", "getNoteInfo", "readAssetPreview", "previewHistorySnapshot",
+  // 261224：小记历史快照只读列表/预览。
+  "listQuickNoteHistory", "previewQuickNoteHistory",
   "listOrphanAssets", "getAssetUsage", "listS3GcPending", "getHistorySettings",
   // 261214：小记孤儿只读列表（扫目录 + 读正文，不写库、不出网）
   "listQuickOrphanAssets",

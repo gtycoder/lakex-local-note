@@ -162,6 +162,29 @@ describe("从备份恢复（restoreDatabasesFromBackup）", () => {
     expect(result.message).toContain("重启");
   });
 
+  it("同一秒内两次恢复：隔离目录不重名，不覆盖上一份原库", () => {
+    const userDataDir = tempDir();
+    const workspace = tempDir();
+    const currentDb = path.join(workspace, "metadata.sqlite3");
+    const currentQuick = path.join(workspace, "quick-notes", "metadata.sqlite3");
+    const backupDir = tempDir();
+    const backupDb = path.join(backupDir, "metadata-2026-11-05T03-04-05.sqlite3");
+    const backupQuick = path.join(backupDir, "quicknotes-2026-11-05T03-04-05.sqlite3");
+    createMainDb(currentDb, "current");
+    createQuickDb(currentQuick, "current-quick");
+    createMainDb(backupDb, "backup");
+    createQuickDb(backupQuick, "backup-quick");
+    const now = () => new Date("2026-11-05T03:04:05.678Z");
+    const options = { backupPath: backupDb, currentDbPath: currentDb, currentQuickNotesDbPath: currentQuick, userDataDir, now };
+    const first = restoreDatabasesFromBackup(options);
+    expect(first.ok).toBe(true);
+    const second = restoreDatabasesFromBackup(options);
+    expect(second.ok).toBe(true);
+    expect(second.quarantinePath).not.toBe(first.quarantinePath);
+    expect(markerOf(path.join(first.quarantinePath!, "metadata.sqlite3"))).toBe("current");
+    expect(markerOf(path.join(first.quarantinePath!, "quick-notes-metadata.sqlite3"))).toBe("current-quick");
+  });
+
   it("整库目录配对成功：metadata.sqlite3 与 quick-notes/metadata.sqlite3 一起恢复", () => {
     const userDataDir = tempDir();
     const workspace = tempDir();

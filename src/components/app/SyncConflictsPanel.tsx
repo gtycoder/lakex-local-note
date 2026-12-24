@@ -55,13 +55,10 @@ export function SyncConflictsPanel({
   const unacked = rows.filter((row) => !row.ackedAt).length;
 
   const requestRestore = async (row: SyncConflictRow) => {
-    const quick = row.space === "quickNotes";
     const ok = await confirm({
-      title: quick ? "取回本地小记副本？" : "恢复本地被覆盖版？",
-      body: quick ? "会将回收站里的本地副本恢复为一条小记。"
-        : "会先保留当前文档的历史快照，再将所选本地版本恢复为正文，按本机版本重新上传。",
+      title: "恢复本地被覆盖版？",
+      body: "会先保留当前内容的历史快照，再将所选本地版本恢复为正文，按本机版本重新上传。",
       confirmText: "恢复本地版",
-      danger: !quick,
     });
     if (!ok) return;
     await onRestore(row);
@@ -101,10 +98,10 @@ export function SyncConflictsPanel({
                   <div className="sync-conflicts__hint">{syncConflictKindHint(row.kind)}</div>
                   {row.kind === "remote_wins" && (
                     <div className="sync-conflicts__versions">
-                      <span>本地被覆盖版：{row.localUpdatedAt ? timeText(row.localUpdatedAt) + " 更新" : "更新时间未知"} → {row.space === "quickNotes" ? "已进小记回收站" : "已存历史快照"}</span>
+                      <span>本地被覆盖版：{row.localUpdatedAt ? timeText(row.localUpdatedAt) + " 更新" : "更新时间未知"} → 已存历史快照</span>
                       <span>保留的远端版：{row.remoteUpdatedAt ? timeText(row.remoteUpdatedAt) + " 更新" : "更新时间未知"}</span>
                       {row.localUpdatedAt && row.remoteUpdatedAt && row.localUpdatedAt > row.remoteUpdatedAt && (
-                        <span className="sync-conflicts__newer">本地版更新时间更晚，仍按「远端已发布版本优先」保留远端版；可「取回本地小记副本 / 恢复本地被覆盖版」把本地版本取回并重新上传。</span>
+                        <span className="sync-conflicts__newer">本地版更新时间更晚，仍按「远端已发布版本优先」保留远端版；可「恢复本地被覆盖版」把本地版本取回并重新上传。</span>
                       )}
                     </div>
                   )}
@@ -124,14 +121,20 @@ export function SyncConflictsPanel({
                   </div>
                   ) : (
                     <>
-                      <div className="sync-conflicts__hint" data-quick-notes-row>本地版本已进入小记回收站；可「取回本地小记副本」恢复为一条小记。</div>
-                      {restorable && (
+                      <div className="sync-conflicts__hint" data-quick-notes-row>本地版本已存历史快照；可「恢复本地被覆盖版」写回当前小记并重新上传。</div>
+                      {(row.historyRef || restorable) && (
                         <div className="sync-conflicts__actions">
+                          {row.historyRef && (
+                            <button type="button" className="ln-btn ln-btn--ghost" aria-label={"查看历史 " + syncConflictTitle(row)}
+                              onClick={() => onViewHistory(row)}><History size={13} aria-hidden="true" />查看历史</button>
+                          )}
+                          {restorable && (
                           <button type="button" className="ln-btn ln-btn--secondary" disabled={busyId === row.id}
                             aria-label={"恢复本地被覆盖版 " + syncConflictTitle(row)}
                             onClick={() => void requestRestore(row)}>
                             <RotateCcw size={13} aria-hidden="true" />{busyId === row.id ? "恢复中…" : "恢复本地被覆盖版"}
                           </button>
+                          )}
                         </div>
                       )}
                     </>

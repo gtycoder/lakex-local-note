@@ -11,7 +11,7 @@ import type { MobileDb } from "../data/dbPortTypes.js";
 import {
   clearStagingBodies, readBodyStaging, readBodyStagingMany,
   readNoteBody, readNoteBodiesBatch, readQuickNoteBody, removeBodyStaging, statBodyStagingMany, statNoteBodiesBatch,
-  statQuickNoteBodiesBatch, writeBodyStaging, writeQuickNoteBody,
+  statQuickNoteBodiesBatch, writeBodyStaging,
 } from "../data/noteBodies.js";
 import {
   ensureV3StateTable, loadSyncBaseline, loadV3State, readPersistedBaseline, readRawV3State, savePersistedV3State, saveV3State, SyncBaselineLostError,
@@ -23,9 +23,9 @@ import { createCapacitorAssetFileDriver } from "./capacitorAssetFileDriver.js";
 import { createMobilePlatformPort, type MobilePlatformPortContext } from "./mobilePlatformPort.js";
 // 正文 FileDriver（M-06③ 拆出）：只依赖 noteBodies/DB kind 现查。
 import { createMobileBodyFileDriver } from "./mobileBodyFileDriver.js";
-import { listQuickNoteAssetKeysFs, loadAssetBytesFs, saveAssetBytesFs } from "../native/assetFs.js";
 import { NativeAssetSync, nativeAssetSyncSupported } from "../native/nativeAssetSync.js";
 import * as historyRepository from "../data/historyRepository.js";
+import * as quickNoteHistoryRepository from "../data/quickNoteHistoryRepository.js";
 import { insertSyncConflicts } from "../data/syncConflictRepository.js";
 import type { SyncConflictEvent } from "../../core/syncConflictLog.js";
 import type { PlanWarning } from "../../core/s3v3/plan/types.js";
@@ -386,7 +386,7 @@ export class MobileDeviceStore implements S3v3DeviceStore {
   /**
    * v3 覆盖留档（parity F1）：被远端覆盖/远端彻底删除前把本地版本写进移动端历史库。
    * - Lake 文档：走 historyRepository.createHistorySnapshot（受保护 30 天，清理不会先清它）；
-   * - 小记：产品定稿「小记没有历史快照」（随手记语义），返回占位值，调用方不视为失败。
+   * - 小记：261224 起冲突快照由 archiveQuickNote 写 quick_note_history（不走本方法）；本方法对小记返回占位。
    * best-effort：写历史失败不得中断同步（宁可少一份快照，不可让同步失败）。
    */
   async writeHistory(id: string, bytes: Uint8Array): Promise<string> {
@@ -551,46 +551,34 @@ export class MobileDeviceStore implements S3v3DeviceStore {
   }
 
   /**
-   * 小记冲突副本（C8，移动端）：双端同改、远端胜出时把本地版本归档进小记回收站。
-   * 语义对齐桌面 quickNotes.archiveLocalToTrash：新 id、同步（ready_to_sync=1，261217 用户裁决：
-   * 回收站=带回收行为的笔记本，条目一样走 S3）、正文与图片按新 id 复制、标签关系一并复制
-   * （恢复后是一条带标签的新小记）。
-   * 归档期间保留原条目的图片，后续同步失败时正文和附件仍能一起打开。
+   * 小记冲突归档（261224）：与桌面同语义 —— 给同一篇小记记一份历史快照（quick_note_history），
+   * 不再往小记回收站复制新 id。返回快照 id 字符串，供 sync_conflicts.history_ref 指向它。
    */
-  /** 261105 P1 第 4 项：同步记录账本落库（设备本地；判据由 core selectConflictEvents 给出）。 */
+  /**
+   * 261105 P1 第 4 项：同步记录账本落库（设备本地；判据由 core selectConflictEvents 给出）。
+   * 261224：lake 的 remote_wins 事件引擎不带 historyRef（只有小记走 quickArchives）。落库前补该篇
+   * 最新 note_history id（与桌面 electron/store recordSyncConflictEvents 同口径），否则
+   * 「恢复本地被覆盖版」永远报 history-missing。
+   */
   async recordSyncConflicts(events: readonly SyncConflictEvent[]): Promise<void> {
-    await insertSyncConflicts(this.db, events);
+    const enriched: SyncConflictEvent[] = [];
+    for (const event of events) {
+      if (event.kind !== "remote_wins" || event.space !== "lake" || event.historyRef) {
+        enriched.push(event);
+        continue;
+      }
+      const newest = (await historyRepository.listNoteHistory(this.db, event.noteId))[0];
+      enriched.push(newest ? { ...event, historyRef: String(newest.id) } : event);
+    }
+    await insertSyncConflicts(this.db, enriched);
   }
 
   async archiveQuickNote(id: string): Promise<string> {
-    const row = await this.db.prepare("SELECT created_at,updated_at,preview_text,image_count,content_hash FROM quick_notes WHERE id=?").get(id) as
-      { created_at: string; updated_at: string; preview_text: string; image_count: number; content_hash: string } | undefined;
-    if (!row) throw new Error("无法归档小记，本地记录已不存在");
     const body = await readQuickNoteBody(id);
     if (body == null) throw new Error("无法归档小记，本地正文已不存在");
-    const newId = globalThis.crypto.randomUUID();
-    await writeQuickNoteBody(newId, body);
-    const oldPrefix = "quick-notes/" + id + "/";
-    const oldKeys = await listQuickNoteAssetKeysFs(id);
-    for (const key of oldKeys) {
-      const bytes = await loadAssetBytesFs(key);
-      if (bytes) await saveAssetBytesFs("quick-notes/" + newId + "/" + key.slice(oldPrefix.length), bytes);
-      else throw new Error("无法归档小记，本地附件读取失败");
-    }
-    const now = new Date().toISOString();
-    const tagRows = await this.db.prepare("SELECT tag_id FROM tag_links WHERE target_kind='quickNote' AND target_id=? ORDER BY position").all(id) as Array<{ tag_id: string }>;
-    await this.db.transaction(async () => {
-      await this.db.prepare(
-        "INSERT INTO quick_notes (id,created_at,updated_at,preview_text,image_count,content_hash,is_dirty,is_conflict,restore_pending_at,deleted_at,ready_to_sync) VALUES (?,?,?,?,?,?,1,0,NULL,?,1)"
-      ).run(newId, row.created_at, now, row.preview_text, row.image_count, row.content_hash, now);
-      for (let i = 0; i < tagRows.length; i++) {
-        await this.db.prepare("INSERT OR IGNORE INTO tag_links (target_kind,target_id,tag_id,position) VALUES ('quickNote',?,?,?)").run(newId, tagRows[i].tag_id, i);
-      }
-      if (tagRows.length > 0) {
-        await this.db.prepare("INSERT INTO tag_link_versions (target_kind,target_id,links_updated_at) VALUES ('quickNote',?,?) ON CONFLICT(target_kind,target_id) DO UPDATE SET links_updated_at=excluded.links_updated_at").run(newId, now);
-      }
-    });
-    return newId;
+    const snapshotId = await quickNoteHistoryRepository.createQuickNoteHistorySnapshot(this.db, id, body, { protectedDays: HISTORY_SNAPSHOT_PROTECT_DAYS });
+    if (snapshotId == null) throw new Error("无法归档小记，快照创建失败");
+    return String(snapshotId);
   }
 
 }

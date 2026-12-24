@@ -177,8 +177,9 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 200（261216：ai_writing_import_archive / ai_writing_export_archive，AI 历史 ZIP）。
     // → 201（261216：ai_writing_clear，批量清空会话）。
     // → 202（261217：check_sync_remote —— 只读 pointer 轻量探测云端是否有变更，顶栏云图标「有云端变更」）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(202);
-    expect(preloadChannels().size).toBe(202);
-    expect(Object.keys(WEB_METHODS).length).toBe(202);
+    // → 206（261224：小记历史快照 list/preview/restore/delete_quick_note_history）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(206);
+    expect(preloadChannels().size).toBe(206);
+    expect(Object.keys(WEB_METHODS).length).toBe(206);
   });
 });

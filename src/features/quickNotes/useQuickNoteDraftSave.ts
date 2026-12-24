@@ -13,7 +13,7 @@ import { getNativeErrorMessage, reportNativeActionError } from "../../lib/native
 import { uploadLakeResource } from "../editor/resourceUpload";
 import { toggleTaskInBody } from "./quickNotePreviewParser";
 import { QUICK_NOTE_FULL_SYNC_TEXT } from "../../core/quickNoteSyncTypes";
-import { newDraft, draftOf, hasDraftContent, isDraftDirty, hasPendingMediaCard, type DraftState, type DraftImage } from "../../components/model/quickNoteDraft";
+import { newDraft, draftOf, hasDraftContent, isDraftDirty, isDraftBodyDirty, hasPendingMediaCard, type DraftState, type DraftImage } from "../../components/model/quickNoteDraft";
 import type { QuickNoteImage, QuickNoteListSummary, QuickNoteTag } from "../../lib/types";
 import type { QuickNoteEditorApi } from "./QuickNoteEditor";
 import { listSummaryOf, type QuickNoteListApi } from "./useQuickNoteList";
@@ -77,7 +77,13 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
    */
   const stagedAssetsRef = useRef(new Map<string, DraftImage[]>());
   // 「有未保存改动」= 新建草稿有内容，或编辑中的草稿与载入基线不同（不再拿"有没有内容"当脏判据）
-  const dirty = isDraftDirty(createDraft) || (editingDraft !== null && isDraftDirty(editingDraft));
+  // 261224：text 镜像看不出格式级改动（加粗等）⇒ 再拿活编辑器 getBody() 与 baseline.body 比一次。
+  const hasBodyEdit = (draft: DraftState): boolean => {
+    const liveBody = draftEditorsRef.current.get(draft.id)?.getBody();
+    return liveBody !== undefined && isDraftBodyDirty(draft, liveBody);
+  };
+  const dirty = isDraftDirty(createDraft) || (editingDraft !== null && isDraftDirty(editingDraft))
+    || hasBodyEdit(createDraft) || (editingDraft !== null && hasBodyEdit(editingDraft));
 
 
 

@@ -713,7 +713,7 @@ class PortablePackagePlugin : Plugin() {
                 ).use { scrubDb ->
                     // 仅本机数据不随包（261122 裁决）：历史索引、AI 会话、同步记录账本、GC 审计、孤儿资产派生表。
                     for (table in listOf(
-                        "note_history", "ai_conversations", "sync_conflicts", "s3_gc_pending", "s3_gc_log", "orphan_assets",
+                        "note_history", "quick_note_history", "ai_conversations", "sync_conflicts", "s3_gc_pending", "s3_gc_log", "orphan_assets",
                     )) {
                         val exists = scrubDb.rawQuery(
                             "SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table)

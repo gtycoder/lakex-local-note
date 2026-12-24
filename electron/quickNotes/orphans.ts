@@ -1,11 +1,12 @@
 /**
- * 261214：小记孤儿资产对账（与文档 detectOrphans 语义一致，只是小记没有历史/草稿保护集）。
+ * 261214：小记孤儿资产对账（与文档 detectOrphans 语义一致）。
  *
  * 约定：
  *  - 引用集 = 正文 .qnote 的 images[]（正文读不到时调用方不调用，绝不猜）；
  *  - 孤儿 = quick-assets/{id}/ 里未被正文引用的文件；
  *  - 行落 quick_orphan_assets（同文档 orphan_assets 形状），保存/导入/恢复后整条重算；
  *  - cloud_deleted_at 跨对账保留（同一 filename 的行重建时继承旧标记）。
+ *  - 261224：小记也有历史快照了 —— 快照引用的资产同样算「仍被引用」，不得进孤儿账本。
  * 只在保存/恢复/清理路径调用；同步热路径不读正文。
  */
 import fs from "node:fs";
@@ -16,6 +17,13 @@ import { mimeTypeForFilename } from "../../src/core/assetNaming.js";
 
 export function reconcileQuickOrphans(db: DbLike, paths: QuickNotePaths, noteId: string, referenced: Iterable<string>): void {
   const refs = new Set(referenced);
+  try {
+    const historyRows = db.prepare("SELECT refs_json FROM quick_note_history WHERE note_id=?").all(noteId) as Array<{ refs_json: string }>;
+    for (const row of historyRows) {
+      const names: unknown = JSON.parse(row.refs_json);
+      if (Array.isArray(names)) for (const name of names) if (typeof name === "string") refs.add(name);
+    }
+  } catch { /* 历史表尚未创建/坏行：按当前正文引用集对账（保持旧行为） */ }
   const dir = assetDirOf(paths, noteId);
   let entries: fs.Dirent[] = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { entries = []; }

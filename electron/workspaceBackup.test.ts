@@ -65,4 +65,34 @@ describe("workspaceBackup（A1/A2 桌面主进程）", () => {
   it("quarantineDirName 含时间戳且唯一", () => {
     expect(quarantineDirName()).toMatch(/^workspace-pre-restore-/);
   });
+
+  it("备份目标在工作区内部或等于工作区 ⇒ 拒绝，不产生快照和半成品目录", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "lake-bak-inside-"));
+    const ws = path.join(root, "workspace-default");
+    fs.mkdirSync(path.join(ws, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "notes", "a.lake"), "<p>a</p>");
+    let snapshots = 0;
+    const backupDatabases = () => { snapshots += 1; };
+    expect(() => exportWorkspaceBackup(ws, path.join(ws, "backup"), backupDatabases, () => {}))
+      .toThrow("不能位于待备份的工作区内部");
+    expect(() => exportWorkspaceBackup(ws, ws, backupDatabases, () => {}))
+      .toThrow("不能位于待备份的工作区内部");
+    expect(snapshots).toBe(0);
+    expect(fs.existsSync(path.join(ws, "backup"))).toBe(false);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("工作区外的符号链接指向工作区内 ⇒ 也必须拒绝", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "lake-bak-symlink-"));
+    const ws = path.join(root, "workspace-default");
+    const inner = path.join(ws, "backup");
+    fs.mkdirSync(inner, { recursive: true });
+    const link = path.join(root, "alias");
+    fs.symlinkSync(inner, link, "dir");
+    let snapshots = 0;
+    expect(() => exportWorkspaceBackup(ws, link, () => { snapshots += 1; }, () => {}))
+      .toThrow("不能位于待备份的工作区内部");
+    expect(snapshots).toBe(0);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 });

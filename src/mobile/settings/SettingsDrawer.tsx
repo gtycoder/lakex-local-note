@@ -129,8 +129,9 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
   /** 点击「未引用」行预览内容：图片走共享 Lightbox，其它附件交系统应用；文件缺失则明确提示、不预览。 */
   const previewOrphan = (item: OrphanAsset): void => {
     void (async () => {
+      const space = item.noteSpace === "quick" ? "quickNotes" as const : undefined;
       try {
-        const preview = await bridge.readAssetPreview(item.noteId, item.filename);
+        const preview = await bridge.readAssetPreview(item.noteId, item.filename, space);
         if (preview.supported && preview.dataUrl) {
           // 共享 Lightbox 控制器按需加载：静态 import 会把「features/editor」拉进设置页懒 chunk，
           // 触发 kernelStyleBootstrap 的内核样式启发式（该模块只做 pub/sub，不是内核）；点开时才需要它。
@@ -142,7 +143,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
         }
       } catch { /* 读不到图片内容 ⇒ 回落到系统应用打开（可能是大图/损坏/已删除） */ }
       try {
-        const opened = await bridge.openAttachment(item.noteId, item.filename);
+        const opened = await bridge.openAttachment(item.noteId, item.filename, space);
         if (!opened.ok) showToast("无法打开这个文件", { type: "error" });
       } catch (error) {
         showToast(error instanceof Error && error.message ? error.message : "文件已不存在或无法打开", { type: "error" });
@@ -499,7 +500,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
         open={conflictsOpen}
         onClose={() => setConflictsOpen(false)}
         onOpenNote={onOpenNote}
-        onChanged={() => void reloadConflicts()}
+        onChanged={() => { void reloadConflicts(); void onRefresh(); }}
       />
       <MissingBodiesSheet
         open={missingSheet !== null}

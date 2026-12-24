@@ -31,7 +31,7 @@ describe("mobile schema", () => {
     }
     // 261110 日记排序：notes.created_at ⇒ 版本 13（改表必须 +1，见 schema.ts 头注释）。
     // 261214：orphan_assets 加 space（小记孤儿并入同一账本）⇒ 版本 15。
-    expect(MOBILE_SCHEMA_VERSION).toBe(17);
+    expect(MOBILE_SCHEMA_VERSION).toBe(19);
   });
 
   it("upgrades an installed v16 database and preserves trashed folders", async () => {
@@ -42,7 +42,7 @@ describe("mobile schema", () => {
       raw.exec("DROP INDEX IF EXISTS idx_folders_restore_pending; ALTER TABLE folders DROP COLUMN restore_pending_at;");
       raw.exec("INSERT INTO folders(id,title,parent_id,sort_order,node_type,updated_at,trashed_at) VALUES('old-trash','旧目录',NULL,0,'group','2026-12-16T01:00:00Z','2026-12-16T01:00:00Z'); PRAGMA user_version=16;");
       await applyMobileSchema(db);
-      expect(await readMobileSchemaVersion(db)).toBe(17);
+      expect(await readMobileSchemaVersion(db)).toBe(19);
       expect(await db.prepare("SELECT title,trashed_at,restore_pending_at FROM folders WHERE id='old-trash'").get())
         .toEqual({ title: "旧目录", trashed_at: "2026-12-16T01:00:00Z", restore_pending_at: null });
     } finally { await db.close(); }
@@ -105,6 +105,7 @@ describe("mobile schema", () => {
     expect(allStatements.some((sql) => sql.includes("INSERT OR IGNORE INTO folders"))).toBe(true);
     expect(allStatements).toContain("CREATE INDEX IF NOT EXISTS idx_notes_active_parent_sort ON notes(parent_id, sort_order) WHERE trashed_at IS NULL");
     expect(allStatements).toContain("CREATE INDEX IF NOT EXISTS idx_quick_notes_active_updated ON quick_notes(updated_at DESC, id DESC) WHERE deleted_at IS NULL");
+    expect(allStatements).toContain("CREATE UNIQUE INDEX IF NOT EXISTS uq_quick_note_history_hash ON quick_note_history(note_id, content_hash)");
   });
 
   it("CORE-13：搜索 DDL 来自 core/search/schema 单一来源（逐字节冻结契约）", async () => {

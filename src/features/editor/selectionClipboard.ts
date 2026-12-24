@@ -214,12 +214,14 @@ export interface SelectionClipboardOptions {
    * （`() => deleteSelectionKernelFirst(editorRef.current)`）；缺省 = 仅 DOM 兜底（等价旧行为）。
    */
   deleteSelection?: () => void;
+  /** 当前正文全量文本：给表格复制查模型矩阵（DOM 里只有虚拟窗口）。 */
+  getDocument?: () => string | null;
 }
 
 /** 给编辑宿主挂 copy/cut 接管；返回清理函数（随实例卸载调用）。 */
 export function attachSelectionClipboard(host: HTMLElement, options: SelectionClipboardOptions = {}): () => void {
   // 表格复制 = 与 EditorTab 共用的同一份接管（这里组合进来，避免两处各写一份）。
-  const detachTableCopy = attachTableCopy(host);
+  const detachTableCopy = attachTableCopy(host, options.getDocument);
   const onCopy = (event: ClipboardEvent): void => {
     if (!event.clipboardData) return;
     const range = selectionRangeIn(host);

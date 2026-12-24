@@ -3,7 +3,7 @@ import { native } from "../lib/native";
 import { getNativeErrorCode, getNativeErrorMessage, getNativeSyncErrorInfo } from "../lib/nativeErrors";
 import type { SettingsCategory } from "../components/app/SettingsPanel";
 import type { SyncToastData } from "../components/app/SyncToast";
-import type { SyncStatus } from "../lib/types";
+import type { ConflictSnapshotNotice, SyncStatus } from "../lib/types";
 import type { NoticeState } from "../desktop/desktopTypes";
 import { canTouchNetwork, cloudStateHint, cloudStateOf } from "../core/cloudState.js";
 import { parseEncounterFacts, type FirstEncounterChoice } from "../core/firstEncounter.js";
@@ -19,7 +19,7 @@ interface SyncControllerInput {
   setCloudConfigured: Dispatch<SetStateAction<boolean>>;
   setCloudEnabled: Dispatch<SetStateAction<boolean>>;
   setSyncToast: Dispatch<SetStateAction<SyncToastData | null>>;
-  setConflictSnapshotNotice: Dispatch<SetStateAction<Array<{ noteId: string; title: string }>>>;
+  setConflictSnapshotNotice: Dispatch<SetStateAction<ConflictSnapshotNotice[]>>;
   setSettingsCategory: Dispatch<SetStateAction<SettingsCategory>>;
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
   showSyncToast: (data: SyncToastData) => void;
@@ -27,6 +27,8 @@ interface SyncControllerInput {
   showNoticeWithAction: (text: string, action: NoticeState["action"]) => void;
   setHistoryNoteId: Dispatch<SetStateAction<string | null>>;
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
+  /** 261224：手动同步提示里的「查看历史」也要按空间路由（小记冲突 → 小记历史面板）。 */
+  openQuickNoteHistory?: (noteId: string) => void;
 }
 
 /** Owns the user-triggered sync feedback loop; App keeps only its state ownership. */
@@ -42,6 +44,7 @@ export function useSyncController({
   showNoticeWithAction,
   setHistoryNoteId,
   setHistoryOpen,
+  openQuickNoteHistory,
 }: SyncControllerInput): (choice?: FirstEncounterChoice) => Promise<void> {
   // P2-6：12s 冲突提醒定时器句柄——重复触发清旧、卸载清尾
   const conflictTimerRef = useRef<number | null>(null);
@@ -97,12 +100,19 @@ export function useSyncController({
               : { kind: "ok", title: "同步完成", message: SYNC_RETRY_SUCCEEDED_MESSAGE });
           }
           if (result.supersededNotes.length > 0) {
-            setConflictSnapshotNotice(result.supersededNotes.map((item) => ({ noteId: item.id, title: item.title })));
+            setConflictSnapshotNotice(result.supersededNotes.map((item) => ({ noteId: item.id, title: item.title, ...(item.space ? { space: item.space } : {}) })));
             // 手动同步与自动同步（useSyncProgress）对齐：完成即提示，可点“查看历史”直达该快照。
-            const first = result.supersededNotes[0];
+            const lakeConflicts = result.supersededNotes.filter((item) => item.space !== "quickNotes");
+            const quickConflicts = result.supersededNotes.filter((item) => item.space === "quickNotes");
+            const firstLake = lakeConflicts[0];
+            const firstQuick = quickConflicts[0];
             showNoticeWithAction(`远端修改已覆盖本地 ${result.supersededNotes.length} 篇（已存历史）`, {
               label: "查看历史",
-              onClick: () => { setHistoryNoteId(first.id); setHistoryOpen(true); },
+              onClick: firstLake
+                ? () => { setHistoryNoteId(firstLake.id); setHistoryOpen(true); }
+                : firstQuick && openQuickNoteHistory
+                  ? () => { openQuickNoteHistory(firstQuick.id); }
+                  : () => { setHistoryNoteId(result.supersededNotes[0]!.id); setHistoryOpen(true); },
             });
             if (conflictTimerRef.current !== null) window.clearTimeout(conflictTimerRef.current);
             conflictTimerRef.current = window.setTimeout(() => {
@@ -160,5 +170,5 @@ export function useSyncController({
     } finally {
       // 进度订阅归 useSyncProgress（常驻）；这里无事可退订。
     }
-  }, [setSync, setCloudConfigured, setSyncToast, setConflictSnapshotNotice, setSettingsCategory, setSettingsOpen, showSyncToast, showNoticeWithAction, setHistoryNoteId, setHistoryOpen]);
+  }, [setSync, setCloudConfigured, setSyncToast, setConflictSnapshotNotice, setSettingsCategory, setSettingsOpen, showSyncToast, showNoticeWithAction, setHistoryNoteId, setHistoryOpen, openQuickNoteHistory]);
 }

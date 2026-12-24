@@ -29,6 +29,7 @@ import {
   type QuickNotePaths,
 } from "./context.js";
 import { reindexQuickNoteFromDisk, removeQuickNoteSearchIndex, type QuickNoteSearchDeps } from "./searchIndex.js";
+import { deleteQuickNoteHistoryForNote } from "./history.js";
 
 export interface QuickNoteTrashDeps {
   readonly db: DbLike;
@@ -205,6 +206,7 @@ export function purgeOrphanQuickNote(deps: QuickNoteTrashDeps, id: string): void
     deps.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(id);
     deps.db.prepare("DELETE FROM quick_notes WHERE id=?").run(id);
     deps.links.removeNote(id);
+    deleteQuickNoteHistoryForNote(deps, id);
     removeQuickNoteSearchIndex(deps.search, [id]);
     try { fs.rmSync(itemPathOf(deps.paths, id), { force: true }); } catch { /* best effort */ }
     try { fs.rmSync(assetDirOf(deps.paths, id), { force: true, recursive: true }); } catch { /* best effort */ }

@@ -323,7 +323,7 @@ object AssetServer {
      *
      * **webp 必须收**（261103 P5）：PDF 导入的页图就是 WebP（桌面/原生栅格化产物），
      * 而手写板全局预览的缩略图走 `?w=256`。此前 webp 被排除 ⇒ 该档位对页图**完全空转**，
-     * 手机端全局预览为 300 页各拉一张原图。BitmapFactory 从 API 14/18 起就能解 WebP（minSdk 24 安全）。
+     * 手机端全局预览为 300 页各拉一张原图。BitmapFactory 可解 WebP。
      */
     fun isThumbResizable(name: String): Boolean {
         val dot = name.lastIndexOf('.')
@@ -369,7 +369,7 @@ object AssetServer {
         out.write(head.toString().toByteArray(StandardCharsets.UTF_8))
         if (isHead) { out.flush(); return }
         out.write(prefix)
-        // minSdk 24：不能用 java.util.Base64（API 26+）⇒ android.util.Base64OutputStream（close 时补齐 padding）。
+        // android.util.Base64OutputStream（close 时补齐 padding）。
         val b64 = android.util.Base64OutputStream(out, android.util.Base64.NO_WRAP)
         if (png != null) b64.write(png) else file.inputStream().use { input -> input.copyTo(b64) }
         b64.close()

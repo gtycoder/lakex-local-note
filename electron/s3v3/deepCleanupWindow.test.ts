@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { assetKey, declarationKey, lakeBodyKey } from "../../src/core/s3v3/protocol/index.js";
+import { assetKey, declarationKey, entryAssetKey, indexHashOf, indexKey, lakeBodyKey, parseQuickNotesIndexBytes, serializeQuickNotesIndex } from "../../src/core/s3v3/protocol/index.js";
 import { LOCK_KEY } from "../../src/core/s3v3/protocol/publishLock.js";
 import { sha256Hex } from "../../src/core/syncUtils.js";
 import { S3v3SyncEngine } from "./syncEngine.js";
@@ -225,6 +225,39 @@ describe("v3 深度清理保护（parity F3/F4）", () => {
     expect(final?.trashedAt ?? null).toBeNull();
     expect(final?.restoreId).toBe("c".repeat(64));
     expect(await owner.readBody("expiry-race")).toEqual(enc("recoverable"));
+  });
+
+  it("261224：quick note history extraKeep protects plain and objectVersion quick asset namespaces", async () => {
+    const remote = new MtimeRemote();
+    const a = await device("qhist");
+    await addDoc(a, "seed", "seed");
+    await engine(remote, a, "A").sync({ onEmptyCloud: "upload" });
+    const pointer = JSON.parse(new TextDecoder().decode((await remote.get("meta/pointer.json"))!)) as
+      { quickNotes: { commit: string } } & Record<string, unknown>;
+    const parsed = parseQuickNotesIndexBytes((await remote.get(indexKey("quickNotes", pointer.quickNotes.commit)))!);
+    const id = "qhist";
+    const objectVersion = sha256Hex(enc("quick-history-version"));
+    const index = {
+      ...parsed.index,
+      items: [...parsed.index.items, { id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), contentHash: sha256Hex(enc("quick body")), objectVersion }],
+    };
+    const serialized = serializeQuickNotesIndex(index);
+    const commit = indexHashOf(serialized);
+    await remote.put(indexKey("quickNotes", commit), enc(serialized));
+    pointer.quickNotes.commit = commit;
+    await remote.put("meta/pointer.json", enc(JSON.stringify(pointer)));
+    const old = Date.now() - 10 * DAY;
+    const plainKey = `quick-notes/assets/${id}/history-only.png`;
+    const versionedKey = entryAssetKey("quickNotes", id, "history-only.png", objectVersion);
+    remote.add(plainKey, "hist", old);
+    remote.add(versionedKey, "hist", old);
+    const result = await engine(remote, a, "A").deepCleanup({
+      retentionDays: 0, extraKeep: new Set([plainKey]), now: () => new Date(Date.now() + 180_000),
+    });
+    expect(result.deleted).not.toContain(plainKey);
+    expect(result.deleted).not.toContain(versionedKey);
+    expect(remote.objects.has(plainKey)).toBe(true);
+    expect(remote.objects.has(versionedKey)).toBe(true);
   });
 
 });

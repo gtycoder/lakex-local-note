@@ -87,7 +87,6 @@ export function isGridShortcut(event: KeyboardEvent, root: HTMLElement | null): 
 
 /** 组件内共享形状（拆分后各 hook 的参数类型；单一来源在此）。 */
 export type MoveItem = typeof moveItem;
-export type Stamp = typeof stamp;
 export type UpdateDoc = (update: (prev: BitableDoc) => BitableDoc) => void;
 /** 导航变化只落设备本地（不进正文）：与 UpdateDoc 同形，语义不同。 */
 export type NavigateDoc = UpdateDoc;

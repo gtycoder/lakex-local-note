@@ -33,6 +33,7 @@ import {
   validateStoredContent,
   type QuickNotePaths,
 } from "./context.js";
+import { deleteQuickNoteHistoryForNote } from "./history.js";
 import {
   decodeIndexTags,
   ensureQuickNoteSearchIndex,
@@ -123,6 +124,7 @@ export function purgeMissingQuickNote(deps: QuickNoteMissingBodyDeps, id: string
     deps.db.prepare("DELETE FROM tag_link_versions WHERE target_kind='quickNote' AND target_id=?").run(row.id);
   });
   tx();
+  try { deleteQuickNoteHistoryForNote(deps, id); } catch { /* 历史行/文件清扫 best effort；不阻断彻底删除 */ }
   removeQuickNoteSearchIndex(deps.search, [row.id]);
   try { fs.rmSync(itemPathOf(deps.paths, id), { force: true }); } catch { /* best effort */ }
   try { fs.rmSync(assetDirOf(deps.paths, id), { force: true, recursive: true }); } catch { /* best effort */ }

@@ -442,7 +442,7 @@ export default function DrawnixBoardCore({
   /** 261222 B2：旧 data.mindMarkers（无 emoji 宽度）→ data.emojis，保证升级后仍内联。
    *  必须在 board/节点映射都稳定之后的 effect 里跑；afterInit 里同步 setNode 会把 MIND_ELEMENT_TO_NODE 弄失效。 */
   React.useEffect(() => {
-    if (!board) return;
+    if (!board || readOnly) return;
     const timer = window.setTimeout(() => {
       try {
         migrateMindMarkersToEmojis(board);
@@ -451,7 +451,7 @@ export default function DrawnixBoardCore({
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [board]);
+  }, [board, readOnly]);
   /**
    * LOCAL-CHANGE #22（用户 260930 报）：readOnly **运行中变化**必须同步到 plait 的
    * `board.options.readonly`。原实现只在 `afterInit`（建板那一刻）设一次 ⇒ **已打开**的画板被
@@ -674,6 +674,9 @@ export default function DrawnixBoardCore({
 
     const protectBoardDeleteShortcut = (event: KeyboardEvent) => {
       if (event.key !== "Delete" && event.key !== "Backspace") return;
+      // 标记编辑浮层的 Delete/Backspace 是「删除标记」，由它自己的 document capture 处理；
+      // 这里若先吞事件会把当前选中的导图节点删掉。
+      if (document.querySelector(".lakex-mind-marker-edit")) return;
       if (
         !boardInteractionActiveRef.current &&
         !PlaitBoard.isFocus(board)

@@ -3,7 +3,7 @@
  *
  * 为什么需要：`tsconfig` 的 lib 已提到 ES2024，源码用 `toSorted` / `toReversed` /
  * `Promise.withResolvers`（只读副本、不就地改数组）。桌面 Chromium 152 原生支持；
- * Android `minSdk 24` 允许老 WebView（< Chrome 110/119）⇒ 入口处按需补齐，幂等。
+ * 部分 Android 11+ 设备的 WebView 也可能落后（< Chrome 110/119）⇒ 入口处按需补齐，幂等。
  *
  * 只补**我们真的用到**的三个，不引入 polyfill 依赖、不碰别的方法。
  */

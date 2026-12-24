@@ -561,6 +561,13 @@ export class S3v3SyncEngine {
       state.pendingTagDeletes = [];
       state.pending = [];
     }
+    if (encounter === "cloud-wins") {
+      // 首次相遇 cloud-wins 与 staleRebase 同口径：本地删除簿记不能留到下一轮变成 local-purge。
+      state.quickPurges = [];
+      state.quickPurgeTimes = {};
+      state.quickDeletes = [];
+      state.pendingTagDeletes = [];
+    }
     if (noRelationship && pointer && localNonEmpty && !encounter) {
       // 261215：中断的渐进首拉已落下部分远端文档（无基线）⇒ 继续 pullAll，别把续拉误判成新的首次相遇。
       const partialPull = (await this.device.readPartialPull?.(opts.targetKey)) ?? false;
@@ -575,6 +582,9 @@ export class S3v3SyncEngine {
         const localDeletedQuick = new Set([...(state.quickDeletes ?? []), ...(state.quickPurges ?? [])]);
         const localQuickNotes = state.quickNotes.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID && !localDeletedQuick.has(q.id)).length;
         const cloudQuickNotes = remoteQuick.items.filter((q) => q.id !== WELCOME_QUICK_NOTE_ID && !q.trashedAt).length;
+        // 261224：本地独有空笔记本也是用户数据（否则落入 pullAll 会把它们当「云端已删」弄丢）；种子笔记本同欢迎文档不算。
+        const localFolders = state.folders.filter((f) => !f.trashedAt && f.id !== "notebook-personal").length;
+        const cloudFolders = remoteLake.folders.filter((f) => !f.trashedAt && f.id !== "notebook-personal").length;
         const facts = {
           localNotes: localActive.size,
           cloudNotes: cloudActive.length,
@@ -582,10 +592,12 @@ export class S3v3SyncEngine {
           ...(opts.targetKey ? { targetKey: opts.targetKey } : {}),
           ...(localQuickNotes > 0 ? { localQuickNotes } : {}),
           ...(cloudQuickNotes > 0 ? { cloudQuickNotes } : {}),
+          ...(localFolders > 0 ? { localFolders } : {}),
+          ...(cloudFolders > 0 ? { cloudFolders } : {}),
         };
         // 261215 用户确认：两边都没有用户内容（只剩自动创建的欢迎文档/小记等种子）⇒ 不弹合并方式。
-        const localHasContent = facts.localNotes > 0 || localQuickNotes > 0;
-        const cloudHasContent = facts.cloudNotes > 0 || cloudQuickNotes > 0;
+        const localHasContent = facts.localNotes > 0 || localQuickNotes > 0 || localFolders > 0;
+        const cloudHasContent = facts.cloudNotes > 0 || cloudQuickNotes > 0 || cloudFolders > 0;
         if (localHasContent || cloudHasContent) throw new S3v3SyncError("first-encounter-decision-required", JSON.stringify(facts));
       }
     }
@@ -1276,23 +1288,39 @@ export class S3v3SyncEngine {
       cleanupDeclTasks.push({ space: "quickNotes", id: q.id, declHash: q.assetsHash, objectVersion: q.objectVersion });
     }
     if (cleanupDeclTasks.length > 0) {
-      await runTransferPipeline(cleanupDeclTasks, Math.min(8, this.transferConcurrency), async (t) => {
+      const declRun = await runTransferPipeline(cleanupDeclTasks, Math.min(8, this.transferConcurrency), async (t) => {
         const d = await this.getDeclaration(t.space, t.id, t.declHash, t.objectVersion);
         if (!d) throw new Error("无法确认当前索引的资源声明，已暂停云端清理：" + t.id);
         for (const a of d.assets) keep.add(entryAssetKey(t.space, t.id, a.filename, t.objectVersion));
         return 0;
       });
+      // runTransferPipeline 把 worker 的异常收进 errors，不抛出；声明没读全就不能信任下面的 keep 集/删除集。
+      if (declRun.errors.length > 0) {
+        const first = declRun.errors[0]!;
+        const failed = cleanupDeclTasks[first.index];
+        throw new Error("无法确认当前索引的资源声明，已暂停云端清理：" + (failed ? failed.space + ":" + failed.id : ""), { cause: first.error });
+      }
     }
     // 本机历史快照引用（平台注入；调用方负责只读收集，引擎不碰设备 API）。
     const extraKeep = opts.extraKeep;
     if (extraKeep) {
       const versions = new Map(lake.notes.filter((entry) => entry.objectVersion).map((entry) => [entry.id, entry.objectVersion]));
+      const quickVersions = new Map(quick.items.filter((entry) => entry.objectVersion).map((entry) => [entry.id, entry.objectVersion]));
       for (const key of extraKeep) {
         keep.add(key);
-        const [prefix, id, filename, extra] = key.split("/");
-        if (prefix !== "assets" || extra !== undefined || !id || !filename) continue;
-        const version = versions.get(id);
-        if (version && isValidSafeSegment(filename)) keep.add(entryAssetKey("lake", id, filename, version));
+        const parts = key.split("/");
+        if (parts.length === 3 && parts[0] === "assets") {
+          const id = parts[1], filename = parts[2];
+          const version = versions.get(id);
+          if (version && isValidSafeSegment(filename)) keep.add(entryAssetKey("lake", id, filename, version));
+          continue;
+        }
+        // 261224 小记历史快照：形状 quick-notes/assets/<noteId>/<filename>，同样展开当前 objectVersion 变体。
+        if (parts.length === 4 && parts[0] === "quick-notes" && parts[1] === "assets") {
+          const quickId = parts[2], quickFilename = parts[3];
+          const version = quickVersions.get(quickId);
+          if (version && isValidSafeSegment(quickFilename)) keep.add(entryAssetKey("quickNotes", quickId, quickFilename, version));
+        }
       }
     }
 

@@ -6,7 +6,6 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.net.Uri
-import android.os.Build
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -30,7 +29,6 @@ import com.getcapacitor.annotation.CapacitorPlugin
 @CapacitorPlugin(name = "PinShortcut")
 class PinShortcutPlugin : Plugin() {
     private fun shortcutManager(): ShortcutManager? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         return getContext().getSystemService(Context.SHORTCUT_SERVICE) as? ShortcutManager
     }
 

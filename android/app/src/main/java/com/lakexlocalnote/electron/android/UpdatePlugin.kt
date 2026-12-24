@@ -8,7 +8,6 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.getcapacitor.JSObject
@@ -427,13 +426,7 @@ class UpdatePlugin : Plugin() {
                     return@Thread
                 }
                 val pm = context.packageManager
-                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
-                } else {
-                    @Suppress("DEPRECATION")
-                    val legacyFlags = android.content.pm.PackageManager.GET_SIGNATURES
-                    legacyFlags
-                }
+                val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
                 val info = pm.getPackageArchiveInfo(path, flags)
                 if (info == null) {
                     out.put("ok", false)
@@ -441,13 +434,7 @@ class UpdatePlugin : Plugin() {
                     call.resolve(out)
                     return@Thread
                 }
-                val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    info.signingInfo?.apkContentsSigners ?: emptyArray()
-                } else {
-                    @Suppress("DEPRECATION")
-                    val legacySignatures = info.signatures
-                    legacySignatures ?: emptyArray()
-                }
+                val signatures = info.signingInfo?.apkContentsSigners ?: emptyArray()
                 val signer = signatures.firstOrNull()
                 if (signer == null) {
                     out.put("ok", false)
@@ -466,13 +453,7 @@ class UpdatePlugin : Plugin() {
                 out.put("ok", true)
                 out.put("sha256", actualSha)
                 out.put("signerSha256", actualCert)
-                val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    info.longVersionCode
-                } else {
-                    @Suppress("DEPRECATION")
-                    val legacyVersionCode = info.versionCode
-                    legacyVersionCode.toLong()
-                }
+                val archiveVersionCode = info.longVersionCode
                 out.put("versionCode", archiveVersionCode)
                 out.put("versionName", info.versionName ?: "")
                 call.resolve(out)
@@ -494,7 +475,7 @@ class UpdatePlugin : Plugin() {
         }
         // Android 8+：需要用户在系统设置里允许「安装未知应用」；没允许时先把用户送到那一页，
         // 由用户手动打开开关（不请求额外权限、不绕过系统弹窗）。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             val out = JSObject()
             out.put("ok", false)
             out.put("code", "install_permission")

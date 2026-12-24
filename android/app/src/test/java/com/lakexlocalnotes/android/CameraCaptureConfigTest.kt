@@ -50,6 +50,15 @@ class CameraCaptureConfigTest {
     }
 
     @Test
+    fun filePathsCoversQuickNoteAssetsForOpenAttachment() {
+        val root = parse(sourceFile("src/main/res/xml/file_paths.xml"))
+        val filesPaths = childrenByTag(root, "files-path").map { it.getAttribute("path") }
+        // 小记图片「使用默认程序打开」走 FileProvider：缺目录会抛「未配置根」。
+        assertTrue("file_paths.xml 缺 files-path quick-notes/assets/", filesPaths.contains("quick-notes/assets/"))
+        assertTrue("file_paths.xml 缺 files-path quick-notes/staging/", filesPaths.contains("quick-notes/staging/"))
+    }
+
+    @Test
     fun manifestDeclaresCameraVisibility() {
         val root = parse(sourceFile("src/main/AndroidManifest.xml"))
         val queries = childrenByTag(root, "queries")

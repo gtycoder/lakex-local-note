@@ -43,7 +43,7 @@ import {
  *
  * ⚠️ 只用于"建表/加列/建索引"这类幂等 DDL；**数据迁移仍然每次都按判据检查**（如旧库识别）。
  */
-export const MOBILE_SCHEMA_VERSION = 17; // 回收站显式恢复列与子树索引。
+export const MOBILE_SCHEMA_VERSION = 19; // 261224 quick_note_history 的唯一内容哈希索引。
 // Previous changes: // 261216：一次性清除旧 AI 对话索引。 // 261214：orphan_assets 加 space（lake/quickNotes；小记孤儿并入同一账本）。 // 261214：orphan_assets 加 cloud_deleted_at（「云端已删除·仅本地」资产标记，回收站语义）。
 // 13 = 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）；12 = folders 加 space 列。 // 261110 日记排序：notes 加 created_at（同日多篇按真实创建时间倒序；老行回填已删，261125）。 // v12：folders 加 space 列（日记本标记；wire 镜像 lake 索引 folders[].space）
 
@@ -189,6 +189,18 @@ export function baseSchemaStatements(): SchemaStatement[] {
     file_path TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    refs_json TEXT NOT NULL DEFAULT '[]',
+    ref_count INTEGER NOT NULL DEFAULT 0,
+    protected_until TEXT
+  )`);
+  // 261224：小记历史快照（冲突归档）——与文档 note_history 同模型但分表（不 join notes）。
+  push(`CREATE TABLE IF NOT EXISTS quick_note_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
     size INTEGER NOT NULL DEFAULT 0,
     refs_json TEXT NOT NULL DEFAULT '[]',
@@ -424,6 +436,10 @@ export async function collectSchemaStatements(db: MobileDb): Promise<SchemaState
   )`);
   push("CREATE INDEX IF NOT EXISTS idx_ai_conversations_updated ON ai_conversations(updated_at DESC)");
   push("CREATE INDEX IF NOT EXISTS idx_note_history_note ON note_history(note_id, created_at DESC)");
+  push("CREATE INDEX IF NOT EXISTS idx_quick_note_history_note ON quick_note_history(note_id, created_at DESC)");
+  // 261224 收尾：同 note+hash 永久去重再加 DB 级唯一约束（先清理可能的旧重复行，保留最新一条）。
+  push("DELETE FROM quick_note_history WHERE id NOT IN (SELECT MAX(id) FROM quick_note_history GROUP BY note_id, content_hash)");
+  push("CREATE UNIQUE INDEX IF NOT EXISTS uq_quick_note_history_hash ON quick_note_history(note_id, content_hash)");
   push("CREATE UNIQUE INDEX IF NOT EXISTS idx_orphan_path ON orphan_assets(file_path)");
   return statements;
 }

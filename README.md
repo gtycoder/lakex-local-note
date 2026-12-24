@@ -24,7 +24,7 @@
 安装包在 **[GitHub Releases](https://github.com/gtycoder/lakex-local-note/releases)**：
 
 - **macOS**：下载 `.dmg`，打开后把应用拖进「应用程序」。首次打开请**右键 →「打开」**：发布的包为 ad-hoc 签名、未公证，直接双击会被系统拦截
-- **Android**：下载 `.apk` 安装，需要 **Android 7.0+**（minSdk 24）
+- **Android**：下载 `.apk` 安装，需要 **Android 11+**（minSdk 30）
 
 第一次用？接着看[使用说明（用户手册）](guide/README.md)。
 

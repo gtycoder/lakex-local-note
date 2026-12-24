@@ -10,11 +10,6 @@
  * 为什么先有类型层：本轮六份审计里"预览"是最横切的一块，30 个入口出现 4 种"能做什么"的组合；
  * 先把「内容种类 / 策略 / 资产引用」三种形状钉住，后续每加一个入口就不用再各自发明参数。
  */
-import type { NoteKind } from "../../core/noteKind.js";
-
-/** 预览支持的内容种类：5 种文档 kind + 小记 + markdown（AI 答案）。 */
-export type PreviewContentKind = NoteKind | "quickNote" | "markdown";
-
 /**
  * 预览资产的**引用**：不含具体 URL 档位。
  * 档位由 intent 决定（previewAsset.resolvePreviewAssetUrl），调用方不再各拼 URL。

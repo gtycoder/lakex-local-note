@@ -3,7 +3,6 @@ package com.lakexlocalnote.electron.android
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -19,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * PDF 逐页栅格化（261102 T2 spike，PDF 导入 → 图片页的前置能力）。
  *
- * 平台能力来自系统自带的 [PdfRenderer]（API 21+ / minSdk 24），**离线、零第三方依赖、零新打包体积**。
+ * 平台能力来自系统自带的 [PdfRenderer]，**离线、零第三方依赖、零新打包体积**。
  * 口径：
  *  · 逐页**串行**渲染（PdfRenderer 只允许一页打开），每页渲染完立刻 recycle bitmap + close page；
  *  · **始终**缩放到目标宽 maxWidth（默认 1600；A4 595pt ⇒ 1600×2264px，不只缩不放），**ARGB_8888**（261102 修复：
@@ -94,13 +93,7 @@ class PdfRenderPlugin : Plugin() {
 
     private fun compressToWebp(bitmap: Bitmap, file: File, quality: Int) {
         FileOutputStream(file).use { out ->
-            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
-            } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
-            }
-            if (!bitmap.compress(format, quality, out)) throw IllegalStateException("WebP 压缩失败")
+            if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)) throw IllegalStateException("WebP 压缩失败")
             out.flush()
         }
     }

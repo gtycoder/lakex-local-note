@@ -144,7 +144,7 @@ LakeFolderEntry: { id, title, parentId, sortOrder, nodeType: "notebook"|"group",
   purged?: string[] }                 // 已彻底删除的小记 id（跨端传播「不可恢复删除」）
 ```
 
-小记软删除保留原 ID、`trashedAt`、正文和资产声明。另一端可以直接把从未持有的小记下载到回收站。依照旧协议留在本机、具备可恢复正文且可同步的普通软删除，升级后发布为该形态。冲突归档、转换记录、已彻底删除及标记为仅本机的副本不作为迁移来源。**261217 用户裁决：回收站 = 带回收行为的笔记本，冲突归档（本地版本的副本）也要同步** ⇒ `archiveLocalToTrash` / `archiveQuickNote` 新 id 写 `ready_to_sync=1` 以 `trashedAt` 条目进 quick-notes 索引（不再纯本地）。
+小记软删除保留原 ID、`trashedAt`、正文和资产声明。另一端可以直接把从未持有的小记下载到回收站。依照旧协议留在本机、具备可恢复正文且可同步的普通软删除，升级后发布为该形态。冲突归档、转换记录、已彻底删除及标记为仅本机的副本不作为迁移来源。**261217 用户裁决：回收站 = 带回收行为的笔记本，冲突归档（本地版本的副本）也要同步** ⇒ `archiveLocalToTrash` / `archiveQuickNote` 新 id 写 `ready_to_sync=1` 以 `trashedAt` 条目进 quick-notes 索引（不再纯本地）。**261224 起冲突归档改为同篇小记的历史快照（`quick_note_history`，只存本机）：不再新建回收站小记 id**；旧 261217 语义产生的回收站副本保留原处，作为旧数据。
 
 **`purged` 是唯一类墓碑结构，且有保留窗口（SD-09）**：
 
@@ -476,7 +476,7 @@ Lake 索引可以带 `trashRetention`，包含保留天数和策略版本。桌�
   接收端首次见到墓碑时补记时间（否则会被没有时间的端无限重新发布，窗口在集群里永远不生效）；
   删除=缺席不变——新设备从未持有过内容，迟到设备拿着很旧的基线也不会「复活」（内容本来就不在索引里）。
 - 小记可恢复删除由 `items[].trashedAt` 传播。旧索引中的缺席仍按原有基线与本地删除记录判断。
-- 小记没有历史快照；冲突副本靠 `archiveQuickNote`（归档为一条新小记，纯本地、恢复后是新小记）。
+- 小记 261224 起有**冲突历史快照**：`archiveQuickNote` 写 `quick_note_history`（与文档历史同模型：gzip body、同 note+content_hash 永久去重、冲突快照 protected_until 30 天），只存本机、不进 S3；恢复 = 同一篇小记同 id 回写并标 dirty。不接自动兜底快照。
 
 ## 11. 恢复 = 唯一显式例外
 
@@ -653,8 +653,8 @@ state sidecar：桌面 `<storeRoot>/sync-v3/state.json`；移动同表 `sync_v3_
 | `assetNativePath` / `assetNativePathFor` | ❌ | ✅ | 字节路径 |
 | `markQuickNoteSynced` | ✅ | ✅ | 整表 saveState |
 | `persistSyncMarkers` | ✅ | ✅ | 下轮整轮 saveState 清理 |
-| `archiveQuickNote` | ✅ | ✅ | 历史快照兜底（小记无历史 ⇒ 不留副本） |
-| 历史快照 | `createHistorySnapshot` | `historyRepository.createHistorySnapshot`（小记跳过） | — |
+| `archiveQuickNote` | ✅ | ✅ | 写 `quick_note_history` 历史快照（小记冲突归档；261224） |
+| 历史快照 | `createHistorySnapshot` | `historyRepository.createHistorySnapshot`（文档）+ `quickNoteHistoryRepository`（小记冲突快照） | — |
 
 ### 16.3 一致性口径
 

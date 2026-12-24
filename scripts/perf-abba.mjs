@@ -84,7 +84,7 @@ export function runABBA({ baseline, candidate, blocks = 5, warmup = 1, valueKey 
   return { ...compareSamples(samples.baseline, samples.candidate, valueKey, digestKey), blocks };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const out = { blocks: 5, warmup: 1, valueKey: "ms", digestKey: "digest", maxRegressionPercent: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -101,6 +101,9 @@ function parseArgs(argv) {
     else if (key === "digest") out.digestKey = val;
     else if (key === "max-regression-percent") out.maxRegressionPercent = Number(val);
     else throw new Error("未知参数 " + arg);
+  }
+  if (out.maxRegressionPercent !== null && (!Number.isFinite(out.maxRegressionPercent) || out.maxRegressionPercent < 0)) {
+    throw new Error("--max-regression-percent 必须是 >=0 的数字");
   }
   return out;
 }

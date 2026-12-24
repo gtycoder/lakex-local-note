@@ -29,7 +29,7 @@ describe("资源页「缺正文」分类（261023）", () => {
     expect(SRC).toContain("restoreQuickFromCloud");
     expect(SRC).toContain("restoreQuickFromText");
     expect(SRC).toContain("purgeMissingQuickNote");
-    expect(SRC).toContain("小记没有历史快照");
+    expect(SRC).toContain("缺正文小记不走历史快照恢复");
   });
 });
 

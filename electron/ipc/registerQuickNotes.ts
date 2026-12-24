@@ -34,6 +34,11 @@ export function registerQuickNotesIpc(
   // DT-05：列表只回 summary（不读正文）；编辑/预览按 id 取单条完整文档。
   ipc.handle("list_quick_notes", () => quickNotes.listQuickNotes());
   ipc.handle("read_quick_note", (id: string) => quickNotes.readQuickNote(id));
+  // 261224：小记历史快照（冲突归档；与文档历史同模型，仅本机）。
+  ipc.handle("list_quick_note_history", (noteId: string) => quickNotes.listQuickNoteHistory(noteId));
+  ipc.handle("preview_quick_note_history", (historyId: number) => quickNotes.previewQuickNoteHistory(historyId));
+  ipc.handle("restore_quick_note_history", (historyId: number) => quickNotes.restoreQuickNoteHistory(historyId));
+  ipc.handle("delete_quick_note_history", (historyId: number) => quickNotes.deleteQuickNoteHistory(historyId));
   ipc.handle("create_quick_note", (input: SaveQuickNoteInput) => quickNotes.createQuickNote(input));
   ipc.handle("update_quick_note", (id: string, input: SaveQuickNoteInput) => quickNotes.updateQuickNote(id, input));
   ipc.handle("delete_quick_note", (id: string) => quickNotes.deleteQuickNote(id));

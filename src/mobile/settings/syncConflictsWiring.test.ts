@@ -25,7 +25,7 @@ describe("设置页同步记录入口", () => {
   it("列表页接线：打开笔记回调 + 变更后刷新角标", () => {
     expect(DRAWER).toContain("<SyncConflictsSheet");
     expect(DRAWER).toContain("onOpenNote={onOpenNote}");
-    expect(DRAWER).toContain("onChanged={() => void reloadConflicts()}");
+    expect(DRAWER).toContain("onChanged={() => { void reloadConflicts(); void onRefresh(); }}");
   });
 
   it("未读数单一来源：hook 里读 listSyncConflicts，并在打开/同步结束/状态变化时刷新", () => {

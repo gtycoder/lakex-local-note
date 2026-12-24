@@ -98,6 +98,8 @@ export function collectPortableFiles(workspaceRoot: string): CollectedPortableFi
  * 整库备份**目录**不受影响（本机归档 = 原样镜像）；只清迁移包的 DB 快照。
  */
 const LOCAL_ONLY_TABLES = ["note_history", "history_fallback_state", "ai_writing_conversations", "ai_writing_messages", "sync_conflicts", "s3_gc_log", "orphan_assets"] as const;
+/** 小记库里的仅本机表：261224 起 quick_note_history 同样不进迁移包（否则索引残留、快照悬空）。 */
+const QUICK_LOCAL_ONLY_TABLES = ["quick_note_history"] as const;
 
 /**
  * 清掉 DB 快照里的「仅本机」行（包内自洽：恢复后不出现加载不到的历史条目/他端的 AI 会话与审计）。
@@ -111,6 +113,16 @@ export function scrubLocalOnlyRowsFromSnapshot(snapshotRoot: string): void {
       if (exists?.name) main.prepare("DELETE FROM " + table).run();
     }
   } finally { main.close(); }
+  const quickPath = path.join(snapshotRoot, "quick-notes", "metadata.sqlite3");
+  if (fs.existsSync(quickPath)) {
+    const quick = new Database(quickPath);
+    try {
+      for (const table of QUICK_LOCAL_ONLY_TABLES) {
+        const exists = quick.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) as { name?: string } | undefined;
+        if (exists?.name) quick.prepare("DELETE FROM " + table).run();
+      }
+    } finally { quick.close(); }
+  }
 }
 
 /** 解压 desktop 的 sync-v3/baseline.json.gz → 包内 desktop/sync-v3/baseline.json。

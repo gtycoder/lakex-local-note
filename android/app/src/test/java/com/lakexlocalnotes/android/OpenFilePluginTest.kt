@@ -26,4 +26,5 @@ class OpenFilePluginTest {
             assertFalse(name, OpenFilePlugin.isSafeShellOpenName(name))
         }
     }
+
 }

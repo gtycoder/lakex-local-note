@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Clock, Cloud, CloudDownload, CloudOff, HardDrive, History, LoaderCircle, Settings2, TriangleAlert, CloudUpload } from "lucide-react";
 import { isCloudActive } from "../../core/cloudState";
-import type { SyncStatus, SyncStatusInfo } from "../../lib/types";
+import type { ConflictSnapshotNotice, SyncConflictRow, SyncStatus, SyncStatusInfo } from "../../lib/types";
 import { buildSyncProgressView, buildSyncStatusModel } from "./syncStatusModel";
 import { native } from "../../lib/native";
 import { formatBytesCompact } from "../../lib/formatBytes";
@@ -27,12 +27,16 @@ export interface SyncStatusPopoverProps {
   pendingTags?: number;
   cloudEnabled: boolean;
   cloudConfigured: boolean;
-  conflictSnapshots?: Array<{ noteId: string; title: string }>;
+  conflictSnapshots?: ConflictSnapshotNotice[];
   conflictSnapshotText?: string | null;
   /** 点击云按钮：直接开始同步（对齐思源——点击即同步，不弹窗）。 */
   onSync: () => void;
   onOpenSettings: () => void;
-  onOpenHistory?: (noteId: string) => void;
+  onOpenHistory?: (noteId: string, space?: "lake" | "quickNotes") => void;
+  /** 261224：同步记录恢复成功（含小记历史快照恢复）→ 宿主刷新对应空间的列表/编辑草稿。 */
+  onConflictRestored?: (row: SyncConflictRow, result: { noteId: string; restoredFromHistory: boolean }) => void;
+  /** 261224：恢复前宿主先保存正在编辑的小记（false = 保存失败，中止恢复）。 */
+  onConflictBeforeRestore?: (row: SyncConflictRow) => boolean | Promise<boolean>;
   /** 点击同步警告：打开对应文档（远端缺内容的那篇）。 */
   onOpenNote?: (noteId: string) => void;
 }
@@ -79,6 +83,8 @@ export function SyncStatusPopover({
   onSync,
   onOpenSettings,
   onOpenHistory,
+  onConflictRestored,
+  onConflictBeforeRestore,
   onOpenNote,
 }: SyncStatusPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -93,7 +99,7 @@ export function SyncStatusPopover({
    * 同步记录（P1 第 4 项）：账本读数**跟这个组件走**（角标要常显，所以不必等面板打开）。
    * 4 份 keep-alive 顶栏只有可见那份拉取（visible=false 直接跳过），避免重复 IPC。
    */
-  const conflicts = useSyncConflicts({ enabled: visible, syncToken: sync.lastSyncedAt });
+  const conflicts = useSyncConflicts({ enabled: visible, syncToken: sync.lastSyncedAt, onRestored: onConflictRestored, beforeRestore: onConflictBeforeRestore });
   /**
    * 261110：记录入口区块**两个分支共用**（此前只在云端分支渲染 ⇒ 本地空间时角标亮着但面板无任何说明）。
    * 文案按 kind 聚合（保存守卫/他端覆盖/他端删除分开说），并给「知道了」= ack（不删记录，只清角标）。
@@ -316,7 +322,7 @@ export function SyncStatusPopover({
                 <button
                   type="button"
                   className="ln-btn ln-btn--secondary sync-status-inline-action"
-                  onClick={() => { setOpen(false); onOpenHistory?.(conflictSnapshots[0]!.noteId); }}
+                  onClick={() => { setOpen(false); onOpenHistory?.(conflictSnapshots[0]!.noteId, conflictSnapshots[0]!.space); }}
                 >查看历史</button>
               </div>
             </section>
@@ -397,7 +403,7 @@ export function SyncStatusPopover({
         }}
         onViewHistory={(row) => {
           conflicts.closePanel();
-          onOpenHistory?.(row.noteId);
+          onOpenHistory?.(row.noteId, row.space);
         }}
       />
     </div>

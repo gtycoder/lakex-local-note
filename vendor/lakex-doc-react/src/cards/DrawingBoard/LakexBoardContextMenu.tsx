@@ -1,6 +1,9 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import {
+  addSelectedElement,
+  clearSelectedElement,
+  deleteFragment,
   duplicateElements,
   getSelectedElements,
   type PlaitBoard,
@@ -132,7 +135,13 @@ export default function LakexBoardContextMenu({
         role="menuitem"
         data-context-action="delete"
         disabled={!hasSelection}
-        onClick={() => run(() => board.deleteFragment(actionSelection))}
+        onClick={() => run(() => {
+          // 用选区恢复后走 @plait/core 的 deleteFragment：它会先 getDeletedFragment() 展开
+          // 绑定箭头 / minimal 的 sibling count / abstract range 等依赖，raw board.deleteFragment 不会。
+          clearSelectedElement(board);
+          addSelectedElement(board, actionSelection);
+          deleteFragment(board);
+        })}
       ><span>{labels.delete}</span><kbd>⌫</kbd></button>
     </div>,
     document.body,

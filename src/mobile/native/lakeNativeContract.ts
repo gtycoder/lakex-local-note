@@ -20,6 +20,7 @@ export const LAKE_NATIVE_BRIDGE_METHODS = [
   "listOrphanAssets", "cleanOrphanAssets", "deleteOrphanAsset", "gcDeepCleanup",
   "listQuickOrphanAssets", "deleteQuickOrphanAsset", // 261214：小记孤儿资产（正文不引用、文件还在）
   "listNoteHistory", "getNoteInfo", "readAssetPreview", "previewHistorySnapshot",
+  "listQuickNoteHistory", "previewQuickNoteHistory", "restoreQuickNoteHistory", "deleteQuickNoteHistory",
   "openAttachment", "saveAssetAs", "restoreHistory", "cleanupHistory",
   "getHistorySettings", "saveHistorySettings", "snapshotNote", "getDiagnostics",
   "getAssetUsage", // 261103 十四批：本地资源占用（note-assets + quick-notes/assets 的文件数/字节数）

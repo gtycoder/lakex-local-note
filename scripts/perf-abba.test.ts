@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abbaPlan, compareSamples, parseMetric, summarize } from "./perf-abba.mjs";
+import { abbaPlan, compareSamples, parseArgs, parseMetric, summarize } from "./perf-abba.mjs";
 
 describe("ABBA 性能对比器", () => {
   it("按 A-B-B-A 重复，块数对两 variant 均等", () => {
@@ -29,5 +29,11 @@ describe("ABBA 性能对比器", () => {
     expect(parseMetric('{"ms":1,"digest":"a"}')).toEqual({ ms: 1, digest: "a" });
     expect(parseMetric('log line\n{"ms":2,"digest":"b"}\n')).toEqual({ ms: 2, digest: "b" });
     expect(() => parseMetric("no json")).toThrow();
+  });
+
+  it("非法 --max-regression-percent 直接报错，不静默关闭门禁", () => {
+    expect(() => parseArgs(["--baseline", "a", "--candidate", "b", "--max-regression-percent", "5%"])).toThrow(/max-regression-percent/);
+    expect(() => parseArgs(["--baseline", "a", "--candidate", "b", "--max-regression-percent", "-1"])).toThrow(/max-regression-percent/);
+    expect(parseArgs(["--baseline", "a", "--candidate", "b", "--max-regression-percent", "5"]).maxRegressionPercent).toBe(5);
   });
 });

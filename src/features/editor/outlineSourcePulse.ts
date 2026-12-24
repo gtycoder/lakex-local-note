@@ -1,3 +1,5 @@
+import { findRenderedNode } from "./lakeTileRender";
+
 /**
  * 261224 · 大纲跳转后的源头脉冲（借鉴 Aexus readerSourcePulse 的 2150ms 衰减）。
  *
@@ -13,10 +15,9 @@ export interface OutlineSourcePulseOptions {
   reducedMotion?: boolean;
 }
 
-/** 找目标块；只认 host 内的元素（分屏时不能命中另一栏的同 id）。 */
+/** 找目标块；只认 host 当前挂载层（分屏/过渡旧层的同 id 不能误命中）。 */
 function targetOf(host: HTMLElement, id: string): HTMLElement | null {
-  const el = document.getElementById(id);
-  return el && host.contains(el) && el instanceof HTMLElement ? el : null;
+  return findRenderedNode(host, id);
 }
 
 /** 返回取消函数；用户再次导航或卸载时调用，取消计时与进行中的动画。 */
@@ -36,13 +37,18 @@ export function pulseOutlineSource(host: HTMLElement, id: string, options: Outli
       return;
     }
     if (reduced || typeof el.animate !== "function") return;
-    animation = el.animate(
-      [
-        { backgroundColor: "color-mix(in srgb, var(--lake-accent) 18%, transparent)" },
-        { backgroundColor: "transparent" },
-      ],
-      { duration: OUTLINE_SOURCE_PULSE_MS, easing: "var(--lake-ease-out, ease-out)", fill: "none" },
-    );
+    try {
+      animation = el.animate(
+        [
+          { backgroundColor: "color-mix(in srgb, var(--lake-accent) 18%, transparent)" },
+          { backgroundColor: "transparent" },
+        ],
+        // WAAPI 只接受已解析的 easing；CSS var() 会抛 TypeError 并打断整次大纲导航。
+        { duration: OUTLINE_SOURCE_PULSE_MS, easing: "ease-out", fill: "none" },
+      );
+    } catch {
+      // 脉冲是纯装饰，失败不能阻断滚动定位。
+    }
   };
 
   run();

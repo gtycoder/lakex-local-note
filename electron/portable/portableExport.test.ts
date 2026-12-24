@@ -85,7 +85,9 @@ function makeSnapshot(targetRoot: string): void {
   main.prepare("INSERT INTO orphan_assets (id) VALUES (?)").run("oa1");
   main.close();
   const quick = new Database(path.join(targetRoot, "quick-notes", "metadata.sqlite3"));
-  quick.exec("CREATE TABLE quick_notes (id TEXT PRIMARY KEY);");
+  quick.exec("CREATE TABLE quick_notes (id TEXT PRIMARY KEY); CREATE TABLE quick_note_history (id INTEGER PRIMARY KEY, note_id TEXT);");
+  quick.prepare("INSERT INTO quick_notes (id) VALUES (?)").run("q-live");
+  quick.prepare("INSERT INTO quick_note_history (id, note_id) VALUES (?, ?)").run(1, "q-live");
   quick.close();
   snapshotDbBytes = fs.statSync(path.join(targetRoot, "metadata.sqlite3")).size
     + fs.statSync(path.join(targetRoot, "quick-notes", "metadata.sqlite3")).size;
@@ -163,6 +165,16 @@ describe("portableExport（桌面导出大统一迁移包 v2）", () => {
         expect((main.prepare("SELECT COUNT(*) AS n FROM " + table).get() as { n: number }).n, table + " 应清零").toBe(0);
       }
     } finally { main.close(); }
+
+    // 261224：小记冲突历史快照也属仅本机数据 ⇒ 小记库快照同样清空，且/而小记本体仍在。
+    const quickDbPath = path.join(extractDir, "quick-notes", "metadata.sqlite3");
+    fs.mkdirSync(path.dirname(quickDbPath), { recursive: true });
+    fs.writeFileSync(quickDbPath, byName.get("desktop/quick-notes/metadata.sqlite3")!.data);
+    const quickDb = new Database(quickDbPath, { readonly: true });
+    try {
+      expect((quickDb.prepare("SELECT COUNT(*) AS n FROM quick_notes").get() as { n: number }).n).toBe(1);
+      expect((quickDb.prepare("SELECT COUNT(*) AS n FROM quick_note_history").get() as { n: number }).n).toBe(0);
+    } finally { quickDb.close(); }
 
     // 进度：三个 phase 都出现，write 结束 filesDone = filesTotal
     expect(new Set(progress.map((event) => event.phase))).toEqual(new Set(["snapshot", "collect", "write"]));

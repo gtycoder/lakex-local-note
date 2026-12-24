@@ -196,7 +196,10 @@ export function restoreDatabasesFromBackup(options: RestoreFromBackupOptions): R
   const quickInspection = inspectQuickNotesDatabase(quickBackupPath);
   if (!quickInspection.ok) return { ok: false, reason: quickInspection.reason ?? "小记库备份校验未通过" };
 
-  const quarantinePath = path.join(options.userDataDir, "corrupt", "restore-" + timestamp(now));
+  const quarantineBase = path.join(options.userDataDir, "corrupt", "restore-" + timestamp(now));
+  // 261224：同一秒内第二次恢复会复用同名目录，rename 会把上一份隔离原库覆盖掉 ⇒ 冲突时加序号。
+  let quarantinePath = quarantineBase;
+  for (let seq = 2; ops.existsSync(quarantinePath); seq += 1) quarantinePath = quarantineBase + "-" + seq;
   const moved: Array<{ from: string; to: string }> = [];
   let destinationsActive = false;
   try {

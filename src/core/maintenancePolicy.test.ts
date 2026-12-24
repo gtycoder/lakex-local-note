@@ -29,8 +29,9 @@ describe("互斥域判据（F16 红线化）", () => {
     // 261106 +batchNotes（批量操作：一份 IPC 改多条本地行 move/trash/tag-*；删除=移入回收站，无 purge）。
     // 261109 +diaryOpenDate（日记「打开某天」：单事务建本/建组/建文档，与目录写同域串行）。
     // 261214 +deleteQuickOrphanAsset（小记孤儿文件删除：写域；列表只读归 none）。
+    // 261224 +restoreQuickNoteHistory / +deleteQuickNoteHistory（小记冲突历史快照恢复/删除）。
     // 冲突副本恢复和按分区清空回收站，均与普通本地写串行。
-    expect(WRITE_OPS.length).toBe(49); // 保留设置在写域。
+    expect(WRITE_OPS.length).toBe(51); // 保留设置在写域。
     // 261026 +ensureSearchIndex（派生索引后台补建；按需资产补拉复用 ensureTrashNoteAssets）。
     expect(MAINTENANCE_OPS.length).toBe(4);
     // 261013：syncQuickNote（小记单条推送）；261027：+ensureNoteAssets / +ensureQuickNoteAssets（占位图点击补拉）。
@@ -45,8 +46,9 @@ describe("互斥域判据（F16 红线化）", () => {
     // 261105 P1 第 4 项：+listSyncConflicts（只读列表）+restoreSyncConflict（委托型写：内部走 notesDomain.saveNote 取锁）。
     // 261105 晚 +listNoteTagLinks（文档标签关系只读：目录行「打标签…」预选）。
     // 261214 +listQuickOrphanAssets（小记孤儿只读列表）。
-    expect(NONE_OPS.length).toBe(50); // 261114 +downloadRemoteAsset（移动端原生远程图下载，单发网络型）
-    expect(ALL.length).toBe(106); // 49 写 + 4 维护 + 3 高优 + 50 none
+    // 261224 +listQuickNoteHistory / +previewQuickNoteHistory（小记历史快照只读）。
+    expect(NONE_OPS.length).toBe(52); // 261114 +downloadRemoteAsset（移动端原生远程图下载，单发网络型）
+    expect(ALL.length).toBe(110); // 51 写 + 4 维护 + 3 高优 + 52 none
   });
 
   it("I1（F16）：写域与维护域必须是不同互斥域", () => {

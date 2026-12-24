@@ -45,6 +45,7 @@ userData/
         ├── metadata.sqlite3         # 小记库 + 标签域（261107 起）
         ├── items/{quickNoteId}.qnote    # 小记正文（L1，S3 quick-notes/objects/…）
         ├── assets/{quickNoteId}/{filename} # 小记图片（L1，S3 quick-notes/assets/…）
+        ├── history/{quickNoteId}/*.body.gz # 小记冲突历史快照（261224，L3 本地，不进 S3）
         └── staging/{draftId}/{filename}    # 未保存草稿图片（纯本机）
 ```
 
@@ -65,7 +66,7 @@ userData/
 
 ### 2.3 小记库（桌面 `quick-notes/metadata.sqlite3`）
 
-`quick_notes` / `quick_note_assets` / `quick_note_deleted` / `quick_note_conversions` / `quick_note_file_ops`（`quick_note_sync_base` 已随 26125 迁移清理批删除），
+`quick_notes` / `quick_note_assets` / `quick_note_deleted` / `quick_note_conversions` / `quick_note_file_ops` / `quick_note_history`（261224，小记冲突快照索引）（`quick_note_sync_base` 已随 26125 迁移清理批删除），
 以及 **标签域**：`tags` / `tag_links` / `tag_link_versions` / `device_state`。
 
 - **标签目录 + 所有关系（含桌面文档标签 `target_kind='note'`）+ 版本 单一归属小记库**（261107 迁移，见 `TAG-SYSTEM-DESIGN.md`）。
@@ -127,7 +128,7 @@ files/
 | 机制 | 语义 | 落点 | 有效期 |
 | --- | --- | --- | --- |
 | 回收站（软删） | **删除 = 移动进回收站**（位置变更）：写 `trashedAt`（进入时间）+ `deletedFromParentId`（原父/恢复位置）；正文/附件不删、**不写墓碑**（261112：回收站 = 特殊笔记本，协议表述见 `SYNC-PROTOCOL.md` §10.3） | 本地：桌面 `notes.parent_id` 历史实现指向容器 `notebook-trash`（原父记 `deleted_from_parent_id`）；移动端保留原父 + `trashed_at` + `deleted_from_parent_id`。`notebook-trash` **不进云端 `folders[]`、不作为对外 parent 语义** | 默认 90 天自动过期（`trashAutoPurgeDays`；cloud_deleted 副本不豁免） |
-| 历史快照 | 远端覆盖本地/删除前留档；小记**没有**历史快照（产品定稿） | `history/{noteId}/*.body.gz` + `note_history` | 按历史保留设置 |
+| 历史快照 | 远端覆盖本地/删除前留档；**小记 261224 起有冲突历史快照**（同模型：同内容去重、冲突保护 30 天；不做自动兜底） | 文档 `history/{noteId}/*.body.gz` + `note_history`；小记 `quick-notes/history/{id}/*.body.gz` + `quick_note_history` | 按历史保留设置 |
 | 「云端已删除·仅本地」 | 他端 purge 后本机保留的只读副本（只读、可恢复、不参与 S3，唯一例外是显式恢复） | 本地回收站 + `cloud_deleted` 投影 | 直到用户 purge / 显式恢复 / 云端同 id 复活 |
 | 小记 `purged[]` | 唯一类墓碑：只存 id，表示「不可恢复删除」 | 小记索引（**90 天窗口** `pruneQuickPurgedIds`） | 90 天（缺失/非法时间保守保留） |
 | 待补资产账本 | 附件下载失败重试账本 | `state.pendingAssets`（本机） | 下一轮重试；`attempts>3` 丢弃、上限 500 |

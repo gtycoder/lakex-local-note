@@ -182,6 +182,10 @@ export function planSync(input: PlanInput): SyncPlan {
   const folderPurgeIntents = new Set([...input.state.folderPurgeIntents, ...expired]);
   const fieldChanged = new Set([...(input.state.fieldChangedIds ?? []), ...(input.state.assetDirtyIds ?? [])]);
   const quickAssetDirty = new Set(input.state.quickAssetDirtyIds ?? []);
+  const cloudWinsEncounter = input.encounter === "cloud-wins";
+  // cloud-wins（以云端为准）下，本地的删除簿记也属于本地值：不能本轮发布墓碑，也不能下轮变 local-purge。
+  const effectiveQuickDeletes = cloudWinsEncounter ? [] : input.state.quickDeletes ?? [];
+  const effectivePurgedQuickIds = cloudWinsEncounter ? [] : input.state.purgedQuickIds ?? [];
 
   const lakePlan = planLakeMerge(base?.lake ?? null, local.lake, remote.lake, {
     restorePending: restore,
@@ -199,8 +203,8 @@ export function planSync(input: PlanInput): SyncPlan {
     remote.quickNotes,
     restore,
     purgeIntents,
-    new Set(input.state.quickDeletes ?? []),
-    new Set(input.state.purgedQuickIds ?? []),
+    new Set(effectiveQuickDeletes),
+    new Set(effectivePurgedQuickIds),
     input.encounter,
     input.now,
     input.staleRebase === true,
@@ -209,13 +213,15 @@ export function planSync(input: PlanInput): SyncPlan {
   // 远端索引变化标记（用于 publish=null 零变更短路）。
   let indexChanged = input.state.forcePublish === true || retentionChanged;
   // 小记墓碑列表也是索引的一部分：与基线不同就必须发布（否则墓碑裁不掉/传不出去）。
-  const purgedIds = [...(input.state.purgedQuickIds ?? [])].sort();
+  const purgedIds = [...effectivePurgedQuickIds].sort();
   const basePurged = [...(base?.quickNotes.purged ?? [])].sort();
   if (purgedIds.join("\u0000") !== basePurged.join("\u0000")) indexChanged = true;
   // 本地要发布的条目（uploadLocal）：metadata-only 轮次没有 body PUT，必须单独记录。
   const publishes: SyncPlan["publishes"] = { lake: [], quickNotes: [] };
   // Review-A P1-4：publishes.lake 用 Set 去重（旧实现 includes 是 O(n)，20k 文档 + 旧索引场景会放大到秒级）。
   const publishedLakeIds = new Set<string>();
+  // 小记也用 Set 去重（push 会在 upload+tag 双通道下同 id 入列两次；includes 去重是 O(n²)）。
+  const publishedQuickIds = new Set<string>();
   /** P1-4：引擎按 core 判据算出的「疑似外部损坏」条目——本轮不碰它们的正文与索引。 */
   const suspiciousBodyIds = new Set(input.state.suspiciousBodyIds ?? []);
 
@@ -224,6 +230,11 @@ export function planSync(input: PlanInput): SyncPlan {
   for (const p of lakePlan.notes) {
     const l = p.local;
     const r = p.remote;
+    // 「以云端为准」：本地内容/位置/锁/标签/元数据一律不上行，云端值就地落回 state（恢复/ stale 新建例外）。
+    const staleNewNote = input.staleRebase === true && p.kind === "upload" && !!l && !r && !baseNotesById.has(p.id);
+    const cloudWinsSuppressed = input.encounter === "cloud-wins" && !restore.has(p.id) && !staleNewNote;
+    // cloud-wins 下本地 LWW 赢家不发布，还要把远端值落回 state（否则基线一换，下轮又会把本地值传上去）。
+    if (cloudWinsSuppressed && r) p.applyRemote = true;
     // 发布排除项（remote-purged-trash = 「云端已删除·仅本地」，本就不在云端）：其位置/锁/标签
     // 变化**绝不许置 indexChanged**（418 行发布过滤本就排除它）⇒ 否则零变更也发布 = 索引
     // 代际空涨（261123 pullAllSafety 实测 published=true 空发布；同 idlePublish 回归守护面）。
@@ -238,7 +249,7 @@ export function planSync(input: PlanInput): SyncPlan {
       localUpdatedAt: l?.updatedAt ?? "",
       remoteUpdatedAt: r?.updatedAt ?? "",
     });
-    if (!publishExcluded && posMerge.winner === "local") indexChanged = true;
+    if (!publishExcluded && !cloudWinsSuppressed && posMerge.winner === "local") indexChanged = true;
     // task-47：**编辑锁字段独立合并**（与 tagIds 同一层，脱离内容判定；判据 = 云端基线 + lockedAt LWW）。
     // 锁不是分布式租约/合并屏障；它不 bump updatedAt，所以只按内容判定永远发不出去。
     //  - 锁赢家=本地 ⇒ 必须发布（indexChanged + publishedLakeIds），与他端是否正在编辑正文无关；
@@ -251,7 +262,7 @@ export function planSync(input: PlanInput): SyncPlan {
     });
     const lockLocalWins = lockMerge.winner === "local";
     const lockRemoteWins = lockMerge.winner === "remote";
-    if (lockLocalWins && !publishExcluded) {
+    if (lockLocalWins && !publishExcluded && !cloudWinsSuppressed) {
       indexChanged = true;
       publishedLakeIds.add(p.id);
     }
@@ -279,7 +290,7 @@ export function planSync(input: PlanInput): SyncPlan {
     // 即使字段级 diff（回收站 parent 归一等）把它算进 fieldChanged，也绝不能上传正文——否则已验证缺席的
     // 正文对象被重新 PUT 回云端（孤儿复活，违反「彻底删除 = 零痕迹」）。
     const purgedCopy = p.kind === "remote-purged-trash" || p.kind === "local-purge";
-    const forcedUpload = fieldChanged.has(p.id) && !purgedCopy;
+    const forcedUpload = fieldChanged.has(p.id) && !purgedCopy && !cloudWinsSuppressed;
     const willUpload = !!(l && (p.uploadLocal || forcedUpload));
     addRead(reads, "lake", r, willApply || willUpload, needBody);
     // P1-4：可疑篇不上传（远端更新仍走下面的 apply-remote 修复本地）。
@@ -319,14 +330,14 @@ export function planSync(input: PlanInput): SyncPlan {
     if (p.applyRemote && r) {
       // task-44：应用远端内容时**位置取位置合并赢家**（本地赢 ⇒ 保留本地 parentId/trashedAt/deletedFromParentId，
       // 于是「B 编辑正文」不会回滚「A 的移动/移入回收站」）。
-      const baseMeta = posMerge.winner === "local" && l ? withPosition({ ...r }, positionFields(posMerge.position!)) : { ...r };
+      const baseMeta = !cloudWinsSuppressed && posMerge.winner === "local" && l ? withPosition({ ...r }, positionFields(posMerge.position!)) : { ...r };
       // task-47：内容应用时**锁取锁合并赢家**——本地锁变化（他端正文更新）时不得用远端旧锁覆盖本地新锁。
-      let meta = lockLocalWins && lockMerge.state
+      let meta = !cloudWinsSuppressed && lockLocalWins && lockMerge.state
         ? { ...baseMeta, isLocked: lockMerge.state.locked, lockedAt: lockMerge.state.lockedAt }
         : baseMeta;
       // 261124 A6：内容一致时元数据 LWW（本地改名 × 他端加锁 ⇒ 落库不得回滚本地新标题）。
       // 可疑篇不动（P1-4：只信远端版本）。
-      if (!suspiciousBodyIds.has(p.id)) meta = withMetaLww(meta, l, r, p.kind);
+      if (!suspiciousBodyIds.has(p.id) && !cloudWinsSuppressed) meta = withMetaLww(meta, l, r, p.kind);
       // 首次相遇「以本地为准」：远端独有 → 本地回收站（在位置/锁合成之后改写，回收站语义最终生效）。
       // 261124：原父取值顺序 = wire 已带的 deletedFromParentId → parent —— 位置合并可能已把 parentId 改写成
       // null（远端 trash 形态 wire parent=null），再拿它当原父会把真原父覆盖成 null ⇒ 回收站恢复永远回不了原位。
@@ -354,7 +365,7 @@ export function planSync(input: PlanInput): SyncPlan {
     // 字段存在判据 = tagIds 或 tagsUpdatedAt（P0：发布侧现在会显式带 `tagIds: []`，
     // 所以「远端空集合」必须能与「旧索引没有字段」区分开，否则删光标签永远发不出去）。
     const remoteHasTagField = !!r && (r.tagIds !== undefined || r.tagsUpdatedAt !== undefined);
-    if (!suspiciousBody && r && remoteHasTagField) {
+    if (!suspiciousBody && !cloudWinsSuppressed && r && remoteHasTagField) {
       const lt = l?.tagsUpdatedAt ?? "";
       const rt = r.tagsUpdatedAt ?? "";
       const localSet = [...(l?.tagIds ?? [])].sort().join("\u0000");
@@ -369,7 +380,7 @@ export function planSync(input: PlanInput): SyncPlan {
           if (!publishExcluded) { indexChanged = true; publishedLakeIds.add(p.id); }
         }
       }
-    } else if (!suspiciousBody && !publishExcluded && l && (l.tagIds?.length ?? 0) > 0) {
+    } else if (!suspiciousBody && !publishExcluded && !cloudWinsSuppressed && l && (l.tagIds?.length ?? 0) > 0) {
       // 远端（旧索引）没有标签字段：本地有关系 ⇒ 发布一次把字段带出去（绝不反向清空）。
       indexChanged = true;
       publishedLakeIds.add(p.id);
@@ -423,6 +434,9 @@ export function planSync(input: PlanInput): SyncPlan {
   for (const p of quickPlan.items) {
     const l = p.local;
     const r = p.remote;
+    const staleNewQuick = input.staleRebase === true && p.kind === "upload" && !!l && !r && !baseQuick.has(p.id);
+    const cloudWinsSuppressed = input.encounter === "cloud-wins" && !restore.has(p.id) && !staleNewQuick;
+    if (cloudWinsSuppressed && r) p.applyRemote = true;
     let trashedAt = l?.trashedAt ?? r?.trashedAt;
     if (l && r && l.trashedAt !== r.trashedAt) {
       const before = baseQuick.get(p.id);
@@ -431,7 +445,7 @@ export function planSync(input: PlanInput): SyncPlan {
       else if (before && r.trashedAt === before.trashedAt) trashedAt = l.trashedAt;
       else trashedAt = [l.trashedAt ?? "", r.trashedAt ?? ""].sort()[1] || undefined;
       if (p.kind !== "local-purge" && p.kind !== "local-delete") {
-        if (trashedAt !== r.trashedAt) { indexChanged = true; publishes.quickNotes.push(p.id); }
+        if (trashedAt !== r.trashedAt) { indexChanged = true; publishedQuickIds.add(p.id); }
         if (trashedAt !== l.trashedAt && l.contentHash === r.contentHash) p.applyRemote = true;
       }
     }
@@ -443,24 +457,24 @@ export function planSync(input: PlanInput): SyncPlan {
     const remoteMeta = r ? { ...r, trashedAt: trashedAt ?? null } : undefined;
     const needBody = p.applyRemote && !!r && (!l || l.contentHash !== r.contentHash);
     const willApply = !!(p.applyRemote && r);
-    const willUpload = !!(l && (p.uploadLocal || fieldChanged.has(p.id)));
+    const willUpload = !!(l && (p.uploadLocal || (fieldChanged.has(p.id) && !cloudWinsSuppressed)));
     addRead(reads, "quickNotes", r, willApply || willUpload, needBody);
-    if ((p.uploadLocal || fieldChanged.has(p.id)) && l) {
+    if ((p.uploadLocal || (fieldChanged.has(p.id) && !cloudWinsSuppressed)) && l) {
       const bodyChanged = !r || r.contentHash !== l.contentHash;
       if (bodyChanged) {
         transfers.push({ op: "put", space: "quickNotes", id: p.id, key: bodyKey("quickNotes", p.id, l.contentHash, contentIdentity(l, r, restore.has(p.id), input.observedCloudVersion).objectVersion), hash: l.contentHash, size: 0, kind: "body" });
       }
       indexChanged = true;
-      publishes.quickNotes.push(p.id);
+      publishedQuickIds.add(p.id);
     }
     // 261214：清理了小记孤儿资产 ⇒ 即使正文/标签没变也要重发该条声明（否则云端声明继续引用已删文件）。
-    if (l && quickAssetDirty.has(p.id)) {
+    if (l && !cloudWinsSuppressed && quickAssetDirty.has(p.id)) {
       indexChanged = true;
-      if (!publishes.quickNotes.includes(p.id)) publishes.quickNotes.push(p.id);
+      publishedQuickIds.add(p.id);
     }
     if (p.archiveLocal) writes.push({ kind: "archive-local", space: "quickNotes", id: p.id, reason: "remote-wins" });
     // 小记标签关系是独立于正文 hash 的字段级 LWW（tagsUpdatedAt）：正文没变也必须传播。
-    if (l && r) {
+    if (l && r && !cloudWinsSuppressed) {
       const lt = l.tagsUpdatedAt ?? "";
       const rt = r.tagsUpdatedAt ?? "";
       // 关系按**集合**比较：顺序是设备本地视图，不参与同步。
@@ -468,7 +482,7 @@ export function planSync(input: PlanInput): SyncPlan {
       const rtags = [...(r.tagIds ?? [])].sort().join("\u0000");
       if (ltags !== rtags || lt !== rt) {
         if (rt > lt && (p.applyRemote || l.contentHash === r.contentHash)) writes.push({ kind: "apply-remote", space: "quickNotes", id: p.id, meta: remoteMeta!, bodyHash: r.contentHash });
-        else if (lt > rt || (lt === rt && ltags !== rtags)) { indexChanged = true; publishes.quickNotes.push(p.id); }
+        else if (lt > rt || (lt === rt && ltags !== rtags)) { indexChanged = true; publishedQuickIds.add(p.id); }
       }
     }
     if (p.applyRemote && r) {
@@ -505,6 +519,7 @@ export function planSync(input: PlanInput): SyncPlan {
       indexChanged = true;
     }
   }
+  publishes.quickNotes = [...publishedQuickIds];
 
   // 标签目录：**删除 = 缺席**（261105 定稿）——云端 tags[] 只出现 active 标签，墓碑永不进索引。
   // 三方判定：
@@ -516,24 +531,27 @@ export function planSync(input: PlanInput): SyncPlan {
   const baseTags = base?.quickNotes.tags ?? [];
   const remoteTagIds = new Set(remoteTags.map((tag) => tag.id));
   const baseTagIds = new Set(baseTags.map((tag) => tag.id));
-  const pendingTagDeletes = new Set(input.state.pendingTagDeletes ?? []);
+  const pendingTagDeletes = new Set(cloudWinsEncounter ? [] : input.state.pendingTagDeletes ?? []);
   /** 他端删了、本地还留着 ⇒ 本轮删本地（删除压编辑）。 */
-  const quickTagRemoved = localTags
-    .filter((tag) => baseTagIds.has(tag.id) && !remoteTagIds.has(tag.id))
-    .map((tag) => tag.id);
+  const quickTagRemoved = cloudWinsEncounter
+    // 云端的目录里没有的本地标签 = 本轮不采用本地目录；让 engine 从状态里清掉，否则下轮又把本地标签传上去。
+    ? localTags.filter((tag) => !remoteTagIds.has(tag.id)).map((tag) => tag.id)
+    : localTags.filter((tag) => baseTagIds.has(tag.id) && !remoteTagIds.has(tag.id)).map((tag) => tag.id);
   const removedTagIds = new Set(quickTagRemoved);
   /** 远端已缺席 ⇒ 本机待删记录可以结算（否则会一直抑制同名标签）。 */
   const quickTagSettled = [...pendingTagDeletes].filter((id) => !remoteTagIds.has(id));
-  const quickTags = mergeQuickNoteTags(
-    localTags.filter((tag) => !removedTagIds.has(tag.id)),
-    remoteTags,
-    { exclude: new Set([...pendingTagDeletes, ...removedTagIds]) },
-  );
+  const quickTags = cloudWinsEncounter
+    ? remoteTags
+    : mergeQuickNoteTags(
+      localTags.filter((tag) => !removedTagIds.has(tag.id)),
+      remoteTags,
+      { exclude: new Set([...pendingTagDeletes, ...removedTagIds]) },
+    );
   const remoteTagById = new Map(remoteTags.map((tag) => [tag.id, tag] as const));
   // 261214：发布的关系只能引用本轮发布的目录（否则索引出现 tagIds ∉ tags[] 的悬空 id，并回灌给别的端）。
   const publishedTagIds = new Set(quickTags.map((tag) => tag.id));
   /** 本端目录有更新（远端没有 / 本端更新）⇒ 本轮必须发布；纯远端更新不需要本端再发一次。 */
-  const localTagChanged = localTags.some((tag) => {
+  const localTagChanged = !cloudWinsEncounter && localTags.some((tag) => {
     if (pendingTagDeletes.has(tag.id) || removedTagIds.has(tag.id)) return false;
     const other = remoteTagById.get(tag.id);
     return !other || compareQuickNoteTagVersion(tag, other) > 0;
@@ -541,7 +559,7 @@ export function planSync(input: PlanInput): SyncPlan {
   // 待删 / 删本地都要求「索引里没有它」：只要远端或基线还带着，就必须发布一次把缺席写出去。
   const tagRemovalNeedsPublish = [...pendingTagDeletes, ...removedTagIds]
     .some((id) => remoteTagIds.has(id) || baseTagIds.has(id));
-  if (localTagChanged || tagRemovalNeedsPublish) indexChanged = true;
+  if (!cloudWinsEncounter && (localTagChanged || tagRemovalNeedsPublish)) indexChanged = true;
 
   // 发布索引：只在本轮会改变索引时构建（零变更轮 publish=null，只读 pointer）。
   let publish: SyncPlan["publish"] = null;
@@ -550,6 +568,8 @@ export function planSync(input: PlanInput): SyncPlan {
       .filter((p) => p.kind !== "local-purge" && p.kind !== "remote-purged-trash")
       // P1-4：可疑篇只允许用**远端版本**进索引（远端没有就整条不进，绝不用可疑本地内容覆盖云端）。
       .map((p) => {
+        const cloudWinsSuppressed = input.encounter === "cloud-wins" && !restore.has(p.id)
+          && !(input.staleRebase === true && p.kind === "upload" && !!p.local && !p.remote && !baseNotesById.has(p.id));
         let picked = suspiciousBodyIds.has(p.id) ? p.remote : (p.applyRemote && p.remote ? p.remote : p.local ?? p.remote);
         if (!picked) return picked;
         // task-44：**发布条目按位置赢家组装**——内容取内容判定赢家，位置三件套取位置合并赢家。
@@ -562,7 +582,7 @@ export function planSync(input: PlanInput): SyncPlan {
             localUpdatedAt: p.local?.updatedAt ?? "",
             remoteUpdatedAt: p.remote?.updatedAt ?? "",
           });
-          if (posMerge.position && (posMerge.winner === "local" || posMerge.winner === "remote")) {
+          if (!cloudWinsSuppressed && posMerge.position && (posMerge.winner === "local" || posMerge.winner === "remote")) {
             picked = withPosition({ ...picked }, positionFields(posMerge.position)) as typeof picked;
           }
         }
@@ -574,13 +594,13 @@ export function planSync(input: PlanInput): SyncPlan {
             local: lockStateOf(p.local),
             remote: lockStateOf(p.remote),
           });
-          if (lockMerge.state && (lockMerge.winner === "local" || lockMerge.winner === "remote")) {
+          if (!cloudWinsSuppressed && lockMerge.state && (lockMerge.winner === "local" || lockMerge.winner === "remote")) {
             picked = { ...picked, isLocked: lockMerge.state.locked, lockedAt: lockMerge.state.lockedAt } as typeof picked;
           }
         }
         // 261124 A6：**发布条目元数据同样按 LWW 合成**（与位置/锁/标签同层正交）——旧实现整取
         // p.remote ⇒「本地改名 × 他端加锁」时发布标题被远端旧名覆盖（脏标题上云）。可疑篇不动。
-        if (!suspiciousBodyIds.has(p.id)) picked = withMetaLww(picked, p.local, p.remote, p.kind) as typeof picked;
+        if (!suspiciousBodyIds.has(p.id) && !cloudWinsSuppressed) picked = withMetaLww(picked, p.local, p.remote, p.kind) as typeof picked;
         // 261105 P1 复核（Review-A P1-1/P1-2）：标签字段按**关系 LWW 胜者单独合成**，与内容判定解耦。
         // 否则「远端标签更新 + 本地内容要发布」这一轮会用本地旧标签覆盖远端（published 分支还会丢弃 plan.writes）。
         const localTags = p.local?.tagIds;
@@ -591,7 +611,7 @@ export function planSync(input: PlanInput): SyncPlan {
         const hasRemoteTagField = !!p.remote && (remoteTags !== undefined || rt !== "");
         let tagIds: string[] | undefined;
         let tagsUpdatedAt: string | undefined;
-        if (hasLocalTagField || hasRemoteTagField) {
+        if (!cloudWinsSuppressed && (hasLocalTagField || hasRemoteTagField)) {
           const localSet = [...(localTags ?? [])].sort().join("\u0000");
           const remoteSet = [...(remoteTags ?? [])].sort().join("\u0000");
           if (rt > lt) {
@@ -631,6 +651,8 @@ export function planSync(input: PlanInput): SyncPlan {
       .map((p) => {
         const baseItem = p.applyRemote && p.remote ? p.remote : p.local ?? p.remote;
         if (!baseItem) return null;
+        const cloudWinsSuppressed = input.encounter === "cloud-wins" && !restore.has(p.id)
+          && !(input.staleRebase === true && p.kind === "upload" && !!p.local && !p.remote && !baseQuick.has(p.id));
         // 261113（P2）：小记标签关系**发布侧 LWW 合成**（与 lake 文档同口径，plan.ts 上方已修）。
         // 否则「他端改了标签 + 本端要发布正文」这一轮会用本地旧 tagIds 覆盖远端，且基线随发布固化
         // ⇒ 他端的标签改动静默回滚、无自愈。正文来源不变，只按关系版本单独挑标签字段。
@@ -640,7 +662,7 @@ export function planSync(input: PlanInput): SyncPlan {
         const rt = r?.tagsUpdatedAt ?? "";
         let tagIds = baseItem.tagIds;
         let tagsUpdatedAt = baseItem.tagsUpdatedAt;
-        if (l && r) {
+        if (l && r && !cloudWinsSuppressed) {
           const ltags = [...(l.tagIds ?? [])].sort().join("\u0000");
           const rtags = [...(r.tagIds ?? [])].sort().join("\u0000");
           if (rt > lt) { tagIds = r.tagIds ?? []; tagsUpdatedAt = rt; }
@@ -711,7 +733,7 @@ export function planSync(input: PlanInput): SyncPlan {
           id: tag.id, name: tag.name, createdAt: tag.createdAt, updatedAt: tag.updatedAt,
         })),
         // 墓碑随索引传播（不可恢复删除；超过保留窗口的由引擎在入 plan 前裁掉）。
-        ...((input.state.purgedQuickIds ?? []).length > 0 ? { purged: [...(input.state.purgedQuickIds ?? [])].sort() } : {}),
+        ...(effectivePurgedQuickIds.length > 0 ? { purged: [...effectivePurgedQuickIds].sort() } : {}),
       },
     };
   }

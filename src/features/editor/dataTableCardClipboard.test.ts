@@ -87,6 +87,7 @@ describe("261222 数据表剪贴板接线", () => {
     expect(editor).toContain("DATA_TABLE_CLIPBOARD_MIME");
     expect(editor).toContain("dataTableClipboardValuesFromRange(host, range, editorRef.current)");
     expect(editor).toContain("insertDataTableClipboardPayload(editorRef.current, tablePayload)");
+    expect(editor).toContain('event.target.closest("input, textarea, select")');
     const bridge = readFileSync(path.resolve(process.cwd(), "src/features/editor/blockCopyBridge.ts"), "utf8");
     expect(bridge).toContain('singleBlock.querySelector(".lake-data-table")');
     expect(bridge).toContain("copyRangeThroughCopyEvent(range, selection)");

@@ -34,6 +34,7 @@ import type { LocalNote } from "../data/noteRepository.js";
 import type { MobileDb } from "../data/dbPortTypes.js";
 import * as trashRepository from "../data/trashRepository.js";
 import * as historyRepository from "../data/historyRepository.js";
+import * as quickNoteHistoryRepository from "../data/quickNoteHistoryRepository.js";
 import type { HistoryMobileSettings } from "../data/historyRepository.js";
 import * as syncConflictRepository from "../data/syncConflictRepository.js";
 import { downloadDeclaredAssetsFor, ensureAssetsNative, mobileCloudState, syncDomain } from "./sync";
@@ -249,7 +250,11 @@ export const notesDomain = {
     return runWrite("cleanupHistory", async () => {
       const d = await ensureDb();
       const mobileDb = d;
-      return await historyRepository.cleanupHistory(mobileDb, await historyRepository.getHistorySettings(mobileDb));
+      const settings = await historyRepository.getHistorySettings(mobileDb);
+      const doc = await historyRepository.cleanupHistory(mobileDb, settings);
+      // 261224：小记历史快照与文档历史共享同一套保留设置。
+      const quick = await quickNoteHistoryRepository.cleanupQuickNoteHistory(mobileDb, settings);
+      return { deleted: doc.deleted + quick.deleted };
     });
   },
 
@@ -308,16 +313,29 @@ export const notesDomain = {
       return { ok: false, reason: "already-resolved", message: "这条同步记录已经处理过（无需重复恢复）" };
     }
     if (row.kind === "save_external_changed") return { ok: false, reason: "unsupported", message: "外部改动是审计记录，没有可恢复的目标版本" };
-    if (row.kind === "remote_wins" && row.space === "quickNotes" && row.historyRef) {
-      const target = row.historyRef;
+    if (row.kind === "remote_wins" && row.space === "quickNotes") {
+      const ref = row.historyRef;
+      if (!ref) return { ok: false, reason: "history-missing", message: "该记录没有可用的历史快照，无法恢复本地版本" };
+      // 261224 起：history_ref = quick_note_history.id；旧记录仍指向「回收站小记副本」的 uuid。
+      const fromHistory = /^\d+$/.test(ref);
+      if (fromHistory) {
+        const preview = await quickNoteHistoryRepository.readQuickNoteHistory(d, Number(ref));
+        if (!preview) return { ok: false, reason: "history-expired", message: "历史快照已过期或被清理，无法恢复" };
+      }
+      let noteId = fromHistory ? row.noteId : ref;
       try {
+        // 单个写域入口（I3：同域不得嵌套）：两条恢复路径都在同一个 runWrite 内完成。
         await runWrite("restoreSyncConflict", async () => {
-          await restoreQuickNote(d, target);
+          if (fromHistory) noteId = await quickNoteHistoryRepository.restoreQuickNoteHistory(d, Number(ref));
+          else { await restoreQuickNote(d, ref); noteId = ref; }
           await syncConflictRepository.markSyncConflictResolved(d, id, "restored");
         });
-        return { ok: true, noteId: target, restoredFromHistory: false };
+        return { ok: true, noteId, restoredFromHistory: fromHistory };
       } catch (error) {
-        return { ok: false, reason: "not-in-trash", message: "小记副本无法恢复：" + (error instanceof Error ? error.message : String(error)) };
+        return {
+          ok: false, reason: fromHistory ? "internal" : "not-in-trash",
+          message: (fromHistory ? "恢复失败：" : "小记副本无法恢复：") + (error instanceof Error ? error.message : String(error)),
+        };
       }
     }
     if (row.kind !== "remote_wins" || row.space !== "lake") {
@@ -498,7 +516,11 @@ export const notesDomain = {
         const targets = (await listQuickNoteTrash(d)).filter((row) => confirmed.has(row.id));
         attempted = targets.length;
         for (const row of targets) {
-          try { await purgeQuickNote(d, row.id, removeQuickNoteAssetsDirFs, true); purged += 1; }
+          try {
+            await purgeQuickNote(d, row.id, removeQuickNoteAssetsDirFs, true);
+            await quickNoteHistoryRepository.deleteQuickNoteHistoryForNote(d, row.id);
+            purged += 1;
+          }
           catch (error) { failed += 1; console.warn("[trash] 清空小记回收站失败", error); }
         }
       } else {

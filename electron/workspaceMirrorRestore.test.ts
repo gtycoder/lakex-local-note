@@ -199,6 +199,22 @@ describe("换位崩溃恢复（261201 P2-A）", () => {
     expect(fs.existsSync(swapPendingMarkerPath(ws2))).toBe(false);
   });
 
+  it("begin 恢复标记写失败 ⇒ 不开换位、原工作区原样不动", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lake-mirror-"));
+    const ws = makeWorkspace(tmp);
+    fs.mkdirSync(swapPendingMarkerPath(ws)); // 让 writeFileSync 报 EISDIR（模拟标记写不进去）
+    const result = replaceWorkspaceWith({
+      workspaceRoot: ws,
+      describe: "测试换位",
+      materialize: () => { throw new Error("不该执行 materialize"); },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.rolledBack).toBe(true);
+    expect(fs.readFileSync(path.join(ws, "notes", "old.lake"), "utf8")).toBe("<p>old</p>");
+    expect(fs.readFileSync(path.join(ws, "metadata.sqlite3"), "utf8")).toBe("OLD-LIVE-DB");
+    expect(fs.readdirSync(tmp).some((name) => name.startsWith("workspace-pre-restore-"))).toBe(false);
+  });
+
   it("崩溃残留标记（phase=begin）⇒ 启动恢复把旧工作区完整移回（半成品丢弃）", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lake-mirror-"));
     const ws = makeWorkspace(tmp);

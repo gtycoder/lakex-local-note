@@ -56,4 +56,11 @@ describe("小记编辑器文档级交互接线（261218）", () => {
     expect(BLOCK_COPY_BRIDGE).toContain("parseLocalAssetUrl");
     expect(BLOCK_COPY_BRIDGE).toContain("assetIpcSpace(imageRef)");
   });
+
+  it("261224 review：恢复 DOM input 兜底监听；quick-notes 图片工具条的 AI 门不误伤另存为", () => {
+    expect(EDITOR_SRC).toContain('host.addEventListener("input", emitText, true);');
+    expect(EDITOR_SRC).toContain('host.removeEventListener("input", emitText, true);');
+    const toolbar = read("../editor/selectionToolbar/SelectionToolbar.tsx");
+    expect(toolbar).toMatch(/<CardItem tip="另存为"[\s\S]{0,700}allowAi &&[\s\S]{0,400}<CardItem tip="AI"/);
+  });
 });

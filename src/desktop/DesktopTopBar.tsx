@@ -10,7 +10,7 @@ import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { SyncStatusPopover } from "../components/app/SyncStatusPopover";
 import { topBarLeadingSlotView, useDesktopWorkspaceSlot } from "./desktopWorkspaceSlot";
 import type { DesktopWorkspace } from "./desktopTypes";
-import type { SyncStatus, SyncPendingSummary } from "../lib/types";
+import type { ConflictSnapshotNotice, SyncConflictRow, SyncStatus, SyncPendingSummary } from "../lib/types";
 import { detectPlatform, DISPLAY_ONLY_SHORTCUTS } from "../lib/shortcuts/registry";
 
 export interface DesktopTopBarLeadingProps {
@@ -21,7 +21,7 @@ export interface DesktopTopBarLeadingProps {
   pendingSummary: SyncPendingSummary;
   cloudEnabled: boolean;
   cloudConfigured: boolean;
-  conflictSnapshots: Array<{ noteId: string; title: string }>;
+  conflictSnapshots: ConflictSnapshotNotice[];
   onSync: () => void;
   /** 工作区菜单「设置」：走通用设置分类。 */
   onOpenSettings: () => void;
@@ -29,7 +29,11 @@ export interface DesktopTopBarLeadingProps {
   onOpenSyncSettings: () => void;
   onOpenResources: () => void;
   onOpenTrash: () => void;
-  onOpenHistory: (noteId: string) => void;
+  onOpenHistory: (noteId: string, space?: "lake" | "quickNotes") => void;
+  /** 261224：同步记录恢复成功 → 宿主刷新小记列表/编辑草稿。 */
+  onConflictRestored?: (row: SyncConflictRow, result: { noteId: string; restoredFromHistory: boolean }) => void;
+  /** 261224：同步记录恢复前先保存正在编辑的小记（false = 保存失败，中止恢复）。 */
+  onConflictBeforeRestore?: (row: SyncConflictRow) => boolean | Promise<boolean>;
   onOpenNote: (noteId: string) => void;
 }
 
@@ -132,7 +136,7 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
   const {
     desktopWorkspace, syncBtnRef, sync,
     pendingSummary, cloudEnabled, cloudConfigured, conflictSnapshots,
-    onSync, onOpenSettings, onOpenSyncSettings, onOpenResources, onOpenTrash, onOpenHistory, onOpenNote,
+    onSync, onOpenSettings, onOpenSyncSettings, onOpenResources, onOpenTrash, onOpenHistory, onConflictRestored, onConflictBeforeRestore, onOpenNote,
   } = props;
   const slot = useDesktopWorkspaceSlot();
   const { visible, sharedRefs } = topBarLeadingSlotView(desktopWorkspace, slot);
@@ -159,6 +163,8 @@ export function DesktopTopBarLeading(props: DesktopTopBarLeadingProps) {
         onSync={onSync}
         onOpenSettings={onOpenSyncSettings}
         onOpenHistory={onOpenHistory}
+        onConflictRestored={onConflictRestored}
+        onConflictBeforeRestore={onConflictBeforeRestore}
         onOpenNote={onOpenNote}
       />
     </>

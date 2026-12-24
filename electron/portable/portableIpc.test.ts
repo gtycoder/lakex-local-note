@@ -73,6 +73,7 @@ describe("portable IPC（入口门禁 + 导出）", () => {
       workspaceRoot: () => workspace,
       stagingParent: () => path.join(workspace, "..", "portable-import"),
       appVersion: () => "1.0.4",
+      enqueueMaintenance: (task) => task(),
       snapshotDatabases: (root) => { snapshots += 1; makeSnapshot(root); },
       availability: () => AVAILABLE,
       cloudState: () => OFFLINE_CLOUD,
@@ -97,6 +98,7 @@ describe("portable IPC（入口门禁 + 导出）", () => {
       workspaceRoot: () => workspace,
       stagingParent: () => path.join(workspace, "..", "portable-import"),
       appVersion: () => "1.0.4",
+      enqueueMaintenance: (task) => task(),
       snapshotDatabases: makeSnapshot,
       availability: () => AVAILABLE,
       cloudState: () => OFFLINE_CLOUD,
@@ -126,6 +128,7 @@ describe("portable IPC（入口门禁 + 导出）", () => {
       workspaceRoot: () => workspace,
       stagingParent: () => path.join(workspace, "..", "portable-import"),
       appVersion: () => "1.0.4",
+      enqueueMaintenance: (task) => task(),
       snapshotDatabases: (root) => { snapshots += 1; makeSnapshot(root); },
       availability: () => AVAILABLE,
       cloudState: () => ({ active: true, lastSyncedAt: "2026-11-09T00:00:00Z" }),
@@ -147,6 +150,7 @@ describe("portable IPC（入口门禁 + 导出）", () => {
       workspaceRoot: () => workspace,
       stagingParent: () => path.join(workspace, "..", "portable-import"),
       appVersion: () => "1.0.4",
+      enqueueMaintenance: (task) => task(),
       snapshotDatabases: makeSnapshot,
       availability: () => AVAILABLE,
       cloudState: () => OFFLINE_CLOUD,
@@ -155,5 +159,36 @@ describe("portable IPC（入口门禁 + 导出）", () => {
     });
     await expect(call("portable_export_pick_dir")).resolves.toBeNull();
     await expect(call("portable_export_run")).rejects.toThrow("请先选择导出目录");
+  });
+
+  it("portable_import_run 先入维护队列：队列未放行时不执行导入", async () => {
+    const workspace = makeWorkspace();
+    const { ipc, call } = makeIpc();
+    let queued = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let settled = false;
+    registerPortableIpc(ipc, {
+      workspaceRoot: () => workspace,
+      stagingParent: () => path.join(workspace, "..", "portable-import"),
+      appVersion: () => "1.0.4",
+      enqueueMaintenance: <T>(task: () => Promise<T>) => {
+        queued += 1;
+        return gate.then(task);
+      },
+      snapshotDatabases: makeSnapshot,
+      availability: () => AVAILABLE,
+      cloudState: () => OFFLINE_CLOUD,
+      counts: () => ({ folders: 0, quickNotes: 0, tags: 0 }),
+      pickPackageFile: async () => path.join(workspace, "missing.zip.lln"),
+    });
+    await expect(call("portable_import_pick_file")).resolves.toContain("missing.zip.lln");
+    const pending = call("portable_import_run");
+    pending.then(() => { settled = true; }, () => { settled = true; });
+    expect(queued).toBe(1);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await expect(pending).rejects.toThrow("便携包导入失败");
   });
 });

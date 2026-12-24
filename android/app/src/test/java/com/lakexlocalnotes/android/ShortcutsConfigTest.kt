@@ -8,10 +8,10 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * 长按桌面图标静态快捷方式（res/xml/shortcuts.xml）回归钉（261119 三模式，顺序/文案定稿）：
- *  ① 三项从上到下 = quick-note-camera（拍照小记）/ quick-note-clipboard（剪切板小记）/
+ * 长按桌面图标静态快捷方式（res/xml/shortcuts.xml）回归钉（261217 用户定稿）：
+ *  ① 三项从上到下 = ai-ask（AI 提问）/ quick-note-camera（拍照小记）/
  *     quick-note（新建小记，无参 = plain 零变化）—— <shortcut> 块顺序即显示顺序；
- *     旧项的 id/深链/文案必须原样（无 query），文案三短语 = 拍照小记 / 剪切板小记 / 新建小记（short/long 同值）。
+ *     文案三短语 = AI 提问 / 拍照小记 / 新建小记（short/long 同值）。
  *  ② 每项的深链走 QuickNoteAlias + android:data URI（query 不影响 intent-filter 匹配，见 ③）。
  *  ③ AndroidManifest 的 quick-note intent-filter 只声明 scheme+host、**没有 path** ——
  *     data URI 带 ?query 才仍能匹配；谁给 filter 加 path，带 query 的两项就再也进不了 App。
@@ -50,30 +50,26 @@ class ShortcutsConfigTest {
     fun threeShortcutsWithExpectedDeepLinks() {
         val root = parse(sourceFile("src/main/res/xml/shortcuts.xml"))
         val shortcuts = childrenByTag(root, "shortcut")
-        assertEquals("shortcuts.xml 应恰有三项（拍照小记 / 剪切板小记 / 新建小记）", 3, shortcuts.size)
-        // <shortcut> 块顺序即显示顺序（261119 顺序定稿）：从上到下 = 拍照小记 / 剪切板小记 / 新建小记。
+        assertEquals("shortcuts.xml 应恰有三项（AI 提问 / 拍照小记 / 新建小记）", 3, shortcuts.size)
+        // <shortcut> 块顺序即显示顺序（261217 定稿）：从上到下 = AI 提问 / 拍照小记 / 新建小记。
         assertEquals(
-            "shortcuts.xml 顺序应为 quick-note-camera / quick-note-clipboard / quick-note",
-            listOf("quick-note-camera", "quick-note-clipboard", "quick-note"),
+            "shortcuts.xml 顺序应为 ai-ask / quick-note-camera / quick-note",
+            listOf("ai-ask", "quick-note-camera", "quick-note"),
             shortcuts.map { it.getAttribute("android:shortcutId") },
         )
         val byId = shortcuts.associateBy { it.getAttribute("android:shortcutId") }
         val expected = mapOf(
-            "quick-note" to "lakexlocalnote-electron://quick-note",
-            "quick-note-camera" to "lakexlocalnote-electron://quick-note?src=camera",
-            "quick-note-clipboard" to "lakexlocalnote-electron://quick-note?src=clipboard",
+            "ai-ask" to ("lakexlocalnote-electron://ai-ask" to "com.lakexlocalnote.electron.android.MainActivity"),
+            "quick-note" to ("lakexlocalnote-electron://quick-note" to "com.lakexlocalnote.electron.android.QuickNoteAlias"),
+            "quick-note-camera" to ("lakexlocalnote-electron://quick-note?src=camera" to "com.lakexlocalnote.electron.android.QuickNoteAlias"),
         )
-        for ((id, data) in expected) {
+        for ((id, fields) in expected) {
             val shortcut = byId[id]
             assertTrue("shortcuts.xml 缺快捷方式 $id", shortcut != null)
             val intents = childrenByTag(shortcut!!, "intent")
             assertEquals("$id 应只有一个 intent", 1, intents.size)
-            assertEquals("$id 深链 URI 不对", data, intents[0].getAttribute("android:data"))
-            assertEquals(
-                "$id 应落到 QuickNoteAlias（capture 专用启动主题）",
-                "com.lakexlocalnote.electron.android.QuickNoteAlias",
-                intents[0].getAttribute("android:targetClass"),
-            )
+            assertEquals("$id 深链 URI 不对", fields.first, intents[0].getAttribute("android:data"))
+            assertEquals("$id 的 targetClass 不对", fields.second, intents[0].getAttribute("android:targetClass"))
             assertEquals(
                 "$id 图标复用现有快捷方式图标",
                 "@mipmap/ic_launcher",
@@ -90,7 +86,7 @@ class ShortcutsConfigTest {
         val labels = linkedMapOf(
             "quick-note" to listOf("shortcut_quick_note_short", "shortcut_quick_note_long"),
             "quick-note-camera" to listOf("shortcut_camera_note_short", "shortcut_camera_note_long"),
-            "quick-note-clipboard" to listOf("shortcut_clipboard_note_short", "shortcut_clipboard_note_long"),
+            "ai-ask" to listOf("shortcut_ai_ask_short", "shortcut_ai_ask_long"),
         )
         for ((id, refs) in labels) {
             val shortcut = byId[id] ?: throw AssertionError("shortcuts.xml 缺快捷方式 $id")
@@ -103,11 +99,11 @@ class ShortcutsConfigTest {
                 assertTrue("strings.xml 缺 $ref（快捷方式文案未定义）", !value.isNullOrEmpty())
             }
         }
-        // 文案三短语钉死（261119 顺序与文案定稿）：short/long 同值。
+        // 文案钉死（261217）：AI 提问 short/long 不同；拍照/新建 short/long 同值。
+        assertEquals("AI 提问", strings["shortcut_ai_ask_short"])
+        assertEquals("向 AI 提问", strings["shortcut_ai_ask_long"])
         assertEquals("拍照小记", strings["shortcut_camera_note_short"])
         assertEquals("拍照小记", strings["shortcut_camera_note_long"])
-        assertEquals("剪切板小记", strings["shortcut_clipboard_note_short"])
-        assertEquals("剪切板小记", strings["shortcut_clipboard_note_long"])
         // 旧「小记」文案零变化。
         assertEquals("新建小记", strings["shortcut_quick_note_short"])
         assertEquals("新建小记", strings["shortcut_quick_note_long"])

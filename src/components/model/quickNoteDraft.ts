@@ -1,4 +1,5 @@
 import type { QuickNoteDocument, QuickNoteImage } from "../../lib/types";
+import { emptyLakeBody } from "../../core/lakeDocForm.js";
 
 export interface DraftImage {
   image: QuickNoteImage;
@@ -44,6 +45,16 @@ export const isDraftDirty = (draft: DraftState) =>
   normalizeMirror(draft.text) !== normalizeMirror(draft.baseline.text)
   || draft.images.length !== draft.baseline.imageCount
   || draft.tagIds.join("\u0000") !== draft.baseline.tagIds.join("\u0000");
+
+/**
+ * 261224：正文级改动（加粗/标题等）只改 body、不改 text 镜像 ⇒ 只看 isDraftDirty 会漏。
+ * liveBody = QuickNoteEditor 的 getBody()（取不到时传 draft.body 即可）。
+ * 新建空草稿的占位正文 emptyLakeBody(id) 等同于空基线，不能算脏。
+ */
+export function isDraftBodyDirty(draft: DraftState, liveBody: string): boolean {
+  if (liveBody === draft.baseline.body) return false;
+  return !(draft.baseline.body === "" && liveBody === emptyLakeBody(draft.id));
+}
 
 /**
  * 正文里是否还有「上传中」的媒体卡。内核的卡片值把状态写在 `status` 字段（`data:` + encodeURIComponent，

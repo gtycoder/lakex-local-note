@@ -103,6 +103,9 @@ export interface EncounterFacts {
   overlapNotes: number;
   localQuickNotes?: number;
   cloudQuickNotes?: number;
+  /** 261224：活跃用户笔记本数（已排除种子 notebook-personal）；和文档/小记一样参与「有没有内容」的判据。 */
+  localFolders?: number;
+  cloudFolders?: number;
 }
 
 export interface FirstEncounterDecisionInput {
@@ -241,6 +244,8 @@ export function parseEncounterFacts(message: string): EncounterPrompt | null {
         localNotes: v.localNotes, cloudNotes: v.cloudNotes, overlapNotes: v.overlapNotes,
         ...(typeof v.localQuickNotes === "number" ? { localQuickNotes: v.localQuickNotes } : {}),
         ...(typeof v.cloudQuickNotes === "number" ? { cloudQuickNotes: v.cloudQuickNotes } : {}),
+        ...(typeof v.localFolders === "number" ? { localFolders: v.localFolders } : {}),
+        ...(typeof v.cloudFolders === "number" ? { cloudFolders: v.cloudFolders } : {}),
       };
     }
   } catch { /* 非事实消息 */ }
@@ -262,8 +267,8 @@ export const ENCOUNTER_OPTIONS: ReadonlyArray<{ mode: FirstEncounterMode; label:
  * - 双方都有 ⇒ 四项全展示；本函数只服务首次同步询问，后续轮次不得接入。
  */
 export function visibleEncounterOptions(facts: EncounterFacts): ReadonlyArray<{ mode: FirstEncounterMode; label: string; hint: string }> {
-  const localHas = facts.localNotes > 0 || (facts.localQuickNotes ?? 0) > 0;
-  const cloudHas = facts.cloudNotes > 0 || (facts.cloudQuickNotes ?? 0) > 0;
+  const localHas = facts.localNotes > 0 || (facts.localQuickNotes ?? 0) > 0 || (facts.localFolders ?? 0) > 0;
+  const cloudHas = facts.cloudNotes > 0 || (facts.cloudQuickNotes ?? 0) > 0 || (facts.cloudFolders ?? 0) > 0;
   return ENCOUNTER_OPTIONS.filter((o) => {
     if (o.mode === "local-wins" && cloudHas && !localHas) return false;
     if (o.mode === "cloud-wins" && !cloudHas && localHas) return false;
@@ -298,5 +303,7 @@ export function s3SettingsChanged(prev: SyncTargetSettings | null, next: SyncTar
 
 /** 询问结果的事实行文案（弹窗用；两端 UI 各自排版）。 */
 export function encounterFactsText(f: EncounterFacts): string {
-  return `本机 ${f.localNotes} 篇 / 云端 ${f.cloudNotes} 篇 / 重合 ${f.overlapNotes} 篇`;
+  const base = `本机 ${f.localNotes} 篇 / 云端 ${f.cloudNotes} 篇 / 重合 ${f.overlapNotes} 篇`;
+  if (!f.localFolders && !f.cloudFolders) return base;
+  return base + `（另有笔记本：本机 ${f.localFolders ?? 0} 个 / 云端 ${f.cloudFolders ?? 0} 个）`;
 }

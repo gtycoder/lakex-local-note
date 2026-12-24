@@ -83,6 +83,22 @@ export function migrateQuickNotesSchema(db: DbLike): void {
         updated_at TEXT NOT NULL,
         error_message TEXT
       );
+      -- 261224：小记历史快照（冲突归档，与文档 history 同模型：正文 gzip 文件 + 索引行，只存本机）。
+      -- 取代旧「冲突归档 = 往小记回收站复制一条新 id 小记」；回收站只保留用户主动删除。
+      CREATE TABLE IF NOT EXISTS quick_note_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        note_id TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        refs_json TEXT NOT NULL DEFAULT '[]',
+        ref_count INTEGER NOT NULL DEFAULT 0,
+        protected_until TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_quick_note_history_note ON quick_note_history(note_id, created_at DESC);
+      -- 去重不变量（note_id, content_hash）的 DB 级兜底：应用层仍先查重，并发/旧账异常时唯一约束保护。
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_quick_note_history_hash ON quick_note_history(note_id, content_hash);
     `);
   // 标签子系统（目录 + 关联）在各自的 store 里建表；这里只建小记自己的表。
   // V5 Phase 6：小记独立全文索引（与文档 notes_fts 分开，避免跨库 / tree_nodes join）。

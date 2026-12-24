@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261224 · v2.1.2 发版前 review（5 路覆盖 3 天 39 commit + 未提交）与查漏补缺。** 修：大纲 Source Pulse 把 CSS var 当 WAAPI easing 必抛（改 `ease-out`+异常隔离+当前挂载层查找）；画板右键删除恢复选区后改走 `@plait/core` 的 `deleteFragment`（展开绑定箭头/概要依赖）；标记编辑浮层 Delete 不再被 board window capture 抢先删节点；旧 marker 自动迁移 readOnly 不跑且不建 undo；QuickNoteEditor 补回丢失的 DOM input 兜底；quick 图片工具条 AI 门不再错伤「另存为」；数据表 MIME 粘贴遇 input 不劫持；D-03 表格复制恢复单 owner（selectionClipboard 带 getDocument / EditorTab 先挂 table copy）；小记冲突行补「查看历史」；移动端大纲首帧即窗口化；cloud-wins 不再发布本地小记 purge 墓碑/本地独有标签；移动端 quick 孤儿资源预览/打开补 space；标签多选提交中禁用防旧数组互覆盖；ABBA 阈值非法即报错；release workflow_dispatch checkout 指到 tag。全量 Vitest 1255 files / 8266 passed / 35 skipped；双 tsc、双 build、ui-metrics / core / mobileui / bundle / arch / android-release / diff-check、Android assemble + JVM 单测全过。
 - **261224 · Android 最低支持升到 Android 11（minSdk 30）。** 用户裁决不再兼容 Android 10 以下：`android/variables.gradle` 与两个 Cordova 默认值 24→30，README 中英文最低版本改 Android 11+。删掉因此不可达的 SDK 分支：MainActivity（P/Q/R）、PdfRenderPlugin（R WebP 分支）、UpdatePlugin（P 签名/版本码、O 安装权限）、PinShortcutPlugin（<O）、OpenFilePlugin（Q toDownloads/image 判定；同时撤销 20 条 #8 的 localKey SAF 回退与其 JVM 测试）；相关 minSdk 24 注释/现行文档同步。顺手把 261217 后已过期的 `ShortcutsConfigTest` 对齐到 AI 提问快捷方式。验证：全量 Vitest 1255 files / 8258 passed / 35 skipped，双 tsc、双 vite build、ui-metrics / check:core / check:mobileui / check:bundle / check:arch / check:android-release / git diff --check 全过；`bash scripts/android-build.sh --sync --install` 成功，APK minSdk=30 已装 lake_mobile（versionCode 21101）；`./gradlew testDebugUnitTest` 通过。
 - **261224 · 标签空间「最左栏拖不动」修复 + 小记标签展示加重。** 根因：`clampTagDirWidth(next, containerWidth, widths.preview)` 用当前预览宽当上界，预览 642 时左栏上限=213 已贴顶（拖右无反应，看着像坏了）。现在 `SplitHandle` 的 `onPreview` 对左/右都只给中栏保 270、另一侧可缩到各自最小值（左 200、右 240）——拖左栏右扩会让预览让位；`widthsRef` 保证 `pointerup` 的 `onCommit` 用最新两侧宽写盘。加 pointer-drag / 右预览占满仍可左扩的回归 test。同批 `.ln-chip--strong` 变体（border-1/bg-subtle/text-1/weight medium）加到 `QuickNoteCard` 与 compose tag chip，`kit.css` decls 791→796 基线已登记。全量 1255 files / 8258 passed / 35 skipped；tsc0，ui-metrics 过。
 - **261224 · 标签管理迁到标签空间 + 标签关联多维表式多选。** 小记页三处「标签管理」入口（工具条×2 + 筛选菜单）全去；`TagsWorkspace` 头部新增「标签管理」按钮，复用同一 `QuickNoteTagManager`（文案改通用，计数 = docCount + quickNoteCount），左栏每行也显示总关联数。`QuickNoteTagPicker` 改成 `role=listbox/aria-multiselectable` 的 option 多选（`onToggle(id,checked)`，已选可点回取消、面板不关，新建后自动勾选）；QuickNotesWorkspace / QuickNoteComposer / NoteTagRow（文档属性与 NoteTagDialog）三个调用点统一走它。全量终跑 8256 passed / 35 skipped（1274 files）；途中 electron perf timing 1 例并行偶发超时，隔离重跑通过。
@@ -283,6 +284,8 @@
 - **历史编号与旧批次已失效**：旧文档/代码注释里的「HANDOFF §3#N / §4 / §7.x」是历史编号，**不对应本文**；更早的 §0 批次条目（如「第十四批」）也已删除，**只在 git 历史可查**。待办只看 §3（本节与 §3 都不编号）。
 
 ## 3. 待办（唯一待办清单）
+
+- **261224 v2.1.2 发版前 review 剩余（低优先，未修）**：数据表卡内部 MIME 剪贴板仍只有 EditorTab 的单卡通路（移动端/小记与多卡选区走 DOM 兜底）；顶栏与设置各一个 `useSyncConflicts` 实例不实时互刷；导图根节点 underline 的 CSS 仍是整板全局；旧 data.mindMarkers 在可编辑打开时仍会迁移写一次（已去掉 undo 与只读路径）；另有少量测试缺口（viewTransition 异步时序 / virtual list 实测高度 / quickNote 历史 click 等）。
 
 - 按用户现场的 MiMo 模型和服务地址复测首段正文到达时间。隔离开发配置没有可用的真实 MiMo 凭据，本地流式服务已验证客户端链路。
 - **261215 收尾审计**　A1–A4、B1–B5、C1–C4、样式、D1–D3 的本地实现、自动回归、文档交接与 `v2.0.0` 发布均已完成。真实 S3 三实例 108/108 与真实小米 MiMo 的图片/PDF/流式取消已在 `2.0.0` 候选包验收通过，证据见 §0。D1 已按用户裁决移除旧主库标签迁移及旧单库备份/便携包的恢复兼容；现行备份改为成对生成和配对恢复。

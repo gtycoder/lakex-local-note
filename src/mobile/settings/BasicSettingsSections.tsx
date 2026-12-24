@@ -135,7 +135,7 @@ export function UninstallTransferSection({ onOpenBackup }: { onOpenBackup?: () =
                     卸载会删除本机的笔记、附件等数据；未同步的修改也会丢失。换机或重装前，请先导出便携包或确保云同步已完成。
                   </div>
                   <div className="mb-set-item__desc">
-                    Android 10 及以上可在系统卸载确认框中勾选「保留应用数据」；重新安装需使用同一应用来源，Android 10 以下不支持保留。
+                    可在系统卸载确认框中勾选「保留应用数据」；重新安装需使用同一应用来源。
                   </div>
                 </div>
                 <div className="mb-set-block">

@@ -118,6 +118,7 @@ const RULES: Record<string, Validator> = {
     idArrayArg(args, 1, "回收站条目列表");
   },
   list_note_history: idOnly(),
+  list_quick_note_history: idOnly("小记 id"),
   read_quick_note: idOnly("小记 id"),
   delete_quick_note: idOnly("小记 id"),
   read_quick_note_trash: idOnly("小记 id"),
@@ -277,6 +278,9 @@ const RULES: Record<string, Validator> = {
   restore_history: (args) => { numberArg(args, 0, "历史 id"); },
   delete_history: (args) => { numberArg(args, 0, "历史 id"); },
   preview_history_snapshot: (args) => { numberArg(args, 0, "历史 id"); },
+  preview_quick_note_history: (args) => { numberArg(args, 0, "历史 id"); },
+  restore_quick_note_history: (args) => { numberArg(args, 0, "历史 id"); },
+  delete_quick_note_history: (args) => { numberArg(args, 0, "历史 id"); },
   save_history_settings: (args) => {
     const input = recordArg(args, 0, "历史设置");
     optionalBooleanField(input, "enabled", "历史开关");

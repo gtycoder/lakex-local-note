@@ -9,6 +9,7 @@
 import { historyFallbackMinutes, shouldRunHistoryFallback } from "../../src/core/historyFallbackPolicy.js";
 import { autoSyncIntervalMs } from "../../src/core/syncModes.js";
 import type { Store } from "../store.js";
+import type { QuickNotesStore } from "../quickNotes.js";
 import type { SyncProgress, SyncResult } from "../syncTypes.js";
 import { log } from "../logger.js";
 
@@ -23,6 +24,8 @@ export interface TimerWiringDeps {
   /** 小记库降级 ⇒ 不做自动同步：整轮同步已被 desktopSync 前置断言拦住，定时器只会反复刷失败；
    *  手动同步仍会当场给出可读错误（用户知道为什么 + 去哪恢复）。 */
   autoSyncAllowed: boolean;
+  /** 261224：小记历史快照跟文档历史共享保留设置；有就一起清（冲突归档快照有 protected_until 保护期）。 */
+  quickNotes?: Pick<QuickNotesStore, "cleanupQuickNoteHistory">;
 }
 
 export interface TimerRestarters {
@@ -38,6 +41,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
     const r = deps.store.historyLifecycle.cleanupHistory();
     deps.store.syncState.recordHistoryCleanup(r);
     if (r.deletedSnapshots > 0) log.history.info(`[history] 启动兜底清理：删除 ${r.deletedSnapshots} 份过期快照`);
+    try { deps.quickNotes?.cleanupQuickNoteHistory(deps.store.settingsRepository.getHistorySettings()); } catch { /* 小记历史清理失败不阻断启动 */ }
   } catch (error) { console.warn("[history] 启动兜底清理失败:", error); }
   // 定时器管理：配置变更（设置面板保存）后重启定时器
   let snapshotTimer: NodeJS.Timeout | null = null;
@@ -78,6 +82,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
           const r = deps.store.historyLifecycle.cleanupHistory();
           deps.store.syncState.recordHistoryCleanup(r);
           if (r.deletedSnapshots > 0) log.history.info(`[history] 定期清理：删除 ${r.deletedSnapshots} 份过期快照`);
+          try { deps.quickNotes?.cleanupQuickNoteHistory(cfg); } catch { /* 小记历史清理失败不阻断清理任务 */ }
         } catch (error) { console.warn("[history] 定期清理失败:", error); }
       }, cfg.cleanupIntervalHours * 3600 * 1000);
     }

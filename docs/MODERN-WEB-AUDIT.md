@@ -72,7 +72,7 @@ node --experimental-strip-types /tmp/mwg-src/src/analyzing/cli.ts legacy-scan "$
 | 端 | 内核 | 判定 |
 | --- | --- | --- |
 | 桌面 | Electron **44.9.3** / Chromium **152.0.7977.167** / Node 24.22.0（`app.whenReady()` 实测 `process.versions`） | 152 覆盖全部 2024–2025 Baseline：`<dialog>`、popover、anchor positioning、`interestfor`、`commandfor`、`appearance: base-select`、`field-sizing`、`light-dark()`、`scheduler.yield`、`text-wrap: pretty` |
-| 移动 | Capacitor 8 / Android `minSdk 24` `compileSdk 36` / 设备 WebView（可随 Play 升级；本地 `lake_mobile` 同代 Chromium） | **必须以 feature detect 为准**：minSdk 24 允许旧 WebView，不能用「桌面 152 支持」代替 |
+| 移动 | Capacitor 8 / Android `minSdk 30` `compileSdk 36` / 设备 WebView（可随 Play 升级；本地 `lake_mobile` 同代 Chromium） | **必须以 feature detect 为准**：Android 11 不锁定 WebView 版本，不能用「桌面 152 支持」代替 |
 
 > 结论：**桌面端不存在「浏览器不支持」的借口**；移动端只存在「老设备 WebView」这一条，而它已经有既定做法（`typeof X !== "undefined"` / `CSS.supports`）。凡本文明写「需要 feature detect」的项，都是给移动端留的。
 
@@ -724,7 +724,7 @@ adb shell dumpsys package com.google.android.webview | grep versionName
 
 ## 9. 残余未知
 
-1. **Android 真实 WebView 版本分布**：本审计只确认 `minSdk 24` 与本地模拟器同代（Chromium 152），没做「老设备普查」；凡本文明写 feature detect 的项（dialog/popover/commandfor/interestfor/base-select/field-sizing/anchor positioning）都必须在设备上先探测。
+1. **Android 真实 WebView 版本分布**：本审计只确认 `minSdk 30` 与本地模拟器同代（Chromium 152），没做「老设备普查」；凡本文明写 feature detect 的项（dialog/popover/commandfor/interestfor/base-select/field-sizing/anchor positioning）都必须在设备上先探测。
 2. **触控 44 与 200% 字号的实测**：靠既有装置（`smallTap`/`stylesnap`/`mobile-snap`），本轮没有重跑；这些是「待验证 32」的主体。
 3. **读屏**：VoiceOver/TalkBack 从未跑过（PRODUCT 已声明不承诺 WCAG），A02/A04/A10 的收益目前是「代码层正确」，不是「读屏实测通过」。
 4. **grader 可用性**：`pnpm grade` 面向语料仓自带 demo；能否指向我们的浏览器端预览未验证（若成立，可把 dialog/tooltip 两篇变成可回归的自动判据）。

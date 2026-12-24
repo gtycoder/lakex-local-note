@@ -20,8 +20,13 @@ const row = (over: Record<string, unknown> = {}) => ({
 let api: SyncConflictsController;
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
-function Harness({ enabled, syncToken }: { enabled: boolean; syncToken: string }) {
-  api = useSyncConflicts({ enabled, syncToken });
+type SyncConflictOptions = Parameters<typeof useSyncConflicts>[0];
+function Harness({ enabled, syncToken, beforeRestore, onRestored }: {
+  enabled: boolean; syncToken: string;
+  beforeRestore?: SyncConflictOptions["beforeRestore"];
+  onRestored?: SyncConflictOptions["onRestored"];
+}) {
+  api = useSyncConflicts({ enabled, syncToken, beforeRestore, onRestored });
   return null;
 }
 beforeEach(() => {
@@ -127,5 +132,31 @@ describe("useSyncConflicts（同步记录控制器）", () => {
     expect(api.statusText).toBeNull();
     act(() => api.closePanel());
     expect(api.panelOpen).toBe(false);
+  });
+
+  it("beforeRestore 返回 false ⇒ 不发恢复 IPC，明确提示未执行，busy 清空", async () => {
+    const beforeRestore = vi.fn(async () => false);
+    const onRestored = vi.fn();
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T1", beforeRestore, onRestored })));
+    await flush();
+    const row = api.items[0];
+    await act(async () => { await api.restore(row); await Promise.resolve(); });
+    expect(beforeRestore).toHaveBeenCalledWith(row);
+    expect(h.restoreSyncConflict).not.toHaveBeenCalled();
+    expect(api.statusText).toContain("未执行恢复");
+    expect(api.busyId).toBeNull();
+    expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  it("beforeRestore 通过 ⇒ 恢复成功后回调 onRestored(row, result)", async () => {
+    const beforeRestore = vi.fn(async () => true);
+    const onRestored = vi.fn();
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T1", beforeRestore, onRestored })));
+    await flush();
+    const row = api.items[0];
+    await act(async () => { await api.restore(row); await Promise.resolve(); });
+    expect(beforeRestore).toHaveBeenCalledWith(row);
+    expect(h.restoreSyncConflict).toHaveBeenCalledWith("c1");
+    expect(onRestored).toHaveBeenCalledWith(row, { ok: true, noteId: "n1", restoredFromHistory: true });
   });
 });

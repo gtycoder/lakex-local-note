@@ -172,7 +172,7 @@ E: application (line=35)
 | 生效路径 | **只有走系统 PackageInstaller 卸载确认 UI 的路径**（设置→应用信息；启动器卸载菜单/拖拽一般也走 `ACTION_DELETE`/`ACTION_UNINSTALL_PACKAGE`）才会出现勾选框；`adb`/`pm uninstall`（无 `-k`）、静默卸载、Play 商店自有卸载流程不出现 | 社区逆向 gist（gist.github.com/agnostic-apollo/58def38fdb1c90563454974108ae52df）；启动器路径**待实测** |
 | 勾选后的副作用 | ① 包进入 **semi-uninstall**：仍出现在设置应用列表，可再次卸载彻底清除；② **重装必须同签名**，否则 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 同上 gist；AOSP `ApplicationInfo.hasFragileUserData()`（`@SystemApi`） |
 | Android 10 已知缺陷 | Android 10 + **可移除 SD 卡设为便携存储**时，勾选保留会触发 PackageInstaller 崩溃、卸载失败；Android 11 修复 | issuetracker.google.com/issues/148573843（gist 记录）；KernelSU PR #3005 讨论亦记录 A11 以下异常 |
-| 版本覆盖 | 仅 API 29+；本仓 minSdk 24（`android/variables.gradle:2`）⇒ **API 24–28 用户没有该选项**，卸载静默删数据 | 本仓 `android/variables.gradle:2`；官方 API 29 起始 |
+| 版本覆盖 | 261224 起 minSdk 30（Android 11）⇒ 所有支持版本均 ≥ API 29，系统卸载对话框的「保留应用数据」均可用 | 本仓 `android/variables.gradle:2`；官方 API 29 起始 |
 | 隐私 | 无影响（数据不出设备） | — |
 | 本仓现状 | `AndroidManifest.xml:13-14`：`allowBackup="false"` + `hasFragileUserData="true"`；护栏 `src/mobile/settings/uninstallData.test.ts:16-17` | 本仓文件 |
 
@@ -226,7 +226,7 @@ E: application (line=35)
 
 | 方案 | 实现成本 | 风险 | 版本覆盖 | 隐私 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| **A. `hasFragileUserData`** | **极低**（1 个属性，无新依赖/权限/进程） | 中：semi-uninstall 状态、同签名约束、OEM/安装器差异、Android 10 portable-SD 崩溃 | API 29+（minSdk 24 ⇒ 24–28 无） | 无影响 | **已采用，性价比最高** |
+| **A. `hasFragileUserData`** | **极低**（1 个属性，无新依赖/权限/进程） | 中：semi-uninstall 状态、同签名约束、OEM/安装器差异、Android 10 portable-SD 崩溃 | API 29+（现 minSdk 30 已覆盖） | 无影响 | **已采用，性价比最高** |
 | **C. 应用内「卸载前备份」引导** | 低（复用已有设置组与两个出口：桌面便携包 / 云同步；`BasicSettingsSections.tsx:65-78`） | 低（纯文案；写清「系统对话框才有」「云同步是镜像」即可） | 全版本 | 无影响 | **已采用**；建议补「重装需同一签名/来源」 |
 | **D. 外置/SAF 导出便携包** | 中：移动端目前**只有导入**（`PortablePackagePlugin.pickAndStage:91` / `beginImport:374` / `commitImport:460`）；导出需新增 zip 打包 + 复用 `OpenFilePlugin.saveAs:101` 的 SAF/MediaStore 通道；包格式已有规格（`docs/PORTABLE-TRANSFER.md:1-30`） | 低-中：明文包（需提示）、可达 4GiB、耗时长、依赖用户手动 | 全版本 | 用户自选位置（比 Auto Backup 好） | **建议下一批**（唯一「不靠系统、卸载后可恢复」的兜底） |
 | **B. Auto Backup（`allowBackup=true` + 规则）** | 低-中（2 个 XML + 规则 + 隐私说明） | 高：25MB 必然超限、恢复时机不可控、绕过网络开关、与 S3 基线/便携包导入冲突 | API 23+，但依赖账号/备份开关/系统恢复 | **高**（正文上云） | **不做**（维持 `false`） |

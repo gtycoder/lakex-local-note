@@ -44,7 +44,7 @@ export function attachEditorHostSurface(options: EditorHostSurfaceOptions): () =
 
   if (options.selectionClipboard) {
     const { deleteSelection } = options.selectionClipboard;
-    add(attachSelectionClipboard(host, { deleteSelection }));
+    add(attachSelectionClipboard(host, { deleteSelection, ...(getDocument ? { getDocument } : {}) }));
   }
   if (options.withPasteUpgrade !== false) {
     const onPaste = (event: ClipboardEvent) => {
@@ -74,7 +74,8 @@ export function attachEditorHostSurface(options: EditorHostSurfaceOptions): () =
     }, { tap: tapToPreview }));
   }
   if (options.withFileCard !== false) add(attachFileCardClick(host, options.onFileCard ?? ((src, name, size) => { openAssetEntry(src, name, size); })));
-  if (options.withTableCopy !== false) add(attachTableCopy(host, () => getDocument?.() ?? null));
+  // selectionClipboard 自己已先挂 attachTableCopy（且能拿到正文 getter）；再有独立挂载只会被它抢掉。
+  if (options.withTableCopy !== false && !options.selectionClipboard) add(attachTableCopy(host, () => getDocument?.() ?? null));
   if (editor) add(installMediaCardCategoryRouter(editor));
 
   return () => {

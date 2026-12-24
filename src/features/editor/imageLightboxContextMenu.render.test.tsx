@@ -13,7 +13,8 @@ const nativeMock = vi.hoisted(() => ({
   copyAssetPath: vi.fn(async () => "/tmp/photo.png"),
   saveAssetAs: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("../../lib/native", () => ({ native: nativeMock }));
+const desktopMode = vi.hoisted(() => ({ value: true }));
+vi.mock("../../lib/native", () => ({ native: nativeMock, isDesktop: () => desktopMode.value }));
 
 const LOCAL = "http://127.0.0.1:19876/note123/photo.png?w=1024&token=abc";
 const QUICK = "http://127.0.0.1:19876/quick-notes/q1/photo.png";
@@ -30,6 +31,7 @@ describe("ImageLightbox 右键菜单（本地图片资产）", () => {
       disconnect(): void {}
     });
     vi.clearAllMocks();
+    desktopMode.value = true;
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -94,6 +96,15 @@ describe("ImageLightbox 右键菜单（本地图片资产）", () => {
     await rightClick();
     await act(async () => { menuButtons().find((b) => b.textContent?.trim() === "复制")!.click(); });
     expect(nativeMock.copyAssetImage).toHaveBeenCalledWith("q1", "photo.png", "quickNotes");
+  });
+
+  it("移动端不显示桌面专属动作（复制/复制路径/打开文件位置），只保留可用的打开与另存为", async () => {
+    desktopMode.value = false;
+    await open(QUICK);
+    await rightClick();
+    expect(menuButtons().map((b) => b.textContent?.trim())).toEqual([
+      "使用默认程序打开", "另存为…",
+    ]);
   });
 
   it("Esc 先收右键菜单并保留预览；再 Esc 才退出预览", async () => {

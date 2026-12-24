@@ -479,6 +479,8 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
       }
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
+        // 挡住冒泡到 Plait 的 window keydown（否则会删掉当前选中的导图节点）。
+        event.stopImmediatePropagation();
         applyMindMarker(board, [markerEdit.element], markerEdit.kind, markerEdit.value);
         setMarkerEdit(null);
       }

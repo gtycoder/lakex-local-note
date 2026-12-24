@@ -431,6 +431,7 @@ if (!app.requestSingleInstanceLock()) {
     const autoSyncAllowed = getQuickNotesAvailability().mode === "ok";
     const timers = startTimerWiring({
       store,
+      quickNotes,
       runFullSync,
       broadcastSyncProgress,
       classifySyncError: readSyncErrorInfo,

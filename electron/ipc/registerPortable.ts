@@ -27,6 +27,8 @@ export interface PortableIpcDeps {
   appVersion: () => string;
   /** 主库 + 小记库 VACUUM INTO 到 targetRoot（main 里接 store/quickNotes）。 */
   snapshotDatabases: (targetRoot: string) => void;
+  /** 维护域串行队列（唯一实现在 main.ts）：导入会整目录换位，必须排在正在跑的同步/GC 后面。 */
+  enqueueMaintenance: <T>(task: () => Promise<T>) => Promise<T>;
   availability: () => PortableExportAvailability;
   /** 云同步当前状态（UI 用来决定「导出前先同步一次」以及文案）。 */
   cloudState: () => { active: boolean; lastSyncedAt: string | null };
@@ -93,15 +95,19 @@ export function registerPortableIpc(ipc: IpcRegistrar, deps: PortableIpcDeps): v
     const zipPath = pickedPackage;
     importRunning = true;
     try {
-      const result = importPortablePackageOnDesktop({
-        zipPath,
-        workspaceRoot: deps.workspaceRoot(),
-        stagingParent: deps.stagingParent(),
+      // 261224：导入会整目录换位。必须进维护队列，等正在跑的同步轮（await 中的网络 IO）收尾后再做；
+      // 否则旧同步会在换位后继续用旧库连接 + 同路径写正文，串进刚导入的工作区。
+      return await deps.enqueueMaintenance(async () => {
+        const result = importPortablePackageOnDesktop({
+          zipPath,
+          workspaceRoot: deps.workspaceRoot(),
+          stagingParent: deps.stagingParent(),
+        });
+        if (!result.ok) {
+          throw new IpcInputError("便携包导入失败：" + (result.reason ?? "未知原因") + (result.rolledBack === false ? "；且回滚失败，请人工检查工作区目录" : ""));
+        }
+        return result;
       });
-      if (!result.ok) {
-        throw new IpcInputError("便携包导入失败：" + (result.reason ?? "未知原因") + (result.rolledBack === false ? "；且回滚失败，请人工检查工作区目录" : ""));
-      }
-      return result;
     } finally {
       importRunning = false;
     }

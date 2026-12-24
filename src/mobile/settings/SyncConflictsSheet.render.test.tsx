@@ -99,12 +99,12 @@ describe("SyncConflictsSheet 列表", () => {
     expect(conflictKindLabel("remote_wins")).toBe("远端覆盖本地");
   });
 
-  it("只给该行真能做的动作：打开笔记=文档行；恢复=远端覆盖本地的文档行；小记有归档引用时可以取回副本", async () => {
+  it("只给该行真能做的动作：打开笔记=文档行；恢复=远端覆盖本地（文档/有小记历史快照）", async () => {
     await renderSheet();
     const open = buttons("打开笔记");
     expect(open.length).toBe(3); // c1/c2/c3 都是 lake
-    expect(buttons("恢复本地被覆盖版").length).toBe(1); // 只有 c1 (remote_wins+lake)
-    expect(buttons("取回本地小记副本").length).toBe(1);
+    expect(buttons("恢复本地被覆盖版").length).toBe(2); // c1 (lake) + c4 (quickNotes 有 historyRef)
+    expect(buttons("取回本地小记副本").length).toBe(0);
     expect(canRestoreConflict(row({}) as never)).toBe(true);
     expect(canRestoreConflict(row({ space: "quickNotes", historyRef: null }) as never)).toBe(false);
     expect(canRestoreConflict(row({ kind: "remote_purged" }) as never)).toBe(false);

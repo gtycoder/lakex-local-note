@@ -60,6 +60,9 @@ export interface ApplyResult {
   warnings: PlanWarning[];
   /** 本地正文缺失导致跳过上传：Commit **必须**把该条目回退到远端旧版本（不得进新索引）。 */
   failedUploads: Array<{ space: Space; id: string }>;
+  /** apply-remote 条目的资产声明没读到（缺 / 读失败 / hash 不符）：本轮不能算已应用。
+   *  mergeRoundIntoState 会去掉该条目的 assetsHash，让下轮 plan 的 assetsNeedRestore 重新读声明并补附件。 */
+  failedDeclarations?: Array<{ space: Space; id: string }>;
   errors: Array<{ op: string; detail?: string; error: unknown }>;
 }
 
@@ -113,6 +116,12 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
       result.errors.push({ op: "declaration", detail: item ? item.space + ":" + item.id : undefined, error: e.error });
     }
     for (const declaration of declarations) if (declaration) result.declarations.push(declaration);
+    const applyRemoteKeys = new Set(plan.writes.filter((w) => w.kind === "apply-remote").map((w) => w.space + ":" + w.id));
+    for (let i = 0; i < declReads.length; i += 1) {
+      const read = declReads[i]!;
+      if (declarations[i] || !applyRemoteKeys.has(read.space + ":" + read.id)) continue;
+      (result.failedDeclarations ??= []).push({ space: read.space, id: read.id });
+    }
   }
 
   // 3) 正文下载：get → 校验 → 落盘。261215：正文分批下载（小库约 8 批、大库每批 100 篇），

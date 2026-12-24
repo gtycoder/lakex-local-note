@@ -42,12 +42,29 @@ export function registerSyncConflictIpc(ipc: IpcRegistrar, deps: SyncConflictIpc
     if (row.resolvedAt) return { ok: true as const, noteId: row.noteId, restoredFromHistory: row.resolution === "restored" && row.kind === "remote_wins" };
     if (row.kind === "save_external_changed") return fail("unsupported", "外部改动是审计记录，没有可恢复的目标版本（可打开文档或查看历史）");
     if (row.space === "quickNotes") {
-      const target = row.kind === "remote_wins" ? row.historyRef : row.noteId;
-      if (!target) return fail("history-missing", "该记录没有可用的小记副本，请在回收站查看");
-      try { deps.quickNotes.restoreQuickNote(target); }
+      if (row.kind === "remote_wins") {
+        const ref = row.historyRef;
+        if (!ref) return fail("history-missing", "该记录没有可用的历史快照，无法恢复本地版本");
+        if (/^\d+$/.test(ref)) {
+          // 261224 起：history_ref = quick_note_history.id ⇒ 同一篇小记的「恢复本地被覆盖版」。
+          try { deps.quickNotes.restoreQuickNoteHistory(Number(ref)); }
+          catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return fail(/不存在|缺失/.test(message) ? "history-expired" : "internal", message || "历史快照恢复失败");
+          }
+          deps.store.syncConflicts.markResolved(id, "restored");
+          return { ok: true as const, noteId: row.noteId, restoredFromHistory: true };
+        }
+        // 261224 之前的旧同步记录：history_ref 指向旧「回收站小记副本」的 uuid，继续按旧语义恢复。
+        try { deps.quickNotes.restoreQuickNote(ref); }
+        catch (error) { return fail("not-in-trash", "小记副本已不在回收站，无法恢复：" + (error instanceof Error ? error.message : String(error))); }
+        deps.store.syncConflicts.markResolved(id, "restored");
+        return { ok: true as const, noteId: ref, restoredFromHistory: false };
+      }
+      try { deps.quickNotes.restoreQuickNote(row.noteId); }
       catch (error) { return fail("not-in-trash", "小记副本已不在回收站，无法恢复：" + (error instanceof Error ? error.message : String(error))); }
       deps.store.syncConflicts.markResolved(id, "restored");
-      return { ok: true as const, noteId: target, restoredFromHistory: false };
+      return { ok: true as const, noteId: row.noteId, restoredFromHistory: false };
     }
     if (row.space !== "lake") return fail("unsupported", "未知空间，无法恢复");
     if (row.kind === "remote_wins" && !row.historyRef) return fail("history-missing", "该记录没有可用的历史快照，无法恢复本地版本");

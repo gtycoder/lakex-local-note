@@ -199,7 +199,7 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
       return convertDiaryNoteToQuickNote(quickNotes, store, noteId);
     },
   });
-  registerHistoryIpc(ipc, store, () => deps.restartHistoryTimers());
+  registerHistoryIpc(ipc, store, () => deps.restartHistoryTimers(), quickNotes);
   registerAiIpc(ipc, store);
   registerAiWritingIpc(ipc, store, quickNotes);
   registerWebIpc(ipc, () => deps.getWebServerController());
@@ -258,6 +258,8 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
     workspaceRoot: () => deps.workspaceRoot(),
     stagingParent: () => path.join(app.getPath("userData"), "portable-import"),
     appVersion: () => app.getVersion(),
+    // 261224：便携包导入换位必须排在正在跑的同步/GC 后面。
+    enqueueMaintenance: deps.enqueueMaintenance,
     snapshotDatabases: (targetRoot) => {
       // 与 A1 整库备份同一套一致性快照口径（VACUUM INTO；独立于运行中的 WAL）。
       store.backupDatabaseTo(path.join(targetRoot, "metadata.sqlite3"));

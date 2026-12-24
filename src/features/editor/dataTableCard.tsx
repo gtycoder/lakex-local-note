@@ -39,7 +39,6 @@ import {
   updateCell,
 } from "../../core/dataTableCard/ops.js";
 import {
-  DATA_TABLE_CARD_VERSION,
   DATA_TABLE_MAX_FIELDS,
   DATA_TABLE_MAX_RECORDS,
   decodeDataTableValue,
@@ -108,8 +107,6 @@ export {
   dataTableWriteText,
 } from "./dataTableCard/model.js";
 
-/** 卡值格式版本（后续做字段类型/视图配置时靠它迁移）。 */
-export const DATA_TABLE_VERSION = DATA_TABLE_CARD_VERSION;
 /** 单元格停顿多久后才落一次卡值（= 一次撤销事务）。 */
 export const DATA_TABLE_COMMIT_DEBOUNCE_MS = 300;
 

@@ -42,6 +42,23 @@ export function localHistoryAssetRefs(store: Store): Set<string> {
   return refs;
 }
 
+/** 261224：小记历史快照引用的云端小记资产（`quick-notes/assets/<noteId>/<filename>`）。
+ *  深度清理也须保留（与文档历史 assets/... 同口径）；不能只靠当前 quick 索引。 */
+export function localQuickNoteHistoryAssetRefs(quickNotes: ReturnType<typeof getQuickNotesStoreForV3>): Set<string> {
+  const refs = new Set<string>();
+  if (!quickNotes) return refs;
+  try {
+    const rows = quickNotes.databaseHandle.prepare("SELECT note_id, refs_json FROM quick_note_history").all() as Array<{ note_id: string; refs_json: string }>;
+    for (const row of rows) {
+      try {
+        const names: unknown = JSON.parse(row.refs_json);
+        if (Array.isArray(names)) for (const name of names) if (typeof name === "string") refs.add(`quick-notes/assets/${row.note_id}/${name}`);
+      } catch { /* 单条坏账跳过 */ }
+    }
+  } catch { /* 历史表尚未建好：按空集处理（下次清理再保护） */ }
+  return refs;
+}
+
 /** SD-13：把本轮同步诊断写进 device_state（最近 3 轮环形）；失败不阻断同步结果。 */
 function recordV3Diagnostic(store: Store, report: S3v3DiagnosticReport): void {
   try { store.syncState.recordV3SyncReport(report); } catch { /* 诊断落盘失败不影响同步 */ }
@@ -71,7 +88,7 @@ export async function runV3DeepCleanup(
   const gc = store.settingsRepository.getS3GcSettings();
   const result = await engine.deepCleanup({
     dryRun: opts.dryRun,
-    extraKeep: localHistoryAssetRefs(store),
+    extraKeep: new Set([...localHistoryAssetRefs(store), ...localQuickNoteHistoryAssetRefs(quickNotes)]),
     retentionDays: opts.retentionDays ?? gc.gcRetentionDays,
   });
   return { deleted: result.deleted, kept: result.kept };

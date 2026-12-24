@@ -536,7 +536,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       {status === "qbody" ? (
         <div className="asset-browser__toolbar">
           <span className="asset-browser__summary">
-            共 {missingQuickNotes.length} 条缺正文小记。小记没有历史快照：能云恢复的优先云恢复，否则只能用搜索缓存重建纯文本
+            共 {missingQuickNotes.length} 条缺正文小记。缺正文小记不走历史快照恢复：能云恢复的优先云恢复，否则只能用搜索缓存重建纯文本
           </span>
           <span className="ln-spacer" />
           <Tooltip label="重新检查小记文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void loadMissingQuickNotes()}><RefreshCw size={14} /></button></Tooltip>
@@ -752,7 +752,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
           <div className="ln-dialog__body">
             <p className="asset-browser-confirm__note">{pendingPurgeQuick.previewText || "小记"}</p>
             <p className="asset-browser-confirm__note">
-              小记没有历史快照，彻底删除后无法恢复；云端与其他设备也会同步删除。此操作不可撤销。
+              彻底删除后无法恢复（冲突历史快照也会一并清除）；云端与其他设备也会同步删除。此操作不可撤销。
             </p>
           </div>
           <div className="ln-dialog__actions">

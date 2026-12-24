@@ -292,17 +292,16 @@ describe("QuickNotesStore", () => {
     expect(quickNotes.tagService.list().map((tag) => tag.name)).toEqual(["旧", "新2", "更晚"]);
   });
 
-  it("冲突归档复制标签关系：恢复副本后标签不丢、关系版本可同步", () => {
+  it("冲突归档 = 同篇小记历史快照（不新建回收站副本）；标签仍留原条目", () => {
     const tag = quickNotes.tagService.create("灵感").id;
     const note = quickNotes.createQuickNote({ text: "冲突本地版", draftId: crypto.randomUUID(), stagedImageIds: [] });
     quickNotes.setQuickNoteTags(note.id, [tag]);
 
-    const archived = quickNotes.archiveLocalToTrash(note.id);
-    expect(quickNotes.links.listFor(archived)).toEqual([tag]);
-
-    quickNotes.restoreQuickNote(archived);
-    expect(quickNotes.readQuickNote(archived).content.tags).toEqual(["灵感"]);
-    expect(quickNotes.links.tagsUpdatedAt(archived)).not.toBe("");
+    const snapshotId = quickNotes.archiveLocalToHistory(note.id);
+    expect(snapshotId).not.toBeNull();
+    expect(quickNotes.listQuickNoteHistory(note.id).map((h) => h.id)).toEqual([Number(snapshotId)]);
+    expect(quickNotes.listQuickNoteTrash()).toHaveLength(0);
+    expect(quickNotes.readQuickNote(note.id).content.tags).toEqual(["灵感"]);
   });
 
   it("暂存图片保存后移动到独立 assets，并清理整个 staging 草稿目录", async () => {
@@ -432,28 +431,30 @@ describe("QuickNotesStore", () => {
     expect(fs.readdirSync(path.join(root, "quick-notes", "assets"))).toEqual([]);
   });
 
-  it("验收#4：冲突归档——本地版本以新 id 进回收站，原条目不动，恢复后为一条新小记", async () => {
+  it("验收#4 改为历史快照：本地版本存档，原 id 恢复，不新增回收站条目", async () => {
     const draftId = crypto.randomUUID();
     const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "clip.png" });
     const note = quickNotes.createQuickNote({ text: "冲突本地版", draftId, stagedImageIds: [image.id] });
-    const archivedId = quickNotes.archiveLocalToTrash(note.id);
-
-    // 归档 = 新 id 的回收站条目：内容文件 + 资源文件都在，原条目不受影响
-    expect(archivedId).not.toBe(note.id);
-    expect(quickNotes.listQuickNoteTrash().map((i) => i.id)).toContain(archivedId);
-    // 261217 用户裁决：回收站=带回收行为的笔记本，冲突归档也一样走 S3（ready_to_sync=1）
-    expect(quickNotes.listAllDeleted().find((d) => d.id === archivedId)?.readyToSync).toBe(true);
+    const snapshotId = quickNotes.archiveLocalToHistory(note.id)!;
+    const snapshot = quickNotes.listQuickNoteHistory(note.id)[0];
+    expect(snapshot.id).toBe(Number(snapshotId));
+    expect(snapshot.contentHash).toBe(note.contentHash);
+    expect(snapshot.protectedUntil).not.toBeNull();
+    expect(fs.existsSync(path.join(root, "quick-notes", "history", note.id))).toBe(true);
+    // 旧行为（回收站新 id）已退役：归档不再制造 new-id 小记
+    expect(quickNotes.listQuickNoteTrash()).toHaveLength(0);
     expect(quickNotes.listQuickNotes().some((i) => i.id === note.id)).toBe(true);
-    expect(fs.existsSync(path.join(root, "quick-notes", "items", `${archivedId}.qnote`))).toBe(true);
-    expect(fs.existsSync(path.join(root, "quick-notes", "assets", archivedId, image.filename))).toBe(true);
 
-    // 恢复 = 一条新小记（新 id、内容一致、不再是冲突副本）
-    const restored = quickNotes.restoreQuickNote(archivedId);
-    expect(restored.id).toBe(archivedId);
+    // 模拟远端版本覆盖后，从历史快照恢复回同一个 id（内容/图像回来，状态标 local）
+    quickNotes.updateQuickNote(note.id, { text: "远端版本", draftId: crypto.randomUUID(), stagedImageIds: [], retainedImageIds: [image.id] });
+    quickNotes.restoreQuickNoteHistory(Number(snapshotId));
+    const restored = quickNotes.readQuickNote(note.id);
     expect(restored.content.text).toBe("冲突本地版");
-    expect(restored.isConflict).toBe(false);
-    expect(quickNotes.listQuickNoteTrash().map((i) => i.id)).not.toContain(archivedId);
-    expect(quickNotes.listQuickNotes().map((i) => i.id)).toContain(archivedId);
+    expect(restored.content.images[0].filename).toBe(image.filename);
+    expect(restored.contentHash).toBe(note.contentHash);
+    expect(restored.syncState).toBe("local");
+    expect(quickNotes.listQuickNoteHistory(note.id).length).toBeGreaterThanOrEqual(2);
+    expect(quickNotes.listQuickNoteTrash()).toHaveLength(0);
   });
 
   it("删除创建小记 tombstone，转换 tombstone 在 Lake 同步成功前不会进入同步列表", () => {

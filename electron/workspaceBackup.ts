@@ -31,6 +31,18 @@ function excludeSqlite(src: string): boolean {
  * 返回 { backupPath, copiedDirs }。 */
 export function exportWorkspaceBackup(workspaceRoot: string, targetDir: string, backupDatabases: (targetRoot: string) => void, log: (msg: string) => void): { backupPath: string; copiedDirs: string[] } {
   if (!fs.existsSync(workspaceRoot)) throw new Error("工作区不存在，无法备份");
+  const resolvedRoot = fs.realpathSync(path.resolve(workspaceRoot));
+  let resolvedTarget = path.resolve(targetDir);
+  // targetDir 可能还不存在（调用方会新建）；这时把已存在的父目录先 realpath，再拼回末段，
+  // 防止经符号链接（或 macOS 大小写别名）绕过「不能在 workspace 内」的路径比较。
+  try { resolvedTarget = fs.realpathSync(resolvedTarget); }
+  catch {
+    try { resolvedTarget = path.join(fs.realpathSync(path.dirname(resolvedTarget)), path.basename(resolvedTarget)); }
+    catch { /* 路径完全不存在：保留 path.resolve 结果 */ }
+  }
+  if (resolvedTarget === resolvedRoot || resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+    throw new Error("备份目录不能位于待备份的工作区内部，请选择其它目录");
+  }
   fs.mkdirSync(targetDir, { recursive: true });
   if (backupTargetExists(targetDir)) throw new Error("目标目录非空：请选择空目录或新建目录");
   // 1) 一致性 DB 快照（先做：独立于目录拷贝，源连接执行 VACUUM INTO 无 WAL 依赖）
@@ -190,13 +202,15 @@ export function replaceWorkspaceWith(options: WorkspaceReplaceOptions): MirrorRe
     try {
       fs.writeFileSync(markerPath, JSON.stringify({ workspaceRoot, quarantinePath, hadWorkspace, phase } satisfies SwapPendingMarker));
     } catch (error) {
+      // begin 写失败就不能开始换位：没有恢复标记时中途死机会让下次启动把空/半成品当作工作区。
+      if (phase === "begin") throw error;
       console.warn("[workspace-backup] 写换位恢复标记失败", error);
     }
   };
   const clearMarker = (): void => { try { fs.rmSync(markerPath, { force: true }); } catch { /* 尽力 */ } };
   let quarantined = false;
-  markPhase("begin");
   try {
+    markPhase("begin");
     if (hadWorkspace) {
       fs.mkdirSync(path.dirname(workspaceRoot), { recursive: true });
       fs.renameSync(workspaceRoot, quarantinePath);

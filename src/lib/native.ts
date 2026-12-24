@@ -17,6 +17,7 @@ import type { CleanOrphanResult, DataHealthReport, DeepCleanupResult, DocumentTa
 import type { FirstEncounterChoice } from "../core/firstEncounter";
 import type { TrashItem } from "../core/trashPolicy";
 import type { NoteKind } from "../core/noteKind";
+import type { QuickNoteHistoryPreview, QuickNoteHistorySummary } from "../core/quickNoteHistory";
 import type { NoteInsertPosition } from "../core/treeRules";
 import type { MissingBodyDoc, MissingQuickNoteDoc } from "../core/missingBody";
 import type { AiChatMessage, AiChatRequestOptions, AiChatResult, AiListModelsResult, AiLocalFileRef, AiProviderPatch, AiSettingsPatch, AiSettingsView, AiStreamEvent, AiTestResult } from "../core/aiProviders";
@@ -331,6 +332,10 @@ export interface LakeNative {
   emptyTrash(scope: TrashClearScope, confirmedIds: string[]): Promise<{ purged: number; skipped: number }>;
   createHistorySnapshot(noteId: string, content?: string, force?: boolean): Promise<number | null>;
   listNoteHistory(noteId: string): Promise<NoteHistoryEntry[]>;
+  listQuickNoteHistory(noteId: string): Promise<QuickNoteHistorySummary[]>;
+  previewQuickNoteHistory(historyId: number): Promise<QuickNoteHistoryPreview | null>;
+  restoreQuickNoteHistory(historyId: number): Promise<string>;
+  deleteQuickNoteHistory(historyId: number): Promise<void>;
   restoreHistory(historyId: number): Promise<void>;
   deleteHistory(historyId: number): Promise<void>;
   cleanupHistory(): Promise<{ deletedSnapshots: number; freedBytes: number }>;
@@ -640,6 +645,10 @@ export const native = {
   emptyTrash: (scope: TrashClearScope, confirmedIds: string[]) => api().emptyTrash(scope, confirmedIds),
   createHistorySnapshot: (noteId: string, content?: string, force?: boolean) => api().createHistorySnapshot(noteId, content, force),
   listNoteHistory: (noteId: string) => api().listNoteHistory(noteId),
+  listQuickNoteHistory: (noteId: string) => api().listQuickNoteHistory(noteId),
+  previewQuickNoteHistory: (historyId: number) => api().previewQuickNoteHistory(historyId),
+  restoreQuickNoteHistory: (historyId: number) => api().restoreQuickNoteHistory(historyId),
+  deleteQuickNoteHistory: (historyId: number) => api().deleteQuickNoteHistory(historyId),
   restoreHistory: (historyId: number) => api().restoreHistory(historyId),
   deleteHistory: (historyId: number) => api().deleteHistory(historyId),
   cleanupHistory: () => api().cleanupHistory(),

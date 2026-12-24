@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { native } from "../lib/native";
 import { getNativeErrorMessage } from "../lib/nativeErrors";
 import { reportNativeActionError } from "../lib/nativeErrors";
-import type { NoteSummary, S3Settings, SyncPendingSummary, SyncStatus, TreeNode, WorkspaceSnapshot } from "../lib/types";
+import type { ConflictSnapshotNotice, NoteSummary, S3Settings, SyncPendingSummary, SyncStatus, TreeNode, WorkspaceSnapshot } from "../lib/types";
 import type { DraftJournalEntry } from "../lib/types";
 import { isDiaryEntryNode } from "../core/diary.js";
 import { loadSettings } from "../lib/settings";
@@ -18,7 +18,7 @@ export interface UseBootstrapOptions {
   setCloudEnabled: Dispatch<SetStateAction<boolean>>;
   setS3Settings: Dispatch<SetStateAction<S3Settings | null>>;
   setCloudConfigured: Dispatch<SetStateAction<boolean>>;
-  setConflictSnapshotNotice: Dispatch<SetStateAction<Array<{ noteId: string; title: string }>>>;
+  setConflictSnapshotNotice: Dispatch<SetStateAction<ConflictSnapshotNotice[]>>;
   setPendingSummary: Dispatch<SetStateAction<SyncPendingSummary>>;
   setDraftEntries: Dispatch<SetStateAction<DraftJournalEntry[]>>;
   setTreeNodes: Dispatch<SetStateAction<TreeNode[]>>;
@@ -69,7 +69,7 @@ export function useBootstrap({
       void native.getS3Settings().then((cfg) => { setS3Settings(cfg); setCloudConfigured(Boolean(cfg)); }).catch((error) => reportNativeActionError("启动读取", error));
       void native.getSyncStatus().then((info) => {
         const superseded = info.lastResult?.supersededNotes ?? [];
-        if (superseded.length > 0) setConflictSnapshotNotice(superseded.map((item) => ({ noteId: item.id, title: item.title })));
+        if (superseded.length > 0) setConflictSnapshotNotice(superseded.map((item) => ({ noteId: item.id, title: item.title, ...(item.space ? { space: item.space } : {}) })));
         // 261215：bootstrap 的 sync 是初始占位（lastSyncedAt:null）；不把落盘的 last_synced_at 回填，
         // 每次重启状态栏都误显示「仅本地保存」、浮层「上次同步 暂无记录」（即使 lastResult 仍能读出）。
         const persistedLastSyncedAt = info.lastSyncedAt;

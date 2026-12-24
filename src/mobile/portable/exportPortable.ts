@@ -7,8 +7,8 @@
  *      （v2 261122：历史快照不进包；导出端清 note_history 行；清单带 baseline ref）；
  *   ③ 原生 inspectSnapshot 自检：校验 portable.json、只读打开包内 SQLite 数行数、抽查文档正文齐全
  *      —— 导出即验证「可恢复」，避免用户拿到一个坏包却不自知；
- *   ④ OpenFile.saveAs(toDownloads=true)：Android 10+ 直接落到系统「下载」目录（文件管理器可见、
- *      卸载 App 后仍留存；不弹系统选择器）；低版本自动回退 SAF；
+ *   ④ OpenFile.saveAs(toDownloads=true)：直接落到系统「下载」目录（文件管理器可见、
+ *      卸载 App 后仍留存；不弹系统选择器）；
  *   ⑤ finally 重开数据库。
  *
  * 包 = 明文全量数据（不含历史快照；含草稿/素材/同步基线），UI 必须提醒用户妥善保管。
@@ -20,10 +20,10 @@ import { nativeExportPortableSnapshot, nativeInspectPortableSnapshot, type Porta
 
 export interface PortableExportOutcome {
   ok: boolean;
-  /** 用户在系统面板里取消（低版本 SAF） */
+  /** 用户在系统面板里取消 */
   canceled?: boolean;
   name?: string;
-  /** 用户可见位置：Android 10+ 为 "Download" */
+  /** 用户可见位置："Download" */
   location?: string;
   bytes?: number;
   entries?: number;

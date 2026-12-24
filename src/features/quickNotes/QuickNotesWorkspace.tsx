@@ -129,6 +129,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   /** 行内⋯菜单：同一个菜单服务多行，id 由 hook 记账（对齐云端图2）。 */
   const rowMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const [tagPickerFor, setTagPickerFor] = useState<{ noteId: string; anchor: HTMLElement } | null>(null);
+  const [tagPickerBusy, setTagPickerBusy] = useState(false);
 
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   /** 261224：当前打开历史版本面板的小记（null = 关）。 */
@@ -820,7 +821,13 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
           anchor={tagPickerFor.anchor}
           options={tagOptions}
           selected={target.tagIds}
-          onToggle={(tagId, checked) => { void applyNoteTags(target.id, checked ? addQuickNoteTagId(target.tagIds, tagId) : removeQuickNoteTagId(target.tagIds, tagId)); }}
+          disabled={tagPickerBusy}
+          onToggle={(tagId, checked) => {
+            if (tagPickerBusy) return;
+            setTagPickerBusy(true);
+            const next = checked ? addQuickNoteTagId(target.tagIds, tagId) : removeQuickNoteTagId(target.tagIds, tagId);
+            void applyNoteTags(target.id, next).finally(() => setTagPickerBusy(false));
+          }}
           onCreate={createTag}
           onClose={() => setTagPickerFor(null)}
         />

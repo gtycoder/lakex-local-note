@@ -69,5 +69,14 @@ describe("editorHostSurface（D-03 共享挂载器）", () => {
     expect(m.attachSelectionClipboard).toHaveBeenCalledWith(host, { deleteSelection });
     const args = m.attachImagePreviewClick.mock.calls[0] as unknown[];
     expect(args[2]).toEqual({ tap: true });
+    expect(m.attachTableCopy).not.toHaveBeenCalled(); // selectionClipboard 自己先挂，不能再重复一份被它抢掉
+  });
+
+  it("selectionClipboard 把正文 getter 交给它自有的表格复制", () => {
+    const host = document.createElement("div");
+    const deleteSelection = vi.fn();
+    const getDocument = vi.fn(() => "<p>x</p>");
+    attachEditorHostSurface({ host, getDocument, selectionClipboard: { deleteSelection } });
+    expect(m.attachSelectionClipboard).toHaveBeenCalledWith(host, { deleteSelection, getDocument });
   });
 });

@@ -7,6 +7,7 @@ import {
   sameSyncTargetKey,
   classifyCloudProbe,
   encounterFactsText,
+  parseEncounterFacts,
   needsFirstEncounterDecision,
   probeHint,
   targetKeyOf,
@@ -63,6 +64,13 @@ describe("首次询问动态选项（261215 用户点单）", () => {
   it("双方都有 ⇒ 四项全展示；智能合并/只增不删恒在", () => {
     expect(modes({ localNotes: 3, cloudNotes: 4, overlapNotes: 1 })).toEqual(["smart", "additive", "local-wins", "cloud-wins"]);
     expect(modes({ localNotes: 0, cloudNotes: 0, overlapNotes: 0, localQuickNotes: 2, cloudQuickNotes: 5 })).toEqual(["smart", "additive", "local-wins", "cloud-wins"]);
+  });
+  it("本地/云端只有笔记本也算有内容 ⇒ 不误删「以本地为准」，事实行也说清", () => {
+    const facts = { localNotes: 0, cloudNotes: 5, overlapNotes: 0, localFolders: 2, cloudFolders: 1 };
+    expect(modes(facts)).toContain("local-wins");
+    expect(encounterFactsText(facts)).toContain("本机 2 个");
+    const targetKey = ["ep", "r", "b", "p"].join("\u0000");
+    expect(parseEncounterFacts(JSON.stringify({ ...facts, targetKey }))).toMatchObject({ localFolders: 2, cloudFolders: 1 });
   });
 });
 

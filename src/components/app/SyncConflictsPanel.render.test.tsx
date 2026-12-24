@@ -86,7 +86,7 @@ describe("SyncConflictsPanel（同步记录页）", () => {
     // 已处理行有「已处理」标记
     expect(document.body.textContent).toContain("已处理");
     // 小记行：不给「打开笔记/查看历史」（导航在另一套空间），给明确说明
-    expect(document.body.textContent).toContain("本地版本已进入小记回收站");
+    expect(document.body.textContent).toContain("本地版本已存历史快照");
     expect(byAria("打开笔记 小记一条")).toBeNull();
     expect(byAria("查看历史 小记一条")).toBeNull();
   });
@@ -113,6 +113,15 @@ describe("SyncConflictsPanel（同步记录页）", () => {
     expect(props.onOpenNote).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", noteId: "n1" }));
     act(() => byAria("查看历史 周报")!.click());
     expect(props.onViewHistory).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
+  });
+
+  it("有小记历史快照的 quickNotes 行提供「查看历史」，并把该行传给回调", () => {
+    const q = row({ id: "q1", noteId: "qn1", space: "quickNotes", kind: "remote_wins", title: "小记快照", historyRef: "hist-1" });
+    const props = render({ items: [q] });
+    const btn = byAria("查看历史 小记快照");
+    expect(btn).toBeTruthy();
+    act(() => btn!.click());
+    expect(props.onViewHistory).toHaveBeenCalledWith(expect.objectContaining({ id: "q1", space: "quickNotes", historyRef: "hist-1" }));
   });
 
   it("恢复中/状态行：busy 行按钮禁用并显示「恢复中…」；失败/成功文案原样展示", () => {

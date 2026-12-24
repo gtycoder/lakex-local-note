@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, X } from "lucide-rea
 import { closeImagePreview, getPreviewActions, navigateImagePreview, subscribeImagePreview, type ImagePreviewState, type PreviewImage } from "./imagePreview";
 import { createLongPressTimer } from "../../lib/longPressTimer";
 import { assetIpcSpace, parseLocalAssetUrl } from "../../core/assetUrl";
-import { native } from "../../lib/native";
+import { isDesktop, native } from "../../lib/native";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { buildAttachmentPreviewItem, type AttachmentPreviewItem } from "../attachment/attachmentPreviewController";
 import { CardContextMenu } from "./CardContextMenu";
@@ -140,6 +140,7 @@ export function ImageLightbox() {
   if (!state) return null;
   const image = state.images[state.index];
   const contextItem = previewMenuItem(image);
+  const showDesktopActions = isDesktop();
   /** 当前图片原图地址（同 src 时不预加载）。*/
   const originalSrc = typeof image.originalSrc === "string" && image.originalSrc !== image.src ? image.originalSrc : null;
   /** 当前展示的 src：只接受**同一张图、同一 index、同一原图 URL** 的"已就绪"记录。
@@ -235,9 +236,13 @@ export function ImageLightbox() {
             onClose={() => setContextMenu(null)}
             actions={{
               openOriginal: (it) => { if (it.ref) void native.openAttachment(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("打开附件", error)); },
-              showInFolder: (it) => { if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("在文件夹中显示附件", error)); },
-              copyImage: (it) => { if (it.ref) void native.copyAssetImage(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制图片", error)); },
-              copyPath: (it) => { if (it.ref) void native.copyAssetPath(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制资源路径", error)); },
+              // 移动 bridge 只实现 openAttachment/saveAssetAs：复制/路径/文件夹是桌面专属动作，
+              // 不能把不存在的桥方法暴露给移动端（调用即 TypeError）。
+              ...(showDesktopActions ? {
+                showInFolder: (it) => { if (it.ref) void native.showAttachmentInFolder(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("在文件夹中显示附件", error)); },
+                copyImage: (it) => { if (it.ref) void native.copyAssetImage(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制图片", error)); },
+                copyPath: (it) => { if (it.ref) void native.copyAssetPath(it.ref.noteId, it.ref.filename, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("复制资源路径", error)); },
+              } : {}),
               saveAs: (it) => { if (it.ref) void native.saveAssetAs(it.ref.noteId, it.ref.filename, it.name, assetIpcSpace(it.ref)).catch((error) => reportNativeActionError("另存资源", error)); },
             }}
           />

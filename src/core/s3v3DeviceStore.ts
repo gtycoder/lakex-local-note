@@ -201,10 +201,9 @@ export interface S3v3DeviceStore {
    *  【异常退化】抛错只记 warning，不打断单条推送。 */
   persistSyncMarkers?(markers: { remotePurged: string[]; restorePending: string[] }): Promise<void>;
 
-  /** 小记冲突副本（可选，parity C8）：双端同改、远端胜出时把本地版本归档进小记回收站
-   *  （旧协议 archiveLocalQuickNoteToTrash 语义：新 id、纯本地、恢复后是一条新小记）。
-   *  【缺失退化】引擎退化为 writeHistory("quick-"+id)；两端 v3 的 writeHistory 对小记都是 no-op
-   *  ⇒ 实际效果 = 不留副本（移动端产品定稿：小记无历史快照）。两端现已都实现本端口。 */
+  /** 小记冲突归档（可选，parity C8）：双端同改、远端胜出时给同一篇小记记历史快照
+   *  （261224：quick_note_history；返回快照 id 字符串，engine 写 sync_conflicts.history_ref）。
+   *  【缺失退化】引擎退化为 writeHistory("quick-"+id)（对旧适配器可能 no-op）⇒ 不留副本。 */
   archiveQuickNote?(id: string): Promise<string | void>;
 
   /** 261105 P1 第 4 项：同步记录账本落库（设备本地表，不进 S3/git）。

@@ -4,7 +4,8 @@
  *
  * 边界（不做什么）：恢复历史 = 只写回内容、**不改生命周期**（不动 trashed_at/parent_id，AGENTS §3#24；
  * 桌面落点 noteContentRepository.restoreHistory、移动 saveRestoredSnapshot）；快照生成/保护期不在本文件
- * （Store 历史域）；小记**没有历史快照**（恢复走云端镜像/搜索索引全文缓存，AGENTS §4 缺正文条目）。
+ * （Store 历史域）；小记冲突历史快照走 QuickNoteHistoryPanel（quick_note_history，261224）；
+ * 小记缺正文恢复仍走云端镜像/搜索索引全文缓存（AGENTS §4 缺正文条目）。
  * 单一来源指针：资产显示 URL = core/assetUrl + lib/assetPort（token 口径）；文件类型 = core/assetNaming.fileKindOf；
  * 预览分包与 MultiTabEditor/HistorySnapshotPreview 共用同一份动态 import（prefetchPreviewChunk）；
  * 浮层 = Overlay(Dialog)、确认 = useConfirm。
@@ -151,15 +152,6 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
   // 打开时先刷新历史（默认 tab）；孤儿在切到孤儿 tab 时刷新。
   // 验收 #2：切换 note / 重新打开时必须清空上次的列表与预览状态（inline/preview），
   // 否则弹窗残留上一次内容（"快照弹窗不清理、还弹出上一次的内容"）。
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !floating.interactionRef.current) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, floating.interactionRef]);
-
   useEffect(() => {
     // 切换文档、关闭弹窗或重新打开时，之前的列表/预览请求都不得再提交。
     dataVersionRef.current.invalidate();

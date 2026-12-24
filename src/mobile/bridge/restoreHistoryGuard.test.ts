@@ -41,6 +41,9 @@ import * as noteRepository from "../data/noteRepository.js";
 import * as trashRepository from "../data/trashRepository.js";
 import * as historyRepository from "../data/historyRepository.js";
 import * as syncConflictRepository from "../data/syncConflictRepository.js";
+import * as quickNotesRepository from "../data/quickNotesRepository.js";
+import * as quickNoteHistoryRepository from "../data/quickNoteHistoryRepository.js";
+import { readQuickNoteBody } from "../data/noteBodies.js";
 import { sha256Hex } from "../../core/syncUtils.js";
 
 const sha256 = (text: string): string => sha256Hex(new TextEncoder().encode(text));
@@ -73,7 +76,7 @@ describe("移动端恢复专用写路径（task-53）", () => {
   beforeEach(async () => {
     const d = await ensureDb();
     // 每个用例干净库：只清内容表（schema 保留）。
-    for (const table of ["note_history", "sync_conflicts", "deleted_notes", "notes", "folders"]) {
+    for (const table of ["quick_note_history", "quick_notes", "quick_note_deleted", "note_history", "sync_conflicts", "deleted_notes", "notes", "folders"]) {
       await d.prepare("DELETE FROM " + table).run();
     }
   });
@@ -161,5 +164,22 @@ describe("移动端恢复专用写路径（task-53）", () => {
     await noteRepository.trashNote(d, "n4");
     await expect(notesDomain.saveNote("n4", "标题一", "<p>用户编辑</p>")).rejects.toThrow(/回收站或已被删除/);
     expect((await rowOf("n4"))!.trashed_at).not.toBeNull();
+  });
+
+  it("restoreSyncConflict：小记 remote_wins 用 quick_note_history 同 id 恢复", async () => {
+    const d = await ensureDb();
+    await quickNotesRepository.saveQuickNote(d, "q-conflict", "v1", []);
+    const raw = (await readQuickNoteBody("q-conflict"))!;
+    const historyId = (await quickNoteHistoryRepository.createQuickNoteHistorySnapshot(d, "q-conflict", raw, { protectedDays: 30 }))!;
+    await quickNotesRepository.saveQuickNoteContent(d, "q-conflict", { text: "v2", body: "<p>v2</p>", images: [] });
+    await syncConflictRepository.insertSyncConflicts(d, [{
+      noteId: "q-conflict", space: "quickNotes", kind: "remote_wins", at: T, title: "小记",
+      localHash: sha256("v2"), remoteHash: sha256("other"), historyRef: String(historyId),
+    }]);
+    const conflict = (await syncConflictRepository.listSyncConflicts(d)).items[0];
+    const result = await notesDomain.restoreSyncConflict(conflict.id);
+    expect(result).toMatchObject({ ok: true, noteId: "q-conflict", restoredFromHistory: true });
+    expect((await quickNotesRepository.readQuickNote(d, "q-conflict"))?.content.text).toBe("v1");
+    expect((await syncConflictRepository.getSyncConflict(d, conflict.id))?.resolvedAt).not.toBeNull();
   });
 });

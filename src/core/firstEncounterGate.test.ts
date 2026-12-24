@@ -153,4 +153,17 @@ describe("首次相遇闸门（引擎）", () => {
     const remoteIds = [...remote.objects.keys()];
     expect(remoteIds.some((k) => k.startsWith("objects/local-new-"))).toBe(true);
   });
+
+  it("本地只有用户空笔记本（云端空索引 pointer）⇒ 必须先问，不能 pullAll 把它删掉", async () => {
+    const remote = new MemRemote();
+    seedCloud(remote, []);
+    const device = new FakeDevice(emptyState(), null);
+    const folder = { id: "nb-user", title: "我的笔记本", parentId: null, sortOrder: 0, nodeType: "notebook" as const, icon: null, updatedAt: ISO };
+    device.state.folders = [folder];
+    device.state.lake.folders = device.state.folders;
+    const engine = new S3v3SyncEngine({ remote, device, deviceId: "phone" });
+    await expect(engine.sync({ onEmptyCloud: "upload" })).rejects.toMatchObject({ code: "first-encounter-decision-required" });
+    const err = await engine.sync({ onEmptyCloud: "upload" }).catch((e: unknown) => e);
+    expect(String((err as Error).message)).toContain('"localFolders":1');
+  });
 });

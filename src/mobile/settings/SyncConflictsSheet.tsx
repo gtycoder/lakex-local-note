@@ -139,11 +139,9 @@ export function SyncConflictsSheet({ open, onClose, onOpenNote, onChanged }: Syn
   }, [afterChange]);
 
   const restore = useCallback(async (row: MobileSyncConflictRow): Promise<void> => {
-    const quick = row.space === "quickNotes";
     const ok = await confirmMobile({
-      title: quick ? "取回本地小记副本？" : "恢复本地被覆盖版？",
-      body: quick ? "会将回收站里的本地副本恢复为一条小记。"
-        : "会先保留当前文档的历史快照，再恢复所选的本地版本。下次同步会覆盖云端的远端版本。",
+      title: "恢复本地被覆盖版？",
+      body: "会先保留当前内容的历史快照，再恢复所选的本地版本。下次同步会覆盖云端的远端版本。",
       confirmText: "恢复本地版",
     });
     if (!ok) return;
@@ -189,14 +187,14 @@ export function SyncConflictsSheet({ open, onClose, onOpenNote, onChanged }: Syn
                 {row.resolvedAt ? "（已恢复）" : row.ackedAt ? "" : "（未读）"}
               </div>
               {row.space === "quickNotes" && !canRestoreConflict(row) && !row.resolvedAt && (
-                <div className="mb-set-item__desc">小记的同步记录仅可查看。可在回收站查找保留的副本。</div>
+                <div className="mb-set-item__desc">该记录没有可用的历史快照，仅可查看。</div>
               )}
               <div className="mb-set-block__actions">
                 {onOpenNote && canOpenConflict(row) && (
                   <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => { onOpenNote(row.noteId); onClose(); }}>打开笔记</button>
                 )}
                 {canRestoreConflict(row) && (
-                  <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => void restore(row)}>{row.space === "quickNotes" ? "取回本地小记副本" : "恢复本地被覆盖版"}</button>
+                  <button type="button" className="mb-btn mb-btn--secondary" disabled={busyKey !== null} onClick={() => void restore(row)}>恢复本地被覆盖版</button>
                 )}
                 {!row.ackedAt && (
                   <button type="button" className="mb-btn mb-btn--ghost" disabled={busyKey !== null} onClick={() => void ack([row.id])}>标记已读</button>

@@ -38,7 +38,7 @@ import {
   parseDataTableClipboardPayload,
   serializeDataTableClipboardPayload,
 } from "./dataTableCardClipboard";
-import { deleteSelectionKernelFirst } from "./selectionClipboard";
+import { attachTableCopy, deleteSelectionKernelFirst } from "./selectionClipboard";
 import { attachEditorHostSurface } from "./editorHostSurface";
 import { repairUploadCards } from "./uploadCardRepair";
 import { useUploadJournalRecovery } from "./useUploadJournalRecovery";
@@ -323,6 +323,8 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     const pasteHandler = (event: ClipboardEvent) => {
       const dt = event.clipboardData;
       if (!dt) return;
+      // 卡内 input/textarea/select 的焦点不在内核模型选区：别把「粘贴文本」劫持成整卡插入。
+      if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
       // 内部剪贴板优先：只有 Lake 自己的「复制数据表卡」才会写这个 MIME；外部应用不认识、不会带。
       const tablePayload = parseDataTableClipboardPayload(dt.getData(DATA_TABLE_CLIPBOARD_MIME));
       if (tablePayload && insertDataTableClipboardPayload(editorRef.current, tablePayload)) {
@@ -503,6 +505,11 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     host.addEventListener("lake-board-contentchange", boardContentChangeGuard);
     document.addEventListener("pointerdown", documentBoardPointerGuard, true);
     document.addEventListener("keydown", documentBoardKeyGuard, true);
+    // D-03 回归：共享宿主在函数后段才挂它的 attachTableCopy，会被先注册的 copyHandler 吞掉；
+    // 这里像 261222 原样把表格复制（正文矩阵）挂在 copyHandler 之前。
+    const detachTableCopy = attachTableCopy(host, () => {
+      try { return editorRef.current?.getDocument("text/lake") ?? null; } catch { return null; }
+    });
     host.addEventListener("copy", copyHandler, true);
     host.addEventListener("cut", cutHandler, true);
     host.addEventListener("paste", pasteHandler, true);
@@ -813,6 +820,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
         getDocument: () => { try { return editorRef.current?.getDocument("text/lake") ?? null; } catch { return null; } },
         withPasteUpgrade: false,
         withCardBlurGuard: false,
+        withTableCopy: false,
       });
       onEditorReadyRef.current?.(noteId, editor);
     } catch (reason) {
@@ -1027,6 +1035,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       window.clearTimeout(heal.timer);
       heal.timer = undefined;
       host.removeEventListener("copy", copyHandler, true);
+      detachTableCopy();
       host.removeEventListener("cut", cutHandler, true);
       host.removeEventListener("paste", pasteHandler, true);
       document.removeEventListener("pointerdown", armContentChange, true);

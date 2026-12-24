@@ -192,6 +192,13 @@ export interface QuickNoteTrashItem {
 /** S3 连接配置：单一来源 = src/core/syncUtils.ts（261029 三处定义收口；本文件只 re-export）。 */
 export type { S3Settings } from "../core/syncUtils";
 
+/** 261224：同步冲突留档提示（保留 space，查看历史时按空间路由）。 */
+export interface ConflictSnapshotNotice {
+  noteId: string;
+  title: string;
+  space?: "lake" | "quickNotes";
+}
+
 /** 261217：冲突留档清单条目（supersededNotes）——带空间与两版更新时间，冲突提示可说明「哪一版、几点更新进回收站」。 */
 export interface SupersededNote {
   id: string;

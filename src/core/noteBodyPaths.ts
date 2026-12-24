@@ -59,6 +59,13 @@ export function historySnapshotRelativePath(noteId: string, filename: string): s
   return "history/" + noteId + "/" + filename;
 }
 
+/** 小记历史快照相对路径：quick-notes/history/{quickNoteId}/{filename}（与文档历史分域）。 */
+export function quickNoteHistorySnapshotRelativePath(quickNoteId: string, filename: string): string {
+  if (!isSafePathSegment(quickNoteId)) throw new Error("无效的小记 ID: " + quickNoteId);
+  if (!isSafePathSegment(filename)) throw new Error("无效的快照文件名: " + filename);
+  return "quick-notes/history/" + quickNoteId + "/" + filename;
+}
+
 /** 草稿日志相对路径：draft-journal/{id}.json（与桌面 DraftJournal 同构）。 */
 export function draftJournalRelativePath(id: string): string {
   if (!isSafePathSegment(id)) throw new Error("无效的草稿 ID: " + id);

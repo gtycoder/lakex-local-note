@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openAssetEntry } from "./openAssetEntry.js";
 import { closeAttachmentPreview, subscribeAttachmentPreview, type AttachmentPreviewState, type AttachmentPreviewItem } from "./attachmentPreviewController.js";
 import { closeImagePreview, subscribeImagePreview, type ImagePreviewState } from "../editor/imagePreview.js";
+import { native } from "../../lib/native.js";
 
 let attachmentState: AttachmentPreviewState | null = null;
 let imageState: ImagePreviewState | null = null;
@@ -46,6 +47,19 @@ describe("openAssetEntry 统一附件打开分流", () => {
     openAssetEntry(URL_PDF, "1.pdf", 12, { openSystem: onOpen, directOpen: false });
     expect(attachmentState?.item.kind).toBe("pdf");
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("小记附件的默认打开路径把 quickNotes space 传给 native", async () => {
+    const spy = vi.spyOn(native, "openAttachment").mockResolvedValue({ ok: true });
+    try {
+      openAssetEntry("http://127.0.0.1:19876/quick-notes/q1/1.pdf", "1.pdf", 12);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+      expect(spy.mock.calls[0]?.[0]).toBe("q1");
+      expect(spy.mock.calls[0]?.[1]).toBe("1.pdf");
+      expect(spy.mock.calls[0]?.[2]).toBe("quickNotes");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("kindFrom：展示名被改成没有扩展名时，仍按磁盘名判定（音视频照旧应用内播放）", () => {

@@ -26,18 +26,19 @@ import type { SyncStatus } from "../lib/types";
 
 let emit: ((progress: never) => void) | null = null;
 const refreshQuickNotes = vi.fn();
-const quickNotesRef = { current: { refresh: refreshQuickNotes } as never };
+const openQuickHistory = vi.fn();
+const quickNotesRef = { current: { refresh: refreshQuickNotes, openHistory: openQuickHistory } as never };
 const openTabsRef: { current: OpenTab[] } = { current: [] };
 
-function Harness({ reloadTagSpace, setSync, showNoticeWithAction, setTrashOpen }: { reloadTagSpace?: () => void | Promise<void>; setSync?: (updater: (current: SyncStatus) => SyncStatus) => void; showNoticeWithAction?: (text: string, action: unknown) => void; setTrashOpen?: (open: boolean) => void }) {
+function Harness({ reloadTagSpace, setSync, showNoticeWithAction, setTrashOpen, setConflictSnapshotNotice, setOpenTabs }: { reloadTagSpace?: () => void | Promise<void>; setSync?: (updater: (current: SyncStatus) => SyncStatus) => void; showNoticeWithAction?: (text: string, action: unknown) => void; setTrashOpen?: (open: boolean) => void; setConflictSnapshotNotice?: (updater: unknown) => void; setOpenTabs?: (updater: unknown) => void }) {
   const noop = () => undefined;
   useSyncProgress({
     setSync: (setSync ?? noop) as never,
     setCloudEnabled: noop as never,
     setNotes: noop as never,
     setTreeNodes: noop as never,
-    setOpenTabs: noop as never,
-    setConflictSnapshotNotice: noop as never,
+    setOpenTabs: (setOpenTabs ?? noop) as never,
+    setConflictSnapshotNotice: (setConflictSnapshotNotice ?? noop) as never,
     setHistoryNoteId: noop as never,
     setHistoryOpen: noop as never,
     setNotice: noop as never,
@@ -63,7 +64,10 @@ beforeEach(() => {
     emit = cb;
     return () => {};
   }) as never);
+  h.getNoteDigest.mockReset().mockResolvedValue(null);
+  h.readNote.mockReset().mockResolvedValue(null);
   refreshQuickNotes.mockReset();
+  openQuickHistory.mockReset();
   openTabsRef.current = [];
 });
 afterEach(() => {
@@ -131,8 +135,8 @@ describe("useSyncProgress 同步完成后刷新标签空间（261208）", () => 
   });
 });
 
-describe("261217 冲突提示：说明哪一版、几时更新进了回收站，请用户确认", () => {
-  it("小记冲突 ⇒ 提示含本地版本时间 / 已进小记回收站 / 远端版本时间 / 请确认，动作为查看回收站", async () => {
+describe("261217 冲突提示：说明哪一版、几时更新，被覆盖版本进了历史快照，请用户确认", () => {
+  it("小记冲突 ⇒ 提示含本地版本时间 / 已存历史快照 / 远端版本时间 / 请确认，动作为查看历史", async () => {
     const showNoticeWithAction = vi.fn();
     const setTrashOpen = vi.fn();
     act(() => root.render(createElement(Harness, { showNoticeWithAction, setTrashOpen })));
@@ -147,11 +151,47 @@ describe("261217 冲突提示：说明哪一版、几时更新进了回收站，
     const [text, action] = showNoticeWithAction.mock.calls.at(-1) as [string, { label: string; onClick: () => void }];
     expect(text).toContain("小记冲突 1 条");
     expect(text).toContain("本地版本");
-    expect(text).toContain("已进小记回收站");
+    expect(text).toContain("已存历史快照");
     expect(text).toContain("保留远端版本");
     expect(text).toContain("请确认");
-    expect(action.label).toBe("查看回收站");
+    expect(action.label).toBe("查看历史");
     action.onClick();
-    expect(setTrashOpen).toHaveBeenCalledWith(true);
+    expect(openQuickHistory).toHaveBeenCalledWith("q1");
+  });
+
+  it("supersededNotes 的 space 保留到 conflictSnapshotNotice（App 才能按空间路由查看历史）", async () => {
+    const setConflictSnapshotNotice = vi.fn();
+    act(() => root.render(createElement(Harness, { setConflictSnapshotNotice })));
+    await act(async () => {
+      emit!({
+        phase: "done", message: "同步完成",
+        supersededNotes: [
+          { id: "n1", title: "文档", space: "lake" },
+          { id: "q1", title: "小记", space: "quickNotes" },
+        ],
+      } as never);
+      await tick(); await tick();
+    });
+    const updater = setConflictSnapshotNotice.mock.calls.map(([arg]) => arg).find((arg) => typeof arg === "function") as ((prev: unknown[]) => unknown[]);
+    expect(updater([])).toEqual([
+      { noteId: "n1", title: "文档", space: "lake" },
+      { noteId: "q1", title: "小记", space: "quickNotes" },
+    ]);
+  });
+
+  it("superseded 文档 reload 后 baseHash 跟着新正文走（否则下次保存把恢复版当外部改动/静默覆盖）", async () => {
+    const setOpenTabs = vi.fn();
+    openTabsRef.current = [{ noteId: "n1", title: "旧", content: "旧的本地正文", dirty: true, lastAccessedAt: 1 }];
+    h.getNoteDigest.mockResolvedValue({ id: "n1", title: "远端", updatedAt: "2026-12-24T00:00:00.000Z", deleted: false } as never);
+    h.readNote.mockResolvedValue({ id: "n1", title: "远端", content: "远端正文", contentHash: "hash-remote" } as never);
+    act(() => root.render(createElement(Harness, { setOpenTabs })));
+    await act(async () => {
+      emit!({ phase: "done", message: "同步完成", supersededNotes: [{ id: "n1", title: "远端", space: "lake" }] } as never);
+      for (let i = 0; i < 6; i += 1) await tick();
+    });
+    let tabs = openTabsRef.current;
+    for (const [updater] of setOpenTabs.mock.calls) if (typeof updater === "function") tabs = updater(tabs);
+    expect(tabs[0].content).toBe("远端正文");
+    expect(tabs[0].baseHash).toBe("hash-remote");
   });
 });

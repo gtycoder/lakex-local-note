@@ -234,7 +234,7 @@ export function migrateMindMarkersToEmojis(board: PlaitBoard): boolean {
   };
   visit(board.children as unknown[]);
   if (!pending.length) return false;
-  PlaitHistoryBoard.withNewBatch(board, () => {
+  PlaitHistoryBoard.withoutSaving(board, () => {
     pending.forEach(({ path, data }) => Transforms.setNode(board, { data } as never, path));
   });
   return true;

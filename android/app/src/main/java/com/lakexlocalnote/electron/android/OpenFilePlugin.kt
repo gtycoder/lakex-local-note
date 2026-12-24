@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
@@ -27,9 +26,9 @@ import java.util.Locale
  * 最小原生插件：打开 / 另存为 本地文件。
  * - open：ACTION_VIEW + FileProvider，用系统默认应用打开。
  * - saveAs：把应用私有目录里的附件“另存为”到**用户可见**位置——
- *     图片（image 开头）→ MediaStore Pictures（直接进相册，Android 10+）；
+ *     图片（image 开头）→ MediaStore Pictures（直接进相册）；
  *     其它附件 → SAF ACTION_CREATE_DOCUMENT（系统“保存到”面板，用户自选位置）。
- *   这是 Android 10+ Scoped Storage 下唯一合规的“写公共可见区域”方式（思源是甩浏览器下载，体验糙）。
+ *   这是 Scoped Storage 下唯一合规的“写公共可见区域”方式（思源是甩浏览器下载，体验糙）。
  * 用法：Capacitor.Plugins.OpenFile.open({ path: "/abs/path" })
  *      Capacitor.Plugins.OpenFile.saveAs({ path: "/abs/path", name: "报告.pdf", mime: "application/pdf" })
  */
@@ -123,14 +122,13 @@ class OpenFilePlugin : Plugin() {
         val name = call.getString("name")?.takeIf { it.trim().isNotEmpty() } ?: src.name
         val mime = call.getString("mime")?.takeIf { it.isNotEmpty() } ?: mimeFor(src)
         // 261117 D 项：便携包等「必须落到用户可见目录、不再走系统选择器」的导出。
-        // Android 10+ 直接写 MediaStore Downloads（文件管理器「下载」里可见，不依赖用户点选）；
-        // 低版本或不支持时回退到 SAF 选择器。
+        // 直接写 MediaStore Downloads（文件管理器「下载」里可见，不依赖用户点选）。
         val toDownloads = call.getBoolean("toDownloads") == true
 
-        if (toDownloads && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (toDownloads) {
             saveToDownloads(call, src, name, mime)
-        } else if (mime.startsWith("image/") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // 图片走相册（系统图库立即可见，最接近小红书/知乎）；低版本或非图片走 SAF。
+        } else if (mime.startsWith("image/")) {
+            // 图片走相册（系统图库立即可见，最接近小红书/知乎）；非图片走 SAF。
             saveImageToGallery(call, src, name, mime)
         } else {
             saveViaSaf(call, src, name, mime)

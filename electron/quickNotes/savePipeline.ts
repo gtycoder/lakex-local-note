@@ -15,6 +15,7 @@
  */
 import fs from "node:fs";
 import { reconcileQuickOrphans } from "./orphans.js";
+import { deleteQuickNoteHistoryForNote } from "./history.js";
 import path from "node:path";
 import crypto from "node:crypto";
 import { isSafePathSegment as isSafeSegment } from "../../src/core/storeUtils.js";
@@ -373,6 +374,7 @@ export function removeUnsyncedQuickNote(deps: QuickNoteSaveDeps, id: string): vo
     deps.db.prepare("DELETE FROM quick_note_deleted WHERE id=?").run(id);
   });
   tx();
+  try { deleteQuickNoteHistoryForNote(deps, id); } catch { /* 未同步小记正常无历史；尽量清扫 */ }
   try { fs.rmSync(itemPathOf(deps.paths, id), { force: true }); } catch { /* best effort */ }
   try { fs.rmSync(assetDirOf(deps.paths, id), { force: true, recursive: true }); } catch { /* best effort */ }
   removeQuickNoteSearchIndex(deps.search, [id]);

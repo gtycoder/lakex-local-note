@@ -71,10 +71,8 @@ class MainActivity : BridgeActivity() {
         super.onCreate(savedInstanceState)
         // 261027：无论 Activity 最终落到哪个 theme（启动页 → NoActionBar），都保证内容可延伸到刘海区域；
         // 具体安全区由上面的 WindowInsets 注入交给 CSS，不依赖 theme 属性是否随启动页主题切换而丢失。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         // 本地资产 HTTP 服务：canonical URL http://127.0.0.1:19876/{noteId}/{file} 本机可达，
         // Lake 原生渲染图片/附件，替代移动端 blob 注入方案（与桌面端资源服务器语义一致）。
@@ -121,7 +119,7 @@ class MainActivity : BridgeActivity() {
             webView.settings.textZoom = 100
             if (Build.VERSION.SDK_INT >= 33) {
                 webView.settings.setAlgorithmicDarkeningAllowed(false)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            } else {
                 @Suppress("DEPRECATION")
                 webView.settings.forceDark = WebSettings.FORCE_DARK_OFF
             }
@@ -182,27 +180,14 @@ class MainActivity : BridgeActivity() {
             window.setStatusBarColor(color)
             window.setNavigationBarColor(color)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // 关掉系统给导航栏加的对比度蒙层，否则深色下会看到一条灰带
-            window.setStatusBarContrastEnforced(false)
-            window.setNavigationBarContrastEnforced(false)
-        }
-        val decor = window.getDecorView()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val controller = window.getInsetsController()
-            if (controller != null) {
-                val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                controller.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
-            }
-        } else {
-            var flags = decor.getSystemUiVisibility()
-            flags = if (dark) {
-                flags and (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
-            } else {
-                flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            }
-            decor.setSystemUiVisibility(flags)
+        // 关掉系统给导航栏加的对比度蒙层，否则深色下会看到一条灰带
+        window.setStatusBarContrastEnforced(false)
+        window.setNavigationBarContrastEnforced(false)
+        val controller = window.getInsetsController()
+        if (controller != null) {
+            val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            controller.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
         }
     }
 

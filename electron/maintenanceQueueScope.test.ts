@@ -9,7 +9,7 @@
  *  - 接线层 `electron/boot/ipcWiring.ts` **不得**自带第二条队列/另一套串行原语；
  *  - 用法分两类分别计数：
  *      main = 2 处「包装」（整轮同步 / 自动备份 VACUUM）+ 2 处「注入」（传给接线层 1 次 / 给对账器 1 次）
- *      wiring = 1 处「声明」（deps 字段）+ 3 处「域注入」（registerNotesIpc / registerSyncIpc / registerQuickNotesIpc）
+ *      wiring = 1 处「声明」（deps 字段）+ 4 处「域注入」（registerNotesIpc / registerSyncIpc / registerQuickNotesIpc / registerPortableIpc）
  *  - 每个用法点 ±15 行内**必须**出现维护操作标记（证明它在轮次级上下文里），
  *    且**不得**出现本地写标记（F16 的直接判据）。
  *
@@ -38,7 +38,7 @@ const MAINTENANCE_MARKERS = ["syncNowViaEngine", "backupDatabaseTo", "runGcRecon
 const LOCAL_WRITE_MARKERS = ["saveNote", "createNoteIn", "renameTreeNode", "moveTreeNode", "trashNote", "restoreTrash"] as const;
 
 /** 允许接收维护队列的域（注入点白名单；多一个就说明有新的域被并进维护域）。 */
-const ALLOWED_INJECTION_DOMAINS = ["registerNotesIpc(", "registerSyncIpc(", "registerQuickNotesIpc("] as const;
+const ALLOWED_INJECTION_DOMAINS = ["registerNotesIpc(", "registerSyncIpc(", "registerQuickNotesIpc(", "registerPortableIpc("] as const;
 
 function occurrenceLines(lines: readonly string[]): number[] {
   const out: number[] = [];
@@ -72,11 +72,11 @@ describe("桌面维护队列范围（F16 的反向护栏）", () => {
     expect(WIRING).not.toContain("let maintenanceQueue");
   });
 
-  it("用法分布：main 4 处（1 包装 + 3 注入）、接线层 4 处（1 声明 + 3 域注入）、boot 装配 4 处（2 声明 + 1 包装 + 1 注入）", () => {
+  it("用法分布：main 4 处（1 包装 + 3 注入）、接线层 5 处（1 声明 + 4 域注入）、boot 装配 4 处（2 声明 + 1 包装 + 1 注入）", () => {
     // C-04 外迁后：main = runFullSync 包装 / 传给 ipcWiring / 给对账装配 / 给备份装配；包装随备份搬去 boot/backupWiring。
     expect(occurrenceLines(MAIN_LINES), "main.ts 的 enqueueMaintenance 用法数变了 ⇒ 确认是有意的并更新本条").toHaveLength(4);
-    // wiring：deps 字段声明 / registerNotesIpc / registerSyncIpc / registerQuickNotesIpc
-    expect(occurrenceLines(WIRING_LINES), "ipcWiring.ts 的 enqueueMaintenance 用法数变了 ⇒ 确认是有意的并更新本条").toHaveLength(4);
+    // wiring：deps 字段声明 / registerNotesIpc / registerSyncIpc / registerQuickNotesIpc / registerPortableIpc
+    expect(occurrenceLines(WIRING_LINES), "ipcWiring.ts 的 enqueueMaintenance 用法数变了 ⇒ 确认是有意的并更新本条").toHaveLength(5);
     expect(occurrenceLines(BOOT_LINES), "boot 装配层的 enqueueMaintenance 用法数变了 ⇒ 确认是有意的并更新本条").toHaveLength(4); // 2 deps 声明 + 1 包装 + 1 注入
     // 包装用法必须是 await（不许"丢进队列不等待"，那会吞掉同步失败）
     expect((MAIN + BOOT).match(/await (?:deps\.)?enqueueMaintenance\(/g) ?? []).toHaveLength(2);
@@ -88,12 +88,12 @@ describe("桌面维护队列范围（F16 的反向护栏）", () => {
     for (const i of occurrenceLines(BOOT_LINES)) assertMaintenanceContext("boot/{backup,fileReconcile}Wiring.ts", BOOT_LINES, i);
   });
 
-  it("注入点白名单：接线层的 3 处注入只能给「整轮同步 / 备份快照 / 缺正文补拉」三个域", () => {
+  it("注入点白名单：接线层的 4 处注入只能给「整轮同步 / 备份快照 / 缺正文补拉 / 便携包导入」四个域", () => {
     const injectionLines = WIRING_LINES
       .map((line, i) => ({ line, i }))
       .filter(({ line }) => /deps\.enqueueMaintenance/.test(line))
       .map(({ i }) => i);
-    expect(injectionLines, "deps.enqueueMaintenance 的注入点数量变了").toHaveLength(3);
+    expect(injectionLines, "deps.enqueueMaintenance 的注入点数量变了").toHaveLength(4);
     for (const i of injectionLines) {
       const window = windowOf(WIRING_LINES, i);
       const domain = ALLOWED_INJECTION_DOMAINS.filter((d) => window.includes(d));

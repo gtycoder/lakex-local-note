@@ -17,6 +17,7 @@ const PREFETCH = read("./kernelPrefetch.ts");
 const APP = read("../../App.tsx");
 const OVERLAYS = read("../../desktop/DesktopOverlays.tsx");
 const QUICK_NOTES = read("../../components/app/QuickNoteComposer.tsx");
+const QUICK_NOTES_WORKSPACE = read("../quickNotes/QuickNotesWorkspace.tsx");
 const AI_MESSAGE = read("../aiWriting/AiMessageView.tsx");
 const AI_COPY = read("../ai/aiLakeCopyAction.ts");
 const AI_WORKSPACE = read("../aiWriting/AiWritingWorkspace.tsx");
@@ -52,6 +53,11 @@ describe("P12 桌面内核 lazy 边界（静态契约）", () => {
   it("QuickNotesWorkspace：QuickNoteEditor lazy（workspace 保持常驻以保住 quickNotesRef 语义）", () => {
     expect(QUICK_NOTES.includes("import { QuickNoteEditor,")).toBe(false);
     expect(QUICK_NOTES).toContain('lazy(() => import("../../features/quickNotes/QuickNoteEditor")');
+  });
+
+  it("QuickNotesWorkspace：QuickNoteHistoryPanel 只能 lazy（历史预览带内核只读 viewer）", () => {
+    expect(QUICK_NOTES_WORKSPACE).not.toContain("import { QuickNoteHistoryPanel }");
+    expect(QUICK_NOTES_WORKSPACE).toContain('lazy(() => import("./QuickNoteHistoryPanel")');
   });
 
   it("AI 写作正文使用共用 Markdown，剪贴板转换仍按需加载内核", () => {

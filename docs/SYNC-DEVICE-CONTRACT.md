@@ -24,7 +24,7 @@
 | 生命周期 | `init` `loadState` `saveState` `loadBaseline` `saveBaseline` | 状态/baseline 是同步账本；`saveState/saveBaseline` 只做**投影**，不得重做 LWW/墓碑判定 |
 | Lake 正文 | `readBody` `writeBody` `deleteBody` `writeHistory` `archiveBody` | `writeHistory/archiveBody` 是 best-effort 留档端口，不得因历史失败中断同步 |
 | Lake 资产 | `listAssets` `readAsset` `writeAsset` `deleteAssetsDir` | 「空目录」不能推断为「用户删光附件」（见 §4） |
-| 小记正文 | `readQuickBody` `writeQuickBody` `deleteQuickBody` | 小记无历史快照（产品定稿） |
+| 小记正文 | `readQuickBody` `writeQuickBody` `deleteQuickBody` | 小记有冲突历史快照（261224：`quick_note_history`） |
 | 小记资产 | `listQuickAssets` `readQuickAsset` `writeQuickAsset` `deleteQuickAssetsDir` | 同上 |
 
 ### 1.2 可选端口（缺失/异常时引擎回退；**只影响性能/体验，不改变同步语义**）
@@ -37,7 +37,7 @@
 | `assetNativePathFor` / `assetNativePath` | 否 | 是 | 回退 JS 字节路径；还需 `remote.getToFile/putFromFile` 才启用原生流式。优先 `For`，缺失时仅 lake 回退旧名 |
 | `markQuickNoteSynced` | 是 | 是 | 单条推送不逐条清 dirty：下一轮整轮同步收尾（期间可能短暂显示「待同步」） |
 | `persistSyncMarkers` | 是 | 是 | 跳过本次落盘（推送仍成功）；残留标记由下一轮整轮 `saveState` 清理 |
-| `archiveQuickNote` | 是 | 是 | 退化为 `writeHistory("quick-"+id)`（小记无历史快照 ⇒ 实际不留副本）。两者语义已在 261028 对齐（桌面 `quickNotes.archiveLocalToTrash` / 移动 `MobileDeviceStore.archiveQuickNote`），本轮仍留在适配器（不在共享编排里） |
+| `archiveQuickNote` | 是 | 是 | 261224：写 `quick_note_history` 冲突快照（与文档历史同模型），返回快照 id 供 sync_conflicts.history_ref；不再往回收站复制新 id |
 
 `init` 的额外约定：桌面在未注入 `QuickNotesStore` 且未 `skipQuickNotesGuard` 时**必须抛错**
 （拒绝静默跳过小记），不得降级成「只同步 Lake」。

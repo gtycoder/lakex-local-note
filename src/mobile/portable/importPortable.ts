@@ -340,7 +340,7 @@ async function writeInBatches(db: MobileDb, statements: MobileBatchStatement[], 
 async function clearImportedTables(db: MobileDb): Promise<void> {
   const tables = [
     "notes", "folders", "deleted_notes", "quick_notes", "quick_note_deleted", "tags",
-    "tag_links", "tag_link_versions", "note_history", "sync_v3_state",
+    "tag_links", "tag_link_versions", "note_history", "quick_note_history", "sync_v3_state",
   ];
   await executeBatch(db, tables.map((table) => ({ statement: "DELETE FROM " + table, values: [] })));
 }

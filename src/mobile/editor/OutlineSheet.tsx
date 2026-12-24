@@ -34,7 +34,8 @@ function VirtualOutlineList({ entries, onJump, scrollElement }: {
     heightIndexRef.current = new OutlineHeightIndex(entries.length, OUTLINE_ROW_ESTIMATE);
   }
   const heightIndex = heightIndexRef.current;
-  const [viewport, setViewport] = useState({ top: 0, height: 0 });
+  // 首帧就用视口高估一个窗口：height=0 会先 slice(0, entries.length) 全量挂 500 个按钮，下一帧才 windowed。
+  const [viewport, setViewport] = useState({ top: 0, height: typeof window !== "undefined" ? window.innerHeight : 0 });
   const [, setMeasurement] = useState(0);
   const windowed = viewport.height > 0 && entries.length > 0;
   const range = windowed ? heightIndex.window(viewport.top, viewport.height) : null;

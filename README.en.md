@@ -26,7 +26,7 @@
 Installers are on **[GitHub Releases](https://github.com/gtycoder/lakex-local-note/releases)**:
 
 - **macOS**: download the `.dmg` and drag the app into "Applications". The first launch needs **right-click → Open**: published builds are ad-hoc signed and unnotarized, so double-clicking is blocked by the system
-- **Android**: install the `.apk`; requires **Android 7.0+** (minSdk 24)
+- **Android**: install the `.apk`; requires **Android 11+** (minSdk 30)
 
 First time here? Continue with the [user manual](guide/README.md).
 

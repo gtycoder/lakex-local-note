@@ -84,8 +84,9 @@ describe("移动端导出便携包到文件（D 项）接线", () => {
     expect(plugin).toContain('SNAPSHOT_DIRS = PAYLOAD_DIRS + listOf("sync-v3")');
     // 仅本机数据不随包：历史索引/AI 会话/同步记录账本/GC 审计/孤儿资产派生表（导出端逐表清行）
     expect(plugin).toContain('scrubDb.execSQL("DELETE FROM $table")');
-    expect(plugin).toContain('"note_history", "ai_conversations", "sync_conflicts"');
-    expect(plugin).toContain('"s3_gc_pending", "s3_gc_log", "orphan_assets"');
+    for (const table of ["note_history", "quick_note_history", "ai_conversations", "sync_conflicts", "s3_gc_pending", "s3_gc_log", "orphan_assets"]) {
+      expect(plugin).toContain(`"${table}"`);
+    }
     // counts 六键齐全（core 严格校验；缺 assets/bytes 会被拒包）
     expect(plugin).toContain('out.put("assets"');
     expect(plugin).toContain('out.put("bytes"');

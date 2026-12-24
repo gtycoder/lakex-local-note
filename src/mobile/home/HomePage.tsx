@@ -11,7 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
-import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Clock, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ChevronDown, ChevronRight, Clock, History, List, LayoutGrid, ArrowUpDown, BookMarked, ListFilter, Pencil, Plus, Settings, Settings2, SmilePlus, Tag, Trash } from "lucide-react";
 import { SpaceIcon } from "./SpaceIcon";
 import type { TreeNode } from "../../lib/types";
 import type { LocalNoteSummary } from "../data/noteRepository";
@@ -73,6 +73,7 @@ const DiaryPage = lazy(() => import("../diary/DiaryPage").then((m) => ({ default
 /** 第五个空间（底部 Dock 的「AI」）：内嵌 AI 页（embedded 模式，不再全屏路由）。 */
 import type { MobileAiPageActions } from "../ai/MobileAiPage";
 const MobileAiPage = lazy(() => import("../ai/MobileAiPage").then((m) => ({ default: m.MobileAiPage })));
+const QuickNoteHistorySheet = lazy(() => import("./QuickNoteHistorySheet").then((m) => ({ default: m.QuickNoteHistorySheet })));
 import { HOME_TABS, type HomeTab } from "./tabPager";
 import { quickNoteDetailOf, useQuickNoteDetailCache } from "./useQuickNoteDetailCache";
 import { notifyMissingQuickNoteOnce } from "./missingQuickNoteNotice";
@@ -198,6 +199,7 @@ export function HomePage(props: HomePageProps) {
   const [revealedQuickNoteId, setRevealedQuickNoteId] = useState<string | null>(null);
   const [libraryView, setLibraryView] = useState<LibraryView>(() => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "shelf"));
   const [quickMenuFor, setQuickMenuFor] = useState<string | null>(null);
+  const [quickHistoryFor, setQuickHistoryFor] = useState<string | null>(null);
   const [tagSheetFor, setTagSheetFor] = useState<string | null>(null);
 
   const [filterOpen, setFilterOpen] = useState(false);
@@ -1131,11 +1133,28 @@ export function HomePage(props: HomePageProps) {
         items={[
           { id: "edit", label: "编辑", icon: Pencil },
           { id: "tag", label: "添加标签", icon: Tag },
+          { id: "history", label: "历史版本", icon: History },
           { id: "delete", label: "删除", icon: Trash, danger: true },
         ]}
         onClose={() => setQuickMenuFor(null)}
-        onSelect={(it) => { const id = quickMenuFor; setQuickMenuFor(null); if (!id) return; if (it.id === "edit") void openEdit(id); else if (it.id === "tag") setTagSheetFor(id); else if (it.id === "delete") void deleteQuickNote(id); }}
+        onSelect={(it) => { const id = quickMenuFor; setQuickMenuFor(null); if (!id) return; if (it.id === "edit") void openEdit(id); else if (it.id === "tag") setTagSheetFor(id); else if (it.id === "history") setQuickHistoryFor(id); else if (it.id === "delete") void deleteQuickNote(id); }}
       />
+
+      {quickHistoryFor && (
+        <Suspense fallback={null}>
+          <QuickNoteHistorySheet
+            noteId={quickHistoryFor}
+            onClose={() => setQuickHistoryFor(null)}
+            onChanged={async () => {
+              const id = quickHistoryFor;
+              if (!id) return;
+              const full = await bridge.readQuickNote(id).catch(() => null);
+              if (full) cacheQuickNoteDetail(id, quickNoteDetailOf(full));
+              await onQuickNotesChanged();
+            }}
+          />
+        </Suspense>
+      )}
 
       {(() => {
         const note = tagSheetFor ? quickNotes.find((item) => item.id === tagSheetFor) : null;

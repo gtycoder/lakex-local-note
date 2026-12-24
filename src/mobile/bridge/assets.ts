@@ -9,10 +9,12 @@ import { loadAssetBytesFs, removeAssetBytesFs, saveAssetBytesFs, bytesToBase64, 
 import { NativeAssetSync, nativeAssetSyncSupported } from "../native/nativeAssetSync";
 import { buildAssetFilename, isSafeShellOpenFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { isSafePathSegment } from "../../core/storeUtils.js";
-import { localAssetHttpUrl } from "../../core/assetUrl.js";
+import { localAssetHttpUrl, type AssetIpcSpace } from "../../core/assetUrl.js";
+import { quickNoteAssetRelativePath } from "../../core/noteBodyPaths.js";
 import { quickNoteSummary } from "../../core/quickNoteModel.js";
 import { readQuickNoteBody } from "../data/noteBodies";
 import { reconcileQuickOrphans } from "../data/quickOrphanLedger";
+import { listQuickNoteHistoryRefs } from "../data/quickNoteHistoryRepository";
 import { assets, assertResourceBytes, ensureDb, runWrite } from "./context";
 import * as orphanAssetRepository from "../data/orphanAssetRepository";
 import type { OrphanTarget } from "../data/orphanAssetCleanup";
@@ -25,13 +27,23 @@ export const OpenFile = registerPlugin<{
   saveAs: (opts: { path: string; name: string; mime?: string }) => Promise<void>;
 }>("OpenFile");
 
+/** 移动端资产 space → filesDir 相对路径（与落盘布局一致：文档 note-assets，小记 quick-notes/assets）。 */
+export function mobileAssetRelativePath(noteId: string, filename: string, space?: AssetIpcSpace): string {
+  if (space === "quickNotes") return quickNoteAssetRelativePath(noteId, filename);
+  if (space === "quickNotesStaging") {
+    if (!isSafePathSegment(noteId) || !isSafePathSegment(filename)) throw new Error("无效的小记暂存资产");
+    return "quick-notes/staging/" + noteId + "/" + filename;
+  }
+  return `note-assets/${noteId}/${filename}`;
+}
+
 /** 系统默认应用打开 Data 目录下的本地附件：安全检查 + file:// 剥壳的唯一实现。 */
-export async function openLocalAssetFile(noteId: string, filename: string): Promise<void> {
+export async function openLocalAssetFile(noteId: string, filename: string, space?: AssetIpcSpace): Promise<void> {
   // 与桌面 open_attachment 对齐：禁止 shell/ACTION_VIEW 打开可执行类附件
   if (!isSafeShellOpenFilename(filename)) {
     throw new Error("该附件类型不允许用系统应用打开（疑似可执行文件）");
   }
-  const uri = await Filesystem.getUri({ path: `note-assets/${noteId}/${filename}`, directory: Directory.Data });
+  const uri = await Filesystem.getUri({ path: mobileAssetRelativePath(noteId, filename, space), directory: Directory.Data });
   await OpenFile.open({ path: uri.uri.replace(/^file:\/\//, "") });
 }
 
@@ -41,17 +53,18 @@ async function cleanTargets(d: Awaited<ReturnType<typeof ensureDb>>, targets: re
 }
 
 export const assetsDomain = {
-  async readAssetPreview(noteId: string, filename: string) {
+  async readAssetPreview(noteId: string, filename: string, space?: AssetIpcSpace) {
     const mimeType = mimeTypeForFilename(filename);
     if (!mimeType.startsWith("image/")) return { filename, mimeType, supported: false };
-    const bytes = await loadAssetBytesFs(`${noteId}/${filename}`, 32 * 1024 * 1024);
+    const key = space === "quickNotes" ? `quick-notes/${noteId}/${filename}` : `${noteId}/${filename}`;
+    const bytes = await loadAssetBytesFs(key, 32 * 1024 * 1024);
     if (!bytes) return { filename, mimeType, supported: false };
     return { filename, mimeType, supported: true, dataUrl: `data:${mimeType};base64,${bytesToBase64(bytes)}` };
   },
 
   /** 系统默认应用打开本地附件（OpenFile 原生插件；实现见 openLocalAssetFile 单一来源）。 */
-  async openAttachment(noteId: string, filename: string) {
-    await openLocalAssetFile(noteId, filename);
+  async openAttachment(noteId: string, filename: string, space?: AssetIpcSpace) {
+    await openLocalAssetFile(noteId, filename, space);
     return { ok: true };
   },
 
@@ -59,8 +72,8 @@ export const assetsDomain = {
    * 另存为到用户可见区域：图片 → 相册（MediaStore），其它附件 → SAF 系统"保存到"面板。
    * 私有 Data 目录里的文件用户看不到，这是把它转出去的唯一合规路径。
    */
-  async saveAssetAs(noteId: string, filename: string, name?: string) {
-    const uri = await Filesystem.getUri({ path: `note-assets/${noteId}/${filename}`, directory: Directory.Data });
+  async saveAssetAs(noteId: string, filename: string, name?: string, space?: AssetIpcSpace) {
+    const uri = await Filesystem.getUri({ path: mobileAssetRelativePath(noteId, filename, space), directory: Directory.Data });
     await OpenFile.saveAs({ path: uri.uri.replace(/^file:\/\//, ""), name: name || filename });
     return { ok: true };
   },
@@ -112,7 +125,8 @@ export const assetsDomain = {
         if (!body) continue;
         const parsed = JSON.parse(body) as { images?: Array<{ filename?: unknown }> };
         referenced = new Set((parsed.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
-      } catch { continue; }
+        for (const name of await listQuickNoteHistoryRefs(d, row.id)) referenced.add(name);
+        } catch { continue; }
       const keys = scanned
         ? (scanned.get(row.id) ?? []).map((name) => "quick-notes/" + row.id + "/" + name)
         : await listQuickNoteAssetKeysFs(row.id);

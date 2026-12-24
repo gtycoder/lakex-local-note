@@ -439,6 +439,8 @@ export class UpdateService {
       for await (const chunk of response.body) {
         const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk as unknown as ArrayBufferLike);
         received += bytes.byteLength;
+        // 261224：先卡字节数再写盘 —— 不信 Content-Length；超清单声明的流立即中止，不写满磁盘。
+        if (received > asset.size) throw new UpdateChecksumError("安装包大小超过清单声明（已下载 " + received + " / 清单 " + asset.size + " 字节）");
         hasher.update(bytes);
         await sink.write(bytes);
         this.reportProgress(received, asset.size, lastReported);

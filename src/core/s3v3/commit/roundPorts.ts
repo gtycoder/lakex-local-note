@@ -10,7 +10,7 @@
  *    `listAssets` + `readAsset` + JS sha256（不得把「读不出字节」当成「没有资产」：直接跳过该文件，
  *    由 applyAssets 的既有规则决定声明是否保留）。
  *  - 归档：Lake 走 `archiveBody(id, null)`（适配器自己读正文留档）；小记走可选的 `archiveQuickNote`，
- *    未实现时退化为 no-op（小记无历史快照，产品定稿）。
+ *    未实现时退化为 no-op（261224 起小记冲突历史快照走 quick_note_history）。
  */
 import type { S3v3Remote } from "../../s3v3Ports.js";
 import type { S3v3DeviceStore } from "../../s3v3DeviceStore.js";
@@ -73,7 +73,7 @@ export function createRoundPorts(deps: RoundPortsDeps): RoundPorts {
     async archiveLocal(space, id) {
       if (space === "lake") return device.archiveBody(id, await device.readBody(id));
       if (device.archiveQuickNote) return device.archiveQuickNote(id);
-      return undefined; // 小记无历史快照（产品定稿）：不留副本
+      return undefined; // 设备未实现 archiveQuickNote（旧适配器）：不留副本
     },
 
     listLocalAssets: (space, id) => localAssets(deps, space, id),

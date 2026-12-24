@@ -11,7 +11,7 @@ import { planTabReload } from "../core/planTabReload";
 import { formatDateTime } from "../core/dateFormat";
 import { takeNotesWithMissingImages } from "../lib/assetErrorTracker";
 import { createRequestVersion } from "../core/requestVersion";
-import type { NoteDigest, NoteSummary, SyncStatus, TreeNode } from "../lib/types";
+import type { ConflictSnapshotNotice, NoteDigest, NoteSummary, SyncStatus, TreeNode } from "../lib/types";
 import type { NoticeState, OpenTab } from "../desktop/desktopTypes";
 import type { QuickNotesWorkspaceHandle } from "../features/quickNotes/QuickNotesWorkspace";
 
@@ -21,7 +21,7 @@ export interface UseSyncProgressOptions {
   setNotes: Dispatch<SetStateAction<NoteSummary[]>>;
   setTreeNodes: Dispatch<SetStateAction<TreeNode[]>>;
   setOpenTabs: Dispatch<SetStateAction<OpenTab[]>>;
-  setConflictSnapshotNotice: Dispatch<SetStateAction<Array<{ noteId: string; title: string }>>>;
+  setConflictSnapshotNotice: Dispatch<SetStateAction<ConflictSnapshotNotice[]>>;
   setHistoryNoteId: Dispatch<SetStateAction<string | null>>;
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
   setNotice: Dispatch<SetStateAction<NoticeState | null>>;
@@ -31,6 +31,8 @@ export interface UseSyncProgressOptions {
   showNotice: (text: string) => void;
   /** 打开 设置 → 同步（epoch 不一致时的「从云端恢复」引导入口）。 */
   openSyncSettings: () => void;
+  /** 261224：打开某篇小记的历史版本面板（冲突提示「查看历史」；由宿主先切到小记空间）。 */
+  openQuickNoteHistory?: (noteId: string) => void;
   quickNotesRef: MutableRefObject<QuickNotesWorkspaceHandle | null>;
   /**
    * 标签空间数据刷新（目录 + 文档标签关系 + 小记列表，唯一来源 = `useTagSpaceData().reload`）。
@@ -44,7 +46,7 @@ export interface UseSyncProgressOptions {
 export function useSyncProgress({
   setSync, setCloudEnabled, setNotes, setTreeNodes, setOpenTabs,
   setConflictSnapshotNotice, setHistoryNoteId, setHistoryOpen, setNotice, setTrashOpen,
-  showNoticeWithAction, showNotice, openSyncSettings, quickNotesRef, reloadTagSpace, openTabsRef,
+  showNoticeWithAction, showNotice, openSyncSettings, openQuickNoteHistory, quickNotesRef, reloadTagSpace, openTabsRef,
 }: UseSyncProgressOptions) {
   // 审计 F03：全库同步是一整轮任务，用它自己的 run id 取消——不再与"按文档 reload"共用一个 guard。
   const syncRunRef = useRef(createRequestVersion());
@@ -54,6 +56,8 @@ export function useSyncProgress({
    */
   const reloadTagSpaceRef = useRef(reloadTagSpace);
   reloadTagSpaceRef.current = reloadTagSpace;
+  const openQuickNoteHistoryRef = useRef(openQuickNoteHistory);
+  openQuickNoteHistoryRef.current = openQuickNoteHistory;
   useEffect(() => {
     if (!isDesktop()) return;
     // 首拉/大库的渐进展示（261026）：引擎按块把正文/行落库，列表也要跟着长出来，
@@ -123,7 +127,7 @@ export function useSyncProgress({
             for (const item of supersededList) {
               if (seen.has(item.id)) continue;
               seen.add(item.id);
-              merged.push({ noteId: item.id, title: item.title });
+              merged.push({ noteId: item.id, title: item.title, ...(item.space ? { space: item.space } : {}) });
             }
             return merged.slice(-10);
           });
@@ -192,7 +196,7 @@ export function useSyncProgress({
                 reloaded += 1;
                 rlog.debug("sync-tab", "tab", { noteId: tab.noteId, action: superseded ? "reload-superseded" : missingAssetRetry ? "reload-assets" : "reload", digestMs, readMs, title: fresh.title });
                 setOpenTabs((tabs) => tabs.map((t) => t.noteId === tab.noteId
-                  ? { ...t, title: fresh.title, content: fresh.content, dirty: false, reloadKey: (t.reloadKey ?? 0) + 1, lastDigest: { title: digest.title, updatedAt: digest.updatedAt } }
+                  ? { ...t, title: fresh.title, content: fresh.content, dirty: false, reloadKey: (t.reloadKey ?? 0) + 1, lastDigest: { title: digest.title, updatedAt: digest.updatedAt }, ...(fresh.contentHash ? { baseHash: fresh.contentHash } : {}) }
                   : t));
               } else {
                 skipped += 1;
@@ -225,13 +229,17 @@ export function useSyncProgress({
               const first = quickConflicts[0];
               const localAt = fmtTime(first.localUpdatedAt);
               const remoteAt = fmtTime(first.remoteUpdatedAt);
-              parts.push(`小记冲突 ${quickConflicts.length} 条：本地版本${localAt ? `（${localAt} 更新）` : ""}已进小记回收站，保留远端版本${remoteAt ? `（${remoteAt} 更新）` : ""}，请确认`);
+              parts.push(`小记冲突 ${quickConflicts.length} 条：本地版本${localAt ? `（${localAt} 更新）` : ""}已存历史快照，保留远端版本${remoteAt ? `（${remoteAt} 更新）` : ""}，请确认`);
             }
             if (deletedIds.length > 0) parts.push(`${deletedIds.length} 个打开的文档已被删除（已移入回收站）`);
             const action: NoticeState["action"] = lakeConflicts.length > 0
               ? { label: "查看历史", onClick: () => { setHistoryNoteId(lakeConflicts[0].id); setHistoryOpen(true); setNotice(null); } }
               : quickConflicts.length > 0
-                ? { label: "查看回收站", onClick: () => { setTrashOpen(true); setNotice(null); } }
+                ? { label: "查看历史", onClick: () => {
+                  if (openQuickNoteHistoryRef.current) openQuickNoteHistoryRef.current(quickConflicts[0].id);
+                  else quickNotesRef.current?.openHistory(quickConflicts[0].id);
+                  setNotice(null);
+                } }
                 : { label: "查看回收站", onClick: () => { setTrashOpen(true); setNotice(null); } };
             showNoticeWithAction(parts.join("；"), action);
           }

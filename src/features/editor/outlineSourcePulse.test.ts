@@ -27,8 +27,18 @@ describe("outlineSourcePulse（大纲跳转源头脉冲）", () => {
     const stop = pulseOutlineSource(host, "h1", { reducedMotion: false });
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate.mock.calls[0][1]).toMatchObject({ duration: OUTLINE_SOURCE_PULSE_MS, fill: "none" });
+    expect((animate.mock.calls[0][1] as KeyframeAnimationOptions).easing).toBe("ease-out");
     stop();
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("WAAPI 抛错也不阻断调用方（装饰性脉冲不能中断大纲导航）", () => {
+    const host = document.createElement("div");
+    const target = block("h1");
+    host.append(target);
+    document.body.append(host);
+    Object.defineProperty(target, "animate", { configurable: true, value: () => { throw new TypeError("bad easing"); } });
+    expect(() => pulseOutlineSource(host, "h1", { reducedMotion: false })).not.toThrow();
   });
 
   it("prefers-reduced-motion 时不创建动画", () => {

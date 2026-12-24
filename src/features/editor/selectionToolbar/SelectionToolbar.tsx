@@ -913,13 +913,13 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
         <CardItem tip="样式" className="ne-card-toolbar-select-item ant-dropdown-trigger" selected={menu === "imgstyle"} onClick={(e) => toggleMenu("imgstyle", e.currentTarget)}><IconImageStyle /><span className="ne-card-toolbar-arrow-down-icon" /></CardItem>
         <CardItem tip="边距" className="ne-card-toolbar-dropdown-item ant-dropdown-trigger" selected={menu === "imgmargin"} onClick={(e) => toggleMenu("imgmargin", e.currentTarget)}><IconImageSpacing /></CardItem>
         <CardItem tip="批量应用" className="ne-card-toolbar-select-item ant-dropdown-trigger" selected={menu === "imgbatch"} onClick={(e) => toggleMenu("imgbatch", e.currentTarget)}><IconImageBatch /><span className="ne-card-toolbar-arrow-down-icon" /></CardItem>
-{allowAi && (<>
         <div className="ne-ui-card-toolbar-divider" />
         <CardItem tip="另存为" className="ne-card-toolbar-item" disabled={!asset} onClick={() => { if (asset) void native.saveAssetAs(asset.noteId, asset.filename, asset.filename, assetIpcSpace(asset)).catch((error) => reportNativeActionError("另存图片", error)); }}><KIcon type="download" /></CardItem>
+        {allowAi && (<>
         <div className="ne-ui-card-toolbar-divider" />
-        </>)}
         {/* AI 入口放**最后**（与文字浮栏一致：分隔线 + AI 收尾）；单张图片作为唯一上下文。 */}
         <CardItem tip="AI" className="ne-card-toolbar-item" disabled={!asset} onClick={() => openAiForImage(t)}><AiTagIcon size={18} /></CardItem>
+        </>)}
       </div>
 
         {/* 宽高：宽/高输入 + 25/50/75/100% 档位（云端同内容）。**样板本体 = MediaSizePop**（共享组件：

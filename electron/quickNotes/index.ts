@@ -33,6 +33,7 @@ import type { QuickNoteListSummary } from "../../src/lib/types.js";
 import type { MissingQuickNoteDoc } from "../../src/core/missingBody.js";
 import { advanceWaterline, normalizeWaterline } from "../../src/core/syncWaterline.js";
 import type { SearchResult } from "../../src/core/searchTypes.js";
+import { HISTORY_SNAPSHOT_PROTECT_DAYS } from "../../src/core/s3v3DeviceStore.js";
 
 import { assetDirOf, itemPathOf, nowIso, quickImageUrlOf, stagingDirOf, type QuickNotePaths } from "./context.js";
 import { quickNoteSummary, validateQuickNoteContent } from "../quickNoteModel.js";
@@ -53,7 +54,6 @@ import {
 import { discardDraft, discardStagedImage, stageFile, stageImage } from "./staging.js";
 import { createQuickNote, createQuickNoteFromContent, importRemoteQuickNote, recoverImports, recoverStagedSaves, removeUnsyncedQuickNote, updateQuickNote, type LocalQuickNotePreparation, type QuickNoteSaveDeps } from "./savePipeline.js";
 import {
-  archiveLocalToTrash,
   beginConversion,
   deleteQuickNote,
   deletedRecord,
@@ -93,6 +93,17 @@ import {
   recoverQuickNoteFromText,
   type QuickNoteMissingBodyDeps,
 } from "./missingBody.js";
+import {
+  cleanupQuickNoteHistory,
+  deleteQuickNoteHistory,
+  deleteQuickNoteHistoryForNote,
+  listQuickNoteHistory,
+  listQuickNoteHistoryRefs,
+  previewQuickNoteHistory,
+  recordQuickNoteHistorySnapshot,
+  restoreQuickNoteHistory,
+  type QuickNoteHistoryDeps,
+} from "./history.js";
 
 export { QUICK_NOTE_VERSION, MAX_QUICK_NOTE_TEXT_LENGTH } from "../quickNoteModel.js";
 export type { QuickNoteContent, QuickNoteConversion, QuickNoteDeleted, QuickNoteDocument, QuickNoteImage, QuickNoteImageInput, QuickNoteSummary, SaveQuickNoteInput } from "../quickNoteTypes.js";
@@ -126,6 +137,7 @@ export class QuickNotesStore {
   private readonly saveDeps!: QuickNoteSaveDeps;
   private readonly trashDeps!: QuickNoteTrashDeps;
   private readonly missingDeps!: QuickNoteMissingBodyDeps;
+  private readonly historyDeps!: QuickNoteHistoryDeps;
   /** v3 事实：上一轮成功同步的云端小记 id 集合（「缺小记 · 可云恢复」判据；desktopSync 成功后回填）。 */
   private remoteQuickNoteIds = new Set<string>();
 
@@ -167,6 +179,7 @@ export class QuickNotesStore {
     this.saveDeps = { db: this.db, paths: this.paths, queries: this.queries, search: this.searchDeps };
     this.trashDeps = { db: this.db, paths: this.paths, queries: this.queries, links: this.links, search: this.searchDeps };
     this.missingDeps = { db: this.db, paths: this.paths, queries: this.queries, tags: this.tags, tagService: this.tagService, search: this.searchDeps };
+    this.historyDeps = { db: this.db, paths: this.paths, queries: this.queries, search: this.searchDeps };
     recoverStagedSaves(this.saveDeps);
     recoverImports(this.saveDeps);
     // 261214：列表 MIME 投影回填（一次性）——历史行从未写过 asset_mimes 时从正文补齐，
@@ -362,7 +375,10 @@ export class QuickNotesStore {
   listRestorePendingQuickNoteIds(): string[] { return listRestorePendingQuickNoteIds(this.trashDeps); }
   restoreQuickNote(id: string): QuickNoteDocument { return restoreQuickNote(this.trashDeps, id); }
   revokeLocalDeletion(id: string): void { revokeLocalDeletion(this.trashDeps, id); }
-  purgeQuickNote(id: string): void { purgeQuickNote(this.trashDeps, id); }
+  purgeQuickNote(id: string): void {
+    purgeQuickNote(this.trashDeps, id);
+    deleteQuickNoteHistoryForNote(this.historyDeps, id);
+  }
 
   emptyTrash(confirmedIds?: readonly string[]): { purged: number; skipped: number } {
     // 只清理可恢复的回收站条目，转换记录与已发布墓碑仍给同步引擎使用。
@@ -381,7 +397,20 @@ export class QuickNotesStore {
     }
     return { purged, skipped };
   }
-  archiveLocalToTrash(id: string): string { return archiveLocalToTrash(this.trashDeps, id); }
+  /**
+   * 261224：小记冲突归档 = 同一篇小记的历史快照（不再复制新 id 到小记回收站）。
+   * 返回历史快照 id 字符串（引擎拿它写 sync_conflicts.history_ref）；正文缺失返回 null。
+   */
+  archiveLocalToHistory(id: string): string | null {
+    const snapshotId = recordQuickNoteHistorySnapshot(this.historyDeps, id, { protectedDays: HISTORY_SNAPSHOT_PROTECT_DAYS });
+    return snapshotId == null ? null : String(snapshotId);
+  }
+  listQuickNoteHistory(noteId: string) { return listQuickNoteHistory(this.historyDeps, noteId); }
+  previewQuickNoteHistory(historyId: number) { return previewQuickNoteHistory(this.historyDeps, historyId); }
+  restoreQuickNoteHistory(historyId: number): string { return restoreQuickNoteHistory(this.historyDeps, historyId); }
+  deleteQuickNoteHistory(historyId: number): void { deleteQuickNoteHistory(this.historyDeps, historyId); }
+  cleanupQuickNoteHistory(settings: { maxSnapshots: number; retentionDays: number }) { return cleanupQuickNoteHistory(this.historyDeps, settings); }
+  listQuickNoteHistoryRefs(noteId: string): Set<string> { return listQuickNoteHistoryRefs(this.historyDeps, noteId); }
   purgeOrphanQuickNote(id: string): void { purgeOrphanQuickNote(this.trashDeps, id); }
 
   /** 同步安全窗口淘汰：早于 cutoff 的已彻底删除小记墓碑从本地账本删除（不删正文/快照——已无）。 */
@@ -510,6 +539,7 @@ export class QuickNotesStore {
         const content = validateQuickNoteContent(JSON.parse(fs.readFileSync(itemPathOf(this.paths, id), "utf8")));
         const refs = protectedBodyAssetRefs(content.body, files);
         for (const image of content.images) refs.add(image.filename);
+        for (const name of this.listQuickNoteHistoryRefs(id)) refs.add(name);
         refsByNote.set(id, refs);
       } catch { /* 正文不可核对，整条小记的文件保留。 */ }
     }

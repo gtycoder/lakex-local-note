@@ -47,6 +47,11 @@ async function readProtection(db: MobileDb, targets: OrphanTarget[]): Promise<Se
       }
       addBody(draft.body ?? "");
     }
+    // 261224：小记历史快照引用同样受保护（与文档 note_history 的 refs_json 同用途）。
+    const history = await db.prepare("SELECT refs_json FROM quick_note_history WHERE note_id=?").all(noteId) as Array<{ refs_json: string }>;
+    for (const record of history) {
+      for (const name of parseHistoryAssetRefs(String(record.refs_json))) refs.add(name);
+    }
     return refs;
   }
   const row = await db.prepare("SELECT doc_kind FROM notes WHERE id=?").get(noteId);

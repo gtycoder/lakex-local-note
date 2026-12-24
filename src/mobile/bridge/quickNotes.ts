@@ -13,6 +13,7 @@ import { sha256Hex } from "../../core/syncUtils.js";
 import type { QuickNotePage, QuickNotePageOptions, QuickNoteTrashItem } from "../data/quickNotesRepository.js";
 
 import * as quickNotesRepository from "../data/quickNotesRepository.js";
+import * as quickNoteHistoryRepository from "../data/quickNoteHistoryRepository.js";
 
 /** 261214：小记保存后对账孤儿账本（与桌面同语义；失败不影响保存，下次保存/列表再对）。 */
 async function reconcileQuickOrphanRows(d: Awaited<ReturnType<typeof ensureDb>>, id: string, images: readonly { filename: string }[]): Promise<void> {
@@ -36,6 +37,34 @@ export const quickNotesDomain = {
   async readQuickNote(id: string): Promise<{ id: string; content: StoredQuickNoteContent; tagIds: string[]; tags: string[]; previewText: string; updatedAt: string } | null> {
     const d = await ensureDb();
     return await quickNotesRepository.readQuickNote(d, id);
+  },
+
+  // ---- 261224：小记历史快照（冲突归档；与文档历史同模型，仅本机） ----
+  async listQuickNoteHistory(noteId: string) {
+    const d = await ensureDb();
+    return await quickNoteHistoryRepository.listQuickNoteHistory(d, noteId);
+  },
+
+  async previewQuickNoteHistory(historyId: number) {
+    const d = await ensureDb();
+    return await quickNoteHistoryRepository.readQuickNoteHistory(d, historyId);
+  },
+
+  async restoreQuickNoteHistory(historyId: number): Promise<string> {
+    return runWrite("restoreQuickNoteHistory", async () => {
+      const d = await ensureDb();
+      const noteId = await quickNoteHistoryRepository.restoreQuickNoteHistory(d, historyId);
+      const saved = await quickNotesRepository.readQuickNote(d, noteId);
+      if (saved) await reconcileQuickOrphanRows(d, noteId, saved.content.images);
+      return noteId;
+    });
+  },
+
+  async deleteQuickNoteHistory(historyId: number): Promise<void> {
+    return runWrite("deleteQuickNoteHistory", async () => {
+      const d = await ensureDb();
+      await quickNoteHistoryRepository.deleteQuickNoteHistory(d, historyId);
+    });
   },
 
   // ---- 标签子系统（独立）：目录走 service；关系走独立 API ----
@@ -204,6 +233,7 @@ export const quickNotesDomain = {
       const d = await ensureDb();
       // MOB-06：彻底删除连图片目录一起清（quick-notes/assets/{id}/）；失败由仓储告警、不阻断墓碑。
       await quickNotesRepository.purgeQuickNote(d, id, removeQuickNoteAssetsDirFs, true);
+      await quickNoteHistoryRepository.deleteQuickNoteHistoryForNote(d, id);
     });
   },
 

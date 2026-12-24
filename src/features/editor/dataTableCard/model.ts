@@ -119,11 +119,6 @@ export function renderKindOf(view: BitableView | undefined): "grid" | "kanban" |
   return "grid";
 }
 
-/** 看板分组字段（仅单选；未配置/失效 → null）。 */
-export function kanbanFieldOf(view: BitableView | undefined, fields: readonly BitableField[]): BitableField | null {
-  return kanbanGroupFieldOf(view, fields);
-}
-
 /** 有单选字段可用来做看板分组（切换下拉的候选）。 */
 export function selectFieldsOf(fields: readonly BitableField[]): BitableField[] {
   return fields.filter((field) => field.type === "select");
@@ -327,9 +322,6 @@ export function galleryCoverRefOf(
   if (!url) return null;
   return attachmentRefsOfRecord(record as BitableRecord, fields).find((ref) => ref.url === url) ?? { filename: url, url, name: "封面", size: 0 };
 }
-
-/** 附件引用元数据的保守估计（字节上限预检用；实际上传后再按真实 ref 精算）。 */
-export const DATA_TABLE_ATTACHMENT_REF_ESTIMATE_BYTES = 256;
 
 // ---------------------------------------------------------------------------
 // 上限（含内核 `$htmlStr`）

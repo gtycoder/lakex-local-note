@@ -32,6 +32,7 @@ import { QuickNotesStore } from "../quickNotes.js";
 import { lakeTextParagraph } from "../../src/core/lakeDocForm.js";
 import { assetKey, bodyKey, declarationKey, indexKey, lakeBodyKey, LIFECYCLE_POINTER_VERSION, S3V3_POINTER_KEY, type LakeIndex, type QuickNotesIndex } from "../../src/core/s3v3/protocol/index.js";
 import { deleteQuickNote, listQuickNoteTrash, purgeQuickNote, restoreQuickNote, saveQuickNote } from "../../src/mobile/data/quickNotesRepository.js";
+import { readQuickNoteHistory } from "../../src/mobile/data/quickNoteHistoryRepository.js";
 import { DesktopStoreDevice } from "./desktopStoreAdapter.js";
 import { S3v3SyncEngine, type S3v3SyncOptions } from "../../src/core/s3v3Engine.js";
 import { SqlJsAsyncDb, SqlJsDb } from "../../src/mobile/data/sqliteDbWeb.js";
@@ -58,6 +59,7 @@ interface MixedDevice {
   getConflict(id: string): Promise<{ historyRef: string | null } | undefined>;
   quickTrash(): Promise<Array<{ id: string; deletedAt: string; cloudDeleted?: boolean }>>;
   readQuickText(id: string): Promise<string>;
+  readQuickHistoryText(historyId: string): Promise<string | null>;
   deleteQuick(id: string): Promise<void>;
   purgeQuick(id: string): Promise<void>;
   restoreQuick(id: string): Promise<void>;
@@ -105,6 +107,7 @@ async function desktopDevice(remote: MemoryRemote): Promise<MixedDevice & { stor
     getConflict: async (id) => store.listSyncConflicts().items.find((item) => item.noteId === id),
     quickTrash: async () => quick.listQuickNoteTrash(),
     readQuickText: async (id) => JSON.parse(new TextDecoder().decode((await adapter.readQuickBody(id))!)).text,
+    readQuickHistoryText: async (historyId) => quick.previewQuickNoteHistory(Number(historyId))?.text ?? null,
     deleteQuick: async (id) => quick.deleteQuickNote(id),
     purgeQuick: async (id) => quick.purgeQuickNote(id),
     restoreQuick: async (id) => { quick.restoreQuickNote(id); },
@@ -149,6 +152,7 @@ async function mobileDevice(remote: MemoryRemote): Promise<MixedDevice & { db: S
     }),
     quickTrash: () => use(() => listQuickNoteTrash(db)),
     readQuickText: (id) => use(async () => JSON.parse(new TextDecoder().decode((await device.readQuickBody(id))!)).text),
+    readQuickHistoryText: (historyId) => use(async () => (await readQuickNoteHistory(db, Number(historyId)))?.text ?? null),
     deleteQuick: (id) => use(() => deleteQuickNote(db, id)),
     purgeQuick: (id) => use(() => purgeQuickNote(db, id, async () => {})),
     restoreQuick: (id) => use(() => restoreQuickNote(db, id)),
@@ -354,7 +358,8 @@ describe("桌面 × 移动混合端 conformance（同一 MemoryRemote）", () =>
       expect(await mobile.readQuickText(id)).toBe("桌面 冲突\n手机 B");
       const conflict = await mobile.getConflict(id);
       expect(conflict?.historyRef).toBeTruthy();
-      expect(await mobile.readQuickText(conflict!.historyRef!)).toBe("手机 冲突\n手机 B");
+      // 261224：historyRef = quick_note_history.id（不再是小记正文 id）⇒ 从历史快照读回被覆盖的本地版本。
+      expect(await mobile.readQuickHistoryText(conflict!.historyRef!)).toBe("手机 冲突\n手机 B");
     } finally { await desktop.close(); await mobile.close(); }
   });
 

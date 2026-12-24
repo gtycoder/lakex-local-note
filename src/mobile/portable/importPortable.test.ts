@@ -178,6 +178,7 @@ describe("便携包导入编排", () => {
     expect(state.savedBaseline).toMatchObject({ epoch: "e1", generation: 1 });
     const statements = state.batches.map((item) => item.statement);
     expect(statements).toContain("DELETE FROM note_history");
+    expect(statements).toContain("DELETE FROM quick_note_history"); // 261224：本机小记历史快照也不随便携包导入
     expect(statements.some((sql) => sql.startsWith("INSERT OR REPLACE INTO notes"))).toBe(true);
   });
 

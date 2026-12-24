@@ -15,8 +15,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { SqlJsAsyncDb, SqlJsDb } from "../data/sqliteDbWeb.js";
 import { applyMobileSchema } from "../data/schema.js";
 import { createNote } from "../data/noteRepository.js";
-import { saveQuickNote } from "../data/quickNotesRepository.js";
-import { readQuickNoteBody, writeQuickNoteBody } from "../data/noteBodies.js";
+import { saveQuickNote, saveQuickNoteContent } from "../data/quickNotesRepository.js";
+import { readQuickNoteBody } from "../data/noteBodies.js";
+import { listQuickNoteHistory, readQuickNoteHistory } from "../data/quickNoteHistoryRepository.js";
 import { loadV3State, saveV3State } from "../data/v3StateRepository.js";
 import { MobileDeviceStore } from "./mobileDeviceStore.js";
 import { setBaselineFileForDbForTest } from "../data/v3BaselineFile.js";
@@ -114,28 +115,26 @@ describe("移动端同步标记落盘（parity item 2：persistSyncMarkers）", 
   }, 60_000);
 });
 
-describe("移动端小记冲突副本（C8）", () => {
-  it("双端同改：远端胜出，本地版本归档为 quick 回收站新条目（正文可找回）", async () => {
+describe("移动端小记冲突快照（C8）", () => {
+  it("双端同改：远端胜出，本地版本存入同一篇小记的历史快照（不再新建回收站条目）", async () => {
     const remote = new MemoryRemote();
     const a = await fresh(); const b = await fresh();
     await saveQuickNote(a.db, "q1", "v1", []);
     await runMobileV3Sync(a.db, SETTINGS, { remote, emptyCloud: "upload" });
     await runMobileV3Sync(b.db, SETTINGS, { remote });
     // A 改并发布
-    await writeQuickNoteBody("q1", "v2-from-a");
-    await a.db.prepare("UPDATE quick_notes SET content_hash=?, updated_at=? WHERE id='q1'").run(
-      (await import("../../core/sha256Sync.js")).sha256Sync(enc("v2-from-a")), new Date(Date.now() + 5000).toISOString());
+    await saveQuickNoteContent(a.db, "q1", { text: "v2-from-a", body: "<p>v2-from-a</p>", images: [] });
     await runMobileV3Sync(a.db, SETTINGS, { remote });
     // B 本地也改（不发布）+ 更新行 hash/updatedAt
-    await writeQuickNoteBody("q1", "v2-from-b");
-    await b.db.prepare("UPDATE quick_notes SET content_hash=?, updated_at=? WHERE id='q1'").run(
-      (await import("../../core/sha256Sync.js")).sha256Sync(enc("v2-from-b")), new Date(Date.now() + 6000).toISOString());
+    await saveQuickNoteContent(b.db, "q1", { text: "v2-from-b", body: "<p>v2-from-b</p>", images: [] });
     await runMobileV3Sync(b.db, SETTINGS, { remote });
-    // 归档副本：deleted_at 非空的新行，正文是 B 的本地版本
-    const archived = await b.db.prepare("SELECT id,content_hash FROM quick_notes WHERE deleted_at IS NOT NULL").all() as Array<{ id: string; content_hash: string }>;
-    expect(archived.length).toBeGreaterThanOrEqual(1);
-    const archivedBody = await readQuickNoteBody(archived[0].id);
-    expect(archivedBody ?? "").toContain("v2-from-b"); // 归档副本 = B 的本地版本
+    // 本地版本进「同篇小记」的历史快照：不产生新的回收站条目。
+    const history = await listQuickNoteHistory(b.db, "q1");
+    expect(history.length).toBe(1);
+    const snapshot = await readQuickNoteHistory(b.db, history[0].id);
+    expect(snapshot?.text).toBe("v2-from-b");
+    const trashRows = await b.db.prepare("SELECT id FROM quick_notes WHERE deleted_at IS NOT NULL").all();
+    expect(trashRows).toHaveLength(0);
     const headBody = await readQuickNoteBody("q1");
     expect(headBody ?? "").toContain("v2-from-a"); // 原条目 = 远端胜出版本（先留档后覆盖）
   }, 60_000);

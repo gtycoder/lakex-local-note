@@ -1,14 +1,21 @@
 import type { Store } from "../store.js";
+import type { QuickNotesStore } from "../quickNotes.js";
 import { IpcInputError, assertOptionalContentBytes, clampHistorySettings } from "../ipcLimits.js";
 import type { IpcRegistrar } from "./registrar.js";
 
-export function registerHistoryIpc(ipc: IpcRegistrar, store: Store, restartHistoryTimers: () => void): void {
+export function registerHistoryIpc(ipc: IpcRegistrar, store: Store, restartHistoryTimers: () => void, quickNotes?: Pick<QuickNotesStore, "cleanupQuickNoteHistory">): void {
   ipc.handle("create_history_snapshot", (noteId: string, content?: unknown, force?: boolean) =>
     store.historyLifecycle.createHistorySnapshot(noteId, assertOptionalContentBytes(content) ?? undefined, force));
   ipc.handle("list_note_history", (noteId: string) => store.historyRepository.listForNote(noteId));
   ipc.handle("restore_history", (historyId: number) => store.historyLifecycle.restoreHistory(historyId));
   ipc.handle("delete_history", (historyId: number) => store.historyLifecycle.deleteHistory(historyId));
-  ipc.handle("cleanup_history", () => store.historyLifecycle.cleanupHistory());
+  ipc.handle("cleanup_history", () => {
+    const doc = store.historyLifecycle.cleanupHistory();
+    // 261224：小记历史快照与文档历史共享同一套保留设置（清理入口一并清，不让快照只增不减）。
+    let quick = { deletedSnapshots: 0, freedBytes: 0 };
+    try { quick = quickNotes?.cleanupQuickNoteHistory(store.settingsRepository.getHistorySettings()) ?? quick; } catch { /* 不阻断文档历史清理 */ }
+    return { deletedSnapshots: doc.deletedSnapshots + quick.deletedSnapshots, freedBytes: doc.freedBytes + quick.freedBytes };
+  });
   ipc.handle("get_history_settings", () => store.settingsRepository.getHistorySettings());
   ipc.handle("save_history_settings", (settings: unknown) => {
     const clamped = clampHistorySettings(settings);

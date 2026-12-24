@@ -14,6 +14,7 @@ import { isMediaFilename } from "../../core/assetNaming.js";
 import { reportNativeActionError } from "../../lib/nativeErrors.js";
 import { fileKindOf } from "../../core/fileCard.js";
 import { native } from "../../lib/native.js";
+import { assetIpcSpace } from "../../core/assetUrl.js";
 import { openImagePreview } from "../editor/imagePreview.js";
 import { buildAttachmentPreviewItem, openAttachmentPreview, type AttachmentPreviewItem } from "./attachmentPreviewController.js";
 
@@ -29,11 +30,11 @@ export interface OpenAssetActions {
 }
 
 function defaultOpenSystem(item: AttachmentPreviewItem): void {
-  if (item.ref) void native.openAttachment(item.ref.noteId, item.ref.filename).then((r) => { if (!r.ok) console.warn("[attach] 打开失败:", r.error); }).catch((error) => reportNativeActionError("打开附件", error));
+  if (item.ref) void native.openAttachment(item.ref.noteId, item.ref.filename, assetIpcSpace(item.ref)).then((r) => { if (!r.ok) console.warn("[attach] 打开失败:", r.error); }).catch((error) => reportNativeActionError("打开附件", error));
 }
 
 function defaultShowInFolder(item: AttachmentPreviewItem): void {
-  if (item.ref) void native.showAttachmentInFolder(item.ref.noteId, item.ref.filename).catch((error) => reportNativeActionError("在文件夹中显示附件", error));
+  if (item.ref) void native.showAttachmentInFolder(item.ref.noteId, item.ref.filename, assetIpcSpace(item.ref)).catch((error) => reportNativeActionError("在文件夹中显示附件", error));
 }
 
 /** 按类型分流打开一个附件（src 为可直接 <img>/<audio>/<video> 的 URL）。 */
