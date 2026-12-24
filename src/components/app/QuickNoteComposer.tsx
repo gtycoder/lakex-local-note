@@ -89,7 +89,7 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
         onClick={(event) => setTagPickerAnchor(event.currentTarget)}
       ><Plus size={12} /><span>添加标签</span></button>
       {draft.tagIds.map((tagId) => (
-        <span className="ln-chip ln-chip--static" key={tagId}>
+        <span className="ln-chip ln-chip--static ln-chip--strong" key={tagId}>
           <span className="ln-ellipsis">{tagNameOf(tagId)}</span>
           <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label={`移除标签 ${tagNameOf(tagId)}`} disabled={busy} onClick={() => onTagIdsChange(removeQuickNoteTagId(draft.tagIds, tagId))}><X size={11} /></button>
         </span>

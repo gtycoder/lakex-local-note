@@ -552,6 +552,10 @@
 /* 紧凑档（22）：只缩高度与内距，不换视觉 */
 .ln-chip--compact { height: var(--lake-ctl-h-sm); padding: 0 7px; }
 
+/* 261224 用户：小记卡片的标签展示稍加重（常规 text-2/透明底太轻）——只提一档，不抢选中态。 */
+.ln-chip--strong { border-color: var(--lake-border-1); background: var(--lake-bg-subtle); color: var(--lake-text-1); font-weight: var(--lake-font-weight-medium); }
+.ln-chip--strong:hover { background: var(--lake-bg-hover); }
+
 /* ── 11 卡片 ─────────────────────────────────────────────────
  * 261006 Phase 2.2：`.ln-card` 全仓**零调用**（设置页走 .config-* 骨架、多维表走 .bt-* 自己的卡）
  * ⇒ 作为死原语删除。需要时从 git 历史取回。 */

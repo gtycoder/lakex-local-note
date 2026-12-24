@@ -151,6 +151,10 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
       return TAG_LAYOUT_DEFAULTS;
     }
   });
+  /** 拖拽预览在连续 pointermove 里会多次 setWidths；pointerup 的 onCommit 闭包仍是按下时的，
+   *  所以用 ref 取最新值，别让「另一栏让位」的预览在松手时被旧 preview 写回去。 */
+  const widthsRef = useRef(widths);
+  widthsRef.current = widths;
   // 容器宽度：首帧用窗口宽兜底（未测量前也能渲染 split；jsdom/无 RO 环境同样有值）。
   const [containerWidth, setContainerWidth] = useState<number>(() => (typeof window === "undefined" ? 1200 : window.innerWidth));
   const [busy, setBusy] = useState(false);
@@ -528,9 +532,14 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
           width={columns.dir}
           minWidth={TAG_DIR_MIN}
           maxWidth={TAG_DIR_MAX}
-          softClamp={(next) => clampTagDirWidth(next, containerWidth, widths.preview)}
-          onPreview={(next) => setWidths((current) => ({ ...current, dir: clampTagDirWidth(next, containerWidth, current.preview) }))}
-          onCommit={(next) => commitWidths({ ...widths, dir: next ?? TAG_DIR_DEFAULT })}
+          // 261224 报「左栏拖不动」：右预览拖宽后 left clamp 上界=213 已贴顶。拖任一侧改为
+          // 先保证另一侧 ≥ 最小值，仍不够就让另一侧让位（中栏始终 ≥270）——不会卡死在边界。
+          softClamp={(next) => clampTagDirWidth(next, containerWidth, TAG_PREVIEW_MIN)}
+          onPreview={(next) => setWidths((current) => {
+            const dir = clampTagDirWidth(next, containerWidth, TAG_PREVIEW_MIN);
+            return { ...current, dir, preview: clampTagPreviewWidth(current.preview, containerWidth, dir) };
+          })}
+          onCommit={(next) => commitWidths({ ...widthsRef.current, dir: next ?? TAG_DIR_DEFAULT })}
         />
         <div className="tags-aggregate" aria-label="标签内容" ref={aggregateRef} onScroll={saveScrollTop}>
           <div className="ln-tabs tags-aggregate__tabs" role="tablist" aria-label="内容类型">
@@ -558,9 +567,12 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
           minWidth={TAG_PREVIEW_MIN}
           maxWidth={TAG_PREVIEW_MAX}
           invert
-          softClamp={(next) => clampTagPreviewWidth(next, containerWidth, widths.dir)}
-          onPreview={(next) => setWidths((current) => ({ ...current, preview: clampTagPreviewWidth(next, containerWidth, current.dir) }))}
-          onCommit={(next) => commitWidths({ ...widths, preview: next ?? TAG_PREVIEW_DEFAULT })}
+          softClamp={(next) => clampTagPreviewWidth(next, containerWidth, TAG_DIR_MIN)}
+          onPreview={(next) => setWidths((current) => {
+            const preview = clampTagPreviewWidth(next, containerWidth, TAG_DIR_MIN);
+            return { ...current, preview, dir: clampTagDirWidth(current.dir, containerWidth, preview) };
+          })}
+          onCommit={(next) => commitWidths({ ...widthsRef.current, preview: next ?? TAG_PREVIEW_DEFAULT })}
         />
         <div className="tags-preview" aria-label="只读预览">
           {!previewItem ? (

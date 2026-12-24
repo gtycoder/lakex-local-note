@@ -75,6 +75,7 @@ describe("QuickNoteComposer（261110 第二批）", () => {
     expect(chip).not.toBeNull();
     expect(chip.textContent).toContain("灵感");
     expect(chip.className.split(/\s+/).every((name) => name.startsWith("ln-"))).toBe(true);
+    expect(chip.className).toContain("ln-chip--strong");
     const remove = chip.querySelector<HTMLButtonElement>('button[aria-label="移除标签 灵感"]')!;
     expect(remove.className).toContain("ln-iconbtn");
     expect(remove.className).toContain("ln-iconbtn--compact");

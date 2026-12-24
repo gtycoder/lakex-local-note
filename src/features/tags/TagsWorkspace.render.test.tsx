@@ -121,6 +121,35 @@ describe("TagsWorkspace（标签空间）", () => {
     expect(document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签目录宽度"]')!.getAttribute("aria-valuenow")).toBe("244");
   });
 
+  it("鼠标拖拽左栏分隔条：pointerdown + window pointermove 改变宽度，pointerup 落盘", () => {
+    render();
+    const handle = document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签目录宽度"]')!;
+    act(() => { handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 0 })); });
+    // 4px 死区：第一下越过门槛只重定起点，第二下才按位移改宽（SplitHandle 既有契约）
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 30 })); });
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 40 })); });
+    expect(document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签目录宽度"]')!.getAttribute("aria-valuenow")).toBe("270");
+    act(() => { window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 40 })); });
+    expect(localStorage.getItem("lakex-local-notes-v3.tag-space-layout")).toContain('"dir":270');
+  });
+
+  it("右预览占满时左栏仍可向右拖：预览列让位，不做「拖不动」死端", () => {
+    vi.stubGlobal("innerWidth", 1135);
+    localStorage.setItem("lakex-local-notes-v3.tag-space-layout", JSON.stringify({ dir: 213, preview: 642 }));
+    render();
+    const handle = document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签目录宽度"]')!;
+    const prev = document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签预览宽度"]')!;
+    expect(handle.getAttribute("aria-valuenow")).toBe("213");
+    expect(prev.getAttribute("aria-valuenow")).toBe("642");
+    act(() => { handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 0 })); });
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 10 })); });
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 20 })); });
+    expect(document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签目录宽度"]')!.getAttribute("aria-valuenow")).toBe("223");
+    expect(document.body.querySelector<HTMLElement>('[role="separator"][aria-label="调整标签预览宽度"]')!.getAttribute("aria-valuenow")).toBe("632");
+    act(() => { window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 20 })); });
+    expect(JSON.parse(localStorage.getItem("lakex-local-notes-v3.tag-space-layout")!)).toEqual({ dir: 223, preview: 632 });
+  });
+
   it("头部刷新按钮触发 onReload；新建按钮展开内联输入", () => {
     const merged = render();
     act(() => byAria("刷新标签").click());

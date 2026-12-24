@@ -71,7 +71,7 @@ export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, sel
           const name = item.content.tags[index];
           if (!name) return null;
           return (
-            <button type="button" className="ln-chip" key={tagId} onClick={(event) => { event.stopPropagation(); onFilterTag(tagId); }} title={`筛选标签：${name}`}>
+            <button type="button" className="ln-chip ln-chip--strong" key={tagId} onClick={(event) => { event.stopPropagation(); onFilterTag(tagId); }} title={`筛选标签：${name}`}>
               <span className="ln-ellipsis">{name}</span>
             </button>
           );

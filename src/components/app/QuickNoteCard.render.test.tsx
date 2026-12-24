@@ -50,6 +50,7 @@ describe("QuickNoteCard（261110 第二批）", () => {
     const chips = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-card-tags button")];
     expect(chips).toHaveLength(1);
     expect(chips[0]!.className).toContain("ln-chip");
+    expect(chips[0]!.className).toContain("ln-chip--strong");
     expect(onlyPrimitive(chips[0]!)).toBe(true);
   });
 
