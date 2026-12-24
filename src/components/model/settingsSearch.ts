@@ -104,7 +104,7 @@ export const SETTING_ITEMS: SettingItemEntry[] = [
   // 设置页里只剩一行常驻的入口（data-set-id="s3-config"）⇒ 搜索条目并成这一条，但 keywords 保留全部字段同义词，
   // 否则搜 endpoint / ak / sk / bucket / 前缀 会变成「没有匹配的设置」。
   { id: "s3-config", category: "sync", label: "同步服务配置", keywords: "s3 endpoint 接入点 ak access key sk secret key bucket 存储空间 桶 region 区域 前缀 prefix path style 路径风格 minio 七牛 qiniu 连接 测试连接 保存 导入 导出 迁移 迁移码 配置文件 服务 配置 密钥 弹窗" },
-  { id: "sync-diagnostics", category: "sync", label: "最近 3 轮同步", keywords: "同步 诊断 报告 阶段 耗时 对象 字节 失败 warnings 复制" },
+  { id: "sync-diagnostics", category: "sync", label: "最近 3 轮同步", keywords: "同步 诊断 报告 阶段 耗时 对象 字节 失败 warnings 复制 同步记录 冲突 冲突记录 覆盖 未读" },
   { id: "gc-status", category: "sync", label: "回收状态", keywords: "GC 回收 对账 深度清理 待回收 未引用" },
   { id: "gc-retention-days", category: "sync", label: "回收窗口（天）", keywords: "回收窗口 保护期 天数 retention" },
   { id: "gc-interval-hours", category: "sync", label: "自动对账周期（小时）", keywords: "自动对账 周期 小时 清理频率" },

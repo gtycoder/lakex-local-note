@@ -1,6 +1,6 @@
 // 261112 R2-S7：从 SettingsPanel.tsx 原样搬出的公共类型/常量（纯搬移，零行为变化）。
 import type { AppSettings } from "../../../lib/settings";
-import type { S3Settings, SyncSettings } from "../../../lib/types";
+import type { S3Settings, SyncConflictRow, SyncSettings } from "../../../lib/types";
 
 /** 把归类后的中文错误贴到对应字段：Key 类 → apiKey；端点/模型类 → baseUrl+model；其余整条。 */
 export function fieldErrorFor(message: string, retryable?: boolean): Record<string, string> {
@@ -44,6 +44,11 @@ export interface SettingsPanelProps {
   /** 云端是否已配置 / 是否启用（与顶栏状态灯同一来源，判"离线"用）。 */
   cloudConfigured?: boolean;
   cloudEnabled?: boolean;
+  /** 设置→同步诊断的「同步记录」弹窗回调：与顶栏同步浮窗共用 App 的同一套动作。 */
+  onConflictRestored?: (row: SyncConflictRow, result: { noteId: string; restoredFromHistory: boolean }) => void;
+  onConflictBeforeRestore?: (row: SyncConflictRow) => boolean | Promise<boolean>;
+  onConflictOpenNote?: (row: SyncConflictRow) => void;
+  onConflictViewHistory?: (row: SyncConflictRow) => void;
 }
 
 export const S3_DEFAULTS: S3Settings = { endpoint: "", region: "cn-north-1", bucket: "", prefix: "lakex-local-notes", accessKeyId: "", secretAccessKey: "", forcePathStyle: false };

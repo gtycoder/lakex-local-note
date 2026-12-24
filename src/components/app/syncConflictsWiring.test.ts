@@ -15,12 +15,15 @@ const NATIVE = read("../../lib/native.ts");
 const PRELOAD = read("../../../electron/preload.cjs");
 const WEB = read("../../../electron/webApiServer.ts");
 const CSS = read("../../styles/components.css");
+const SECTION = read("./settings/sections/SyncSection.tsx");
+const OVERLAYS = read("../../desktop/DesktopOverlays.tsx");
+const APP = read("../../App.tsx");
 
 describe("同步记录 UI 接线（P1 第 4 项）", () => {
   it("角标：同步按钮上有未读小圆点 + 隐藏文案（a11y）；只有可见那份顶栏拉账本", () => {
     expect(POPOVER).toContain("<SyncConflictBadge count={conflicts.unacked} />");
     expect(POPOVER).toContain("条未读同步记录");
-    expect(POPOVER).toContain("useSyncConflicts({ enabled: visible, syncToken: sync.lastSyncedAt })");
+    expect(POPOVER).toContain("useSyncConflicts({ enabled: visible, syncToken: sync.lastSyncedAt, onRestored: onConflictRestored, beforeRestore: onConflictBeforeRestore })");
     expect(CONTROLLER).toContain("if (!options.enabled || !syncConflictBridgeAvailable()) return;");
   });
 
@@ -70,5 +73,24 @@ describe("同步记录 UI 接线（P1 第 4 项）", () => {
     expect(PRELOAD).toContain('restoreSyncConflict: (id) => invoke("restore_sync_conflict", id)');
     expect(WEB).toContain('listSyncConflicts: "list_sync_conflicts"');
     expect(WEB).toContain('restoreSyncConflict: "restore_sync_conflict"');
+  });
+});
+
+describe("261224 · 设置→同步诊断 也能弹同一份同步记录", () => {
+  it("同步诊断按钮：同一 useSyncConflicts / SyncConflictsPanel，不是第二套实现", () => {
+    expect(SECTION).toContain('>同步记录</button>');
+    expect(SECTION).toContain("useSyncConflicts({");
+    expect(SECTION).toContain("<SyncConflictsPanel");
+    expect(SECTION).toContain("onRestored: c.onConflictRestored");
+    expect(SECTION).toContain("beforeRestore: c.onConflictBeforeRestore");
+    expect(SECTION).toContain("c.onConflictOpenNote?.(row)");
+    expect(SECTION).toContain("c.onConflictViewHistory?.(row)");
+  });
+  it("设置弹窗宿主回调由 App 既有同步记录逻辑注入（打开设置 / 历史、恢复后刷新）", () => {
+    expect(OVERLAYS).toContain("onConflictRestored={onConflictRestored}");
+    expect(OVERLAYS).toContain("onConflictBeforeRestore={onConflictBeforeRestore}");
+    expect(APP).toContain("onConflictOpenNote={(row) => { void openNote(row.noteId); }}");
+    expect(APP).toContain("onConflictViewHistory={(row) => {");
+    expect(APP).toContain("void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId)");
   });
 });

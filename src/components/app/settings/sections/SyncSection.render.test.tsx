@@ -190,3 +190,40 @@ describe("云端与同步 · S3 行（261116 用户验收）", () => {
     expect((ctx as unknown as { setS3Field: (k: string, v: string) => void }).setS3Field).toHaveBeenCalledWith("endpoint", "https://s3.example.com");
   });
 });
+
+
+describe("同步诊断 · 同步记录按钮", () => {
+  it("同步诊断有「同步记录」按钮：点开同一份冲突弹窗，可关闭", async () => {
+    renderSection(makeContext());
+    const btn = buttonIn(host, "同步记录");
+    expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(btn.className).toContain("ln-btn--outlined");
+    await click(btn);
+    const dlg = document.querySelector<HTMLDialogElement>("dialog.sync-conflicts-dialog");
+    expect(dlg).not.toBeNull();
+    expect(dlg!.textContent).toContain("同步记录");
+    expect(dlg!.textContent).toContain("最近没有同步记录。");
+    const close = dlg!.querySelector<HTMLButtonElement>('button[aria-label="关闭同步记录"]')!;
+    await click(close);
+    expect(document.querySelector("dialog.sync-conflicts-dialog")).toBeNull();
+  });
+
+  it("弹窗的「打开笔记」走设置注入的宿主回调，并先关设置", async () => {
+    const row = {
+      id: "c1", noteId: "n1", space: "lake", kind: "remote_wins", at: "2026-12-24T08:24:00.000Z",
+      title: "测试文档", ackedAt: "2026-12-24T08:25:00.000Z", resolvedAt: null, historyRef: "h1",
+    };
+    const list = vi.fn(async () => ({ items: [row], unacked: 0 }));
+    const ack = vi.fn(async () => ({ unacked: 0 }));
+    vi.stubGlobal("lakeNative", { listSyncConflicts: list, ackSyncConflicts: ack, restoreSyncConflict: vi.fn() });
+    const ctx = makeContext({ onClose: vi.fn(), onConflictOpenNote: vi.fn() });
+    renderSection(ctx);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await click(buttonIn(host, "同步记录"));
+    const dlg = document.querySelector<HTMLDialogElement>("dialog.sync-conflicts-dialog")!;
+    expect(dlg.textContent).toContain("测试文档");
+    await click(buttonIn(dlg, "打开笔记"));
+    expect((ctx as unknown as { onClose: () => void }).onClose).toHaveBeenCalledTimes(1);
+    expect((ctx as unknown as { onConflictOpenNote: (r: unknown) => void }).onConflictOpenNote).toHaveBeenCalledWith(row);
+  });
+});

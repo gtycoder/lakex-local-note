@@ -19,7 +19,7 @@ const HistoryPanel = lazy(() => import("../components/app/HistoryPanel").then((m
 import { SyncToast, type SyncToastData } from "../components/app/SyncToast";
 import { SettingsPanel, type SettingsCategory } from "../components/app/SettingsPanel";
 import type { AppSettings } from "../lib/settings";
-import type { DraftJournalEntry, S3Settings, SyncProgress, TreeNode } from "../lib/types";
+import type { DraftJournalEntry, S3Settings, SyncConflictRow, SyncProgress, TreeNode } from "../lib/types";
 import { usePopoverPosition } from "../hooks/usePopoverPosition";
 import { useHeldValue } from "../hooks/useHeldValue";
 import type { NoteKind } from "../core/noteKind";
@@ -104,6 +104,11 @@ export interface DesktopOverlaysProps {
   onSyncSettingsChanged: (next: { enabled: boolean }) => void;
   cloudConfigured: boolean;
   cloudEnabled: boolean;
+  /** 设置→同步诊断的「同步记录」弹窗：与顶栏同步浮窗同一套 App 回调。 */
+  onConflictRestored?: (row: SyncConflictRow, result: { noteId: string; restoredFromHistory: boolean }) => void;
+  onConflictBeforeRestore?: (row: SyncConflictRow) => boolean | Promise<boolean>;
+  onConflictOpenNote?: (row: SyncConflictRow) => void;
+  onConflictViewHistory?: (row: SyncConflictRow) => void;
 }
 
 export function DesktopOverlays(props: DesktopOverlaysProps) {
@@ -120,6 +125,7 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
     syncToast, syncAnchorRect, syncProgress, onCloseSyncToast,
     settingsOpen, settingsCategory, settings, onCloseSettings, onSettingsChange,
     onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled,
+    onConflictRestored, onConflictBeforeRestore, onConflictOpenNote, onConflictViewHistory,
   } = props;
 
   // busy toast 的进度不单独存一份 state：直接注入唯一 owner（useSyncProgress）写入的 sync.progress。
@@ -188,7 +194,9 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
       <SettingsPanel open={settingsOpen} openCategory={settingsCategory} settings={settings}
         onClose={onCloseSettings} onChange={onSettingsChange}
         onS3SettingsChanged={onS3SettingsChanged} onSyncSettingsChanged={onSyncSettingsChanged}
-        cloudConfigured={cloudConfigured} cloudEnabled={cloudEnabled} />
+        cloudConfigured={cloudConfigured} cloudEnabled={cloudEnabled}
+        onConflictRestored={onConflictRestored} onConflictBeforeRestore={onConflictBeforeRestore}
+        onConflictOpenNote={onConflictOpenNote} onConflictViewHistory={onConflictViewHistory} />
     </>
   );
 }

@@ -18,10 +18,18 @@ import { cloudSyncEnableGate } from "../../../../core/cloudSyncGate";
 import { SYNC_OPEN_CLOSE_NOTE, SYNC_AUTO_MODE_OPTIONS } from "../../../../core/syncModes";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import type { SyncSettings } from "../../../../lib/types";
+import { SyncConflictsPanel } from "../../SyncConflictsPanel";
+import { useSyncConflicts } from "../../useSyncConflicts";
 
 export function SyncSection({ c }: { c: SettingsPanelContext }) {
   const { cloudConfigured, cloudOffline, cloudState, copySyncDiagnostics, exportS3ConfigFile, gcCfg, gcLog, gcRun, importS3ConfigFile, runGcAction, s3, s3Verified, saveGcCfg, saveS3, saveSyncCfg, setS3Field, setS3ImportOpen, setSyncGateAlert, setSyncMsg, syncCfg, syncMsg, syncDiagMsg, syncDiagText, syncGateAlert, testS3 } = c;
   /** 261116：S3 配置弹窗开关（纯本地 UI 状态，不落盘；关掉弹窗不撤销已输入到 context 的字段值）。 */
+  /** 261224 用户：设置→同步诊断也能弹出「同步记录」冲突弹窗（与顶栏云同步浮窗同一个 panel/controller）。 */
+  const conflicts = useSyncConflicts({
+    enabled: true,
+    onRestored: c.onConflictRestored,
+    beforeRestore: c.onConflictBeforeRestore,
+  });
   const [s3Open, setS3Open] = useState(false);
   /** 「粘贴迁移码…」开的是另一个原生模态（SettingsPanel 里的 S3ConfigImportDialog）。
    *  261116 修复后可以直接切：外层 Overlay 的 portal host 已稳定（ui/Overlay 的 pickPortalHost），
@@ -182,11 +190,24 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                     )}
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void copySyncDiagnostics()} disabled={!syncDiagText}>复制同步诊断</button>
+                      <button className="ln-btn ln-btn--outlined" aria-haspopup="dialog" onClick={() => { void conflicts.reload(); conflicts.openPanel(); }}>同步记录</button>
                     </div>
                     {syncDiagMsg && <div className="block__text">{syncDiagMsg}</div>}
                   </Block>
                 </Group>
               </>
+              <SyncConflictsPanel
+                open={conflicts.panelOpen}
+                items={conflicts.items}
+                error={conflicts.error}
+                busyId={conflicts.busyId}
+                statusText={conflicts.statusText}
+                onClose={conflicts.closePanel}
+                onAckAll={conflicts.ackAll}
+                onRestore={conflicts.restore}
+                onOpenNote={(row) => { conflicts.closePanel(); c.onClose?.(); c.onConflictOpenNote?.(row); }}
+                onViewHistory={(row) => { conflicts.closePanel(); c.onClose?.(); c.onConflictViewHistory?.(row); }}
+              />
     </>
   );
 }

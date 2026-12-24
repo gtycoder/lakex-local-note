@@ -908,7 +908,15 @@ export function App() {
       onOpenSyncSettings={() => { setSettingsCategory("sync"); setSettingsOpen(true); }}
       onOpenResources={() => { void switchDesktopWorkspace("resources"); }}
       onOpenTrash={() => { void switchDesktopWorkspace("trash"); }}
-      onOpenHistory={(noteId: string) => { setHistoryNoteId(noteId); setHistoryOpen(true); }}
+      onOpenHistory={(noteId: string, space?: "lake" | "quickNotes") => {
+        if (space === "quickNotes") { void openQuickNoteHistoryFromNotice(noteId); return; }
+        setHistoryNoteId(noteId); setHistoryOpen(true);
+      }}
+      onConflictRestored={(row, result) => {
+        if (row.space === "quickNotes") void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId);
+        else handleHistoryRestored(result.noteId);
+      }}
+      onConflictBeforeRestore={(row) => row.space === "quickNotes" ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true) : true}
       onOpenNote={(noteId: string) => { void openNote(noteId); }}
     />
   );
@@ -1382,6 +1390,16 @@ export function App() {
         onSyncSettingsChanged={handleSyncSettingsChanged}
         cloudConfigured={cloudConfigured}
         cloudEnabled={cloudEnabled}
+        onConflictRestored={(row, result) => {
+          if (row.space === "quickNotes") void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId);
+          else handleHistoryRestored(result.noteId);
+        }}
+        onConflictBeforeRestore={(row) => row.space === "quickNotes" ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true) : true}
+        onConflictOpenNote={(row) => { void openNote(row.noteId); }}
+        onConflictViewHistory={(row) => {
+          if (row.space === "quickNotes") { void openQuickNoteHistoryFromNotice(row.noteId); return; }
+          setHistoryNoteId(row.noteId); setHistoryOpen(true);
+        }}
       />
       <AiAssistantHost />
       {/* 大表格粘贴护栏（A+B，261008）：超阈值不粘进文档，改为明确提示 + 一键「存为表格文档」 */}
