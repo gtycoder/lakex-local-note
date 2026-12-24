@@ -21,7 +21,7 @@
 - 逐个一级空间（知识库 / 小记 / 标签 / AI 写作 / 日记）切换，在 ~20ms、~220ms、~1120ms 采样
   document.getAnimations().map(a => ({name, playState, target, inView: rect ∩ viewport}))。
 - 「离屏还在跑」= playState === 'running' && !inView，目标为 0。另外检查 requestAnimationFrame 空闲 2s 的回调计数（目标 0）。
-- 额外覆盖（未做）：滚动列表、同步/加载、输入法、移动端抽屉、隐藏标签页与长会话。
+- 额外覆盖（261224 第三轮已做）：滚动列表、同步/加载、输入法、移动端抽屉、隐藏标签页与长会话。
 
 ## 261224 基线（light 数据 + 6 条 AI 写作对话）
 
@@ -43,5 +43,15 @@
 
 - **工作区菜单**：开 → ln-surface-in 可见（rect≈[84,35]）；Esc → 修前 ln-surface-out 的 target 变成 [0,820]（视口外，离屏 running 1），150ms 的退场在看不见的地方播。根因：usePopoverPosition 在 open 落下时 setStyle(null)（useLayoutEffect），而 Overlay 还要保留 .is-leaving 表面 150ms。修：Overlay 抓 lastSurfaceStyleRef，leaving 时 style 缺失就续用最近一次定位。修后 Esc+30ms rect≈[82,38] 原点，150ms 兜底归零。护栏：OverlayExit.render.test.tsx 新用例「退场相位保留最近一次的定位 style」。
 - **全局搜索**：开 30ms → 3 条可见 running（ln-dialog-in / ln-scrim-in / ln-indicator-in，离屏 0）；730ms → running 0；Esc 后也无 running 残留。
-- 这轮除上述退场跳位外，没有发现“静止 still running”的泄漏；未做滚动列表/同步/加载/输入法弹收/移动端抽屉手势的态覆盖。
+- 这轮除上述退场跳位外，没有发现“静止 still running”的泄漏；滚动/同步加载/输入法/抽屉/隐藏/长会话见第三轮。
 - **移动端（emulator-5554, 412×842，收键盘后）**：打开「大纲」面板 → side-mask 的 opacity + side-panel--right 的 transform 两条过渡入场（panel x 412→58，起始在视口外是预期滑入，不是泄漏）；settle 后 running 0。
+
+## 第三轮：剩余覆盖（261224）
+
+- **滚动列表**：12 条基线会话 aiw-scroll sh1534/ch579：bottom956 → mid767 → top0 → bottom956 跳转，每次 150ms 与 final 500ms 采样 running 0/names 空，scrollTop 正常落位。132 条长会话（sh12016/ch579）到最底 11437.5 后同样 running 0。无滚动动画残留。
+- **加载态（全局搜索）**：输入「欢迎」后 10–400ms 一直 running 1 = .search-panel-spinner 的 spin（spinner=true、aria-busy=true）；搜索最终完成（>0.8s，本轮走了 ~2s 才回）后 spinner 卸载，running 0。搜索期间只看到该 1 条 active spinner；结束即释放。
+- **同步态（慢 mock S3）**：隔离数据里配 http://127.0.0.1:19999 的慢拒绝 S3（每次延迟 3s 返回 503）后点顶部同步按钮：30ms running 4（spin ×2 / sync-toast-in / sync-indeterminate）、200ms→3（两条 spin + sync-indeterminate）并一直持续到 12.8s 采样（服务全流程 ~18.3s 后失败）；失败后 running 0、toast 撤回。没有无限动画残留；重试期间状态从「待同步」→「同步中」→「同步失败」。
+- **输入法弹收**：手机 412×842 → 点 dock「展开键盘」→800ms 内 innerHeight 842→530（「收起键盘」出现）；再点「收起键盘」→50ms 内回 842。全程 document.getAnimations() running=0；scrollTop 3 不变，无跳动/无动画残留。
+- **移动端抽屉手势**：左缘右滑 → 拖动中 swiping=true 且 getAnimations running=0（跟手 transform）；松手后 50/200ms running 2＝opacity + transform，500ms 归零、side-panel--left.on。点 mask 关闭同样 50/200 两条→500ms 归零。反向（右缘左滑）→ side-panel--right.on 同型，settle 0。无泄漏。
+- **隐藏标签页**：hidden workspace-view 6 个（8 次切换后不变）；8 次 AI 写作↔知识库切换后节点数仍 5354，.aiw-msg 132，hidden=6，running 0；Page.setWebLifecycleState frozen→active 后 document.hidden 仍 true、running 0、132 条仍在。（本轮测试实例页一直 hidden；全部 0 也是在 hidden visibility 下成立。）
+- **长会话**：追加 60 对 QA 到 132 条；从会话列表点开后 183ms 出现首屏，加载完成 all=5354 节点、.aiw-msg=132、hiddenViews=6、scrollTop 11438、running 0；scroll bottom 后仍 0；8 次 route cycle 后 all/msgs 完全一致。
