@@ -760,6 +760,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                   onDelete={() => scheduleDelete(item)}
                   onConvert={() => setConvertItems([item])}
                   onHistory={() => void openHistoryFor(item.id)}
+                  onCopyText={() => void copyNoteText(item)}
                   onAddTag={(anchor) => setTagPickerFor({ noteId: item.id, anchor })}
                   onFilterTag={(tagId) => void changeTagFilter({ kind: "tag", id: tagId })}
                   onToggleTask={(checkboxIndex, checked) => void togglePreviewTask(item.id, checkboxIndex, checked)}

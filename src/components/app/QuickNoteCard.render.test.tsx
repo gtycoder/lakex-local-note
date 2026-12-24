@@ -34,7 +34,7 @@ const onlyPrimitive = (el: Element): boolean => classesOf(el).every((name) => na
 function render(overrides: Partial<Parameters<typeof QuickNoteCard>[0]> = {}) {
   const props = {
     item, onNeedDetail: vi.fn(), revealed: false, deletePending: false, selecting: false, checked: false,
-    onToggleSelect: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onConvert: vi.fn(), onHistory: vi.fn(),
+    onToggleSelect: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onConvert: vi.fn(), onHistory: vi.fn(), onCopyText: vi.fn(),
     onAddTag: vi.fn(), onFilterTag: vi.fn(), onToggleTask: vi.fn(),
     ...overrides,
   };
@@ -67,15 +67,18 @@ describe("QuickNoteCard（261110 第二批）", () => {
     const openMenu = () => act(() => actions[2]!.click());
     const menuItems = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     openMenu();
-    expect(menuItems().map((b) => (b.textContent ?? "").trim())).toEqual(["转为正式笔记", "历史版本", "删除小记"]);
-    expect(menuItems()[2]!.className).toContain("ln-menu__item--danger");
+    expect(menuItems().map((b) => (b.textContent ?? "").trim())).toEqual(["复制文本", "转为正式笔记", "历史版本", "删除小记"]);
+    expect(menuItems()[3]!.className).toContain("ln-menu__item--danger");
     act(() => menuItems()[0]!.click());
-    expect(props.onConvert).toHaveBeenCalledTimes(1);
+    expect(props.onCopyText).toHaveBeenCalledTimes(1);
 
     openMenu(); act(() => menuItems()[1]!.click());
-    expect(props.onHistory).toHaveBeenCalledTimes(1);
+    expect(props.onConvert).toHaveBeenCalledTimes(1);
 
     openMenu(); act(() => menuItems()[2]!.click());
+    expect(props.onHistory).toHaveBeenCalledTimes(1);
+
+    openMenu(); act(() => menuItems()[3]!.click());
     expect(props.onDelete).toHaveBeenCalledTimes(1);
   });
 

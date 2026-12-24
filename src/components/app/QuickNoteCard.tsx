@@ -7,9 +7,9 @@ import { formatListTime } from "../../core/dateFormat";
 import { QuickNotePreview } from "../../features/quickNotes/QuickNotePreview";
 import { openImagePreview } from "../../features/editor/imagePreview";
 
-export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, selecting, checked, onToggleSelect, onEdit, onDelete, onConvert, onHistory, onAddTag, onFilterTag, onToggleTask }: {
+export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, selecting, checked, onToggleSelect, onEdit, onDelete, onConvert, onHistory, onCopyText, onAddTag, onFilterTag, onToggleTask }: {
   item: QuickNoteDocument; onNeedDetail(): void; revealed: boolean; deletePending: boolean; selecting: boolean; checked: boolean;
-  onToggleSelect(): void; onEdit(): void; onDelete(): void; onConvert(): void; onHistory(): void;
+  onToggleSelect(): void; onEdit(): void; onDelete(): void; onConvert(): void; onHistory(): void; onCopyText(): void;
   onAddTag(anchor: HTMLElement): void; onFilterTag(name: string): void;
   onToggleTask(checkboxIndex: number, checked: boolean): void;
 }) {
@@ -80,6 +80,7 @@ export function QuickNoteCard({ item, onNeedDetail, revealed, deletePending, sel
     )}
     </article>
     {moreMenu.menu(<>
+      <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); onCopyText(); }}>复制文本</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); onConvert(); }}>转为正式笔记</button>
     <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); onHistory(); }}>历史版本</button>
     <button className="ln-menu__item ln-menu__item--danger" role="menuitem" disabled={deletePending} onClick={() => { moreMenu.close(); onDelete(); }}>删除小记</button>
