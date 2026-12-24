@@ -92,6 +92,17 @@ describe("NoteTagRow（属性面板标签行）", () => {
     expect(h.setNoteTags).toHaveBeenCalledWith("n1", [TAG_PROJECT, TAG_INSPIRATION]);
   });
 
+  it("多选反选：点已选标签（灵感）= 从关联移除（整组重写），不是 disabled", async () => {
+    act(() => root.render(createElement(NoteTagRow, { noteId: "n1" })));
+    await flush();
+    act(() => document.body.querySelector<HTMLButtonElement>('button[aria-label="添加标签"]')!.click());
+    const option = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-tag-picker__list button.ln-menu__item")].find((btn) => (btn.textContent ?? "").includes("灵感"))!;
+    expect(option.getAttribute("aria-selected")).toBe("true");
+    expect(option.disabled).toBe(false);
+    await act(async () => { option.click(); await Promise.resolve(); });
+    expect(h.setNoteTags).toHaveBeenCalledWith("n1", []);
+  });
+
   it("数据层不可用：给可读提示而不是报错", () => {
     delete (window as unknown as { lakeNative?: unknown }).lakeNative;
     act(() => root.render(createElement(NoteTagRow, { noteId: "n1" })));

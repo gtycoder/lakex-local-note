@@ -13,14 +13,15 @@ export interface QuickNoteTagPickerProps {
   options: readonly QuickNoteTagSummary[];
   /** 已选标签 ID。 */
   selected: readonly string[];
-  onAdd: (tagId: string) => void;
+  /** 261224 多选（对齐多维表）：点未选 = 勾上，点已选 = 取消关联；不关闭面板。 */
+  onToggle: (tagId: string, checked: boolean) => void;
   /** 新建标签（写标签表后返回 ID）。 */
   onCreate: (name: string) => Promise<string>;
   onClose: () => void;
 }
 
-/** 桌面小记标签选择器：只负责搜索/创建/选择，不拥有持久化语义。 */
-export function QuickNoteTagPicker({ anchor, options, selected, onAdd, onCreate, onClose }: QuickNoteTagPickerProps) {
+/** 桌面标签多选器：搜索/创建/勾选/反选，不拥有持久化语义；小记与文档共用同一套。 */
+export function QuickNoteTagPicker({ anchor, options, selected, onToggle, onCreate, onClose }: QuickNoteTagPickerProps) {
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -51,18 +52,13 @@ export function QuickNoteTagPicker({ anchor, options, selected, onAdd, onCreate,
     if (placed) inputRef.current?.focus();
   }, [placed]);
 
-  const addExisting = (tagId: string) => {
-    onAdd(tagId);
-    onClose();
-  };
-
   const create = async () => {
     if (!candidate || candidateError || creating) return;
     setCreating(true);
     try {
       const tagId = await onCreate(candidate);
-      onAdd(tagId);
-      onClose();
+      onToggle(tagId, true);
+      setQuery("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "添加标签失败");
     } finally { setCreating(false); }
@@ -72,12 +68,12 @@ export function QuickNoteTagPicker({ anchor, options, selected, onAdd, onCreate,
     <Popover
       open
       onDismiss={onClose}
-      label="添加标签"
+      label="选择标签"
       surfaceRef={surfaceRef}
       style={style ?? { visibility: "hidden" }}
       className="quick-note-tag-picker"
     >
-      <div className="quick-note-tag-picker__head"><Tag size={14} /><strong>添加标签</strong></div>
+      <div className="quick-note-tag-picker__head"><Tag size={14} /><strong>选择标签</strong></div>
       <span className="ln-input quick-note-tag-picker__input">
         <input
           ref={inputRef}
@@ -87,11 +83,11 @@ export function QuickNoteTagPicker({ anchor, options, selected, onAdd, onCreate,
           onKeyDown={(event) => {
             if (event.key === "Enter" && !isImeConfirming(event) && candidate && !candidateError) {
               event.preventDefault();
-              if (existing && !selectedSet.has(existing.id)) addExisting(existing.id);
+              if (existing) onToggle(existing.id, !selectedSet.has(existing.id));
               else if (!exactExists) void create();
             }
           }}
-          placeholder="输入标签名..."
+          placeholder="搜索或新建标签"
           aria-label="标签名"
         />
       </span>
@@ -101,19 +97,22 @@ export function QuickNoteTagPicker({ anchor, options, selected, onAdd, onCreate,
           <Plus size={13} /><span className="ln-menu__label">创建标签 “{candidate}”</span>
         </button>
       )}
-      <div className="quick-note-tag-picker__section">已有标签（{options.length}）</div>
-      <div className="quick-note-tag-picker__list">
+      <div className="quick-note-tag-picker__section">标签（{options.length}）</div>
+      <div className="quick-note-tag-picker__list" role="listbox" aria-label="标签" aria-multiselectable="true">
         {visibleOptions.map((option) => {
           const checked = selectedSet.has(option.id);
           return (
             <button
               key={option.id}
-              className={"ln-menu__item" + (checked ? " is-selected is-disabled" : "")}
-              disabled={checked}
-              onClick={() => addExisting(option.id)}
+              type="button"
+              role="option"
+              aria-selected={checked}
+              className={"ln-menu__item" + (checked ? " is-selected" : "")}
+              onClick={() => onToggle(option.id, !checked)}
             >
               <span className="ln-ellipsis ln-menu__label">{option.name}</span>
-              {checked ? <Check size={13} /> : <span className="quick-note-tag-picker__count">{option.count}</span>}
+              <span className="quick-note-tag-picker__count">{option.count}</span>
+              {checked ? <Check size={13} /> : null}
             </button>
           );
         })}

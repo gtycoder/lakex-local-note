@@ -11,7 +11,7 @@
  */
 
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList, LoaderCircle, MoreHorizontal, Plus, RotateCcw, Search, StickyNote, Tag, Tags, Trash, X } from "lucide-react";
+import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList, LoaderCircle, MoreHorizontal, Plus, RotateCcw, Search, StickyNote, Tag, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { QuickNotesVirtualList } from "../../components/app/QuickNotesVirtualList";
 import { formatListTime } from "../../core/dateFormat";
@@ -21,10 +21,9 @@ import { QUICK_NOTE_SORT_OPTIONS, quickNoteSortTime } from "../../core/quickNote
 import type { NoteDocument, QuickNoteDocument, QuickNoteListSummary, TreeNode } from "../../lib/types";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { QuickNoteTagPicker } from "./QuickNoteTagPicker";
-import { QuickNoteTagManager } from "./QuickNoteTagManager";
 import { QuickNoteFilterDialog, type QuickNoteFilterState } from "./QuickNoteFilterDialog";
 import { isQuickNoteTimeFilterActive, quickNoteTimeFilterLabel } from "../../core/quickNoteFilters";
-import { addQuickNoteTagId, type QuickNoteTagFilter } from "../../core/quickNoteTags";
+import { addQuickNoteTagId, removeQuickNoteTagId, type QuickNoteTagFilter } from "../../core/quickNoteTags";
 import { QUICK_NOTE_TYPE_OPTIONS, type QuickNoteTypeFilter } from "../../core/quickNoteTypeFilter";
 import { useAnchoredMenu } from "../../hooks/useAnchoredMenu";
 import { useScrollFade } from "../../hooks/useScrollFade";
@@ -131,8 +130,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   const rowMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const [tagPickerFor, setTagPickerFor] = useState<{ noteId: string; anchor: HTMLElement } | null>(null);
 
-  /** 标签目录（唯一来源在标签表；随 Manifest 同步）。 */
-  const [tagManagerOpen, setTagManagerOpen] = useState(false);
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   /** 261224：当前打开历史版本面板的小记（null = 关）。 */
   const [historyNoteId, setHistoryNoteId] = useState<string | null>(null);
@@ -538,9 +535,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
             <span>无标签</span><span className="ln-chip__count">({tagIndex.untaggedCount})</span>
           </button>
         )}
-        <Tooltip label="管理标签"><button className="ln-chip" onClick={() => setTagManagerOpen(true)}>
-          <Tags size={12} /><span>管理</span>
-        </button></Tooltip>
       </div>
     );
   }
@@ -600,7 +594,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <div className="quick-notes-sort-wrap">
           <Tooltip label={"排序：" + sortLabel}><button className="ln-iconbtn quick-notes-tool-btn" {...sortMenu.anchorProps()} aria-label="排序"><ArrowUpDown size={16} /></button></Tooltip>
         </div>
-        <Tooltip label="标签管理"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} aria-label="标签管理"><Tags size={16} /></button></Tooltip>
       </div>
     </header>}
     {viewMode === "note" && notices}
@@ -625,7 +618,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
               </Tooltip>
             )}
             <span className="quick-notes-tools-spacer" />
-            <Tooltip label="标签管理"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => setTagManagerOpen(true)} aria-label="标签管理"><Tags size={16} /></button></Tooltip>
             <Tooltip label="搜索小记"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => void openSearch()} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
           </>}
           <Tooltip label="更多"><button className="ln-iconbtn quick-notes-tool-btn" {...moreMenu.anchorProps()} aria-label="更多"><MoreHorizontal size={16} /></button></Tooltip>
@@ -789,8 +781,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       {tagIndex.untaggedCount > 0 && (
         <button className="ln-menu__item" role="menuitemradio" aria-checked={tagFilter.kind === "untagged"} onClick={() => { tagMenu.close(); void changeTagFilter({ kind: "untagged" }); }}>{tagFilter.kind === "untagged" ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}无标签<span className="quick-notes-tag-filter-menu__count">({tagIndex.untaggedCount})</span></button>
       )}
-      <span className="quick-notes-filter-menu__sep" role="separator" />
-      <button className="ln-menu__item" role="menuitem" onClick={() => { tagMenu.close(); setTagManagerOpen(true); }}>管理标签…</button>
     </>, "quick-notes-sort-menu quick-notes-tag-filter-menu")}
     {/* 列表视图 ⋯：类型 / 排序 / 批量操作（对齐语雀把这三件收进 ⋯） */}
     {moreMenu.menu(<>
@@ -830,19 +820,12 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
           anchor={tagPickerFor.anchor}
           options={tagOptions}
           selected={target.tagIds}
-          onAdd={(tagId) => { void applyNoteTags(target.id, addQuickNoteTagId(target.tagIds, tagId)); }}
+          onToggle={(tagId, checked) => { void applyNoteTags(target.id, checked ? addQuickNoteTagId(target.tagIds, tagId) : removeQuickNoteTagId(target.tagIds, tagId)); }}
           onCreate={createTag}
           onClose={() => setTagPickerFor(null)}
         />
       ) : null;
     })()}
-    <QuickNoteTagManager
-      open={tagManagerOpen}
-      tags={tagOptions}
-      onClose={() => setTagManagerOpen(false)}
-      onChanged={async () => { await Promise.all([refreshItems(), refreshTags()]); }}
-      onError={(message) => setError(message)}
-    />
     <QuickNoteFilterDialog
       open={filterDialogOpen}
       tags={tagOptions}

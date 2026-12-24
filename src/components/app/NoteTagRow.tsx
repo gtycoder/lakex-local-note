@@ -126,7 +126,7 @@ export function NoteTagRow({ noteId, onError, onChanged, emptyHint = "还没有�
           anchor={pickerAnchor}
           options={options}
           selected={tagIds}
-          onAdd={(tagId) => void commit(addQuickNoteTagId(tagIds, tagId))}
+          onToggle={(tagId, checked) => void commit(checked ? addQuickNoteTagId(tagIds, tagId) : removeQuickNoteTagId(tagIds, tagId))}
           onCreate={createTag}
           onClose={() => setPickerAnchor(null)}
         />

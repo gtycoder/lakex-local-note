@@ -19,7 +19,7 @@ interface QuickNoteTagManagerProps {
 
 /**
  * 标签管理（桌面）：重命名 / 合并 / 删除 / 拖拽排序。
- * 标签表是唯一来源；删除只从所有小记移除引用，不删除小记（用户 261024 定稿）。
+ * 标签表是唯一来源；删除只清除所有关联，不删除文档或小记（用户 261024 定稿）。
  * 261105：**顺序是设备本地视图**（不参与同步）；置顶功能已整体删除。
  */
 export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }: QuickNoteTagManagerProps) {
@@ -68,7 +68,7 @@ export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }:
   async function remove(tag: QuickNoteTagSummary): Promise<void> {
     if (!(await confirm({
       title: `删除标签「${tag.name}」？`,
-      body: `将从 ${tag.count} 条小记移除该标签，不会删除小记。`,
+      body: `将从 ${tag.count} 条关联中移除该标签，不会删除文档或小记。`,
       confirmText: "删除标签",
     }))) return;
     await run(() => native.deleteQuickNoteTag(tag.id));
@@ -78,7 +78,7 @@ export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }:
   async function merge(source: QuickNoteTagSummary, target: QuickNoteTagSummary): Promise<void> {
     if (!(await confirm({
       title: `把「${source.name}」合并到「${target.name}」？`,
-      body: "合并后源标签消失，受影响的小记保留。",
+      body: "合并后源标签消失，受影响的文档与小记保留。",
       confirmText: "合并",
     }))) return;
     await run(() => native.mergeQuickNoteTags(source.id, target.id));
@@ -169,11 +169,11 @@ export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }:
                 </div>
               ))}
               {visible.length === 0 && (
-                <span className="ln-empty ln-empty--idle">{tags.length === 0 ? "还没有标签。在写作卡或卡片上添加标签后会出现在这里。" : "没有匹配的标签。"}</span>
+                <span className="ln-empty ln-empty--idle">{tags.length === 0 ? "还没有标签。在文档或小记上添加标签后会出现在这里。" : "没有匹配的标签。"}</span>
               )}
             </div>
             <footer className="quick-note-tag-manager__footer">
-              <span className="quick-note-tag-manager__hint">标签顺序只在本机生效（不同步）；删除标签不会删除小记。</span>
+              <span className="quick-note-tag-manager__hint">标签顺序只在本机生效（不同步）；删除标签不会删除文档或小记。</span>
               <button type="button" className="ln-btn ln-btn--secondary" onClick={onClose}>完成</button>
             </footer>
           </>

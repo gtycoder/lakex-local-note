@@ -80,7 +80,7 @@ const byAria = (label: string): HTMLButtonElement => {
 };
 
 describe("TagsWorkspace（标签空间）", () => {
-  it("左栏只展示名称（无条数/更新时间）；头部有 ＋新建/刷新 两个按钮；⋯ 菜单固定可见", () => {
+  it("左栏展示名称 + 关联数（文档+小记）；头部有 ＋新建/标签管理/刷新 按钮；⋯ 菜单固定可见", () => {
     render();
     expect(document.body.textContent).toContain("灵感");
     expect(document.body.textContent).toContain("项目");
@@ -88,10 +88,15 @@ describe("TagsWorkspace（标签空间）", () => {
     const rowText = [...document.body.querySelectorAll(".tags-dir__row")].map((row) => row.textContent ?? "").join("|");
     expect(rowText).not.toMatch(/文\s*\d|记\s*\d/);
     expect(document.body.textContent).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    // 261224：标签空间也直接显示当前关联数（文档 + 小记），与标签管理弹窗同数。
+    const rows = [...document.body.querySelectorAll<HTMLElement>(".tags-dir__row")];
+    expect(rows.find((row) => row.textContent?.includes("灵感"))!.querySelector(".tags-dir__counts")!.textContent).toBe("(3)");
+    expect(rows.find((row) => row.textContent?.includes("项目"))!.querySelector(".tags-dir__counts")!.textContent).toBe("(1)");
     // 头部两个 icon 按钮（顺序：＋ 在前、刷新在后）
     const headButtons = [...document.body.querySelectorAll(".tags-dir__head button")].map((btn) => btn.getAttribute("aria-label"));
     expect(headButtons).toContain("新建标签");
     expect(headButtons).toContain("刷新标签");
+    expect(headButtons).toContain("标签管理");
     expect(headButtons.indexOf("新建标签")).toBeLessThan(headButtons.indexOf("刷新标签"));
     // 行操作入口 = 固定可见的 ⋯ 菜单
     expect(byAria("标签操作 灵感").getAttribute("aria-haspopup")).toBe("menu");
@@ -425,5 +430,17 @@ describe("TagsWorkspace（记住上次状态）", () => {
     localStorage.setItem(TAG_STATE_STORAGE_KEY, stored);
     render({ available: false });
     expect(localStorage.getItem(TAG_STATE_STORAGE_KEY)).toBe(stored);
+  });
+
+
+  it("标签管理：标签空间头部入口弹出原标签管理弹窗，计数为文档+小记关联总数", async () => {
+    render();
+    await act(async () => { byAria("标签管理").click(); });
+    const dlg = document.querySelector<HTMLDialogElement>("dialog.quick-note-tag-manager")!;
+    expect(dlg).not.toBeNull();
+    expect(dlg.textContent).toContain("标签管理");
+    const rows = [...dlg.querySelectorAll<HTMLElement>(".quick-note-tag-manager__row")];
+    expect(rows.find((row) => row.textContent?.includes("灵感"))!.textContent).toContain("(3)");
+    expect(rows.find((row) => row.textContent?.includes("项目"))!.textContent).toContain("(1)");
   });
 });

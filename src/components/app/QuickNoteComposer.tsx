@@ -137,7 +137,7 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
         anchor={tagPickerAnchor}
         options={tagOptions}
         selected={draft.tagIds}
-        onAdd={(tagId) => onTagIdsChange(addQuickNoteTagId(draft.tagIds, tagId))}
+        onToggle={(tagId, checked) => onTagIdsChange(checked ? addQuickNoteTagId(draft.tagIds, tagId) : removeQuickNoteTagId(draft.tagIds, tagId))}
         onCreate={onCreateTag}
         onClose={() => setTagPickerAnchor(null)}
       />

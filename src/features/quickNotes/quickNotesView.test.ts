@@ -50,13 +50,18 @@ describe("小记版式切换（列表 / 小记）", () => {
 
   it("D3 提示迁移：工具栏/版式切换/行菜单走 Tooltip，索引行的正文预览保留原生 title", () => {
     expect(WORKSPACE_SRC).toContain('import { Tooltip } from "../../components/ui/Tooltip"');
-    for (const label of ["新建小记", "搜索小记", "标签管理", "列表视图", "小记视图", "更多", "转为正式文档", "批量删除"]) {
+    for (const label of ["新建小记", "搜索小记", "列表视图", "小记视图", "更多", "转为正式文档", "批量删除"]) {
       expect(WORKSPACE_SRC).toContain(`<Tooltip label="${label}">`);
     }
     // 原生 title 已摘除（Tooltip 负责 aria-label；原有更准确的 aria-label 不被覆盖）
     expect(WORKSPACE_SRC).not.toContain('title="新建小记"');
     expect(WORKSPACE_SRC).not.toContain('title="搜索小记"');
     expect(WORKSPACE_SRC).not.toContain('title="标签管理"');
+    // 261224 用户：标签管理入口迁到「标签」空间，小记页三处入口（工具条×2 + 筛选菜单）全去。
+    expect(WORKSPACE_SRC).not.toContain("QuickNoteTagManager");
+    expect(WORKSPACE_SRC).not.toContain('aria-label="标签管理"');
+    expect(WORKSPACE_SRC).not.toContain('Tooltip label="标签管理"');
+    expect(WORKSPACE_SRC).not.toContain("管理标签…");
     // 索引行主区 title = 用户正文预览（长文本）⇒ 保留原生 title，不挂 300ms 定时器
     // 261214：列表行不再用原生 title（会与 .ln-tip 双提示），摘要统一走 quickNoteSummary（30 字）。
     expect(WORKSPACE_SRC).not.toContain("title={item.previewText");

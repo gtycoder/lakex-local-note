@@ -9,7 +9,7 @@
  */
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, FileText, GripVertical, MoreVertical, Merge, Pencil, Plus, RefreshCw, StickyNote, Tag as TagIcon, Trash, X } from "lucide-react";
+import { Check, FileText, GripVertical, MoreVertical, Merge, Pencil, Plus, RefreshCw, StickyNote, Tag as TagIcon, Tags, Trash, X } from "lucide-react";
 import { Menu, NativeDialog } from "../../components/ui/Overlay";
 import { InlineRenameInput } from "../../components/ui/InlineRenameInput";
 import { NamePromptDialog } from "../../components/app/NamePromptDialog";
@@ -53,6 +53,7 @@ import {
   type TagDirectoryEntry,
 } from "./tagsModel";
 import { TagResultGroup } from "./TagResultGroup";
+import { QuickNoteTagManager } from "../quickNotes/QuickNoteTagManager";
 import "./tags.css";
 
 /** 只读预览正文（内核）必须懒加载：它静态引用 Lake 运行时（P12 桌面内核边界）。 */
@@ -133,6 +134,8 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   const [editName, setEditName] = useState("");
   const [mergeSource, setMergeSource] = useState<TagDirectoryEntry | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
+  /** 261224 用户：管理入口从「小记」迁到标签空间（这里的样式 + 关联数一致）。 */
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
   /** 新建标签：弹窗（261105 用户验收；行内重命名仍用 InlineRenameInput）。 */
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -171,6 +174,11 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   const { confirm, confirmElement } = useConfirm();
 
   const directory = useMemo(() => buildTagDirectory({ tags, documentLinks, notes, quickNotes }), [tags, documentLinks, notes, quickNotes]);
+  /** 标签管理弹窗的计数 = 文档关联 + 小记关联（当前总数）。 */
+  const managerTags = useMemo(() => directory.map((entry) => ({
+    id: entry.id, name: entry.name, createdAt: "", updatedAt: entry.updatedAt,
+    count: entry.docCount + entry.quickNoteCount,
+  })), [directory]);
   const selected = directory.find((entry) => entry.id === selectedTagId) ?? null;
   const aggregate = useMemo(
     () => buildTagAggregate({ tagId: selectedTagId, documentLinks, notes, quickNotes, filter: kindFilter }),
@@ -448,7 +456,7 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
     <section className="tags-space" aria-label="标签" data-tags-space={active ? "active" : "idle"}>
       <div className={"tags-space__cols" + (columns.mode === "fallback" ? " is-fallback" : "")} ref={colsRef}
         style={columns.templateColumns ? { gridTemplateColumns: columns.templateColumns } : undefined}>
-        {/* 左栏 = 像文档目录栏：头部标题 + 计数 +「＋新建标签」「刷新」两个 icon 按钮 */}
+        {/* 左栏 = 像文档目录栏：头部标题 + 计数 +「＋新建标签」「标签管理」「刷新」三个 icon 按钮 */}
         <div className="tags-dir-pane">
         <header className="tags-dir__head">
           <h1 className="tags-space__title"><TagIcon size={15} aria-hidden="true" />标签</h1>
@@ -456,6 +464,10 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
           {available && (
             <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="新建标签" title="新建标签" disabled={busy}
               onClick={startCreating}><Plus size={14} /></button>
+          )}
+          {available && (
+            <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="标签管理" title="标签管理"
+              onClick={() => setTagManagerOpen(true)}><Tags size={14} /></button>
           )}
           <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新标签" title="刷新标签" disabled={reloading}
             onClick={() => void reload()}><RefreshCw size={14} className={reloading ? "spin" : undefined} /></button>
@@ -487,11 +499,12 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
                     ariaLabel={"重命名标签 " + entry.name} emptyPolicy="reject"
                     onChange={setEditName} onCommit={() => void saveRename(entry)} onCancel={() => setEditingId(null)} />
                 ) : (
-                  // 用户验收：左行只留名称（条数与更新时间只在选中后于中栏摘要展示）
+                  // 261224 用户：左行也显示关联数（文档+小记总数）；更新时间仍只在选中后的中栏摘要展示。
                   <button type="button" className="ln-row__main ln-row__main--row tags-dir__select" onClick={() => setSelectedTagId(entry.id)} title={entry.name}>
                     <span className="ln-ellipsis tags-dir__name">{entry.name}</span>
                   </button>
                 )}
+                <span className="tags-dir__counts" aria-label={`${entry.docCount + entry.quickNoteCount} 个关联`} title={`${entry.docCount} 篇文档、${entry.quickNoteCount} 条小记`}>({entry.docCount + entry.quickNoteCount})</span>
                 {editingId === entry.id ? (
                   <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="保存名称" onClick={() => void saveRename(entry)}><Check size={13} /></button>
                 ) : (
@@ -658,6 +671,13 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
           </div>
         </NativeDialog>
       )}
+      <QuickNoteTagManager
+        open={tagManagerOpen}
+        tags={managerTags}
+        onClose={() => setTagManagerOpen(false)}
+        onChanged={async () => { await onReload(); }}
+        onError={onError}
+      />
       {confirmElement}
     </section>
   );
