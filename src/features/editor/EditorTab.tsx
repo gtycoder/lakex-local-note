@@ -28,7 +28,7 @@ import {
   type LakeEditorInstance,
   type LakeEditorPrefs,
 } from "./lakeRuntime";
-import { buildClipboardPayload, upgradePastedHtml } from "./clipboardHtml";
+import { buildClipboardPayload, normalizeClipboardHtmlString, upgradePastedHtml } from "./clipboardHtml";
 import {
   DATA_TABLE_CLIPBOARD_MIME,
   dataTableClipboardHtml,
@@ -53,7 +53,7 @@ import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { useKernelDarkTheme } from "./useKernelDarkTheme";
 import { useEditorContextMenu } from "./editorContextMenu";
 import { DocumentTitle } from "./DocumentTitle";
-import { ensureDocTitleHost } from "./docTitleHost";
+import { ensureDocTitleHost, focusFirstBodyLine } from "./docTitleHost";
 import { readEditorScroll, rememberEditorScroll } from "./editorViewport";
 import { rlog } from "../../lib/log";
 import type { EditorHostProps } from "./editorHost";
@@ -303,7 +303,22 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           dataTable: serializeDataTableClipboardPayload(dataTableValues),
         };
       }
-      return { ...buildClipboardPayload(range, document), dataTable: null };
+      const domPayload = buildClipboardPayload(range, document);
+      // 261224 长文案复制：virtualRendering 下 DOM 只有视口附近的块，Cmd+A 的 DOM Range
+      // 只覆盖 14/800 段（实测），但内核选区知道完整模型选区。模型文本明显更长时用全文。
+      try {
+        const ed = editorRef.current;
+        if (ed?.execCommand) {
+          const modelPlain = ed.execCommand("getSelectionContent", "text/plain");
+          if (typeof modelPlain === "string" && modelPlain.length > domPayload.plain.length + 32) {
+            const modelHtml = ed.execCommand("getSelectionContent", "text/html");
+            if (typeof modelHtml === "string" && modelHtml.length > 0) {
+              return { html: normalizeClipboardHtmlString(modelHtml, document), plain: modelPlain, dataTable: null };
+            }
+          }
+        }
+      } catch { /* 内核选区不可用：沿用 DOM 结果 */ }
+      return { ...domPayload, dataTable: null };
     };
     const writeSelectionClipboard = (event: ClipboardEvent, payload: ReturnType<typeof buildSelectionClipboard>): void => {
       if (!event.clipboardData) return;
@@ -1210,11 +1225,11 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           锁定态 = 内核 Viewer 无该容器 ⇒ 保持原位（工具栏上方）渲染。 */}
       {title !== undefined && (docTitleHost
         ? createPortal(
-            <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} />,
+            <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} onEnter={() => { focusFirstBodyLine(hostRef.current); }} />,
             docTitleHost,
           )
         : locked
-          ? <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} />
+          ? <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} onEnter={() => { focusFirstBodyLine(hostRef.current); }} />
           : null)}
       {/* 语雀链接卡浮动工具条：转为链接/标题/卡片、打开链接、编辑标题（hover/选中时出现在卡上方）。 */}
       {editorState && (

@@ -34,9 +34,11 @@ export interface DocumentTitleProps {
   onCommit?: DocumentTitleCommit;
   /** 更换图标（null = 清除自定义图标）；缺省 = 图标只展示、不可点。 */
   onChangeIcon?: (icon: string | null) => void;
+  /** 标题输入按 Enter 提交后调用（例如把焦点交回正文第一行）。 */
+  onEnter?: () => void;
 }
 
-export function DocumentTitle({ title, icon = null, readOnly = false, onCommit, onChangeIcon }: DocumentTitleProps) {
+export function DocumentTitle({ title, icon = null, readOnly = false, onCommit, onChangeIcon, onEnter }: DocumentTitleProps) {
   const [draft, setDraft] = useState(title);
   const focusedRef = useRef(false);
   const cancelRef = useRef(false);
@@ -115,6 +117,7 @@ export function DocumentTitle({ title, icon = null, readOnly = false, onCommit, 
                 if (isComposing(event)) return;
                 event.preventDefault();
                 event.currentTarget.blur();
+                onEnter?.();
               } else if (event.key === "Escape") {
                 if (isComposing(event)) return;
                 event.preventDefault();

@@ -125,6 +125,13 @@ export function buildClipboardPayload(range: Range, document: Document): Clipboa
   };
 }
 
+/** 内核 getSelectionContent('text/html') 得到的全量 HTML 走同一份归一化。 */
+export function normalizeClipboardHtmlString(html: string, document: Document): string {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  return normalizeClipboardHtml(template.content, document);
+}
+
 export function normalizeImageDataUrl(value: string): string | null {
   const match = /^data:[^;,]+;base64,([a-z0-9+/=\s]+)$/i.exec(value);
   if (!match) return value.startsWith("data:") ? null : value;

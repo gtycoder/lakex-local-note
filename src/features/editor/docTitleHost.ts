@@ -25,3 +25,29 @@ export function ensureDocTitleHost(mount: HTMLElement, host: HTMLElement): boole
   if (host.parentElement !== wrap || wrap.firstElementChild !== host) wrap.prepend(host);
   return true;
 }
+
+/**
+ * 标题框按 Enter 后把光标交给正文第一行：虚拟渲染下正文第一个顶层块可能是 ne-h1/ne-p；
+ * 用 DOM 选区放到块首的文本节点，激活编辑根（内核按 selectionchange 同步模型选区）。
+ */
+export function focusFirstBodyLine(container: HTMLElement | null | undefined): boolean {
+  const engine = container?.querySelector<HTMLElement>(".ne-engine");
+  const block = engine?.firstElementChild as HTMLElement | null | undefined;
+  if (!engine || !block) return false;
+  const textWalker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  let textNode: Node | null = null;
+  while (textWalker.nextNode()) {
+    if ((textWalker.currentNode.nodeValue ?? "").trim()) { textNode = textWalker.currentNode; break; }
+  }
+  const range = document.createRange();
+  if (textNode) range.setStart(textNode, 0);
+  else { range.selectNodeContents(block); range.collapse(true); }
+  range.collapse(true);
+  engine.focus();
+  const selection = window.getSelection();
+  if (!selection) return false;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  try { block.scrollIntoView?.({ block: "nearest" }); } catch { /* jsdom/测试环境可无 layout */ }
+  return true;
+}

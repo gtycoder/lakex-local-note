@@ -6,7 +6,7 @@
  * 内核重建正文列后要能重新落位；找不到（锁定态 Viewer）返回 false，由宿主回退原位渲染。
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { docTitleWrap, ensureDocTitleHost } from "./docTitleHost";
+import { docTitleWrap, ensureDocTitleHost, focusFirstBodyLine } from "./docTitleHost";
 
 const MARKUP = `<div class="lake-editor-main">
   <div class="ne-editor">
@@ -67,5 +67,27 @@ describe("ensureDocTitleHost", () => {
     mount.innerHTML = '<div class="ne-viewer"></div>';
     expect(ensureDocTitleHost(mount, host)).toBe(false);
     expect(host.isConnected).toBe(false);
+  });
+});
+
+describe("focusFirstBodyLine（标题 Enter 交还正文光标）", () => {
+  it("把折叠选区放到第一个正文块的文本开头并聚焦 .ne-engine", () => {
+    document.body.innerHTML = '<div id="tab"><div class="ne-engine" contenteditable="true"><ne-h1><span>长文案复制问题</span></ne-h1><ne-p>第一段</ne-p></div></div>';
+    const tab = document.getElementById("tab")!;
+    const engine = tab.querySelector<HTMLElement>(".ne-engine")!;
+    expect(focusFirstBodyLine(tab)).toBe(true);
+    expect(document.activeElement).toBe(engine);
+    const sel = window.getSelection()!;
+    expect(sel.isCollapsed).toBe(true);
+    expect(sel.anchorNode?.textContent).toContain("长文案复制问题");
+    expect(sel.anchorOffset).toBe(0);
+  });
+
+  it("无 .ne-engine 或空正文返回 false", () => {
+    expect(focusFirstBodyLine(null)).toBe(false);
+    document.body.innerHTML = '<div id="tab"></div>';
+    expect(focusFirstBodyLine(document.getElementById("tab"))).toBe(false);
+    document.body.innerHTML = '<div id="tab"><div class="ne-engine"></div></div>';
+    expect(focusFirstBodyLine(document.getElementById("tab"))).toBe(false);
   });
 });

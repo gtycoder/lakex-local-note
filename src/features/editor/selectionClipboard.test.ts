@@ -50,4 +50,11 @@ describe("selectionClipboard（复制/剪切共享管线）", () => {
     // 共享桥自己也必须声明这份例外（防后续审计把例外当漂移重提）
     expect(BRIDGE).toContain("`EditorTab` 有自己的 copy 管线");
   });
+
+  it("EditorTab 长选区复制：DOM Range 被 virtualRendering 截断时用内核 getSelectionContent 全量文本/HTML", () => {
+    expect(EDITOR_TAB).toContain('getSelectionContent", "text/plain"');
+    expect(EDITOR_TAB).toContain('getSelectionContent", "text/html"');
+    expect(EDITOR_TAB).toContain("normalizeClipboardHtmlString(modelHtml, document)");
+    expect(EDITOR_TAB).toContain("modelPlain.length > domPayload.plain.length + 32");
+  });
 });

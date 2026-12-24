@@ -57,6 +57,17 @@ describe("文档标题（正文开头）", () => {
     expect(input().value).toBe("新标题");
   });
 
+  it("Enter 提交后调用 onEnter（交还正文第一行）；Esc 不调用", () => {
+    const onEnter = vi.fn();
+    render(<DocumentTitle title="旧标题" onCommit={onCommit} onEnter={onEnter} />);
+    act(() => input().focus());
+    press("Enter");
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(input());
+    press("Escape");
+    expect(onEnter).toHaveBeenCalledTimes(1);
+  });
+
   it("失焦提交；没改 / 只改空格不提交", () => {
     render(<DocumentTitle title="旧标题" onCommit={onCommit} />);
     act(() => input().focus());

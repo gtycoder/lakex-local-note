@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, beforeAll, afterAll, afterEach } from "vitest";
-import { buildAssetDataUrlRequest, buildClipboardPayload, canonicalAssetUrlForCopy, isMobileEnvironment, normalizeClipboardHtml, normalizeImageDataUrl, upgradePastedHtml } from "./clipboardHtml";
+import { buildAssetDataUrlRequest, buildClipboardPayload, canonicalAssetUrlForCopy, isMobileEnvironment, normalizeClipboardHtml, normalizeClipboardHtmlString, normalizeImageDataUrl, upgradePastedHtml } from "./clipboardHtml";
 
 // jsdom 无 canvas 实现：mock getContext/toDataURL（仅测试 blob→png 分支的调用路径）
 const origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -134,6 +134,16 @@ describe("本地资产复制取原图（task-30）", () => {
     const html = normalizeClipboardHtml(frag, document);
     expect(html).toContain('src="data:image/png;base64,');
     expect(new URL(FakeXhr.lastUrl).searchParams.get("base64")).toBe("1");
+  });
+});
+
+describe("长文案复制：内核全量选区 HTML 归一化", () => {
+  it("虚拟渲染下被截断的 Range 之外，getSelectionContent 的 800 段 HTML 仍完整过归一化", () => {
+    const html = '<div class="lake-content">' + Array.from({ length: 800 }, (_, i) => `<p><span class="ne-text">长文案复制问题 第${i + 1}段</span></p>`).join("") + "</div>";
+    const out = normalizeClipboardHtmlString(html, document);
+    expect(out).toContain("长文案复制问题 第1段");
+    expect(out).toContain("长文案复制问题 第800段");
+    expect(out.match(/长文案复制问题 第\d+段/g)?.length).toBe(800);
   });
 });
 
