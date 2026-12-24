@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { AiWritingMessage } from "../../core/aiWriting";
 import { aiWritingDialogueEntries, pickAiWritingDialogueActive } from "./aiWritingDialogueList";
+import { createFrameScheduler } from "../../lib/frameScheduler";
 
 export interface AiWritingDialogueNavProps {
   messages: readonly AiWritingMessage[];
@@ -48,21 +49,16 @@ export function AiWritingDialogueNav({ messages, scrollRef }: AiWritingDialogueN
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
-    let raf = 0;
-    const schedule = () => {
-      if (raf) return;
-      raf = window.requestAnimationFrame(() => {
-        raf = 0;
-        measure();
-      });
-    };
+    // 261224：统一调度器；隐藏窗口 rAF 被暂停时由 64ms 定时器兜底完成一次 measure。
+    const scheduler = createFrameScheduler();
+    const schedule = () => scheduler.schedule(measure);
     schedule();
     root.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
     const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     resizeObserver?.observe(root);
     return () => {
-      if (raf) window.cancelAnimationFrame(raf);
+      scheduler.cancel();
       root.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       resizeObserver?.disconnect();

@@ -70,7 +70,9 @@ describe("useSnapshotUndo 滚动位置还原（261224）", () => {
   it("移动端文档的真实滚动容器是 .doc-pane.active .mobile-doc-body（不是桌面 .ne-editor-wrap）", () => {
     const src = readFileSync(new URL("./useSnapshotUndo.ts", import.meta.url), "utf8");
     expect(src).toContain(".doc-pane.active .mobile-doc-body");
-    expect(src).toContain("if (scroller) scroller.scrollTop = scrollTop");
+    expect(src).toContain("scroller.scrollTop = scrollTop");
+    expect(src).toContain("captureScrollAnchor(scroller)");
+    expect(src).toContain("restoreScrollAnchor(scroller, anchor)");
     // 旧的单列表写法在移动端 .doc-pane.active 里拿不到任何元素（.ne-editor-wrap 不存在）⇒ 撤销后回顶。
     expect(src).not.toContain('document.querySelector<HTMLElement>(".doc-pane.active .ne-editor-wrap, .ne-editor-wrap")');
   });

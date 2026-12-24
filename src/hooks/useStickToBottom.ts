@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { createFrameScheduler, type FrameScheduler } from "../lib/frameScheduler";
 
 /**
  * 「贴底跟随」（sticky bottom）——P2。
@@ -62,32 +63,26 @@ export function useStickToBottom({
   const lastTopRef = useRef(0);
   const roRef = useRef<ResizeObserver | null>(null);
   const observedChildRef = useRef<Element | null>(null);
-  /** 待执行的贴底帧（同一帧内多个信号只滚一次；261116 P1-2）。 */
-  const frameRef = useRef<number | null>(null);
+  /** 待执行的贴底帧（同一帧内多个信号只滚一次；261116 P1-2；261224 统一调度器兜底隐藏窗口）。 */
+  const frameRef = useRef<FrameScheduler | null>(null);
+  if (!frameRef.current) frameRef.current = createFrameScheduler();
   /** 首次挂载/重新启用：同步落位（在绘制前），避免打开长会话闪一帧顶部。 */
   const firstSignalRef = useRef(true);
 
   const cancelFrame = useCallback(() => {
-    if (frameRef.current === null) return;
-    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameRef.current);
-    else clearTimeout(frameRef.current);
-    frameRef.current = null;
+    frameRef.current?.cancel();
   }, []);
 
   const applyFollow = useCallback(() => {
-    frameRef.current = null;
     const el = scrollRef.current;
     if (!el || !stuckRef.current) return;
     el.scrollTop = el.scrollHeight;
     lastTopRef.current = el.scrollTop;
   }, [scrollRef]);
 
-  /** 合帧：内容信号/ResizeObserver 可能同帧多次触发，只排一个 rAF（无 rAF 时退 16ms 定时器）。 */
+  /** 合帧：内容信号/ResizeObserver 可能同帧多次触发，只排一个 rAF；隐藏窗口由 64ms 定时器兜底。 */
   const scheduleFollow = useCallback(() => {
-    if (frameRef.current !== null) return;
-    frameRef.current = typeof requestAnimationFrame === "function"
-      ? requestAnimationFrame(applyFollow)
-      : (setTimeout(applyFollow, 16) as unknown as number);
+    frameRef.current?.schedule(applyFollow);
   }, [applyFollow]);
 
   const scrollToBottom = useCallback(() => {

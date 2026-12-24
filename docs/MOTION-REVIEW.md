@@ -55,3 +55,10 @@
 - **移动端抽屉手势**：左缘右滑 → 拖动中 swiping=true 且 getAnimations running=0（跟手 transform）；松手后 50/200ms running 2＝opacity + transform，500ms 归零、side-panel--left.on。点 mask 关闭同样 50/200 两条→500ms 归零。反向（右缘左滑）→ side-panel--right.on 同型，settle 0。无泄漏。
 - **隐藏标签页**：hidden workspace-view 6 个（8 次切换后不变）；8 次 AI 写作↔知识库切换后节点数仍 5354，.aiw-msg 132，hidden=6，running 0；Page.setWebLifecycleState frozen→active 后 document.hidden 仍 true、running 0、132 条仍在。（本轮测试实例页一直 hidden；全部 0 也是在 hidden visibility 下成立。）
 - **长会话**：追加 60 对 QA 到 132 条；从会话列表点开后 183ms 出现首屏，加载完成 all=5354 节点、.aiw-msg=132、hiddenViews=6、scrollTop 11438、running 0；scroll bottom 后仍 0；8 次 route cycle 后 all/msgs 完全一致。
+
+## 第四轮：按 Aexus 清单落地（261224）
+
+- **统一帧调度** `src/lib/frameScheduler.ts`：同一帧只排一个 rAF，多次 schedule 只替换 work、不重置原截止时间；隐藏窗口 rAF 挂起时 64ms 定时器兜底执行；cancel 同时清 rAF/定时器/待做 work。已接入 `useStickToBottom`（贴底合帧）和 `AiWritingDialogueNav`（scroll/resize 量测）。测试 `frameScheduler.test.ts` 4 例（含同步 rAF 测试桩、cancel、timer 兜底）。
+- **SplitPane 拖拽 preview→commit**：`onPreview` 不再 `setWidth`；改为直接 `ref.style.setProperty("--split-left", next + "px")`，`pointermove` 期间不触发 React commit，松手才更新 state + 写 localStorage。`splitPane.preview.render.test.tsx` 用 React Profiler 断言 pointermove 无 commit、松手才把 240→290 落盘。原 `splitPane.test.ts` 7 例仍过。
+- **内容锚点** `src/lib/scrollAnchor.ts`：视口 40% 线上的块 id + 块内比例；`useSnapshotUndo` 的 restoreScroll = 原 scrollTop 立即写回 + 之后按锚点修正高度差（撤销/重排后回到原阅读行，不再只靠绝对像素）。测试 `scrollAnchor.test.ts` 2 例 + snapshot undo source guard 更新。
+- 下一步（未做）：OutlineList 虚拟化、跨文档快照过渡、Source Pulse、Acceptance Ledger / ABBA 性能对比。

@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LakeEditorInstance } from "../../features/editor/lakeRuntime";
 import { execEditorCommand } from "./execCommand";
+import { captureScrollAnchor, restoreScrollAnchor } from "../../lib/scrollAnchor";
 import { reportMobileActionError } from "../lib/reportMobileActionError";
 import { applyKernelSelection, readKernelSelection } from "./kernelSelection";
 import {
@@ -158,6 +159,13 @@ export function useSnapshotUndo(
       if (!editor) return;
       const scroller = scrollContainerOf();
       const scrollTop = scroller?.scrollTop ?? 0;
+      // 261224：绝对 scrollTop 之外再抓内容锚点；撤销导致高度变化时保持在原阅读行。
+      const anchor = scroller ? captureScrollAnchor(scroller) : null;
+      const restoreScroll = () => {
+        if (!scroller) return;
+        scroller.scrollTop = scrollTop;
+        if (anchor) restoreScrollAnchor(scroller, anchor);
+      };
       applyingRef.current = true;
       try {
         editor.setDocument("text/lake", snap.doc);
@@ -165,18 +173,18 @@ export function useSnapshotUndo(
       // setDocument 会同步换掉整棵内核 DOM，滚动盒被重置到 0；立即塞回原 scrollTop，
       // 不能让用户看到一帧"跳顶"（261224「撤销要保证窗口稳定」）——下一次 60ms 的
       // 焦点/选区恢复完成后再兜一次（focus 可能触发浏览器 scroll-into-view）。
-      if (scroller) scroller.scrollTop = scrollTop;
+      restoreScroll();
       // **先恢复内核模型选区**（决定下一个输入落在哪里），再还原可见光标
       applyKernelSelection(editor, snap.sel);
       restoreCaret(snap.pos);
-      if (scroller) scroller.scrollTop = scrollTop;
+      restoreScroll();
       window.setTimeout(() => {
         try {
           execEditorCommand(editor, "focus");
         } catch (error) { reportMobileActionError("恢复撤销焦点", error); }
         applyKernelSelection(editor, snap.sel);
         restoreCaret(snap.pos);
-        if (scroller) scroller.scrollTop = scrollTop;
+        restoreScroll();
       }, CARET_RETRY_MS);
       window.setTimeout(() => {
         applyingRef.current = false;

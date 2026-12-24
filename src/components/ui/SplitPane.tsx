@@ -26,6 +26,8 @@ export interface SplitPaneProps {
   ariaLabel: string;
   /** 设备本地的记住键（`lakex-local-notes-v3.split.<key>`）。 */
   storageKey: string;
+  /** 没有已保存宽度时的默认左栏宽（px）。缺省 = 沿用各站点 CSS 默认（如 history 320px）。 */
+  defaultWidth?: number;
   minWidth?: number;
   maxWidth?: number;
   /** 右栏最小宽度：拖拽时用它夹取，避免把预览压到没边。 */
@@ -39,9 +41,9 @@ export interface SplitPaneProps {
   children: ReactNode;
 }
 
-export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 960, minRight = 240, hidden = false, showHandle = true, className = "history-split", children }: SplitPaneProps) {
+export function SplitPane({ ariaLabel, storageKey, defaultWidth, minWidth = 240, maxWidth = 960, minRight = 240, hidden = false, showHandle = true, className = "history-split", children }: SplitPaneProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(() => readStored(storageKey));
+  const [width, setWidth] = useState<number | null>(() => readStored(storageKey) ?? defaultWidth ?? null);
   const [resizing, setResizing] = useState(false);
 
   const clamp = useCallback((w: number, containerWidth: number) => {
@@ -61,12 +63,13 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
   }, [clamp, showHandle]);
 
   const commit = useCallback((next: number | null) => {
-    setWidth(next);
+    // 双击复位 = 删本机偏好并回到站点默认宽（传了 defaultWidth 的小记历史面板不再掉回 320）。
+    setWidth(next ?? defaultWidth ?? null);
     try {
       if (next == null) localStorage.removeItem(KEY_PREFIX + storageKey);
       else localStorage.setItem(KEY_PREFIX + storageKey, String(Math.round(next)));
     } catch { /* 配额/隐私模式：记不住也不影响本次会话 */ }
-  }, [storageKey]);
+  }, [storageKey, defaultWidth]);
 
   /** 左栏当前宽度：拖过的用存值，没拖过就按 CSS 默认量一次真实几何（比例默认也能量准）。 */
   const measureLeft = useCallback(() => {
@@ -77,6 +80,11 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
   const style = (hidden || width != null)
     ? ({ display: hidden ? "none" : undefined, "--split-left": width != null ? width + "px" : undefined } as CSSProperties)
     : undefined;
+
+  /** 261224（Aexus preview→commit）：拖拽中只写 CSS 变量，不走 setState / 重渲染整棵子树；松手才 commit。 */
+  const previewWidth = useCallback((next: number) => {
+    ref.current?.style.setProperty("--split-left", next + "px");
+  }, []);
 
   // ⚠️ 把手必须**夹在两个面板之间**（零宽 flex 项）：挂在末尾会被排到行尾（实测落在容器右缘，根本拖不到）。
   const [leftPane, rightPane] = Children.toArray(children);
@@ -92,7 +100,7 @@ export function SplitPane({ ariaLabel, storageKey, minWidth = 240, maxWidth = 96
         containerRef={ref}
         width={width}
         measureLeft={measureLeft}
-        onPreview={setWidth}
+        onPreview={previewWidth}
         onCommit={commit}
         onResizingChange={setResizing}
       />}
