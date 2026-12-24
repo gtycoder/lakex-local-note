@@ -30,6 +30,7 @@ describe("路由转场（261019，对齐语雀 push）", () => {
   it("hook：挂载后下一帧才播放入场；出场播完才卸载；非活动层 inert", () => {
     expect(HOOK).toContain("setOpen(true)");
     expect(HOOK).toContain("setAnimating(true)");
+    expect(HOOK).toContain("createFrameScheduler");
     expect(HOOK).toMatch(/routeTransitionMs\(prefersReducedMotion\(\)\)/);
     expect(HOOK).toContain("setMounted(false)");
     expect(HOOK).toMatch(/toggleAttribute\("inert"/);

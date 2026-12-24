@@ -6,6 +6,7 @@
  * 工作区层 = **按需挂载、播完出场才卸载**；首页层常驻（页栈语义）⇒ 返回时列表滚动位置与数据都在。
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { createFrameScheduler } from "../../lib/frameScheduler";
 
 /** 与 `--mobile-duration-panel`（250ms）一致；护栏 `useRouteTransition.test.ts` 会钉住。 */
 export const ROUTE_TRANSITION_MS = 250;
@@ -67,8 +68,10 @@ export function useRouteTransition(routeKind: RouteKind, onClosed: () => void): 
   useEffect(() => {
     if (!mounted || routeKind !== "notebook" || closingRef.current) return;
     // 与 open 同一次 render 开 will-change：否则首帧已经位移、下一帧才提升层，白丢一帧。
-    const raf = requestAnimationFrame(() => { setAnimating(true); setOpen(true); });
-    return () => cancelAnimationFrame(raf);
+    // 261224：统一帧调度器（隐藏窗口 rAF 被暂停时 64ms 兜底），避免转场永久卡在未开始态。
+    const scheduler = createFrameScheduler();
+    scheduler.schedule(() => { setAnimating(true); setOpen(true); });
+    return () => scheduler.cancel();
   }, [mounted, routeKind]);
 
   // 入场位移播完 ⇒ settled（出场开始立刻失效）。转场期间 transform 让 fixed 以 layer 为包含块；

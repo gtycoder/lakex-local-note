@@ -79,3 +79,12 @@
 
 - 新增 `docs/ACCEPTANCE-MISS-LEDGER.md`：吸收 Aexus 的「用户漏检必须变成强制验收步骤」规则，先记 3 条真实漏检：移动端撤销跳顶、长代码块/画板横滑误拉抽屉、浮层退场跳视口外（每条含当时为什么漏检 + 可执行验收步骤 + 护栏）。
 - 新增 `scripts/perf-abba.mjs` + `docs/PERF-ABBA.md`：A-B-B-A 顺序、可设 blocks/warmup、比较前强制 digest 等价（不一致/缺失即拒绝）、中位数/MAD/原始样本/deltaPercent、可选 max-regression-percent 闸。测试 `scripts/perf-abba.test.ts` 4 例；合成 CLI smoke：等价运行通过、digest 不一致 exit 1。
+
+## 第八轮：移动端对应排查（261224）
+
+对桌面借鉴项逐项对照移动端，补了 3 处，其余确认已达标或场景不同：
+
+- **OutlineSheet 虚拟窗口**（补）：移动端大纲原来 `entries.filter(...).map` 全量 500 个按钮。现在用同一 `OutlineHeightIndex`（估计 44px = `--mb-ctl-h`）+ `createFrameScheduler` 的 scroll / ResizeObserver 合帧，只挂可视窗口上下的行；`bodyRef`/`side-panel-body ref` 注入 `.mb-sheet__body`（底部）与 `.side-panel-body`（side/rail），顶部/底部 gap 直接设 style.height，实测行高 delta 补 scrollTop。新增 `outlineSheet.virtual.render.test.tsx` 2 例：500 条 <60 行、滚到末尾只渲染尾部窗口。
+- **Source Pulse**（补）：`OutlineSheet.jump` 现在调用与桌面同一个 `pulseOutlineSource`，目标晚到重试、reduced-motion 跳过、卸载取消——移动端点大纲后也有一致的「就是这一段」确认。
+- **路由转场第一帧**（补）：`useRouteTransition` 的 `requestAnimationFrame` 换 `createFrameScheduler`（隐藏窗口 64ms 兜底），避免 rAF 挂起时转场卡在未开始态；缩略图/return 生命周期逻辑不变。
+- **已达标**：`usePanelDrag` 已是 direct style transform（跟手不动 React）、`useSnapshotUndo` 已走 261224 的新 scrollTop + 内容锚点、DocListVirtualList / QuickNotesVirtualList 已有 @tanstack virtual、useKeyboard 的 rAF 合帧已写明「只服务可见编辑面」且无隐藏门控；移动端无桌面 SplitPane 分栏/跨文档 tab 场景，路由转场是另一套已审的 250ms 状态机。
