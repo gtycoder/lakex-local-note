@@ -8,7 +8,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="release/mac-arm64/LakexLocalNote.app"
+# electron-builder 在 arm64 host 上把 arm64 产物放 release/mac-arm64；在 Intel host 上
+# x64 产物是 release/mac（现为避开 macOS arm64 runner 排队改用的 runner）。
+if [ "$(uname -m)" = "arm64" ]; then
+  APP="release/mac-arm64/LakexLocalNote.app"
+else
+  APP="release/mac/LakexLocalNote.app"
+fi
 
 if [ -L node_modules ]; then
   echo "ERROR: node_modules 是软链（$(readlink node_modules)）。" >&2
@@ -33,9 +39,9 @@ if [ ! -d "$APP" ]; then
 fi
 
 echo "==> 自检 1：asar 内 @img 条目（sharp 平台包）"
-node -e '
+APP="$APP" node -e '
 const a = require("@electron/asar");
-const files = a.listPackage("release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar");
+const files = a.listPackage(process.env.APP + "/Contents/Resources/app.asar");
 const n = files.filter((f) => f.includes("@img")).length;
 console.log("asar @img entries:", n);
 if (n === 0) { console.error("ERROR: asar 里没有 @img（sharp 平台包缺失，打包版主进程会崩）"); process.exit(1); }
@@ -47,5 +53,5 @@ test -d "$APP/Contents/Resources/app.asar.unpacked/node_modules/@img" || {
 }
 
 echo "==> packaged smoke（启动 + 窗口/编辑器/画板检查）"
-LAKE_PACKAGED_ARGS="${LAKE_PACKAGED_ARGS:---no-sandbox --disable-gpu}" node scripts/e2e-packaged-smoke.mjs
+LAKE_PACKAGED_EXECUTABLE="$APP/Contents/MacOS/LakexLocalNote" LAKE_PACKAGED_ARGS="${LAKE_PACKAGED_ARGS:---no-sandbox --disable-gpu}" node scripts/e2e-packaged-smoke.mjs
 echo "OK: packaged smoke passed"
