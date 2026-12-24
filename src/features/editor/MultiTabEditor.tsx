@@ -18,6 +18,7 @@ import { File, TriangleAlert } from "lucide-react";
 import { TabStrip } from "./TabStrip";
 import { SplitHandle } from "../../components/ui/SplitHandle";
 import { SPLIT_WIDTH_LIMITS, clampSplitLeft } from "./splitGeometry";
+import { beginDocumentViewTransition } from "./documentViewTransition";
 // 261111：懒加载兜底 = 编辑器同构骨架（纯静态、无内核依赖，不改变 lazy 边界）。
 /** Lake 文档编辑器（闭源内核，入口里占 ≈1.78MB gz）：**按需加载**。
  *  P12（261103）：与 Univer/Bitable/Board/Ink 同一模式；已有的 Suspense（下方「正在加载编辑器…」）
@@ -272,14 +273,19 @@ export function MultiTabEditor({
     const first = panelsRef.current?.querySelector<HTMLElement>('[data-pane="left"]');
     return first ? first.getBoundingClientRect().width : 320;
   }, []);
+  /** 261224：跨文档切换用 View Transition 旧/新快照淡入淡出；同一 tab 或无 API/reduced 直接切。 */
+  const changeTabWithTransition = useCallback((noteId: string): void => {
+    if (noteId === activeNoteId) return;
+    beginDocumentViewTransition(() => onTabChange(noteId));
+  }, [activeNoteId, onTabChange]);
   /** 点进任一栏即把焦点切到该栏（焦点栏决定 data-active / 面包屑 / 大纲 / 快捷键）。 */
   const handlePanePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (!splitActive || !splitPair) return;
     const host = (event.target as HTMLElement).closest<HTMLElement>("[data-pane]");
     const pane = host?.getAttribute("data-pane");
     const noteId = pane === "left" ? splitPair.left : pane === "right" ? splitPair.right : null;
-    if (noteId && noteId !== activeNoteId) onTabChange(noteId);
-  }, [splitActive, splitPair, activeNoteId, onTabChange]);
+    if (noteId && noteId !== activeNoteId) changeTabWithTransition(noteId);
+  }, [splitActive, splitPair, activeNoteId, changeTabWithTransition]);
 
   // 活动标签的只读原因（261112 UI 审计 17 P1）：判据/文案单一来源 = core/capabilities/readonlyReason。
   // 注意：正文缺失（bodyMissing）由 MissingBodyPanel 整块接管，横幅不重复；面板文案也取自同一来源。
@@ -331,7 +337,7 @@ export function MultiTabEditor({
         splitActive={splitActive}
         splitLeftTab={splitLeftTab}
         splitRightTab={splitRightTab}
-        onTabChange={onTabChange}
+        onTabChange={changeTabWithTransition}
         onTabClose={onTabClose}
         onTabsReorder={onTabsReorder}
         onTogglePin={onTogglePin}

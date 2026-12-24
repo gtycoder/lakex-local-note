@@ -68,3 +68,9 @@
 - **OutlineList 虚拟化**：新增 `outlineVirtualWindow.ts`（`OutlineHeightIndex`：Float64Array 行高 + 前缀和，二分找首尾可见行；上/下 overscan 6 行；实测行高只重算变化行之后的前缀和并返回首可见行前的 delta 用于 scrollTop 保锚）。`OutlineList` 用 useLayoutEffect 读实测高度、状态仅保存 viewport（scroll 事件经 `createFrameScheduler` + ResizeObserver 合帧），一个窗口只挂约 26 行（500 条 / 500px 高 + overscan 测试实测 <60 行）；上下 gap 元素直接设 `style.height`，不走 React inline style。选中窗口外条目走 Index 求偏移滚入并显示；选中自动居中 effect 依赖 `version` 不是每次 render 新建的 `items`，用户滚走不会拉回。测试 4 例（纯算术 2 + 500 条 render 2）。
 - **跳转源头脉冲**：新增 `features/editor/outlineSourcePulse.ts`，从大纲点标题后对命中块做一次 2150ms 背景色淡出（WAAPI，无循环）；目标慢一帧进 DOM 时 16×50ms 重试；`prefers-reduced-motion` 直接跳过；在 EditorTab 通过 ref 取消离开/再次点选的旧脉冲。测试 3 例。
 - 仍未做：跨文档快照过渡、Acceptance Ledger、ABBA 性能对比。
+
+## 第六轮：跨文档快照过渡（261224）
+
+- 新增 `features/editor/documentViewTransition.ts`：用 Chromium View Transitions（`document.startViewTransition`）把旧可见文档保留为浏览器快照，`flushSync` 切 active tab 后与新的活动文档做 opacity 交叉淡出；不 clone 复杂编辑器 DOM、不额外截屏。`transition.ready` 后从 `--lake-motion-fast`（250ms）与 `--lake-ease-standard` 读取时长/曲线改写 UA 动画 timing；无 API 或 `prefers-reduced-motion` 直接 update，不阻断切换。
+- 接入 `MultiTabEditor`：TabStrip 的 `onTabChange` 与分屏 pane 焦点切换都走 `changeTabWithTransition`（同一 tab 不触发）。测试 `documentViewTransition.test.ts` 3 例（无 API fallback / 调用 startViewTransition 并 flush / reduced 跳过）。
+- 仍未做：Acceptance Ledger、ABBA 性能对比。
