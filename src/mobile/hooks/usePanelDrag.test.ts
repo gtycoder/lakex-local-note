@@ -119,3 +119,43 @@ describe("usePanelDrag：tap 与 drag 分离（261106 闪烁修复）", () => {
     host.remove(); target.remove(); dragPanel.remove(); dragMask.remove();
   });
 });
+
+describe("261224：代码块横向滚动优先于抽屉手势", () => {
+  function mountCodeBlock(scrollLeft = 0) {
+    const code = document.createElement("div");
+    code.innerHTML = '<div class="ne-codeblock"><div class="ne-codeblock-content"><div class="cm-editor"><div class="cm-scroller"><span id="code-target">const veryLongVariableName = 1;</span></div></div></div></div>';
+    document.body.append(code);
+    const scroller = code.querySelector<HTMLElement>(".cm-scroller")!;
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 367 });
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 2068 });
+    scroller.scrollLeft = scrollLeft;
+    return { code, target: code.querySelector("#code-target")! };
+  }
+
+  it("cm-scroller 还能往左滑看代码 → 不跟手拉大纲、不 preventDefault", async () => {
+    dragState.open = false; dragState.commits = [];
+    const { act, root, host } = await mountDragHarness();
+    const { code, target } = mountCodeBlock(0);
+    touch(target, "touchstart", 300);
+    const move = touch(target, "touchmove", 180); // dx = -120 → 想继续往右看代码
+    expect(move.defaultPrevented).toBe(false);
+    expect(dragPanel.classList.contains("side-panel--swiping")).toBe(false);
+    expect(dragState.commits).toEqual([]);
+    await act(async () => { root.unmount(); });
+    host.remove(); code.remove(); dragPanel.remove(); dragMask.remove();
+  });
+
+  it("代码滚到最右边缘后再左滑 → 让给大纲抽屉（思源口径：边缘才翻出面板）", async () => {
+    dragState.open = false; dragState.commits = [];
+    const { act, root, host } = await mountDragHarness();
+    const { code, target } = mountCodeBlock(2068 - 367);
+    touch(target, "touchstart", 300);
+    const move = touch(target, "touchmove", 180);
+    expect(move.defaultPrevented).toBe(true);
+    expect(dragPanel.classList.contains("side-panel--swiping")).toBe(true);
+    touchEnd(target);
+    expect(dragState.commits).toEqual([true]);
+    vi.useFakeTimers(); await act(async () => { vi.runAllTimers(); root.unmount(); }); vi.useRealTimers();
+    host.remove(); code.remove(); dragPanel.remove(); dragMask.remove();
+  });
+});

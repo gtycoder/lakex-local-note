@@ -2626,3 +2626,11 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - 修在 `src/mobile/board/board.css`：`body.lake-mobile .lakex-drawnix-core .zoom-toolbar{display:flex; top:12px; right:12px}`（特异性 0,3,1 压过隐藏规则）；`@media(max-width:720px)` 编辑态 `top:74px` 避让顶部创建栏（top:20 + 高 46），只读态回 top 12；>720px 创建栏是左侧竖轨，不冲突。
 - 设备实测（lake_mobile，412×842）：编辑态 zoom 栏 rect 135,134 / 266×46，draw-toolbar 14,80 / 384×46 不重叠；点手形 → `.plait-board-container.pointer-hand`，再点 → `pointer-selection`；放大 100→110→120、1:1→100、自适应→100（`.zoom-menu-trigger` 文本）；阅读态 zoom 栏 y=72 可见。文档内嵌 `drawing-mindmap-board` 卡同显（左侧竖轨 + 顶右 zoom 栏）。共享部分设备复核：悬浮条 313×40、结构/分支/形状/标记面板都在 412 视口内、标记可设可改。
 - 护栏：`mobileBoardViewer.test.ts` 2 例（vendor 的隐藏规则 + mobile CSS 恢复/定位）；`mobileLayers` 的 board.css 声明基线 38→42。全量 Vitest 1,232 files / 8,145 passed / 35 skipped；tsc 0；check:mobileui/check:core/check:bundle 过。
+
+## 5.90 261224：移动端代码块横滑被误判成抽屉手势——CodeMirror 6 的滚动层是 `.cm-scroller`
+
+- 用户录屏（文档「AI渗透测试」）：在长代码行上左右滑看代码，横滑会同时拉出大纲/目录（"没有办法实现代码块左右查看代码"）。
+- 根因：`src/mobile/hooks/gestureCore.ts` 的 `HSCROLL_CONTENT` 只列 `.ne-codeblock` / `.ne-codeblock-content` 等**外框**。手机 CodeMirror 6 的实际横向滚动容器是 `.cm-scroller`（overflow-x:auto；实测 scrollWidth 2068 / clientWidth 367；外框 getComputedStyle overflow visible 且 scrollWidth===clientWidth）⇒ closest 命中不滚的外框 ⇒ `isHorizontalScrollable` false ⇒ `usePanelDrag` 当抽屉手势（同时原生滚动也可能发生）。
+- 修：HSCROLL_CONTENT 加 `.cm-scroller` 与旧 CodeMirror 5 的 `.CodeMirror-scroll`（closest 由近到远，cm-scroller 先命中）。判定沿用思源 touch.ts 的方向条件：dx<0（手指左滑）且右侧还有代码可看 → true；dx>0 且 scrollLeft>1 → true；到边缘才返回 false 把余下横滑让给抽屉。**不做**通用祖先遍历（1px scrollWidth 误差会把普通横滑误判成可滚，抽屉拉不出）。
+- 设备实测（lake_mobile 412×842）：阅读态 scrollLeft 0→158、编辑态 0→166（左滑都只滚代码、大纲不开）；滚到最右后再左滑 → 大纲才开；scrollLeft=0 右滑 → 照常开目录；自动换行/无溢出 → 仍按抽屉手势。阅读态 + 编辑态两种都验过。
+- 护栏：`src/mobile/hooks/gestureCore.hscroll.test.ts` 7 例（起点/中段/右边缘/换行无溢出/1px 误差/头部不在 scroller 内）+ `usePanelDrag.test.ts` 2 例（scroller 可滚时不动抽屉；到边缘才提交 outline）。全量 Vitest 1,233 files / 8,154 passed / 35 skipped；tsc 0。

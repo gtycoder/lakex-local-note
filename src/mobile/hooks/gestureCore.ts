@@ -32,8 +32,15 @@ export function getTouchAxis(xDiff: number, yDiff: number, threshold = GESTURE_A
 }
 
 /** 横向滚动的内容件（对齐思源对 table/code/AV 的显式判定，不做通用祖先 overflow 遍历——
- *  通用遍历会命中 1px 级 scrollWidth 误差，反而把正常滑动误判为“可滚动内容”而拉不出抽屉）。 */
-const HSCROLL_CONTENT = ".ne-table-wrap, .ne-table-hole, .ne-codeblock, .ne-codeblock-content, .av__scroll, .av__kanban, .viewer-container";
+ *  通用遍历会命中 1px 级 scrollWidth 误差，反而把正常滑动误判为“可滚动内容”而拉不出抽屉）。
+ *
+ *  261224：CodeMirror 6 代码块的实际横向滚动容器是 **.cm-scroller**（overflow-x:auto），
+ *  而 .ne-codeblock / .ne-codeblock-content 的 scrollWidth === clientWidth（它们只是外框）。
+ *  此前列表只有外框选择器 ⇒ target.closest() 量到的是不会滚动的 .ne-codeblock，
+ *  代码块横滑被当成抽屉手势、同时拉出大纲/目录（用户录屏）。旧 CodeMirror 5 的滚动层
+ *  .CodeMirror-scroll 一并列入；SiYuan 也是先找 code block 的真正滚动层再判方向（touch.ts）。
+ *  注意：必须比 .ne-codeblock 更靠近 target 的 .cm-scroller 被 closest 先命中。 */
+const HSCROLL_CONTENT = ".ne-table-wrap, .ne-table-hole, .ne-codeblock, .ne-codeblock-content, .cm-scroller, .CodeMirror-scroll, .av__scroll, .av__kanban, .viewer-container";
 
 /**
  * 手势落点是否处于“可横向滚动”的内容里（对齐思源 isHorizontalScrollable）：

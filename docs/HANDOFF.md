@@ -7,6 +7,8 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- **261224 · 移动端代码块横滑误拉大纲/目录。** 用户录屏（AI渗透测试）：长代码行左右滑看代码时，同时拉出大纲/目录。根因 = `gestureCore.isHorizontalScrollable` 的 `HSCROLL_CONTENT` 只列 `.ne-codeblock` / `.ne-codeblock-content` 等外框；手机 CodeMirror 6 实际横向滚动层是 `.cm-scroller`（overflow-x:auto；实测 scrollWidth 2068 / clientWidth 367），没列入且外框 scrollWidth===clientWidth ⇒ 判成不可滚 ⇒ `usePanelDrag` 走抽屉手势。修：`HSCROLL_CONTENT` 加 `.cm-scroller` 与旧 `.CodeMirror-scroll`（`.cm-scroller` 比 `.ne-codeblock` 近，closest 先命中）。设备实测 412×842：阅读/编辑态 scrollLeft=0 左滑，scrollLeft 0→158/166、大纲不开；滚到最右后再左滑才让给大纲；scrollLeft=0 右滑照常开目录；自动换行（无溢出）仍可拉抽屉。护栏 `gestureCore.hscroll.test.ts` 7 例 + `usePanelDrag.test.ts` 2 例。全量 Vitest 1,233 files / 8,154 passed / 35 skipped；tsc 0。
+
 - **261224 · 思维导图移动端适配：恢复被移动 UA 隐藏的 zoom 栏（手形 / 实际尺寸 / 自适应）。** 261222/261223 新增的 `LakexBoardZoomActions` 三个按钮都 portal 到 `.zoom-toolbar .stack_horizontal`，而 Drawnix 的 `.drawnix--mobile.drawnix .zoom-toolbar{display:none}` 在手机上把整栏隐藏；B14 又把 draw-toolbar 原「手形工具」全局隐藏（无移动例外）⇒ 手机上连手形工具都没有。修 = `src/mobile/board/board.css`：`body.lake-mobile .lakex-drawnix-core .zoom-toolbar{display:flex; top:12px; right:12px}`（特异性 0,3,1 压过隐藏规则）；`@media(max-width:720px)` 的编辑态 `top:74px`（避让 top:20 + 高 46 的顶部创建栏），只读态 top 12。lake_mobile（412×842）设备实测：编辑态 zoom 栏 135,134 / 266×46、draw-toolbar 14,80 / 384×46 不重叠；手形点击 → `.plait-board-container.pointer-hand`，再点 → `pointer-selection`；放大 100→110→120、1:1→100、自适应→100；阅读态 y=72 可见；文档内嵌 `drawing-mindmap-board` 卡也显示（左侧竖轨不压）。顺带设备复核：悬浮条 313×40、结构/分支/形状/标记面板都在 412 视口内，标记可设可改。护栏 `mobileBoardViewer.test.ts` 2 例 + `mobileLayers` board.css 38→42。全量 Vitest 1,232 files / 8,145 passed / 35 skipped；tsc 0；check:mobileui / check:core / check:bundle 过。
 
 - **261223 · v2.1.1 已发布（12:39 CST）。** workflow_dispatch rerun `51247446331` success：macOS / Android / Windows / Publish 四 job 全 success；Budget gate `51247440383` success。GitHub Release `494018833`，8 个资产（arm64/x64 dmg+zip、Android APK、Windows exe、latest.json、release-body.md）；latest.json version 2.1.1 / versionCode 21101。tag `v2.1.1` → release commit `7ac91afa`（feat `59fdf152` 前）；随后 smoke 修复 commit `27abb5eb` 在 master（tag 不动）。
@@ -176,6 +178,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-24 移动端代码块横滑（.cm-scroller 未列入横向可滚白名单）：全量 Vitest 1,233 files / 8,154 passed / 35 skipped；tsc 0；lake_mobile 编辑态+阅读态设备实测。
 - 2026-12-24 思维导图移动端 zoom 栏适配：全量 Vitest 1,232 files / 8,145 passed / 35 skipped；`npx tsc --noEmit` 0；check:mobileui / check:core / check:bundle 过；lake_mobile 模拟器装包设备实测。
 - 2026-12-23 v2.1.1 已发布（tag 7ac91afa / smoke fix 27abb5eb / Release run 51247446331 success）：全量 Vitest 1,232 files / 8,143 passed / 35 skipped；`npx tsc --noEmit` 0；`npm run typecheck:electron` 0；双 build + gates 过；vendor 已重建。
 - 2026-12-22 v2.1.0 已发 tag（release 5b64adca0 / tag v2.1.0 / Actions 51072225441，Android+Windows success，macOS queued）：全量 Vitest 1,231 files / 8,135 passed / 35 skipped。
