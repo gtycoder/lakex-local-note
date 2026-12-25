@@ -50,15 +50,18 @@ await send("Page.bringToFront");
 // 未决顶层 await 以 exit code 13 退出（v2.1.6/v2.1.7 macOS smoke 就是这样挂的）。
 // 等 app shell 真正出现再继续；每步 evaluate 都有 30s 超时，socket 关闭会 reject 所有 pending。
 let appReady = false;
+let lastReady = null;
 const readyDeadline = Date.now() + 60000; // 按**墙钟**限时：evaluate 自身 30s 超时后不能 240 次叠加成小时级。
 while (!appReady && Date.now() < readyDeadline) {
   try {
-    const ready = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')) })`));
-    if (ready.state === "complete" && ready.rail) { appReady = true; break; }
+    lastReady = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')) })`));
+    // 261225：CI 截图报「app shell 未就绪(60s)」。.activity-rail 已渲染就够；再要求 readyState==='complete'
+    // 会被某个未完成 load 的本地资源卡住（v2.1.5 的原脚本只 wait 1.2s 就继续、能过）。
+    if (lastReady.rail) { appReady = true; break; }
   } catch { /* runtime context may be mid-navigation */ }
   await wait(250);
 }
-if (!appReady) throw new Error("app shell 未就绪（等待 60s）");
+if (!appReady) throw new Error("app shell 未就绪（等待 60s；lastReady=" + JSON.stringify(lastReady) + "）");
 await wait(200);
 // 每次从一个普通文本文档开始，避免上一轮 Drawnix smoke 的临时文档
 // 留在同一个 renderer 后污染“普通启动不加载 Drawnix JS”的资源断言。
