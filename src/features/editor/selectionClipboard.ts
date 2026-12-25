@@ -110,8 +110,20 @@ export function selectedTableForClipboard(host: HTMLElement): HTMLTableElement |
   if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
     try {
       const fragment = selection.getRangeAt(0).cloneContents();
-      const cloned = fragment.querySelector?.("table.ne-table, table.lake-table");
-      if (cloned) return cloned as HTMLTableElement;
+      const tables = fragment.querySelectorAll?.<HTMLTableElement>("table.ne-table, table.lake-table") ?? [];
+      // 261225（正式包 2.1.5 实锤）：全选整篇文档时，虚拟渲染下 DOM Range 只覆盖当前窗口的
+      // 那一张表（其余正文不在 DOM），旧实现只要 cloneContents 里「有」table 就当成整表选择，
+      // 抢在 EditorTab 的 getSelectionContent 全量兜底之前把剪贴板写成这一张表 → 其它表全丢。
+      // 只有「选区里除这一张表之外没有别的可选内容」时才算整表选择。
+      if (tables.length === 1) {
+        const probe = fragment.cloneNode(true) as DocumentFragment;
+        probe.querySelectorAll(
+          "table.ne-table, table.lake-table, .ne-card-toolbar, .ne-card-resizer, ne-l-ph, ne-r-ph, [contenteditable='false'][aria-hidden='true']",
+        ).forEach((node) => node.remove());
+        const leftoverText = (probe.textContent ?? "").replace(/[\s\u200B\u200C\u200D\uFEFF\u00A0]/g, "");
+        const leftoverContent = !!probe.querySelector("img, picture, video, audio, pre, blockquote, h1, h2, h3, h4, h5, h6, p, ul, ol, li, ne-p, ne-quote, ne-codeblock, ne-table-hole, hr");
+        if (!leftoverText && !leftoverContent) return tables[0];
+      }
     } catch { /* 跨节点选区异常：走伪选择判据 */ }
   }
   const fakeTable = host.querySelector<HTMLTableElement>('table.ne-table[ne-fake-table-selection="true"], table.lake-table[ne-fake-table-selection="true"]');
