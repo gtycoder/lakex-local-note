@@ -86,6 +86,7 @@ const PRELOAD_EVENT_SUBSCRIPTIONS = [
   "onSyncProgress",
   "onUpdateState",
   "onWindowFullscreen",
+  "quitAfterSave", // 261226：beforeunload 存完盘后的单向续退请求（ipcRenderer.send，不是 invoke）
 ];
 
 const sorted = (values: Iterable<string>) => [...values].sort();

@@ -463,6 +463,11 @@ export function App() {
   // 261114 用户裁决：保存**真的被拒绝**时允许丢弃未保存内容、保证能正常退出。
   // 只认 failedSavesRef（保存请求 catch 的失败）；外部改动冲突是等用户决策的拦截，仍阻塞退出。
   const isSaveFailed = useCallback((noteId: string) => failedSavesRef.current.has(noteId), [failedSavesRef]);
+  /** 261226：退出闸拦下后，小记的未保存草稿也走「离开前默认保存」这条唯一路径。 */
+  const saveQuickNotesBeforeQuit = useCallback(async () => {
+    const handle = quickNotesRef.current;
+    return handle ? handle.confirmLeave() : false;
+  }, [quickNotesRef]);
 
   // bootstrap 首拉 + 主进程广播订阅（写操作后的刷新由 pending-summary-changed 事件驱动，单点更新）
   const { handleTogglePin } = useDesktopLifecycle({
@@ -472,6 +477,7 @@ export function App() {
     openTabs, setPinnedNoteIds, theme: settings.theme, setSettings,
     setSearchPanelQuery, setSearchPanelOpen, flushTimers, openTabsRef, draftTimers, saveTimers,
     layoutWidthsRef, quickNotesDirty, persistTab, captureContent: handleCaptureContent, isSaveFailed,
+    saveQuickNotesBeforeQuit,
   });
 
   useOutlineSync({

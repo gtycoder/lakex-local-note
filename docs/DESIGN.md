@@ -258,7 +258,7 @@ components:
 
 **轨 = 目录浮层召唤区**：文档空间里指针停在轨上 `RAIL_REVEAL_DWELL_MS`（240ms）即浮出目录浮层（左缘跟手把手已删除；其他空间不触发）。
 
-**文档标题 = 正文最开头一行**（261213 点单 + 261214 调位：用户 261214 定「标题要在文档里、工具栏下方」，对齐语雀）：`DocumentTitle`（h1 内 input）在**编辑态**由 EditorTab portal 进内核正文列 `.ne-editor-wrap-content`（`docTitleHost.ts`）——工具栏（`.ne-ui`，在 `.ne-editor-body` 之外）之下、正文之上，与正文左内距（56px）对齐、随正文滚动；**锁定态**内核是 Viewer（无该容器）⇒ 仍渲染在面包屑之下原位。可直接改（Enter / 失焦提交、Esc 放弃、空值/未变不提交），只读态（锁定 / 回收站 / 日记日期）只展示。标题是**元数据**，不写进 Lake 正文、不进正文 hash；改名走 `renameTreeNode`（目录树 / 标签页 / 搜索一起刷新）。`.doc-title` **不再计入** `--lake-editor-top` 的停靠 chrome 栈（261214：它已随正文滚动，不再是停靠 chrome）。
+**文档标题 = 正文最开头一行**（261213 点单 + 261214 调位：用户 261214 定「标题要在文档里、工具栏下方」，对齐语雀）：`DocumentTitle`（h1 内 input）在**编辑态**由 EditorTab portal 进内核正文列 `.ne-editor-wrap-content`（`docTitleHost.ts`）——工具栏（`.ne-ui`，在 `.ne-editor-body` 之外）之下、正文之上，与正文左内距（56px）对齐、随正文滚动；**锁定态**内核是 Viewer（无该容器）⇒ 标题作为滚动内容第一块挂在 `.ne-viewer-body` 紧前，随正文滚动（261226 用户：只读下不要固定悬浮）。可直接改（Enter / 失焦提交、Esc 放弃、空值/未变不提交），只读态（锁定 / 回收站 / 日记日期）只展示。标题是**元数据**，不写进 Lake 正文、不进正文 hash；改名走 `renameTreeNode`（目录树 / 标签页 / 搜索一起刷新）。`.doc-title` **不再计入** `--lake-editor-top` 的停靠 chrome 栈（261214：它已随正文滚动，不再是停靠 chrome）。
 
 分组用**表面差 + 一条细线**，不用卡片堆叠；同一屏内不出现两层以上嵌套卡片。
 

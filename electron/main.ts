@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, dialog, Menu, shell } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from "electron";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -459,6 +459,17 @@ if (!app.requestSingleInstanceLock()) {
 // 退出前同步（261013：interval 也做一次，manual 不做）；任何模式只要同步在途都等它完成再退
 // （否则可能停在"对象已传、manifest 未写"的中间态）。
 let quittingForSync = false;
+/**
+ * 261226：渲染层退出闸（beforeunload）把还能保存的脏内容落盘后，用这条单向通道请主进程再退一次。
+ * 不能走 window.close()：will-prevent-unload 已把 appIsQuitting 复位，macOS 的 close 只会「隐藏窗口」。
+ * 这里视为本轮退出闸已放行（quittingForSync=true）⇒ 不重跑一遍退出前同步；只认可信 webContents。
+ */
+ipcMain.on("quit-after-save", (event) => {
+  if (!trustedWebContents.has(event.sender.id)) return;
+  log.app.info("[quit] 未保存内容已落盘，继续退出");
+  quittingForSync = true;
+  app.quit();
+});
 app.on("before-quit", (event) => {
   log.app.info("[quit] before-quit" + formatLogFields({ upMs: Date.now() - BOOT_STARTED_AT }));
   if (forceQuit || quittingForSync || !store || !quickNotes) return;

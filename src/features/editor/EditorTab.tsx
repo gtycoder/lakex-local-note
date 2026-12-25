@@ -1150,10 +1150,11 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
 
   // 261214 用户点单：文档标题要在**文档里、工具栏下方**（对齐语雀）。内核工具栏在 .ne-editor-body
   // 之外，所以标题只要落进内核滚动容器的第一个子节点，就天然在工具栏之下、正文之上，并随正文滚动。
+  // 261226：锁定态 Viewer 没有 .ne-editor-wrap 正文列——滚动容器是 .ne-viewer，宿主挂在
+  // .ne-viewer-body 紧前面（滚动内容第一块，随正文滚走；不能固定在正文上方）。
   // 内核挂载会清空挂载点、卡片变更后还可能重建 .ne-editor-wrap ⇒ 这里每次 editorState/rebuildTick
-  // 变化都重新落位，并只观察 .ne-editor-body 的**直接子节点**（只有重建 wrap 才会变；打字与瓦片
-  // 渲染不触发）。宿主元素长期复用 ⇒ React portal 不需要跟着重挂。
-  // 锁定态内核是 Viewer（没有 .ne-editor-wrap）⇒ 保持原位渲染（见下方渲染分支）。
+  // 变化都重新落位，并只观察 .ne-editor-body（编辑态）或 .ne-viewer（锁定态）的**直接子节点**
+  // （只有重建 wrap/body 才会变；打字与瓦片渲染不触发）。宿主元素长期复用 ⇒ React portal 不需要跟着重挂。
   const hasDocTitle = title !== undefined;
   // useLayoutEffect（不是 useEffect）：落位发生在首次绘制之前 ⇒ 打开文档时不会先空一帧再出现标题。
   useLayoutEffect(() => {
@@ -1167,9 +1168,10 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     const place = () => ensureDocTitleHost(mount, host);
     place();
     setDocTitleHost(host.isConnected ? host : null);
-    const body = mount.querySelector<HTMLElement>(".ne-editor-body");
-    const observer = body ? new MutationObserver(() => { place(); }) : null;
-    observer?.observe(body as HTMLElement, { childList: true });
+    const observerRoot = mount.querySelector<HTMLElement>(".ne-editor-body")
+      ?? mount.querySelector<HTMLElement>(".ne-viewer");
+    const observer = observerRoot ? new MutationObserver(() => { place(); }) : null;
+    observer?.observe(observerRoot as HTMLElement, { childList: true });
     return () => {
       observer?.disconnect();
       host.remove();
@@ -1221,18 +1223,16 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           )}
         </nav>
       )}
-      <div ref={editorMountRef} className="lake-editor-main" />
       {/* 261213 点单 + 261214 调位：文档名默认展示在正文最开头（元数据标题，不进 Lake 正文）。
-          编辑态 = portal 进内核滚动容器（工具栏之下、正文之上，随正文滚动）；
-          锁定态 = 内核 Viewer 无该容器 ⇒ 保持原位（工具栏上方）渲染。 */}
-      {title !== undefined && (docTitleHost
+          编辑态 = portal 进正文列（工具栏之下、正文之上）；锁定态 = portal 进 Viewer 滚动内容最前
+          （.ne-viewer-body 紧前），两态都随正文正常滚动，不做固定悬浮。 */}
+      <div ref={editorMountRef} className="lake-editor-main" />
+      {title !== undefined && docTitleHost
         ? createPortal(
             <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} onEnter={() => { focusFirstBodyLine(hostRef.current); }} />,
             docTitleHost,
           )
-        : locked
-          ? <DocumentTitle title={title} readOnly={locked || titleReadOnly} onCommit={onRenameTitle} icon={icon} onChangeIcon={onChangeIcon} onEnter={() => { focusFirstBodyLine(hostRef.current); }} />
-          : null)}
+        : null}
       {/* 语雀链接卡浮动工具条：转为链接/标题/卡片、打开链接、编辑标题（hover/选中时出现在卡上方）。 */}
       {editorState && (
         <BookmarkToolbar containerRef={hostRef} editor={editorState} language="zh-cn" dark={kernelDark} />

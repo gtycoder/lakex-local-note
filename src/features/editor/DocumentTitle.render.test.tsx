@@ -197,4 +197,11 @@ describe("文档标题接线棘轮", () => {
     expect(app).toContain("return renameTreeNode(node.id, title)");
     expect(app).toContain("目录树尚未刷新，请稍后重试");
   });
+
+  it("锁定态标题也走 Viewer 滚动内容 portal（不固定在 main 上/下）", () => {
+    const editorTab = read("features/editor/EditorTab.tsx");
+    expect(editorTab).toContain("title !== undefined && docTitleHost");
+    expect(editorTab).not.toContain("{title !== undefined && locked && (");
+    expect(read("features/editor/docTitleHost.ts")).toContain('".ne-viewer .ne-viewer-body"');
+  });
 });

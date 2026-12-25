@@ -26,6 +26,7 @@ import { registerNoteRefCard, withNoteRefSlashItem } from "./noteRefCard";
 import { registerLockedTextCard, withLockedTextSlashItem } from "./lockedTextCard";
 import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistantCard";
 import { registerDataTableCard, withDataTableSlashGroup } from "./dataTableCardRegistration";
+import { registerTabsCard, withTabsCardSlashItem } from "./tabsCardRegistration";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -388,12 +389,14 @@ export function createLakeDocument(
     slash: {
       cardSelect: {
         general: {
-          groups: withDataTableSlashGroup(
-            withLockedTextSlashItem(
-              withAiAssistantSlashItem(
-                withNoteRefSlashItem(
-                  (vendorSlash.slash?.cardSelect?.general?.groups || []).filter(
-                    (g) => g.name !== "third-party-services"
+          groups: withTabsCardSlashItem(
+            withDataTableSlashGroup(
+              withLockedTextSlashItem(
+                withAiAssistantSlashItem(
+                  withNoteRefSlashItem(
+                    (vendorSlash.slash?.cardSelect?.general?.groups || []).filter(
+                      (g) => g.name !== "third-party-services"
+                    )
                   )
                 )
               )
@@ -401,12 +404,14 @@ export function createLakeDocument(
           ),
         },
         table: {
-          groups: withDataTableSlashGroup(
-            withLockedTextSlashItem(
-              withAiAssistantSlashItem(
-                withNoteRefSlashItem(
-                  (vendorSlash.slash?.cardSelect?.table?.groups || []).filter(
-                    (g) => g.name !== "third-party-services"
+          groups: withTabsCardSlashItem(
+            withDataTableSlashGroup(
+              withLockedTextSlashItem(
+                withAiAssistantSlashItem(
+                  withNoteRefSlashItem(
+                    (vendorSlash.slash?.cardSelect?.table?.groups || []).filter(
+                      (g) => g.name !== "third-party-services"
+                    )
                   )
                 )
               )
@@ -447,6 +452,8 @@ export function createLakeDocument(
   // 「数据表」块卡（261209 P1）：一次注册数据表 / 画册 / 看板三个入口（同一套组件，初始视图不同）；
   // 卡值 = core/dataTableCard 的 DataTableCardValue，卡内可编辑 + 300ms 防抖落盘。
   registerDataTableCard(mergedOptions);
+  // 「页签卡」块卡（261226，复刻思源页签块）：斜杠入口在「布局和样式」分组；同样必须在 prepareCustomCards 之前。
+  registerTabsCard(mergedOptions);
 
   // 先收集图标：新 vendor 的 React `icon` 挂在 `{ config, icon }` 包装上，prepareCustomCards 解包后会丢。
   ensureCustomCardIcons(mergedOptions);

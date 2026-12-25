@@ -502,6 +502,8 @@ export interface LakeNative {
   setTitleBarOverlayScheme?(scheme: "light" | "dark"): void;
   /** macOS 菜单「设置…（⌘,）」→ 打开设置面板（返回取消订阅）。 */
   onOpenSettings(callback: () => void): () => void;
+  /** 261226 退出闸：beforeunload 已把脏内容存盘，请主进程续一次 app.quit（单向 send）。 */
+  quitAfterSave(): void;
 }
 
 declare global {
@@ -764,4 +766,5 @@ export const native = {
   onWindowFullscreen: (callback: (fullscreen: boolean) => void) => api().onWindowFullscreen(callback),
   setTitleBarOverlayScheme: (scheme: "light" | "dark") => { api().setTitleBarOverlayScheme?.(scheme); },
   onOpenSettings: (callback: () => void) => api().onOpenSettings(callback),
+  quitAfterSave: () => { const host = api(); if (typeof host.quitAfterSave === "function") host.quitAfterSave(); },
 };

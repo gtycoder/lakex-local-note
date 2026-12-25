@@ -6,7 +6,7 @@
  * 护栏：mobileBoardInsert / dockFontSizeStepper / dockColorRows / dockInsertChoosers（源码级，随拆分迁到本文件）。
  */
 import type { ReactNode } from "react";
-import { Bold, Italic, Underline, Strikethrough, Code, Quote, List, ListOrdered, ListTodo, Minus, Undo, Redo, Eraser, Camera, Image as ImageIcon, Paperclip, Music, Video, Smile, Tag, CalendarDays, Table2, TableProperties, SquareCode, Highlighter, Columns2, FoldVertical, Link2, FileSymlink, Lock, Calendar, Sigma, Superscript, Subscript, Paintbrush, ArrowRightFromLine, IndentIncrease, IndentDecrease, Pilcrow, AlignLeft, AlignCenter, AlignRight, AlignJustify } from "lucide-react";
+import { Bold, Italic, Underline, Strikethrough, Code, Quote, List, ListOrdered, ListTodo, Minus, Undo, Redo, Eraser, Camera, Image as ImageIcon, Paperclip, Music, Video, Smile, Tag, CalendarDays, Table2, TableProperties, SquareCode, Highlighter, Columns2, FoldVertical, Link2, FileSymlink, Lock, Calendar, Sigma, Superscript, Subscript, Paintbrush, ArrowRightFromLine, IndentIncrease, IndentDecrease, Pilcrow, AlignLeft, AlignCenter, AlignRight, AlignJustify, PanelsTopLeft } from "lucide-react";
 import type { LakeEditorInstance } from "../../features/editor/lakeRuntime";
 import { beginFormatPainter, formatPaintService } from "./formatPainter";
 import { showToast } from "../ui/toastBus";
@@ -29,6 +29,8 @@ import type { PanelMode } from "./useEditSurface";
 import { lineHeightValue, readCommandValue, type SelectionValues } from "./dockCommandState";
 // 261209 P1：数据表卡插入。卡值只从**轻模块** initValues 取（core 纯卡值；卡 UI / 多维表编辑器不进移动入口静态图）。
 import { dataTableInsertValue } from "../../features/editor/dataTableCard/initValues";
+// 261226：页签卡（lake-tabs）插入入口——卡值只用 core 纯模型（不把卡 UI 拖进移动入口静态图）。
+import { TABS_CARD_NAME, createTabsCardValue } from "../../core/tabsCard";
 // 插入命令的内核执行 + 卡片保护区（与 EditorDockHost 的 insertFiles/table 同一判据：非折叠选区会顶掉整卡）。
 import { editorCommandFailureMessage, execEditorCommandResult } from "./execCommand";
 import { notifyInsertBlocked, selectionTouchesCard } from "../../features/editor/insertGuard";
@@ -182,6 +184,8 @@ export function DockPanels({
       { label: "表格", Icon: Table2, run: () => onInsertTable?.() },
       // 261209 P1：内联「数据表」卡（lake-data-table）——移动端此前只能打开桌面建好的卡，这是插入入口。
       { label: "数据表", Icon: TableProperties, run: () => insertDataTableCard() },
+      // 261226：页签卡（lake-tabs）——桌面「插入 → 布局和样式」同一个自定义块；移动端插入能力一律走 dock。
+      { label: "页签卡", Icon: PanelsTopLeft, run: () => insertTabsCard() },
       { label: "引用", Icon: Quote, run: () => runPanel("quote") },
       { label: "分割线", Icon: Minus, run: () => runPanel("hr") },
       { label: "代码块", Icon: SquareCode, run: () => runPanel("insertCard", "codeblock") },
@@ -222,6 +226,25 @@ export function DockPanels({
     if (typeof result.value !== "string" || !result.value) {
       // 内核 insertCard 在「选区不可插 / 多段选区」时返回 false（不抛错）⇒ 同样必须明确告知。
       showToast("数据表插入失败，正文未改动", { type: "error" });
+      return;
+    }
+    snapshotSelection();
+    refreshActive();
+    closePanel("hide");
+  };
+
+  /** 页签卡插入（261226）：与桌面「插入 → 布局和样式 → 页签卡」同一个 customBlock 卡；
+   *  卡值从 core/tabsCard 纯模型新建（默认两页、active 0），不把卡 UI 拖进移动入口静态图。 */
+  const insertTabsCard = () => {
+    restoreSelection();
+    if (selectionTouchesCard()) { notifyInsertBlocked(); return; }
+    const result = execEditorCommandResult(editor, "insertCard", "customBlock", { $name: TABS_CARD_NAME, $htmlStr: "", ...createTabsCardValue() }, true);
+    if (!result.ok) {
+      showToast(editorCommandFailureMessage("insertCard", result), { type: "error" });
+      return;
+    }
+    if (typeof result.value !== "string" || !result.value) {
+      showToast("页签卡插入失败，正文未改动", { type: "error" });
       return;
     }
     snapshotSelection();

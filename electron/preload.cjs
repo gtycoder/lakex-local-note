@@ -267,6 +267,8 @@ contextBridge.exposeInMainWorld("lakeNative", {
   aiWritingDeleteLastAssistant: (id) => invoke("ai_writing_delete_last_assistant", id),
   pickAiLocalFiles: () => invoke("pick_ai_local_files"),
   aiSavePastedImage: (bytes, mimeType, name) => invoke("ai_save_pasted_image", bytes, mimeType, name),
+  /** 261226：退出闸（beforeunload）已把还能保存的脏内容落盘 → 请主进程续一次 app.quit。 */
+  quitAfterSave: () => ipcRenderer.send("quit-after-save"),
   onAiStream: (callback) => {
     const listener = (_event, chunk) => callback(chunk);
     ipcRenderer.on("ai:stream", listener);

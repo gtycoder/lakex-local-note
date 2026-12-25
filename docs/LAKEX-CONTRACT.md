@@ -2355,7 +2355,7 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 **重建语义**：卡片变更后 `.ne-editor-wrap` 可能被重建（EditorTab 既有观测）⇒ 自定义块必须幂等重新落位 + 只观察 `.ne-editor-body` 的**直接子节点**（打字与瓦片渲染不触发，避免 MutationObserver 过热）。
 
-**参照实现**：文档标题（261214 用户点单）= `DocumentTitle` 经 portal 挂进正文列第一个子节点（`features/editor/docTitleHost.ts`；`src/styles/uiPrimitives.test.ts` 的 portal 白名单登记，理由：不是浮层、无遮罩/定位/层序）；锁定态是 Viewer（无 `.ne-editor-body`）⇒ 宿主判 null、回退原位渲染。
+**参照实现**：文档标题（261214 用户点单）= `DocumentTitle` 经 portal 挂进正文列第一个子节点（`features/editor/docTitleHost.ts`；`src/styles/uiPrimitives.test.ts` 的 portal 白名单登记，理由：不是浮层、无遮罩/定位/层序）；锁定态是 Viewer（无 `.ne-editor-body`）⇒ 宿主判 null、回退原位渲染。**261226 修**：锁定态是 Viewer（无正文列）⇒ 宿主挂在 `.ne-viewer` 下、`.ne-viewer-body` **紧前面**（滚动容器是 `.ne-viewer`，即滚动内容第一块，随正文滚走）；不要回落到 `.lake-editor-main` 之前（固定悬浮，用户明确不要），也不能放 main 之后（被 `flex:1` 的正文挤到最底）。编辑态仍走正文列 portal。护栏：`docTitleHost.test.ts` 的 Viewer 用例。
 
 ### 5.62 文档导出的本地资产端口错配与 GFM 表渲染（261222 用户反馈定位）
 
@@ -2700,3 +2700,13 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **修**：`SelectionClipboardOptions.getSelectionContent` 新通道，`editorHostSurface` 从 editor.execCommand('getSelectionContent', fmt) 注入；`selectionPayload(range)` 同时看 `domHasImage` 与 model HTML `<img` → `modelHasImage`，模型 plain 比 domPayload.plain 长 32+ 时改用 `normalizeClipboardHtmlString(modelHtml)` + modelPlain；copy / cut 共用。测试 `selectionClipboard.virtualCopy.test.ts` 2 例（DOM 无图、模型有图长文 → 接管；无 getSelectionContent → 维持旧不接管）。
 
 - **未改（记录）**：`insertGuard.selectionTouchesCard` 仍只用 DOM 选区判断是否触卡——虚拟渲染下全篇选区只含视口块，可能漏判屏外 ne-card。尚未有现场复现，未在本轮改（要拿模型选区里 card 的稳定判据后再动）。语雀/其它 DOM 全文假设点已持续排查中。
+
+## 5.97 261226：页签卡（lake-tabs）——复刻思源页签块（插入 → 布局和样式）
+
+- **入口**：桌面 Lake「+」插入面板「布局和样式」分组新增「页签卡」（斜杠项 `custom-lake-tabs`，主搜索 `/tabs`，label 页签卡，description 多页内容，点击切换）；`lakeRuntime` 的 general + table 两套 `cardSelect.groups` 都调用 `withTabsCardSlashItem(...)`，`registerTabsCard(mergedOptions)` 必须在 `prepareCustomCards` / `ensureCustomCardIcons` 之前。移动端 dock「＋」面板另有「页签卡」项（`DockPanels.tsx` → `insertCard("customBlock", { $name: "lake-tabs", $htmlStr: "", ...createTabsCardValue() }, true)`）；同一张卡、同一份 core 模型，移动入口**不引卡 UI**（只引 core/tabsCard 纯函数，守入口静态图预算）。
+- **卡值**：`TabsCardValue = { version: 1, tabs: { title, content }[], active }`（`src/core/tabsCard.ts`，卡注册名 `lake-tabs`）。默认两页、active=0；空标题显示思源同款占位「页签项块」（不写进卡值）；新增页签追加末尾并选中；删当前页优先后一页否则前一页，至少一页；切页写 `active` 到卡值（与 DataTable activeViewId 同口径）。`writeText / writeHtml` 展开全部页（含未选中页），供搜索/导出。
+- **交互**（`src/features/editor/tabsCard.tsx`）：顶部 tablist，`role=tab` + `aria-selected` + `role=tabpanel`；单击切页（←→ Home End 也可）；双击标题进入 inline `<input>`（Enter/失焦提交、Esc 放弃、IME 组合期不提交）；＋ 新增后立刻选中并进入标题编辑；hover/focus-within 出现删除 ×（>1 页才显示）。内容 = 多行**纯文本** textarea（300ms 防抖，失焦/切页/卸载 flush，IME 组合中只记 pending、compositionend 后再排）。**用户 261226 定稿：Lakex 暂不接入 tiptap3-note 新编辑器；页签卡内容为纯文本（rich 尝试已回退）**；不做嵌套 Lake 块。
+- **Viewer 锁定态**（`TabsCardViewer`）：局部切页可临时切换（本地 state，不写回）、无输入/新增/删除；内容用 `.lake-tabs-card__read` 纯文本（`white-space: pre-wrap`）渲染，空内容用 `.lake-tabs-card__empty` 显示「暂无内容」。
+- **内核接缝**：`updateCardValue` 的 props 回显按 JSON 忽略；撤销/重做不会推新 cardValue ⇒ 与 DataTable 同款：`editor.on("contentchange")` + `kernel.document.getNodeById(cardEl.id).attrs.value` 读回；有 pending 本地输入时不拿旧模型值覆盖。
+- **样式**：`src/features/editor/tabsCard.css`（134 decls、0 dup；0.5px 边框 + `--lake-*` 令牌；无 !important）已在 `cssLayers.test.ts` 登记基线；`body.lake-mobile` 窄屏 tab/add 36px，删除常显 24px。
+- **验证**：`core/tabsCard.test.ts` 6 例、`tabsCardRegistration.test.ts` 4 例、`tabsCard.render.test.tsx` 17 例、`dockTabsCardInsert.render.test.tsx` 3 例。dev CDP 实插：插入面板 →「布局和样式 → /tabs 页签卡 多页内容，点击切换」→ 默认两页（页签项块 / 页签项块）；点第二页 → active 写盘 → 双击改「我的心页面」→ ＋新增「新页签」并进标题编辑 → textarea 两行内容 500ms 写盘 → reload 后仍在 → 锁定后 Viewer 只读切页不写回。261226 rich 尝试回退后全量复验：Vitest 1,265 passed files（19 skipped）/ 8,336 tests passed / 35 skipped，`npx tsc --noEmit` 与 `git diff --check` 过。Android 模拟器 lake_mobile：`android-build.sh --sync --install` 成功，设备 CDP 实测 dock「＋」→「页签卡」→ 默认两页卡片（设备级截图）。

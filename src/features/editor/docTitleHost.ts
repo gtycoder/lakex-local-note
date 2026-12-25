@@ -9,6 +9,10 @@
  *   - 正文列已带「居中/限宽/让位大纲」的几何 ⇒ 标题与正文左内距（56px）自然对齐（实测：wrap 1018px
  *     宽时正文列 left=665，挂在 wrap 上会偏到最左，挂在正文列里才对）。
  *
+ * 锁定态（Viewer）没有 `.ne-editor-wrap` 正文列——滚动容器是 `.ne-viewer`，内容块在 `.ne-viewer-body`。
+ * 标题宿主挂在 `.ne-viewer` 下、`.ne-viewer-body` 紧前面：是滚动内容的第一块（不是悬浮层），
+ * 随正文一起滚走；也不能回落到 `.lake-editor-main` 之前（那会固定悬浮，261226 用户明确不要）。
+ *
  * 重建语义：卡片变更后内核可能重建 `.ne-editor-wrap`（EditorTab 已有同类观测）⇒ 调用方每次重建
  * 都要重新落位。本函数**幂等**（已在正确位置时不动 DOM），所以宿主元素可以长期复用、React portal
  * 不必重新挂载。
@@ -18,11 +22,24 @@ export function docTitleWrap(mount: HTMLElement): HTMLElement | null {
     ?? mount.querySelector<HTMLElement>(".ne-editor-body .ne-editor-wrap");
 }
 
-/** 确保 `host` 是内核正文列的第一个子节点；找不到（锁定态 Viewer / 未挂载）返回 false。 */
+/** 锁定态 Viewer 的内容容器：`.ne-viewer` 是滚动容器（`.ne-viewer-body` 是它的直接子节点）。 */
+export function docTitleViewerBody(mount: HTMLElement): HTMLElement | null {
+  return mount.querySelector<HTMLElement>(".ne-viewer .ne-viewer-body");
+}
+
+/** 确保 `host` 是内核正文列的第一个子节点（编辑态）；锁定态插在 `.ne-viewer-body` 紧前面
+ *  （滚动内容第一块，随正文滚动）。两者都找不到（未挂载）返回 false。 */
 export function ensureDocTitleHost(mount: HTMLElement, host: HTMLElement): boolean {
   const wrap = docTitleWrap(mount);
-  if (!wrap) return false;
-  if (host.parentElement !== wrap || wrap.firstElementChild !== host) wrap.prepend(host);
+  if (wrap) {
+    if (host.parentElement !== wrap || wrap.firstElementChild !== host) wrap.prepend(host);
+    return true;
+  }
+  const viewerBody = docTitleViewerBody(mount);
+  if (!viewerBody) return false;
+  const viewer = viewerBody.parentElement;
+  if (!viewer) return false;
+  if (host.parentElement !== viewer || host.nextElementSibling !== viewerBody) viewer.insertBefore(host, viewerBody);
   return true;
 }
 

@@ -199,7 +199,7 @@ export function DocumentEditor(props: DocumentEditorProps) {
           查找条自身交互（输入/计数/n/m 跳转）不变。 */}
       {findOpen && <MobileFindBar root={findRoot} revision={content} editor={editorInstance} onClose={() => onCloseFind?.()} />}
       {/* data-mb-edit-host / data-mb-kernel：编辑面契约（内核几何收口见 edit-surface-kernel.css） */}
-      <section className="mobile-doc-body" ref={setBody} data-mb-edit-host data-mb-kernel="doc">
+      <section className="mobile-doc-body" ref={setBody} data-mb-edit-host data-mb-kernel="doc" data-note-id={note.id}>
         <LakeEditor
           noteId={note.id}
           content={content}
