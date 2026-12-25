@@ -81,7 +81,16 @@ jobs:
       # 261027：发布前先证明「安装包能启动」（sharp @img/* 必须在 asar.unpacked 里；防主进程启动崩溃）。
       - name: Packaged smoke (launch check)
         timeout-minutes: 5
-        run: SKIP_BUILD=1 bash scripts/ci-packaged-smoke.sh
+        run: |
+          set +e
+          SKIP_BUILD=1 bash scripts/ci-packaged-smoke.sh > "$RUNNER_TEMP/packaged-smoke.log" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/packaged-smoke.log"
+          if [ $code -ne 0 ]; then
+            # 261225：actions 日志未登录读不到——把最后 80 行打成 ::error 注解，API annotations 可读。
+            tail -80 "$RUNNER_TEMP/packaged-smoke.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit $code
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos
