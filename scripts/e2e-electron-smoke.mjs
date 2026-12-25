@@ -17,9 +17,21 @@ let id = 0;
 const pending = new Map();
 socket.onmessage = (event) => {
   const message = JSON.parse(event.data);
-  if (message.id && pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+  const waiter = message.id && pending.get(message.id);
+  if (waiter) { pending.delete(message.id); clearTimeout(waiter.timer); waiter.resolve(message); }
 };
-function send(method, params = {}) { return new Promise((resolve) => { const requestId = ++id; pending.set(requestId, resolve); socket.send(JSON.stringify({ id: requestId, method, params })); }); }
+socket.onclose = () => {
+  for (const waiter of pending.values()) { clearTimeout(waiter.timer); waiter.reject(new Error("CDP socket closed")); }
+  pending.clear();
+};
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const requestId = ++id;
+    const timer = setTimeout(() => { pending.delete(requestId); reject(new Error(`CDP timeout: ${method}`)); }, 30000);
+    pending.set(requestId, { resolve, reject, timer });
+    socket.send(JSON.stringify({ id: requestId, method, params }));
+  });
+}
 async function evaluate(expression) {
   const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
   if (result.result?.exceptionDetails) throw new Error(result.result.exceptionDetails.text || "Runtime.evaluate failed");
@@ -33,11 +45,30 @@ async function wait(ms) { await new Promise((resolve) => setTimeout(resolve, ms)
 await send("Runtime.enable");
 await send("Page.enable");
 await send("Page.bringToFront");
-await wait(1200);
+// 261225：CDP 目标先于 React ready 出现（x64 CI 慢 boot / Rosetta 实测 16s fallback-timeout）。
+// 原来固定 wait(1200) 就点 welcome → 上下文随后重建，pending evaluate 永不 resolve ⇒ Node
+// 未决顶层 await 以 exit code 13 退出（v2.1.6/v2.1.7 macOS smoke 就是这样挂的）。
+// 等 app shell 真正出现再继续；每步 evaluate 都有 30s 超时，socket 关闭会 reject 所有 pending。
+let appReady = false;
+for (let i = 0; i < 240; i += 1) {
+  try {
+    const ready = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')) })`));
+    if (ready.state === "complete" && ready.rail) { appReady = true; break; }
+  } catch { /* runtime context may be mid-navigation */ }
+  await wait(250);
+}
+if (!appReady) throw new Error("app shell 未就绪（等待 60s）");
+await wait(200);
 // 每次从一个普通文本文档开始，避免上一轮 Drawnix smoke 的临时文档
 // 留在同一个 renderer 后污染“普通启动不加载 Drawnix JS”的资源断言。
 await evaluate(`(()=>{ document.querySelector('[data-tree-node-id="welcome-note"]')?.click(); return true; })()`);
-await wait(500);
+for (let i = 0; i < 100; i += 1) {
+  try {
+    if (await evaluate(`!!document.querySelector('.document-statusbar')?.innerText.includes('字数')`)) break;
+  } catch { /* mid-navigation */ }
+  await wait(100);
+}
+await wait(200);
 await evaluate(`performance.clearResourceTimings(); true`);
 const baseline = await evaluate(`JSON.stringify({
   title: document.title,

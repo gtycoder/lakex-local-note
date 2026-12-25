@@ -21,12 +21,18 @@ let id = 0;
 const pending = new Map();
 socket.onmessage = (event) => {
   const message = JSON.parse(event.data);
-  if (message.id && pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+  const waiter = message.id && pending.get(message.id);
+  if (waiter) { pending.delete(message.id); clearTimeout(waiter.timer); waiter.resolve(message); }
+};
+socket.onclose = () => {
+  for (const waiter of pending.values()) { clearTimeout(waiter.timer); waiter.reject(new Error("CDP socket closed")); }
+  pending.clear();
 };
 function send(method, params = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const requestId = ++id;
-    pending.set(requestId, resolve);
+    const timer = setTimeout(() => { pending.delete(requestId); reject(new Error(`CDP timeout: ${method}`)); }, 30000);
+    pending.set(requestId, { resolve, reject, timer });
     socket.send(JSON.stringify({ id: requestId, method, params }));
   });
 }
@@ -39,8 +45,10 @@ async function wait(ms) { await new Promise((resolve) => setTimeout(resolve, ms)
 async function waitFor(expression, timeout = 20000) {
   const started = Date.now();
   while (Date.now() - started < timeout) {
-    const value = await evaluate(expression);
-    if (value) return value;
+    try {
+      const value = await evaluate(expression);
+      if (value) return value;
+    } catch { /* mid-navigation: 上下文重建后 evaluate 可能拒绝，继续等 */ }
     await wait(200);
   }
   throw new Error(`等待超时: ${expression}`);
@@ -69,8 +77,9 @@ try {
 
   // 2) reload：欢迎笔记必重开，编辑器从磁盘读到含画板卡的正文
   await evaluate("location.reload(); true");
-  await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`);
-  await waitFor(`document.querySelectorAll(".drawing-board-resizer").length > 0 && document.querySelectorAll(".plait-board-container").length > 0`, 30000);
+  // 261225：x64 CI / Rosetta 慢 boot 时 reload 后要 20s+ 才恢复编辑器（原来 20s 超时 → 假红）。
+  await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`, 120000);
+  await waitFor(`document.querySelectorAll(".drawing-board-resizer").length > 0 && document.querySelectorAll(".plait-board-container").length > 0`, 120000);
   await wait(800);
   const result = await evaluate(`JSON.stringify({
     boardResizers: document.querySelectorAll(".drawing-board-resizer").length,
