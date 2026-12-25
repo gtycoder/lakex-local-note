@@ -54,8 +54,20 @@ function verifyIntegrity(name, buf, integrity) {
 }
 
 async function install(name, entry) {
-  const res = await fetch(entry.resolved);
-  if (!res.ok) throw new Error(`${name}: 下载失败 HTTP ${res.status}（${entry.resolved}）`);
+  // 261225：v2.1.10 CI 上这个步骤偶发 exit 1（同一 lock/同一脚本 v2.1.5–2.1.9 都过）；
+  // registry 单次 fetch 抖动会让整个发版白跑——加 3 次退避重试 + 60s 单次超时。
+  let res;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      res = await fetch(entry.resolved, { signal: AbortSignal.timeout(60000) });
+      if (res.ok) break;
+      console.warn(`ensure-mac-sharp-arch: ${name} 第 ${attempt} 次下载 HTTP ${res.status}`);
+    } catch (error) {
+      console.warn(`ensure-mac-sharp-arch: ${name} 第 ${attempt} 次下载失败：${error.message}`);
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+  }
+  if (!res?.ok) throw new Error(`${name}: 下载失败${res ? ' HTTP ' + res.status : ''}（${entry.resolved}）`);
   const buf = Buffer.from(await res.arrayBuffer());
   verifyIntegrity(name, buf, entry.integrity);
 

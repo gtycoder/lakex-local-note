@@ -1,5 +1,14 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.11
+
+**修复 v2.1.10 CI 的 sharp 平台包下载步骤偶发失败：加 3 次退避重试与 60 秒超时。应用内容同 v2.1.7。**
+
+## 修复
+
+- `scripts/ensure-mac-sharp-arch.mjs`：下载缺的 sharp 平台包时遇到 registry 抖动会重试 3 次（1.5s / 3s），并给单次 fetch 加 60 秒超时。
+- 包含 v2.1.10 的 package.json 版本对齐与 tag/版本一致性门禁；以及 v2.1.9 的 CI 等待 deadline 修复、v2.1.7 的全部应用修复。
+
 # LakexLocalNote v2.1.10
 
 **修正 v2.1.8 / v2.1.9 发布时 package.json 版本号漏提交的问题，并新增 CI 版本门禁。应用内容与 v2.1.7 相同。**
