@@ -44,7 +44,21 @@ export function attachEditorHostSurface(options: EditorHostSurfaceOptions): () =
 
   if (options.selectionClipboard) {
     const { deleteSelection } = options.selectionClipboard;
-    add(attachSelectionClipboard(host, { deleteSelection, ...(getDocument ? { getDocument } : {}) }));
+    // 261225 虚拟渲染：共享桥的 copy 也要能拿模型选区全文（否则选区跨出视口时只拿到窗口 DOM）。
+    const exec = editor?.execCommand?.bind(editor);
+    const getSelectionContent = exec
+      ? (format: "text/plain" | "text/html"): string | null => {
+          try {
+            const value = exec("getSelectionContent", format);
+            return typeof value === "string" ? value : null;
+          } catch { return null; }
+        }
+      : undefined;
+    add(attachSelectionClipboard(host, {
+      deleteSelection,
+      ...(getDocument ? { getDocument } : {}),
+      ...(getSelectionContent ? { getSelectionContent } : {}),
+    }));
   }
   if (options.withPasteUpgrade !== false) {
     const onPaste = (event: ClipboardEvent) => {

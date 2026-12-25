@@ -54,7 +54,7 @@ import { useKernelDarkTheme } from "./useKernelDarkTheme";
 import { useEditorContextMenu } from "./editorContextMenu";
 import { DocumentTitle } from "./DocumentTitle";
 import { ensureDocTitleHost, focusFirstBodyLine } from "./docTitleHost";
-import { readEditorScroll, rememberEditorScroll } from "./editorViewport";
+import { readEditorScroll, rememberEditorScroll, rememberEditorForViewport } from "./editorViewport";
 import { rlog } from "../../lib/log";
 import type { EditorHostProps } from "./editorHost";
 
@@ -825,6 +825,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       editorRef.current = editor;
       setEditorState(editor);
       (window as unknown as Record<string, unknown>).__desktopEditor = editor;
+      rememberEditorForViewport(host, editor);
       // 261224（D-03）：宿主交互面统一挂载器（同一份实现给 EditorTab/LakeEditor/QuickNoteEditor）。
       // 默认包含：表格复制、hover 清理、图片双击预览、file 卡点击、附件分类路由。
       // EditorTab 自己的 copy/cut/paste 管线还保留（它多了 dataTable MIME 与本地图片回写），
@@ -1086,6 +1087,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       if ((window as unknown as Record<string, unknown>).__desktopEditor === editor) {
         (window as unknown as Record<string, unknown>).__desktopEditor = null;
       }
+      rememberEditorForViewport(host, null);
       // 同一文档的重建（锁/解锁、代码块自愈）**不立刻销毁**旧实例：正文区会一直空白到新实例
       // 渲染出内容为止（大文档可达数百毫秒）＝白屏闪烁。改把旧层标 is-outgoing（CSS 抬到新挂载点
       // 之上、绝对铺满、不吃事件）继续显示旧内容，由上方 settleOutgoing 在新实例首屏就绪后整层移除。

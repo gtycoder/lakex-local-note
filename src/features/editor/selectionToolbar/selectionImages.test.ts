@@ -31,6 +31,13 @@ describe("选区图片 → 资产引用（多模态）", () => {
     el.remove();
   });
 
+  it("虚拟渲染：range 只含视口时，传入 getSelectionContent 的全文 HTML 仍能收集屏外图片", () => {
+    const el = containerWith("<p>首屏没有图片</p>");
+    const html = '<div class="lake-content"><p>首屏</p><img class="ne-image" src="' + src("a_1.png") + '"><p>远端</p><img class="ne-image" src="' + src("hidden_2.png") + '"></div>';
+    expect(collectSelectionImageRefs(rangeOver(el), html).map((r) => r.filename)).toEqual(["a_1.png", "hidden_2.png"]);
+    el.remove();
+  });
+
   it("折叠选区 / null 返回空", () => {
     expect(collectSelectionImageRefs(null)).toEqual([]);
     const el = containerWith("<p>text</p>");

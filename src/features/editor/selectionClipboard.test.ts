@@ -25,7 +25,8 @@ describe("selectionClipboard（复制/剪切共享管线）", () => {
 
   it("只在选区含图片时接管（纯文字/表格/画板选区交回内核，保留 ne-clipboard 卡片语义）", () => {
     expect(BRIDGE).toContain("selectionHasImage");
-    expect(BRIDGE).toMatch(/!selectionHasImage\(range\)\) return;/);
+    expect(BRIDGE).toContain("modelHasImage");
+    expect(BRIDGE).toContain("if (!domHasImage && !modelHasImage) return null;");
   });
 
   it("共享宿主挂的是共享桥，不再内联第二份 copy/cut 处理器", () => {

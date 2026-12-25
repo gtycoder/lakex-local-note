@@ -29,7 +29,7 @@ import { buildClipboardPayload } from "./clipboardHtml";
 import { native } from "../../lib/native";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { assetIpcSpace, parseLocalAssetUrl, type LocalAssetRef } from "../../core/assetUrl.js";
-import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody } from "./tableClipboardModel";
+import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody, tableMatrixFromBodyById } from "./tableClipboardModel";
 
 const MENU_ROOT = ".ne-block-context-menu";
 const MENU_ITEM = ".ne-block-menu-item";
@@ -341,7 +341,8 @@ export function attachBlockCopyBridge(container: HTMLElement, getBody?: () => st
       const tableEl = ((singleBlock?.matches?.("table.ne-table, table.lake-table") ? singleBlock : singleBlock?.querySelector?.("table.ne-table, table.lake-table")) ?? (activeTable && activeTable.isConnected && container.contains(activeTable) ? activeTable : null)) as HTMLTableElement | null;
       if (tableEl) {
         const index = tableIndexInHost(container, tableEl);
-        const matrix = (getBody ? tableMatrixFromBody(getBody(), index) : null) ?? matrixFromTableElement(tableEl);
+        const tableId = tableEl.id || tableEl.getAttribute("data-lake-id") || "";
+        const matrix = (getBody ? (tableMatrixFromBodyById(getBody(), tableId) ?? tableMatrixFromBody(getBody(), index)) : null) ?? matrixFromTableElement(tableEl);
         if (matrix) {
           event.preventDefault();
           event.stopPropagation();

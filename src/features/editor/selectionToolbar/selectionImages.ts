@@ -11,19 +11,30 @@ import { parseAssetRef } from "./selectionToolbarModel.js";
  */
 export const SELECTION_IMAGE_SELECTOR = "ne-card[data-card-name='image'] img, img.ne-image";
 
-export function collectSelectionImageRefs(range: Range | null): AiAssetRef[] {
-  if (!range || range.collapsed) return [];
-  let frag: DocumentFragment;
-  try { frag = range.cloneContents(); } catch { return []; }
+function refsFromImageRoot(root: ParentNode): AiAssetRef[] {
   const out: AiAssetRef[] = [];
   const seen = new Set<string>();
-  for (const img of Array.from(frag.querySelectorAll<HTMLImageElement>(SELECTION_IMAGE_SELECTOR))) {
+  for (const img of Array.from(root.querySelectorAll<HTMLImageElement>(SELECTION_IMAGE_SELECTOR))) {
     const ref = parseAssetRef(img.getAttribute("src") ?? "");
     if (!ref || seen.has(ref.filename)) continue;
     seen.add(ref.filename);
     out.push({ noteId: ref.noteId, filename: ref.filename });
   }
   return out;
+}
+
+export function collectSelectionImageRefs(range: Range | null, selectionHtml?: string | null): AiAssetRef[] {
+  // 261225 虚拟渲染：range.cloneContents() 只含视口块（选中整篇时丢图）。调用方有内核就传
+  // editor.execCommand("getSelectionContent","text/html") 的全文 HTML ⇒ 以 model 为准。
+  if (typeof selectionHtml === "string" && selectionHtml.trim()) {
+    try {
+      return refsFromImageRoot(new DOMParser().parseFromString(selectionHtml, "text/html"));
+    } catch { /* 解析失败退回 DOM Range */ }
+  }
+  if (!range || range.collapsed) return [];
+  let frag: DocumentFragment;
+  try { frag = range.cloneContents(); } catch { return []; }
+  return refsFromImageRoot(frag);
 }
 
 /** 图片卡片 src → 资产引用（图片浮栏「AI」入口用）；非本地资产返回 null。 */

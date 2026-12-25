@@ -96,7 +96,7 @@ export function useTabLifecycle({
       if (!locateQuery) return;
       let attempts = 0;
       const tryLocate = () => {
-        if (locateEditorSearchHit(id, locateQuery) || attempts++ >= 8) return;
+        if (locateEditorSearchHit(id, locateQuery) || attempts++ >= 40) return;
         window.setTimeout(tryLocate, 120);
       };
       window.setTimeout(tryLocate, 180);

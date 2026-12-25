@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearScrollMemory, locateEditorSearchHit, readEditorScroll, rememberEditorScroll } from "./editorViewport";
+import { clearScrollMemory, locateEditorSearchHit, readEditorScroll, rememberEditorScroll, rememberEditorForViewport } from "./editorViewport";
 
 /**
  * 编辑器视口域（261028 DT-14）：这些逻辑从 1114 行的 EditorTab.tsx 抽出来后，
@@ -70,5 +70,34 @@ describe("editorViewport — 全局搜索命中定位", () => {
     expect(locateEditorSearchHit("n1", "   ")).toBe(false);
     expect(locateEditorSearchHit("missing", "alpha")).toBe(false);
     expect(locateEditorSearchHit("n1", "zzz")).toBe(false);
+  });
+});
+
+describe("editorViewport — 虚拟渲染下全局搜索命中（261225）", () => {
+  beforeEach(() => {
+    Object.defineProperty(Element.prototype, "scrollIntoView", { value: vi.fn(), writable: true, configurable: true });
+    document.body.innerHTML = `<div class="lake-editor-tab" data-note-id="nv">
+      <p data-node-id="visible">首屏里没有那个词</p>
+    </div>`;
+  });
+  afterEach(() => { document.body.innerHTML = ""; });
+
+  it("DOM 只挂视口块时，从 getDocument(text/lake) 找命中块 id → scrollByNodeId → 块渲染后高亮", () => {
+    const host = document.querySelector(".lake-editor-tab") as HTMLElement;
+    const scrollByNodeId = vi.fn();
+    const getDocument = vi.fn(() => '<div class="lake-content"><p class="ne-p" id="hidden-hit"><span>后半段才有的关键词</span></p></div>');
+    rememberEditorForViewport(host, { getDocument, renderer: { scrollByNodeId } });
+    expect(locateEditorSearchHit("nv", "后半段才有的关键词")).toBe(false);
+    expect(getDocument).toHaveBeenCalledWith("text/lake");
+    expect(scrollByNodeId).toHaveBeenCalledWith("hidden-hit");
+    // 虚拟窗口把命中块挂下来之后，下一次 useTabLifecycle 的 120ms 重试照常走 DOM 高亮
+    host.insertAdjacentHTML("beforeend", '<p data-node-id="hidden-hit">后半段才有的关键词</p>');
+    expect(locateEditorSearchHit("nv", "后半段才有的关键词")).toBe(true);
+    expect(host.querySelector('[data-node-id="hidden-hit"]')!.classList.contains("lake-search-hit-target")).toBe(true);
+    rememberEditorForViewport(host, null);
+  });
+
+  it("未登记 editor（如阅读态 / 无内核）仍按 DOM 路径：无命中 false", () => {
+    expect(locateEditorSearchHit("nv", "后半段才有的关键词")).toBe(false);
   });
 });

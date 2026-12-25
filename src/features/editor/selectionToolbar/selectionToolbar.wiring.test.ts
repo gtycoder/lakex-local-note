@@ -114,7 +114,8 @@ describe("AI 回写「插入到选区后」护栏（261005）", () => {
 
   it("多模态：选区含图自动带图；图片浮栏有「AI」入口；面板收到 attachments", () => {
     // 文字 AI 入口：开面板前收集选区里的图片（不用手动附图）
-    expect(SRC).toContain("collectSelectionImageRefs(aiRangeRef.current)");
+    expect(SRC).toContain("collectSelectionImageRefs(aiRangeRef.current, selectionHtml)");
+    expect(SRC).toContain('getSelectionContent", "text/html"');
     // 图片浮栏入口：单张图片作为上下文
     expect(SRC).toContain("openAiForImage");
     expect(SRC).toContain("imageCardAssetRef");

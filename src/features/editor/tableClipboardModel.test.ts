@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody } from "./tableClipboardModel";
+import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody, tableMatrixFromBodyById } from "./tableClipboardModel";
 import { parseHtmlTable } from "../usheet/usheetClipboardTable";
 
 /** 正文里的表格形态（真实样本：<table class="lake-table"> + <td><p><span>）。 */
@@ -44,6 +44,15 @@ describe("表格复制数据源 = 内核正文（261122：DOM 虚拟渲染会缺
     const doc = new DOMParser().parseFromString(bodyTable(3, 2), "text/html");
     const table = doc.querySelector("table") as HTMLTableElement;
     expect(matrixFromTableElement(table)).toEqual([["R1C1", "R1C2"], ["R2C1", "R2C2"], ["R3C1", "R3C2"]]);
+  });
+
+  it("虚拟渲染：DOM 只剩滚到底的 4 张表（索引 0 = 正文第 5 张），按 id 取回的是那一张而不是第一张", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => `<table id="t${i + 1}" data-lake-id="t${i + 1}" class="lake-table"><tr><td>T${i + 1}</td></tr></table>`).join("");
+    // 正文第 5 张是 w5kdb 对应；旧 path: tableIndexInHost(滚到底的 host, 第一张可见表) = 0 → tableMatrixFromBody(eight, 0) 取到 T1（错）
+    expect(tableMatrixFromBody(eight, 0)?.[0]?.[0]).toBe("T1");
+    expect(tableMatrixFromBodyById(eight, "t5")?.[0]?.[0]).toBe("T5");
+    expect(tableMatrixFromBodyById(eight, "不存在")).toBeNull();
+    expect(tableMatrixFromBodyById(eight, "")).toBeNull();
   });
 
   it("tableIndexInHost：按宿主内表格顺序取序号", () => {

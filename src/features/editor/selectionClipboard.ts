@@ -13,8 +13,8 @@
  * 不要再各写一遍 copy/cut 处理器。唯一例外 = 桌面 `EditorTab` 的独立 copy 管线（**显式契约例外**，
  * 全量接管待裁决点 C；但 cut 删除两套管线同走 deleteSelectionKernelFirst，见下）。
  */
-import { buildClipboardPayload } from "./clipboardHtml";
-import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody } from "./tableClipboardModel";
+import { buildClipboardPayload, normalizeClipboardHtmlString } from "./clipboardHtml";
+import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody, tableMatrixFromBodyById } from "./tableClipboardModel";
 
 /** 选区里是否有 <img>（只有这时才需要我们把 127.0.0.1 资产物化成 data URL）。 */
 function selectionHasImage(range: Range): boolean {
@@ -165,7 +165,10 @@ export function attachTableCopy(host: HTMLElement, getBody?: () => string | null
   const payloadOf = (table: HTMLTableElement): { html: string; plain: string } | null => {
     try {
       const index = tableIndexInHost(host, table);
-      const fromBody = getBody ? tableMatrixFromBody(getBody(), index) : null;
+      const tableId = table.id || table.getAttribute("data-lake-id") || "";
+      const fromBody = getBody
+        ? (tableMatrixFromBodyById(getBody(), tableId) ?? tableMatrixFromBody(getBody(), index))
+        : null;
       const matrix = fromBody ?? matrixFromTableElement(table);
       return matrix ? payloadFromMatrix(matrix) : null;
     } catch { return null; }
@@ -228,19 +231,39 @@ export interface SelectionClipboardOptions {
   deleteSelection?: () => void;
   /** 当前正文全量文本：给表格复制查模型矩阵（DOM 里只有虚拟窗口）。 */
   getDocument?: () => string | null;
+  /** 261225 虚拟渲染：选区跨出视口时 range.cloneContents() 只有窗口块。提供内核
+   *  getSelectionContent('text/plain'|'text/html') 的读取器 ⇒ 共享桥也能用模型选区全文。 */
+  getSelectionContent?: (format: "text/plain" | "text/html") => string | null;
 }
 
 /** 给编辑宿主挂 copy/cut 接管；返回清理函数（随实例卸载调用）。 */
 export function attachSelectionClipboard(host: HTMLElement, options: SelectionClipboardOptions = {}): () => void {
   // 表格复制 = 与 EditorTab 共用的同一份接管（这里组合进来，避免两处各写一份）。
   const detachTableCopy = attachTableCopy(host, options.getDocument);
+  /** 选区载荷：DOM Range 是虚拟窗口的子集；模型选区更长/有屏外图片时用模型全文。仅「含图片」时接管（保留内核语义）。 */
+  const selectionPayload = (range: Range): { html: string; plain: string } | null => {
+    let modelPlain: string | null = null;
+    let modelHtml: string | null = null;
+    if (options.getSelectionContent) {
+      try { modelPlain = options.getSelectionContent("text/plain"); modelHtml = options.getSelectionContent("text/html"); } catch { /* 回退 DOM */ }
+    }
+    const domHasImage = selectionHasImage(range);
+    const modelHasImage = !!modelHtml && /<img\b/i.test(modelHtml);
+    if (!domHasImage && !modelHasImage) return null;
+    const domPayload = buildClipboardPayload(range, document);
+    if (modelHasImage && modelHtml && typeof modelPlain === "string" && modelPlain.length > domPayload.plain.length + 32) {
+      return { html: normalizeClipboardHtmlString(modelHtml, document), plain: modelPlain };
+    }
+    return domPayload;
+  };
   const onCopy = (event: ClipboardEvent): void => {
     if (!event.clipboardData) return;
     const range = selectionRangeIn(host);
-    if (!event.clipboardData || !range || !selectionHasImage(range)) return;
-    let payload: { html: string; plain: string };
+    if (!event.clipboardData || !range) return;
+    let payload: { html: string; plain: string } | null;
     try {
-      payload = buildClipboardPayload(range, document);
+      payload = selectionPayload(range);
+      if (!payload) return;
       event.clipboardData.setData("text/html", payload.html);
       event.clipboardData.setData("text/plain", payload.plain);
     } catch {
@@ -254,11 +277,12 @@ export function attachSelectionClipboard(host: HTMLElement, options: SelectionCl
   };
   const onCut = (event: ClipboardEvent): void => {
     const range = selectionRangeIn(host);
-    if (!event.clipboardData || !range || !selectionHasImage(range)) return;
+    if (!event.clipboardData || !range) return;
     try {
-      const { html, plain } = buildClipboardPayload(range, document);
-      event.clipboardData.setData("text/html", html);
-      event.clipboardData.setData("text/plain", plain);
+      const payload = selectionPayload(range);
+      if (!payload) return;
+      event.clipboardData.setData("text/html", payload.html);
+      event.clipboardData.setData("text/plain", payload.plain);
     } catch {
       return;
     }

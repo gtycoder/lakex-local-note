@@ -2676,3 +2676,27 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **修**：`selectedTableForClipboard` DOM 分支现在要求 `cloneContents` 里**恰好一张表**，并 clone 出 probe 去掉表/隐藏节点后要求无非空白 text、无 img/picture/video/audio/pre/blockquote/h1..6/p/ul/ol/li/ne-p/ne-quote/ne-codeblock/ne-table-hole/hr 才认（全篇多表或表前后有正文一律 null）。fake-table/fake-cell 内核伪选择标记原路径不变。之后 EditorTab copyHandler 接管 → `getSelectionContent('text/html')` + `normalizeClipboardHtmlString`。
 - **验证**：新增 `selectionClipboard.tableSelection.test.ts` 6 例（整篇多表 null、单表命中、正文跨表 null、跨两张表 null、单元格文字 null、fake-table 仍命中）；dev-scheme + 同一份数据副本复验：修后 ⌘A→copy 的 ecLog 出现 `getSelectionContent text/plain` 17,728 字 + `text/html` 38,855 字 → 剪贴板 HTML 26,294 字、**8 张表**（修前 515 字 / 1 张表）。`document.execCommand('copy')` 路径实测；自动化里 CDP ⌘V / `webContents.paste` 在无焦点窗口没生效，**尚未做真实窗口焦点下的 UI ⌘V 端到端**。
 - **未回滚的现状**：v2.1.5 正式包仍带此 bug；修在 master，等下一版。
+
+## 5.96 261225：虚拟渲染审计（v2.1.6 之后）——4 个「DOM=全文」残留
+
+用户要求继续排查虚拟渲染（virtualRendering + cardLazyInit，编辑态开）可能导致的其他问题。审计了 `getSelection` / `range.cloneContents()` / `querySelectorAll` 等 DOM 读点，以下 4 个属实并已修：
+
+### ① 表格复制按「DOM 第几张」去正文取 → 滚到第 5 张会复制成第 1 张
+- 实测「安全培训」8 张表：文档顶 DOM tables = [bGJEo, QIR85]；滚到底 DOM = [w5kdb, NzUVH, Cq3A7, CW9O7]（**正文第 5–8 张**）；中间 DOM = [IN4Ud]（第 4 张）。`tableIndexInHost` 只数 `host.querySelectorAll('table')` ⇒ 滚到底它是 0，但正文 index 是 4。
+- `attachTableCopy.payloadOf` / `blockCopyBridge` 旧路径的 `tableMatrixFromBody(body, index)` 因此会给错表（`(getBody() tabMatrix,0)` = 第一张）；另 DOM-range 选中的 `table` 是 `cloneContents` 的 clone，`tableIndexInHost` 恒 -1 ⇒ 旧实现从没走正文（只落在 DOM 矩阵，大表行不全是旧的 261122 问题）。
+- **修**：`tableClipboardModel.tableMatrixFromBodyById(body, id)`（按 id / data-lake-id 找表）；attachTableCopy 与 blockCopyBridge 先 byId，再 index 回退。clone 也带 table id ⇒ 真正走全文矩阵。测试 `tableClipboardModel.test.ts` +1（DOM 第 0 张 ↔ 正文第 5 张模拟）。
+
+### ② 全局搜索点结果在虚拟渲染下来回走：DOM TreeWalker 找不到屏外命中就不 scroll
+- `editorViewport.locateEditorSearchHit` 原来用 `document.createTreeWalker(host)` 扫当前 DOM，只视口块在 DOM ⇒ 屏外命中 0 个，useTabLifecycle 重试 8×120ms 都 false → 用户点全局搜索的结果完全没反应。
+- **修**：`editorViewport` 加 `rememberEditorForViewport(host, editor)`（EditorTab 建/销毁实例时登记）；DOM 扫不到时 `getDocument('text/lake')` 用 DOMParser 找首个含词块 id → `headingUnfold` + `renderer.scrollByNodeId(id)`；本函数先返回 false，让 useTabLifecycle 的下一次 120ms 重试在虚拟窗口挂出该块后走原来的 DOM 高亮。重试 8→40（约 5s）。
+- 测试 `editorViewport.test.ts` +2（虚拟命中 + 无 editor 回旧路径）。
+
+### ③ AI 选区附带的图片只有首屏：collectSelectionImageRefs(range) 也是 cloneContents
+- SelectionToolbar 点 AI 时 `collectSelectionImageRefs(aiRangeRef.current)` 从 DOM Range 取图，整篇选区只有视口块 ⇒ 屏外图片全丢。
+- **修**：点 AI 时取 `editor.execCommand('getSelectionContent','text/html')`（模型选区全文，约 38k 的 html 也有）→ `collectSelectionImageRefs(range, selectionHtml)` 用 DOMParser 解析，失败才回退 range.cloneContents。测试 `selectionImages.test.ts` +1。
+
+### ④ 共享 selectionClipboard（移动端文档编辑器 / LakeEditor）没有 261224 的模型选区兜底
+- 桌面 EditorTab 在 261224 加了「getSelectionContent 比 DOM 长 32 字 → 用模型全文」；但移动端从 261029 也开了 virtualRendering，走的是 `attachSelectionClipboard`（只在 selectionHasImage(range) 时接管）——没有模型兜底：`selectionHasImage(range)` 只看 DOM 窗口，图在屏外就不接管；图在视口且选区跨出视口时 `buildClipboardPayload(range)` 只写窗口 DOM（长文案丢失）。
+- **修**：`SelectionClipboardOptions.getSelectionContent` 新通道，`editorHostSurface` 从 editor.execCommand('getSelectionContent', fmt) 注入；`selectionPayload(range)` 同时看 `domHasImage` 与 model HTML `<img` → `modelHasImage`，模型 plain 比 domPayload.plain 长 32+ 时改用 `normalizeClipboardHtmlString(modelHtml)` + modelPlain；copy / cut 共用。测试 `selectionClipboard.virtualCopy.test.ts` 2 例（DOM 无图、模型有图长文 → 接管；无 getSelectionContent → 维持旧不接管）。
+
+- **未改（记录）**：`insertGuard.selectionTouchesCard` 仍只用 DOM 选区判断是否触卡——虚拟渲染下全篇选区只含视口块，可能漏判屏外 ne-card。尚未有现场复现，未在本轮改（要拿模型选区里 card 的稳定判据后再动）。语雀/其它 DOM 全文假设点已持续排查中。

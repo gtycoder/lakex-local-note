@@ -855,7 +855,10 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
           aiSelectionRef.current = sel?.toString() ?? "";
           aiRangeRef.current = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
           // 选区含图片（多模态）：把选中的图片作为上下文一起发给 AI（不需要手动附图）。
-          aiAttachmentsRef.current = collectSelectionImageRefs(aiRangeRef.current);
+          // 261225 虚拟渲染：先用内核模型选区 HTML（range 只含视口块，全选时图不全）。
+          let selectionHtml = "";
+          try { const h = editor.execCommand?.("getSelectionContent", "text/html"); if (typeof h === "string") selectionHtml = h; } catch { /* 回落 DOM Range */ }
+          aiAttachmentsRef.current = collectSelectionImageRefs(aiRangeRef.current, selectionHtml);
           let aiRect = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).getBoundingClientRect() : null;
           // 只在量到**有效**矩形时更新锚点；拿不到就沿用上一次的（宁可位置不动，也不要跳到右上角）。
           if (aiRect && (aiRect.width || aiRect.height)) {

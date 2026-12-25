@@ -23,6 +23,14 @@ function cellText(cell: Element): string {
   return text.replace(/\u00a0/g, " ").replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[\t ]+/g, " ").trim();
 }
 
+function matrixFromParsedBodyTable(table: HTMLTableElement): string[][] | null {
+  const rows = Array.from(table.rows ?? []);
+  const matrix = rows.map((row) => Array.from(row.cells ?? []).map(cellText));
+  // **不裁剪空行**：表格里的空行也是数据（行对齐），只要求整表至少有一个非空格。
+  if (matrix.length === 0) return null;
+  return matrix.some((row) => row.some((cell) => cell !== "")) ? matrix : null;
+}
+
 /** 正文 HTML 里第 index 张表 → 矩阵；越界/没有表返回 null。 */
 export function tableMatrixFromBody(body: string | null | undefined, index: number): string[][] | null {
   if (!body || index < 0 || typeof DOMParser === "undefined") return null;
@@ -31,11 +39,25 @@ export function tableMatrixFromBody(body: string | null | undefined, index: numb
   const tables = Array.from(doc.querySelectorAll<HTMLTableElement>("table"));
   const table = tables[index];
   if (!table) return null;
-  const rows = Array.from(table.rows ?? []);
-  const matrix = rows.map((row) => Array.from(row.cells ?? []).map(cellText));
-  // **不裁剪空行**：表格里的空行也是数据（行对齐），只要求整表至少有一个非空格。
-  if (matrix.length === 0) return null;
-  return matrix.some((row) => row.some((cell) => cell !== "")) ? matrix : null;
+  return matrixFromParsedBodyTable(table);
+}
+
+/**
+ * 261225（虚拟渲染审计）：按 **表格 id** 在正文里找同一张表。
+ * DOM 只挂视口附近的块 ⇒ `tableIndexInHost` 的序号是「当前 DOM 的第几张」而不是「全文第几张」
+ * （实测「安全培训」8 张表，滚到底 DOM 只有 w5kdb/NzUVH/Cq3A7/CW9O7，索引 0 其实是正文第 5 张）
+ * ⇒ 旧 `tableMatrixFromBody(body, index)` 会给错表。表格有稳定 id（`id` / `data-lake-id`，clone 也带）
+ * ⇒ 优先按 id 取；没有 id 时才退回原来的序号。
+ */
+export function tableMatrixFromBodyById(body: string | null | undefined, tableId: string | null | undefined): string[][] | null {
+  if (!body || !tableId || typeof DOMParser === "undefined") return null;
+  let doc: Document;
+  try { doc = new DOMParser().parseFromString(body, "text/html"); } catch { return null; }
+  const table = Array.from(doc.querySelectorAll<HTMLTableElement>("table")).find(
+    (item) => item.id === tableId || item.getAttribute("data-lake-id") === tableId,
+  );
+  if (!table) return null;
+  return matrixFromParsedBodyTable(table);
 }
 
 function escapeHtml(value: string): string {
