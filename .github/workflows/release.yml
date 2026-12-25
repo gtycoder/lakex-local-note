@@ -35,6 +35,7 @@ jobs:
     name: macOS (dmg/zip)
     # 261224：macos-15(arm64) runner 连续 3 次排队 15 分钟被取消；排队提示说 arm64 容量不足，改用 Intel runner。
     runs-on: macos-15-intel
+    timeout-minutes: 45 # 261225：Packaged smoke 挂起不再吃满 6h 默认超时
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -75,6 +76,7 @@ jobs:
         run: npx electron-builder --mac --x64 --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
       # 261027：发布前先证明「安装包能启动」（sharp @img/* 必须在 asar.unpacked 里；防主进程启动崩溃）。
       - name: Packaged smoke (launch check)
+        timeout-minutes: 5
         run: SKIP_BUILD=1 bash scripts/ci-packaged-smoke.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -50,7 +50,8 @@ await send("Page.bringToFront");
 // 未决顶层 await 以 exit code 13 退出（v2.1.6/v2.1.7 macOS smoke 就是这样挂的）。
 // 等 app shell 真正出现再继续；每步 evaluate 都有 30s 超时，socket 关闭会 reject 所有 pending。
 let appReady = false;
-for (let i = 0; i < 240; i += 1) {
+const readyDeadline = Date.now() + 60000; // 按**墙钟**限时：evaluate 自身 30s 超时后不能 240 次叠加成小时级。
+while (!appReady && Date.now() < readyDeadline) {
   try {
     const ready = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')) })`));
     if (ready.state === "complete" && ready.rail) { appReady = true; break; }
@@ -62,7 +63,8 @@ await wait(200);
 // 每次从一个普通文本文档开始，避免上一轮 Drawnix smoke 的临时文档
 // 留在同一个 renderer 后污染“普通启动不加载 Drawnix JS”的资源断言。
 await evaluate(`(()=>{ document.querySelector('[data-tree-node-id="welcome-note"]')?.click(); return true; })()`);
-for (let i = 0; i < 100; i += 1) {
+const statusDeadline = Date.now() + 30000;
+while (Date.now() < statusDeadline) {
   try {
     if (await evaluate(`!!document.querySelector('.document-statusbar')?.innerText.includes('字数')`)) break;
   } catch { /* mid-navigation */ }
@@ -89,7 +91,8 @@ const baseline = await evaluate(`JSON.stringify({
 await screenshot("01-baseline");
 
 await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))`);
-for (let attempt = 0; attempt < 12; attempt += 1) {
+const searchDeadline = Date.now() + 3000;
+while (Date.now() < searchDeadline) {
   if (await evaluate(`document.activeElement?.matches('.search-command-panel input')`)) break;
   await wait(80);
 }
@@ -110,7 +113,8 @@ await wait(250);
 const workspaceMenu = await evaluate(`JSON.stringify({ open: Boolean(document.querySelector('.workspace-menu')), actions: [...document.querySelectorAll('[data-workspace-menu-action]')].map((x) => x.getAttribute('data-workspace-menu-action')) })`);
 await evaluate(`(()=>{document.querySelector('[data-workspace-menu-action="settings"]')?.click(); return true})()`);
 await wait(650);
-for (let attempt = 0; attempt < 12; attempt += 1) {
+const settingsDeadline = Date.now() + 3000;
+while (Date.now() < settingsDeadline) {
   if (await evaluate(`document.activeElement?.matches('.settings-nav-search input')`)) break;
   await wait(80);
 }
