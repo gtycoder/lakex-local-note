@@ -1,5 +1,18 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.4
+
+**修复 macOS arm64 正式包启动崩溃（Could not load the 'sharp' module using the darwin-arm64 runtime）。**
+
+## 修复
+
+- macOS arm64 正式包：打包时带了 x64 的 sharp / libvips 原生二进制，导致应用启动即弹主进程 JavaScript 错误。现在 mac 的 x64 / arm64 两个包都带各自架构的 sharp 平台包。
+- 发布流程：出包前按 package-lock.json 补齐另一架构的 sharp 平台包；打包后按 app 可执行文件的 Mach-O 架构核对 sharp / libvips 二进制，防同类问题再进正式包。
+
+## 升级说明
+
+- 覆盖安装即可，无数据迁移。v2.1.3 的 macOS arm64 包无法启动，请下载 v2.1.4 的 arm64 包。
+
 # LakexLocalNote v2.1.3
 
 **修复长文案跨页复制丢内容；文档标题按 Enter 后光标回到正文第一行。**
