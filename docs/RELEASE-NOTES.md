@@ -1,5 +1,14 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.8
+
+**修复 macOS 打包冒烟在慢启动下的竞态；应用功能与 v2.1.7 相同。**
+
+## 修复
+
+- 发布流程：macOS packaged smoke 先等应用入口就绪（`.activity-rail`）再开始检查；CDP 调用加 30 秒超时，连接关闭会 reject 所有 pending 调用。此前慢启动时未决顶层 await 让 Node 以退出码 13 结束，导致 v2.1.6 / v2.1.7 未能产出正式包。
+- 包含 v2.1.7 的全部修复（全选多表复制、虚拟渲染审计 4 项）。
+
 # LakexLocalNote v2.1.7
 
 **修复正式包全选多表文档复制只剩一张表；并修复虚拟渲染下的 4 个同类问题。**
