@@ -1,5 +1,15 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.10
+
+**修正 v2.1.8 / v2.1.9 发布时 package.json 版本号漏提交的问题，并新增 CI 版本门禁。应用内容与 v2.1.7 相同。**
+
+## 修复
+
+- v2.1.8 / v2.1.9 tag 的 package.json 仍是 2.1.7（npm version 改了工作区，但 release commit 漏 add），导致 electron-builder 版本号不符失败；v2.1.10 的 package.json、package-lock.json 与 tag 均为 2.1.10。
+- 新增 `scripts/check-release-tag-version.mjs`：macOS 打包前校验 package.json / package-lock 根版本 / tag 三者一致，不一致立即失败。
+- 包含 v2.1.9 的 CI 等待循环 deadline 修复和 v2.1.7 的全部应用修复。
+
 # LakexLocalNote v2.1.9
 
 **修复 macOS 打包冒烟里被 CDP 超时放大成小时级的等待循环；应用功能与 v2.1.7 相同。**
