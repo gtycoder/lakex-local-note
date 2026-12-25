@@ -244,6 +244,11 @@ export function createLakeDocument(
     },
     input: {},
     defaultFontsize: prefsSize,
+    // 261225 用户：Lake 文档内表格的悬浮工具栏去掉「全屏」按钮（点 enterMaxView 后样式会坏）。
+    // 内核 miniToolbar 服务按 item.name 过滤 disabledItems：编辑态表格卡片栏 `_getTableCardToolbar`
+    // 与阅读态容器栏 `_transformToolbarItem` 都走 `getDisabledMiniToolbarItems()`；bundle 里
+    // `name: 'maximize'` 的工具栏入口只有表格这一处（其他卡片不提供）⇒ 按名禁掉即可。
+    miniToolbar: { disabledItems: ["maximize"] },
     // 小记专用：**只裁剪工具栏 items**（261010 起「+」面板不再过滤），外观与文档页完全一致。
     // 文档编辑器不传 `quickNoteUi` ⇒ 这段完全不生效（红线：不要影响文档）。
     ...(quickNoteUi
