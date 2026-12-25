@@ -86,3 +86,9 @@ body.lake-mobile [data-mb-edit-host] ne-card[data-card-name="image"] .ne-ui-imag
 .lake-bookmark-cover-failed { display: none; }
 .lake-bookmark-cover-failed + .ne-card-bookmark-body,
 .lake-bookmark-cover-failed + .h5-ne-card-bookmark-body { margin-left: 0; }
+/* 261225：代码块高度拖拽把手（移动端编辑态）。内核 codeblock editor UI 已自带 .ne-card-resizer
+ * （getResizerConfig → { min: 30 }），但移动端没有 hover；内核常规 hover 离场还会把 display 置 none。
+ * 这里在编辑面把把手常显、把触屏命中区放大到 24px（贴底）；pointer 交互在 codeblockHeightResize.ts，
+ * 与桌面编辑态同一份逻辑（阅读态没有 resizer 元素，也不装 pointer）。 */
+body.lake-mobile [data-mb-edit-host] ne-card[data-card-name="codeblock"] .ne-card-resizer { display: block !important; height: 24px; touch-action: none; }
+body.lake-mobile [data-mb-edit-host] ne-card[data-card-name="codeblock"] .ne-card-resizer-trigger { top: 8px; touch-action: none; }

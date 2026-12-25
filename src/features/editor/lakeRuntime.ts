@@ -32,6 +32,7 @@ import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
 import { LAKE_KATEX_SCRIPT, LAKE_MHCHEM_SCRIPT, injectKatexScriptsInOrder } from "./lakeKatexInjection";
 import { setupAudioCardRetry } from "./lakeAudioCardRetry";
 import { mediaCardResizeEnabled, mountMediaCardResize } from "./mediaCardResize";
+import { mountCodeblockHeightResize } from "./codeblockHeightResize";
 import { mountVideoCardLayoutSync } from "./videoCardOps";
 import { installBookmarkCoverFallbackGuard } from "./bookmarkCoverFallbackGuard";
 import { setupTocScrollFollow } from "./lakeTocScrollFollow";
@@ -579,6 +580,10 @@ export function createLakeDocument(
   if (mediaCardResizeEnabled()) {
     appendDisposeExtras(editor, mountMediaCardResize(mount, mode === "editor"));
   }
+  // 261225：代码块高度拖拽（桌面/移动 × 编辑态）。内核 editor UI 已有 .ne-card-resizer 把手；
+  // 本模块接管 pointer（触屏也能拖），高度只记设备本地 localStorage，不写正文、不同步。
+  // 阅读态（viewer）只重放已存高度，不装 pointer（用户 261225：阅读态不能修改）。
+  appendDisposeExtras(editor, mountCodeblockHeightResize(mount, noteId, mode === "editor"));
   // 261114 二批：点失败图卡（ne-image-error）→ 立刻重试本篇所有可重试的失败图；
   // 后台定时补拉在 EditorTab（桌面）与 LakeEditor(journalRecovery)（移动）里调度。
   if (journalImageUploads) appendDisposeExtras(editor, attachImageErrorRetryClick(mount, noteId));

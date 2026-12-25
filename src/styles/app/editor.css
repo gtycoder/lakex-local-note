@@ -153,9 +153,10 @@
   padding-bottom: 40px;
 }
 
-/* ===== Fix: Codeblock — pure auto-height + max-height cap ===== */
-/* No manual resize; height always follows content.
-   Long code scrolls internally via max-height cap. */
+/* ===== Codeblock 高度 ===== */
+/* 未拖过高度时走内核默认（.ne-codeblock-height-limit；见 lakex-doc.css 的 cm-scroller max-height）。
+   261225 起编辑态可拖高度：codeblockHeightResize.ts 在 cm-scroller 落 inline height + max-height:none，
+   只记设备本地（不同步）。阅读态不装 pointer。 */
 .ne-codeblock,
 .ne-codeblock.ne-codeblock-height-limit {
   height: auto;
@@ -189,21 +190,9 @@
   min-height: 0;
 }
 
-/* Hide the card-resizer drag handle on codeblocks — we don't support manual resize.
-   DOM structure: ne-card[data-card-name="codeblock"] > ne-card-root > .ne-card-resizer
-   The resizer is a SIBLING of .ne-card-container (which holds .ne-codeblock),
-   so we must target it via the ne-card ancestor, NOT via .ne-codeblock. */
-ne-card[data-card-name="codeblock"] .ne-card-resizer,
-ne-card[data-card-name="codeblock"] .ne-card-resizer-trigger,
-ne-card[data-card-name="codeblock"] .ne-card-resizer-root,
-ne-card[data-card-name="codeblock"] .ne-card-resizer-content,
-ne-card[data-card-name="codeblock"] .ne-card-resizer-mask {
-  display: none;
-  height: 0;
-  width: 0;
-  pointer-events: none;
-  opacity: 0;
-}
+/* 261225：代码块高度拖拽（仅编辑态）。内核 codeblock editor UI 自带 getResizerConfig() → {min:30}，
+   会在 ne-card-root 下挂 .ne-card-resizer 把手（.ne-card-container 的兄弟；只能从 ne-card 祖先命中）。
+   旧「不支持手动缩放」的 display:none 隐藏块已删；交互由 codeblockHeightResize.ts 接管 pointer。 */
 
 /* Collapsed codeblock */
 .ne-codeblock.ne-codeblock-collapsed .ne-codeblock-inner {
