@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- 2026-12-25 **v2.1.12 已发布成功**：run `51763128966` 四 job 全 success（Windows 160022776178 / macOS 160022776505 / Android 160022776535 / Publish 160030585035），GitHub Release **8 资产**，latest.json = v2.1.12（published 09:49Z）；arm64 zip sha256 `f878196e035435dcfd5cfadf3b783e518ccc17f4a468df9687daf6f73076aefa`。含 v2.1.7 的全部应用修复（全选多表复制 + 虚拟渲染审计 4 项）以及 2.1.8–2.1.12 的 CI 修复（smoke deadline / 版本门禁 / sharp 重试 / annotations）。v2.1.6–v2.1.11 均失败无资产；2.1.12 后 master 还带着「就绪只认 .activity-rail」的 CI 稳健性小改（未进 2.1.12 tag）。
 - 2026-12-25 **v2.1.11 Packaged smoke 失败截图锁定：`Error: app shell 未就绪（等待 60s）`**（e2e-electron-smoke.mjs:61）。原因是我把就绪判定写严了：要求 `document.readyState === 'complete'` 且 `.activity-rail`；CI 的 readyState 很可能因本地资源停在 interactive。已本地改：只认 `.activity-rail` 出现（并把 `{state,rail}` 写进失败错误）。**本地 arm64 整包 smoke 复验通过**；因用户叫停自动发版，本修改未提交未推送，等用户点头。
 - 2026-12-25 v2.1.11 CI：版本门禁✅ Ensure sharp（重试✅）Package✅，但 Packaged smoke 09:25:01→09:26:24 failure exit1（正好约 60s 的 app-ready deadline）——actions 原始日志未登录读不到。已在 workflow 里把 smoke 输出尾 80 行转 `::error::` GitHub annotations（API annotations readable），发 v2.1.12 诊断。
 - 2026-12-25 **v2.1.10 CI：版本门禁过，Ensure sharp payloads 步 exit1**（相同 lock 的 v2.1.5–2.1.9 都过，无日志句柄）——倾向 registry fetch 抖动。`scripts/ensure-mac-sharp-arch.mjs` 的 fetch 加 3 次退避重试（1.5s/3s）+ 60s 超时，bump **v2.1.11** 再发。
