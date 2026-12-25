@@ -1,5 +1,14 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.12
+
+**CI 诊断版：Packaged smoke 失败时把日志尾部输出为 GitHub annotations，以读到最后错误原因；应用内容同 v2.1.7。**
+
+## 修复
+
+- workflow 的 Packaged smoke 步骤改为把完整输出写入临时日志，失败时把最后 80 行打成 `::error::` 注解（GitHub annotations API 可读），并保留原退出码。
+- 包含 v2.1.11 的 sharp 下载重试、v2.1.10 的版本号对齐/版本门禁、v2.1.9 的 CI deadline 与 v2.1.7 的全部应用修复。
+
 # LakexLocalNote v2.1.11
 
 **修复 v2.1.10 CI 的 sharp 平台包下载步骤偶发失败：加 3 次退避重试与 60 秒超时。应用内容同 v2.1.7。**
