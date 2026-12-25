@@ -7,11 +7,13 @@
 
 ---
 
-## 〇、打包自检（261027 实锤，出包前必看）
+## 〇、打包自检（261027 / 261225 实锤，出包前必看）
 
 **症状**：打包版启动弹框「A JavaScript error occurred in the main process / Could not load the 'sharp' module using the darwin-arm64 runtime」，主进程起不来。
 
-**根因**：不是 OOM（渲染进程 `--max-old-space-size=4096`）。从**软链的 node_modules（如 `/tmp/*` worktree 里 `node_modules -> 主克隆/node_modules`）** 跑 electron-builder 时，依赖收集会漏掉 sharp 的平台包 `@img/*` —— asar 里 `node_modules/@img` 条目为 0，sharp 加载不到 libvips 原生库。
+**根因 A（261027）**：不是 OOM（渲染进程 `--max-old-space-size=4096`）。从**软链的 node_modules（如 `/tmp/*` worktree 里 `node_modules -> 主克隆/node_modules`）** 跑 electron-builder 时，依赖收集会漏掉 sharp 的平台包 `@img/*` —— asar 里 `node_modules/@img` 条目为 0，sharp 加载不到 libvips 原生库。
+
+**根因 B（261225，v2.1.3 arm64 现场）**：**跨架构打包**。macos-15-intel（x64）上 `npm ci` 只装 `@img/sharp-darwin-x64` / `@img/sharp-libvips-darwin-x64`；`electron-builder --mac --x64 --arm64` 的两个 app 共用这一棵 node_modules ⇒ arm64 app 的 `app.asar.unpacked/node_modules/@img` 里仍是 x64 二进制（asar 里 @img 条目数 > 0，旧自检 1 抓不到）。出包前跑 `node scripts/ensure-mac-sharp-arch.mjs` 按 lockfile 的 resolved+integrity 补另一架构（**不要**用 `npm install --os --cpu`：会把宿主那份顶掉）；`ci-packaged-smoke.sh` 的自检 3 `node scripts/check-packaged-sharp-arch.mjs` 会按 app 可执行文件的 Mach-O 架构核对 sharp / libvips 二进制。
 
 **纪律**：
 1. 出包必须在**真实 node_modules** 的克隆里跑（`npm ci` / CI），不要在 symlink worktree 里出包；
@@ -19,11 +21,12 @@
    ```bash
    node -e "const a=require('@electron/asar'); const f=a.listPackage('release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar'); console.log('asar @img:', f.filter(x=>x.includes('@img')).length)"   # 期望 >= 10
    ls release/mac-arm64/LakexLocalNote.app/Contents/Resources/app.asar.unpacked/node_modules/@img   # 期望有 sharp-darwin-arm64 / sharp-libvips-darwin-arm64
+   node scripts/check-packaged-sharp-arch.mjs   # app 架构 ↔ sharp / libvips 二进制架构（跨架构打包必看）
    ```
 3. 冒烟：`node scripts/e2e-packaged-smoke.mjs`（需要 `release/mac-arm64/...app` 已存在；默认 CDP 9333、独立 LAKE_USER_DATA），通过后再签名/公证。
 
 **一条命令（本地/CI 通用）**：`bash scripts/ci-packaged-smoke.sh`
-—— 软链 node_modules 直接报错退出；否则 vite build → electron-builder --dir → asar @img 自检 → asar.unpacked @img 自检 → packaged smoke；`SKIP_BUILD=1` 复用已有 release 产物（release 工作流就是这么用的）。
+—— 软链 node_modules 直接报错退出；否则 vite build → electron-builder --dir → asar @img 自检 → asar.unpacked @img 自检 → app 架构 ↔ sharp 二进制架构自检 → packaged smoke；`SKIP_BUILD=1` 复用已有 release 产物（release 工作流就是这么用的）。
 
 **CI**：
 - `.github/workflows/packaged-smoke.yml`：PR / 手动触发，跑同一条脚本；失败上传 smoke 日志。**普通 push 不再触发**（用户 261029 定：只有 tag 才打包，日常提交不消耗 macOS runner；tag 上的冒烟由 release 工作流内联兜底）。

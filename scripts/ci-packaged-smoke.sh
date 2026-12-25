@@ -52,6 +52,9 @@ test -d "$APP/Contents/Resources/app.asar.unpacked/node_modules/@img" || {
   exit 1
 }
 
+echo "==> 自检 3：app 架构 ↔ sharp / libvips 二进制架构（x64 runner 上 arm64 包曾带 x64 sharp）"
+node scripts/check-packaged-sharp-arch.mjs
+
 echo "==> packaged smoke（启动 + 窗口/编辑器/画板检查）"
 LAKE_PACKAGED_EXECUTABLE="$APP/Contents/MacOS/LakexLocalNote" LAKE_PACKAGED_ARGS="${LAKE_PACKAGED_ARGS:---no-sandbox --disable-gpu}" node scripts/e2e-packaged-smoke.mjs
 echo "OK: packaged smoke passed"
