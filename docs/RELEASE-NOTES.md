@@ -1,5 +1,15 @@
 # LakexLocalNote 发布说明
 
+# LakexLocalNote v2.1.9
+
+**修复 macOS 打包冒烟里被 CDP 超时放大成小时级的等待循环；应用功能与 v2.1.7 相同。**
+
+## 修复
+
+- e2e 冒烟脚本的所有等待循环改为墙钟 deadline（App 就绪 60 秒、状态条 30 秒、搜索/设置聚焦 3 秒），不会再被 30 秒的 CDP 调用超时乘出小时级卡住。
+- workflow 给 Packaged smoke 步骤加 5 分钟超时、macOS job 加 45 分钟超时（挂起时快速失败，不占满默认 6 小时）。
+- 包含 v2.1.7 的全部应用修复。
+
 # LakexLocalNote v2.1.8
 
 **修复 macOS 打包冒烟在慢启动下的竞态；应用功能与 v2.1.7 相同。**
