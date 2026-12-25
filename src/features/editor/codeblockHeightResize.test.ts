@@ -113,6 +113,19 @@ describe("代码块高度：重放与阅读态禁改", () => {
     expect(fresh.style.height).toBe("320px");
   });
 
+  it("移动端：被 leave 置 display:none 的 resizer，pointerdown 代码块内任意处可重新显示", () => {
+    document.body.classList.add("lake-mobile");
+    try {
+      dispose = mountCodeblockHeightResize(host, "note-a", true);
+      const resizer = host.querySelector(".ne-card-resizer") as HTMLElement;
+      resizer.style.display = "none";
+      scroller.dispatchEvent(pointerEvent("pointerdown", 100));
+      expect(resizer.style.display).toBe("block");
+    } finally {
+      document.body.classList.remove("lake-mobile");
+    }
+  });
+
   it("阅读态（interactive=false）重放高度，但 pointer 不能改", () => {
     localStorage.setItem(CODEBLOCK_HEIGHT_KEY_PREFIX + "note-a", JSON.stringify({ cb1: 240 }));
     dispose = mountCodeblockHeightResize(host, "note-a", false);

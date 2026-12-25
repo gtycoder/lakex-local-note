@@ -96,6 +96,12 @@ export function mountCodeblockHeightResize(host: HTMLElement, noteId: string, in
       card.querySelectorAll<HTMLElement>(".ne-card-resizer, .ne-card-resizer-trigger").forEach((el) => {
         if (el.style.touchAction !== "none") el.style.touchAction = "none";
       });
+      // 移动端没有 mouseenter/mouseleave hover 舞台；“leave”会把 inline display 置 none ⇒ 这里保证可见
+      // （不用 CSS !important：ui-metrics 的移动端 !important 只许降）。
+      const resizer = card.querySelector<HTMLElement>(".ne-card-resizer");
+      if (resizer && document.body.classList.contains("lake-mobile") && resizer.style.display === "none") {
+        resizer.style.display = "block";
+      }
       const trigger = card.querySelector<HTMLElement>(RESIZER_TRIGGER_SELECTOR);
       if (trigger) {
         trigger.setAttribute("role", "separator");
@@ -163,7 +169,15 @@ export function mountCodeblockHeightResize(host: HTMLElement, noteId: string, in
     if (session) return;
     const target = event.target as Element | null;
     const trigger = target?.closest?.(RESIZER_TRIGGER_SELECTOR) as HTMLElement | null;
-    if (!trigger) return;
+    if (!trigger) {
+      // 移动端点代码块任意处即可把被 leave 隐藏的把手重新显示（不依赖 200ms hover 定时器）。
+      if (document.body.classList.contains("lake-mobile")) {
+        const card = target?.closest?.(CARD_SELECTOR) as HTMLElement | null;
+        const resizer = card?.querySelector<HTMLElement>(".ne-card-resizer") ?? null;
+        if (resizer && resizer.style.display === "none") resizer.style.display = "block";
+      }
+      return;
+    }
     const cardEl = trigger.closest(CARD_SELECTOR) as HTMLElement | null;
     if (!cardEl) return;
     const scroller = cardEl.querySelector<HTMLElement>(SCROLLER_SELECTOR);
