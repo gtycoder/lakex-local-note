@@ -118,8 +118,8 @@ describe("MobileBitableViewer（视图操作接线）", () => {
     expect(views).toHaveLength(3);
     expect(views[2].name).toBe("备用视图 副本");
     expect(host.querySelectorAll(".mbt-viewtab")).toHaveLength(3);
-    // 261103 六批 B2：页签按类型序编号（三个 grid ⇒ 表格 / 表格 2 / 表格 3），存储名仍是「备用视图 副本」
-    expect(activeTab()).toBe("表格 3");
+    // 261225：页签用视图名（复制后是「备用视图 副本」），不再按类型停在「表格 3」
+    expect(activeTab()).toBe("备用视图 副本");
     expect(sheetTitles()).toEqual([]);
 
     // 删除刚复制的当前视图 ⇒ 回落到第一个视图
@@ -135,10 +135,11 @@ describe("MobileBitableViewer（视图操作接线）", () => {
     expect(sheetTitles()).toEqual([]);
   });
 
-  it("重命名写回正文（视图名是文档数据），操作面板关闭、重开列表能看到新名字", () => {
+  it("重命名写回正文，顶部页签立即换成新名字（261225 用户报的实时刷新）", () => {
     const table = twoViewTable();
     const onChange = vi.fn();
     act(() => root.render(createElement(MobileBitableViewer, { noteId: "n-view-rename", content: bodyOf(table), editing: true, onChange })));
+    expect([...host.querySelectorAll(".mbt-viewtab")].map((el) => el.textContent)).toEqual(["表格", "备用视图"]);
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="视图列表"]')!.click());
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="视图操作 表格"]')!.click());
     act(() => row("重命名").click());
@@ -147,9 +148,13 @@ describe("MobileBitableViewer（视图操作接线）", () => {
 
     const views = viewsOf(onChange.mock.calls.at(-1)?.[0] ?? "{}");
     expect(views[0].name).toBe("内容视图");
-    // 只关操作面板（打开操作面板时列表已关闭）；重开列表能看到新名字
+    // 不用重开：改名提交的同一批 render 里，顶部页签就该是「内容视图」
+    expect([...host.querySelectorAll(".mbt-viewtab")].map((el) => el.textContent)).toEqual(["内容视图", "备用视图"]);
+    expect(activeTab()).toBe("内容视图");
+    // 只关操作面板（打开操作面板时列表已关闭）；重开列表能看到新名字与类型提示
     expect(sheetTitles()).toEqual([]);
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="视图列表"]')!.click());
     expect(host.querySelector(".mbt-viewlist-rows")?.textContent).toContain("内容视图");
+    expect(host.querySelector(".mbt-viewlist-rows")?.textContent).toContain("表格");
   });
 });

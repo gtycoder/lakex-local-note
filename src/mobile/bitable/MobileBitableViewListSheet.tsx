@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { Check, MoreHorizontal, Plus } from "lucide-react";
 import { MobileSheet } from "../ui/MobileSheet";
 import { BITABLE_VIEW_TYPE_LABEL, type BitableTable, type BitableView, type BitableViewType } from "../../core/bitableDoc.js";
-import { mobileViewTabLabel } from "./mobileBitableViewTabs";
+import { mobileViewTypeLabel } from "./mobileBitableViewTabs";
 import { useOrderDrag } from "../hooks/useOrderDrag";
 import type { ViewDropPosition } from "./mobileBitableViewOrder";
 
@@ -80,7 +80,7 @@ export function MobileBitableViewListSheet({ open, table, activeViewId, editable
               <button type="button" className="mbt-viewrow__main" aria-label={"选择视图 " + view.name}
                 onClick={() => { if (consumeDragClick()) return; onSelect(view.id); }}>
                 <span className="mbt-viewrow__name">{view.name}</span>
-                <span className="mbt-viewrow__type">{mobileViewTabLabel(view)}</span>
+                <span className="mbt-viewrow__type">{mobileViewTypeLabel(view)}</span>
                 {on && <Check size={16} className="mbt-viewrow__check" />}
               </button>
               <button type="button" className="mb-iconbtn" aria-label={"视图操作 " + view.name}

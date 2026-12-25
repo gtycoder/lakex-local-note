@@ -317,11 +317,10 @@ const docWithForm = JSON.stringify({
 describe("MobileBitableViewer 表单优先（261030）", () => {
   it("有表单视图时默认落在表单（填写态）：页签、必填标记、提交按钮", () => {
     const html = render(docWithForm);
-    // 视图页签：表单 / 内容
+    // 261225：视图页签用视图名（此夹具 grid 叫「内容」、form 叫「表单」），不再按类型硬编码成「表格」
     expect(html).toContain('aria-label="视图"');
     expect(html).toContain(">表单<");
-    // 261103 四批：表格视图页签从「内容」改「表格」
-    expect(html).toContain(">表格<");
+    expect(html).toContain(">内容<");
     // 表单结构（填写态）：261030 用户点单去掉封面/重复标题/说明，只剩字段 + 提交
     expect(html).toContain("mbt-form-fields");
     expect(html).not.toContain("mbt-form-cover");
