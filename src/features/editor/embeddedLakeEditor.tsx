@@ -8,12 +8,11 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { createLakeDocument, destroyLakeEditor, type LakeEditorInstance, type LakeEditorPrefs } from "./lakeRuntime";
-import { isDesktop } from "../../lib/native";
 import { emptyLakeBody } from "../../core/lakeDocForm";
 
-/** 精简配置：不要固定工具条 / 原生 TOC / 虚拟渲染（子文档小，禁用避免滚动容器测量错位）。 */
+/** 精简配置：固定工具条（不再挂浮动栏）/ 原生 TOC / 虚拟渲染（子文档小，禁用避免滚动容器测量错位）。 */
 const EMBEDDED_LAKE_PREFS: LakeEditorPrefs = {
-  showToolbar: false,
+  showToolbar: true,
   disableNativeToc: true,
   collapseNativeToc: true,
   disableVirtualRendering: true,
@@ -76,11 +75,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
           bodyRef.current = next;
           onChangeRef.current(next);
         } catch { /* 序列化失败不写坏旧值 */ }
-      }, false, noteId, null, {
-        ...EMBEDDED_LAKE_PREFS,
-        // 桌面：选中文字出 Lake 选区浮栏（自己的 format/toolbar）；移动端暂不挂（走文档 dock 的路由另做）。
-        ...(readOnly || !isDesktop() ? {} : { floatingToolbar: true }),
-      });
+      }, false, noteId, null, EMBEDDED_LAKE_PREFS);
       editorRef.current = editor;
       // 空 content：用 single-source 空文档起内核（内核要 setDocument 才 ready；空串不会触发）。
       editor.setDocument("text/lake", body.trim() ? body : emptyLakeBody(noteId));
