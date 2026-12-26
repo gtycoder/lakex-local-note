@@ -20,6 +20,7 @@ import {
   type TabsCardValue,
 } from "../../core/tabsCard";
 import "./tabsCard.css";
+import { isCapacitorNativePlatform } from "../../lib/native";
 
 export const TABS_COMMIT_DEBOUNCE_MS = 300;
 
@@ -188,6 +189,9 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
       rootRef.current?.querySelector<HTMLElement>(`[data-tabs-card-tab="${next}"]`)?.focus();
     });
   }
+
+  // 261226 用户定：移动端页签卡只读（也不能从 dock 插入）。editorComponent 在 Capacitor 端直接渲染 Viewer。
+  if (isCapacitorNativePlatform()) return <TabsCardViewer cardValue={cardValue} />;
 
   return (
     <div className="lake-tabs-card" ref={rootRef} data-tabs-card="true">

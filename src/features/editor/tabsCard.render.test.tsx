@@ -263,3 +263,23 @@ describe("TabsCardViewer", () => {
     expect(host.querySelector(".lake-tabs-card__empty")?.textContent).toBe("暂无内容");
   });
 });
+
+describe("移动端页签卡只读（261226）", () => {
+  it("Capacitor 端 editorComponent 直接渲染只读 Viewer，不渲染可编辑 textarea / add / 改名输入", () => {
+    const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+    w.Capacitor = { isNativePlatform: () => true };
+    try {
+      const updateCardValue = vi.fn();
+      act(() => root.render(<TabsCardEditor cardValue={sample()} updateCardValue={updateCardValue} />));
+      expect(host.querySelector(".lake-tabs-card--readonly")).toBeTruthy();
+      expect(host.querySelector("textarea")).toBeNull();
+      expect(host.querySelector(".lake-tabs-card__add")).toBeNull();
+      expect(host.querySelector(".lake-tabs-card__title-input")).toBeNull();
+      act(() => tabEls()[1].click());
+      expect(host.textContent).toContain("第二页内容");
+      expect(updateCardValue).not.toHaveBeenCalled();
+    } finally {
+      delete w.Capacitor;
+    }
+  });
+});
