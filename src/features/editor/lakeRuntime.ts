@@ -28,7 +28,7 @@ import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistant
 import { registerDataTableCard, withDataTableSlashGroup } from "./dataTableCardRegistration";
 import { registerTabsCard, withTabsCardSlashItem } from "./tabsCardRegistration";
 import { installTabsCardLimit } from "./tabsCardLimit";
-import { applyLiteCardProfile } from "./liteCardProfile";
+import { applyForbiddenCardInserts, installForbiddenCardInsertGuard } from "./liteCardProfile";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -464,8 +464,8 @@ export function createLakeDocument(
   // 嵌进页签内容的 Lake 实例不注册（避免页签里再套页签卡；宿主自己已有这一张卡）。
   if (!embeddedEditor) registerTabsCard(mergedOptions);
 
-  // 261227 试验：liteCards → 摘掉重卡注册与 slash 插入项（必须在 ensureCustomCardIcons / prepareCustomCards 之前）。
-  if (prefs?.liteCards) applyLiteCardProfile(mergedOptions);
+  // 261227 lite：按上下文禁用插入（只改 slash 插入项；卡注册不动，避免旧内容被内核丢）。
+  if (prefs?.forbiddenCardNames?.length) applyForbiddenCardInserts(mergedOptions, prefs.forbiddenCardNames);
 
   // 先收集图标：新 vendor 的 React `icon` 挂在 `{ config, icon }` 包装上，prepareCustomCards 解包后会丢。
   ensureCustomCardIcons(mergedOptions);
@@ -490,6 +490,7 @@ export function createLakeDocument(
   hardenDestroyedHotKeyLookup(editor);
   // 261226：每篇文档最多 10 个页签卡 —— 统一在 execCommand 入口拦「插入页签卡」（桌面 slash / 移动 dock 同源）。
   if (mode === "editor" && !embeddedEditor) installTabsCardLimit(editor);
+  if (mode === "editor" && prefs?.forbiddenCardNames?.length) installForbiddenCardInsertGuard(editor, prefs.forbiddenCardNames);
   appendDisposeExtras(editor, disposeKatexInjection);
   // 表格「删除行/列」悬停高亮的宿主兜底：内核 mouseleave 在 Electron 44 的表格 UI 内实测不派发，
   // 残留 ne-ui-selection-highlight-* 会让之后所有行/列选中都按 danger 色渲染（261211 用户报障）。

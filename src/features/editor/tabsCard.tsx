@@ -21,6 +21,7 @@ import {
 } from "../../core/tabsCard";
 import "./tabsCard.css";
 import { isCapacitorNativePlatform } from "../../lib/native";
+import { TABS_INSERT_FORBIDDEN_CARD_NAMES } from "./liteCardProfile";
 
 export const TABS_COMMIT_DEBOUNCE_MS = 300;
 
@@ -268,6 +269,7 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
               body={activeTab.content}
               outerEditor={editor}
               className="lake-tabs-card__lake"
+              forbiddenCardNames={TABS_INSERT_FORBIDDEN_CARD_NAMES}
               onChange={(next) => apply(setTabsCardTabContent(valueRef.current, activeIndex, next), false)}
             />
           </Suspense>
@@ -334,7 +336,7 @@ export function TabsCardViewer({ cardValue }: TabsCardProps) {
         {activeTab.format === "lake" ? (
           activeTab.content.trim() ? (
             <Suspense fallback={<div className="lake-tabs-card__lake-loading" role="status">正在加载页签内容…</div>}>
-              <LazyEmbeddedLakeEditor key={activeIndex} body={activeTab.content} readOnly onChange={() => { /* viewer 不写回 */ }} />
+              <LazyEmbeddedLakeEditor key={activeIndex} body={activeTab.content} readOnly forbiddenCardNames={TABS_INSERT_FORBIDDEN_CARD_NAMES} onChange={() => { /* viewer 不写回 */ }} />
             </Suspense>
           ) : (
             <div className="lake-tabs-card__empty">暂无内容</div>

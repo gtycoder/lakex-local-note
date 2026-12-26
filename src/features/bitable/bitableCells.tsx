@@ -26,6 +26,7 @@ import "./bitableExpandPreview.css";
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
 import { markdownToPlainText } from "../../lib/markdown/parseMarkdown";
 import { lakeHtmlToPlainText } from "../../core/lakeHtmlText";
+import { BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES } from "../../features/editor/liteCardProfile";
 import { native } from "../../lib/native.js";
 import { ATTACHMENT_GRID, BITABLE_FIELD_TYPES, BITABLE_FIELD_TYPE_LABEL, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_STAT_LABEL, aiPromptFieldNames, attachmentGridColumns, bitableAttachments, bitableDisplayValue, bitableFieldText, bitableRecordTitle, computeColumnStat, isKnownFieldType, optionChipStyle, relationRecordIds, relationTargetRecords, relationTargetTable, statDisplayText, type BitableAttachment, type BitableDisplayContext, type BitableField, type BitableFieldOption, type BitableRecord, type BitableStatType } from "../../core/bitableDoc.js";
 import { readOnlyBoolean, readOnlyLink, readOnlyProgress, readOnlyRating } from "../../core/bitableReadOnly.js";
@@ -1013,7 +1014,7 @@ function RichTextExpandPopover({ anchor, title, value, readOnly, noteId, onChang
       body={
         <div className="bt-text-expand-body bt-richtext-expand-body">
           <Suspense fallback={<div className="bt-richtext-expand-loading" role="status">正在加载富文本编辑器…</div>}>
-            <LazyEmbeddedLakeEditor body={value} noteId={noteId} onChange={schedule} readOnly={readOnly} />
+            <LazyEmbeddedLakeEditor body={value} noteId={noteId} onChange={schedule} readOnly={readOnly} forbiddenCardNames={BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES} />
           </Suspense>
         </div>
       }

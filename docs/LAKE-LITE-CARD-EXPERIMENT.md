@@ -1,6 +1,6 @@
 # 261227 轻量 profile 预试：减少重卡注册能不能真的减负？
 
-> 分支 spike/lake-tabs-richtext（未推送）。试验开关 LakeEditorPrefs.liteCards，**没有接到任何 UI/默认**。
+> 分支 spike/lake-tabs-richtext（未推送）。**（261227 后记：liteCards 注册裁剪开关已删，改成按上下文的 forbiddenCardNames 动态「禁插」；见文末与 LAKEX-CONTRACT §5.100）**
 > 原始数据：/tmp/lakex-litebench-results2.json（tiny 8 轮 + sample 前 6 轮）、/tmp/lakex-litebench-results3.json（sample 追加 10 轮）。
 
 ## 结论
@@ -62,3 +62,40 @@ vendor 的 customCard 默认配置是**模块级单例**，不显式 override �
 先不做「减少注册」的性能改造。理由：所有指纹都相同，只有配置变短。
 如果以后要真正的轻量，应该另测：disabledPlugins（去掉不需要的插件初始化/事件）、把重卡 UI 改为更彻底 lazy chunk、减少静态 import / bundle，以及 React 挂载与每次实例化成本（本次 create 8.4ms 与本轮无关的 setDocument 才是大头）。
 此时把「限制能插什么」与「减轻性能」分开：功能上想精简就做白名单（从配置统一），不要当成性能收益。
+
+
+---
+
+## 261227 后续：lite 动态禁插 + 多实例 / 长会话
+
+### 动态禁插落地
+
+- liteCards（摘注册）试验结束，删除；新接口 `LakeEditorPrefs.forbiddenCardNames`，只挡「插入」，**不摘 customCard 注册**（旧内容仍显示）。
+- `applyForbiddenCardInserts` 清掉 `slash.cardSelect` 三个面板（general/table/collapse）及 childMenus 里的对应 custom-* 项；`installForbiddenCardInsertGuard` 在 execCommand 上拦 insertCard('customBlock', { $name }) → false。
+- `TABS_INSERT_FORBIDDEN_CARD_NAMES` = lake-tabs + 画板分组的 4 项（drawing-board / flowchart-board / uml-board / drawing-mindmap-board）。
+- `BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES` = lake-data-table / lake-data-table-gallery / lake-data-table-kanban。
+- 实测（在真 Lake 编辑器的 option 上）：baseline slash 3406 字符/customCard 13；页签上下文 2864/12（drawing/flow/tabs 已无，data/locked/noteRef 还在）；多维表富文本上下文 3052/12（data3 已无，drawing 还在）；给 bitable 实例 execCommand insertCard(lake-data-table) 返回 false 且 getDocument 前后相同。嵌入上下文 cards=12 是 embeddedEditor 本来就不注册 lake-tabs 的结果（不是本次过滤动的）。
+
+### 多实例（accurate embedded prefs；fresh reload；N 个同时存在、GC 后 heap，3 轮中位）
+
+| 内容 | N=1 | N=3 | N=5 | N=10 |
+|---|---:|---:|---:|---:|
+| tiny heap 增量 | 1.31MB | 3.62MB（1.21/个） | 4.89MB（0.98/个） | 9.02MB（0.90/个） |
+| sample heap 增量 | 1.78MB | 4.35MB（1.45/个） | — | 11.65MB（1.17/个） |
+
+- n=10 的 create 总耗时 ~55–57ms（sample 同时 setDoc 总 ~55–59ms）；单实例 ~8.6ms create。
+- 大致随 N 线性，无超线性爆炸；per-instance 随 N 下降（共享底座）。样本有 GC 噪声离群，有 1 个 tiny n=10 13.7MB outlier（未进中位）。
+
+### 长会话（重复 create→setDocument→destroy，GC 后 heap）
+
+- dev（Vite）：从 117.18MB 开始，warm3 + tiny25 + sample10 → 127.96MB；sample 每轮 +0.21~0.41MB。DOM 节点不涨、host 已移除，但 WeakRef 在 destroy+GC 后仍 alive。
+- heap snapshot 的 retainer：dev after-drain 路径明确经过 **react-refresh 的 helpersByRoot Map** → FiberRootNode → FiberNode updateQueue → widgets → descriptor → editor；这是 **Vite dev 的 React Refresh 记账**（只存在于开发），不能当生产泄漏。
+- 生产（vite build + LAKE_RENDERER=scheme）：destroy 后立刻有内核的 200/300ms 等 pending timer 持有 editor（DOMTimer retainer）；**等 1.5s+GC 后 snapshot 里找不到 token，editor 可被回收**。
+  - 生产 after-drain 循环：前 8 轮 28.999→32.346MB（含冷启动/JIT）；再 20 轮 34.814→35.048MB（+234KB，基本平台）；随后 20 轮 rapid 35.048→36.263MB（+1.2MB）但形态不持续（无 editor token 残留证据）。
+  - 结论：没抓到生产会无限增长的 per-editor 保留；dev 长会话升高主因是 React Refresh 的 roots Map（dev-only）。未完全排除其他小 cache；不要把 dev 数据当生产结论。
+
+### 相关测试
+
+- `liteCardProfile.test.ts` 5 例：过滤（preserve customCard、childMenus、空组）、空集合、execCommand guard、重复 install 并集合。
+- `embeddedLakeEditor.wiring.test.ts` 3 例：forbiddenCardNames prop 透传、provider 上下文传常量。
+- 全量测试：1,268 files / 8,350 passed / 35 skipped；tsc 0。

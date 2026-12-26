@@ -2724,7 +2724,18 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 ## 5.99 261227：重卡注册裁剪减负实验（liteCards 试验）—— 无可测收益
 
+> 后续 §5.100：liteCards/摘注册已删，lite 改为 forbiddenCardNames 动态「只禁插、不摘注册」。
+
 - 试验开关 `LakeEditorPrefs.liteCards`，`src/features/editor/liteCardProfile.ts`：`HEAVY_CARD_NAMES` 13 张 = 内置 6（mindmap-card / text-to-diagram / drawing-board / flowchart-board / uml-board / drawing-mindmap-board）+ 应用 7（lake-locked-text / lake-note-ref / lake-ai-assistant / lake-data-table / lake-data-table-gallery / lake-data-table-kanban / lake-tabs）。`applyLiteCardProfile` 从 `customCard.cards`（两种形状都认）和 `slash.cardSelect` 所有面板/分组/childMenus 删这些卡。**未接任何 UI/默认**；只做实验，不改「未注册卡会被丢」的既有语义。
 - **实测（dev Vite Electron 隔离数据 + CDP；8 轮 tiny + 16 轮 sample，交替 full/lite，GC 后 Runtime.getHeapUsage）**：full→lite：customCard 13→0；slash `_cardSelectDefinitions` 72→59；slash._option 3406→2321 字符（drawing/tabs/data 都不在 slash）。**createLakeDocument 8.4→8.4ms（sample 中位），setDocument 8.65→8.6ms，heapDelta 1,353,822→1,355,570 B（trim mean 1,357,184→1,367,156），DOM 349→349**；tiny 同样 (create 8.5→8.4, setDoc 1.40→1.45, heap 939,544→927,858 B, 节点 120→120)。偶发离群两边都有，不系统。**结论：减少注册不带可测减负，不要为性能做；只做能力限制/菜单简化。bundle 不变（注册模块仍静态 import）。**
 - **顺带修（重要）**：vendor `customCard` 是模块级单例，不 override 时 `deepMerge` 只浅拷贝 → register/prepare 会原地改它，cards 跨 create 累积（实测 137），lite filter 也会污染后续 full。修：`customOptions.customCard = {}` 触发 deepMerge 的 cards 新数组分支 → 每实例独立（实测 full 13 → lite 0 → 再 full 13）。`liteCardProfile.test.ts` 2 例。
 - 报告：docs/LAKE-LITE-CARD-EXPERIMENT.md；原始 /tmp/lakex-litebench-results2.json、-results3.json。
+
+
+## 5.100 261227：lite 动态禁插 + 多实例/长会话（forbiddenCardNames）
+
+- **API**：`LakeEditorPrefs.forbiddenCardNames?: readonly string[]`（已删 liteCards 试验开关）；按上下文只禁「插入」——不动 customCard 注册。`applyForbiddenCardInserts` 清掉 `slash.cardSelect` 全 3 面板（general/table/collapse，含 childMenus 的 custom-*）+ `installForbiddenCardInsertGuard` 包 execCommand：`insertCard('customBlock', {$name:<禁用>})` 返回 false 且原件不调用（insertCard 其他类型/其它命令照常）。`EmbeddedLakeEditor` 新增同名 prop，effect key = join。
+- **上下文预设**：`TABS_INSERT_FORBIDDEN_CARD_NAMES` = lake-tabs + 画板分组 4 项（drawing-board / flowchart-board / uml-board / drawing-mindmap-board）。`BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES` = lake-data-table / lake-data-table-gallery / lake-data-table-kanban。页签卡/多维表富文本调用 `<LazyEmbeddedLakeEditor forbiddenCardNames={...}>`；其它编辑器不传。**不摘注册**的原因：未注册卡使已有正文会被内核丢（§5.8），且 §5.99 实测摘注册无性能收益。
+- **实测验证**：baseline slash._option 3406 chars/customCard 13；页签上下文 2864/12（drawing/flow/tabs 无；data/locked/noteRef 在；12 是 embeddedEditor 本来不发 tabs）；bitable 富文本 3052/12（data3 无、drawing 在）；只给 [`drawing-board`] 时只少 drawing。给 bitable 实例 execCommand insertCard(lake-data-table) → false，getDocument 前后一致。`liteCardProfile.test.ts` 5 例（filter 保 customCard/childMenus、空集不变、guard、重复 install union）+ `embeddedLakeEditor.wiring.test.ts` 3 例。
+- **多实例**（accurate embedded prefs, fresh reload, GC heap，3轮中位）：tiny N=1 1.31MB / N=3 3.62MB / N=5 4.89MB / N=10 9.02MB（0.90MB/个）；sample N=1 1.78MB / N=3 4.35MB / N=10 11.65MB（1.17MB/个）。n=10 create 总 ~55-57ms（单例 8.6ms）。基本线性，无超线性；单实例成本可控。
+- **长会话（重复 create→setDocument→destroy，GC 后）**：dev Vite 数值持续升（warm3+tiny25+sample10: 117.18→127.96MB）。**heap snapshot 证据**：dev 在 1.5s+GC 后 token 仍在，retainer 经 `helpersByRoot` (Vite React Refresh 的 Map) → FiberRootNode → updateQueue → widgets → descriptor → editor —— **dev-only**，不能当生产泄漏。生产（scheme 构建）中 destroy 后立刻有 200/300ms 等 pending timer（DOMTimer）持有 editor；**等 1.5s+GC 后 snapshot 无 token**（可回收）。生产 after-drain：前 8 轮 29.00→32.35MB（冷缓存/JIT），再 20 轮 34.81→35.05MB（+0.23MB，平台），20 轮 rapid 35.05→36.26MB（+1.2MB 但无 editor token 残留）；无持续 per-editor 保留的证据，未完全排除其它小 cache。**以后不要拿 dev heap 当生产泄漏结论，先看 React Refresh 保留路径。** 报告 `docs/LAKE-LITE-CARD-EXPERIMENT.md`。

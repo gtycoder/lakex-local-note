@@ -46,9 +46,11 @@ export interface EmbeddedLakeEditorProps {
   className?: string;
   /** 只读（锁定文档的页签 Viewer / 多维表只读预览）：改挂 Lake viewer，不接收编辑。 */
   readOnly?: boolean;
+  /** 261227：该上下文禁止插入的 customBlock 卡名（只挡入口 + insertCard，不摘注册）。 */
+  forbiddenCardNames?: readonly string[];
 }
 
-export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className, readOnly = false }: EmbeddedLakeEditorProps) {
+export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className, readOnly = false, forbiddenCardNames }: EmbeddedLakeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const onChangeRef = useRef(onChange);
@@ -56,6 +58,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
   const bodyRef = useRef(body);
   const editorRef = useRef<LakeEditorInstance | null>(null);
   const settingRef = useRef(true);
+  const forbiddenCardKey = forbiddenCardNames?.join("\u0000") ?? "";
 
   useEffect(() => {
     const host = hostRef.current;
@@ -75,7 +78,10 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
           bodyRef.current = next;
           onChangeRef.current(next);
         } catch { /* 序列化失败不写坏旧值 */ }
-      }, false, noteId, null, EMBEDDED_LAKE_PREFS);
+      }, false, noteId, null, {
+        ...EMBEDDED_LAKE_PREFS,
+        ...(forbiddenCardNames?.length ? { forbiddenCardNames } : {}),
+      });
       editorRef.current = editor;
       // 空 content：用 single-source 空文档起内核（内核要 setDocument 才 ready；空串不会触发）。
       editor.setDocument("text/lake", body.trim() ? body : emptyLakeBody(noteId));
@@ -96,7 +102,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
     };
     // only on mount: body 是打开快照；编辑中 props 回流会被 bodyRef 过滤
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outerEditor, noteIdProp, readOnly]);
+  }, [outerEditor, noteIdProp, readOnly, forbiddenCardKey]);
 
   // 外部更新（外层撤销/重做、远端覆盖、调用方 setDocument）→ 重新 setDocument 跟到内层。
   useEffect(() => {

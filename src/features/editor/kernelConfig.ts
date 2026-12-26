@@ -495,10 +495,12 @@ export interface LakeEditorPrefs {
    */
   embeddedEditor?: boolean;
   /**
-   * 261227 试验：轻量卡配置（不注册画板/导图/流程图/UML/文本绘图/数据表3种/加密文本/文档引用/AI助手/页签卡，
-   * 并从所有 slash 面板拿掉其插入项）。未定稿的 full/lite profile 雏形，只用于本轮减负测量。
+   * 261227 lite 动态插入禁用（页签卡 / 多维表富文本等嵌入上下文）：
+   * 只从所有 slash 面板拿掉这些卡的插入项，并用 execCommand 的 insertCard 闸兜底。
+   * **不摘 customCard 注册**（已有正文还能显示；注册裁剪实测无性能收益）。
+   * 例：页签卡 → TABS_INSERT_FORBIDDEN_CARD_NAMES；多维表富文本 → BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES。
    */
-  liteCards?: boolean;
+  forbiddenCardNames?: readonly string[];
 }
 
 
