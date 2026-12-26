@@ -10,7 +10,7 @@
   11 种自定义块各 5 个：drawing-board、flowchart-board、uml-board、drawing-mindmap-board、text-to-diagram、lake-data-table、lake-data-table-gallery、lake-data-table-kanban、lake-locked-text、lake-note-ref、lake-ai-assistant。
 - 每页签的固定主题：文本 + 格式化 span + 列表 + 引用 + 示例表 + 代码块 + 图片（两张交替）；再加一个主题卡。
 - 每个块 10 个页签顺序固定：01 加密文本、02 画板、03 流程图、04 UML 图、05 思维导图、06 文本绘图、07 数据表、08 画册、09 看板、10 引用 + AI。
-- active 都是 0 → 初始打开先挂 01 加密文本（较轻）；切到 02–10 才会加载画板/数据表等重卡。这样文档可以打开；若默认 active 是画板，5 个块同时加载会卡死。
+- active 都是 0 → 初始打开先挂 01 加密文本（较轻）；切到 02–10 才会加载画板/数据表等重卡。这是为了首开成本更低而选的默认；未做「active=画板」的受控耗时对照。
 - 每文档上传 2 张本地 PNG（1200×800 / 900×600，约 56KB / 51KB）到该 note 的 note-assets。
 
 ## 本轮实测（dev Electron + CDP，清理后 reload）
