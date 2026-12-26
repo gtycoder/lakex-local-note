@@ -3,10 +3,11 @@
  *
  * 交互：顶部页签切换 / 双击标题改名（Enter 提交、Esc 取消）/ ＋ 新增页签（追加并立刻进入标题编辑，
  * 空标题显示思源同款占位「页签项块」）/ 标题栏滚轮可横向滚动 / ←→ Home End 键盘切页。
- * 内容为多行纯文本（textarea，300ms 防抖 + 失焦/切页/卸载 flush 写入卡值）；切页写 active 下标（随文档同步）。
+ * 内容缺省为多行纯文本（textarea，300ms 防抖 + 失焦/切页/卸载 flush 写入卡值）；切页写 active 下标（随文档同步）。
+ * 261226 试验：tab.format === 'lake' 时改挂 EmbeddedLakeEditor（独立 .lake 子文档）；缺省旧数据仍走 textarea。
  * 卡值结构 = core/tabsCard.ts 的 TabsCardValue；所有写操作走那边的纯函数。
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Plus, X } from "lucide-react";
 import {
   addTabsCardTab,
@@ -21,6 +22,9 @@ import {
 import "./tabsCard.css";
 
 export const TABS_COMMIT_DEBOUNCE_MS = 300;
+
+/** 261226 试验：页签富文本内容 = 精简 Lake 实例（单独 chunk，纯文本测试不加载内核）。 */
+const LazyEmbeddedLakeEditor = lazy(() => import("./embeddedLakeEditor"));
 
 export interface TabsCardProps {
   editor?: unknown;
@@ -253,23 +257,35 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
         role="tabpanel"
         aria-labelledby={`${instanceId}-tab-${activeIndex}`}
       >
-        <textarea
-          className="lake-tabs-card__content"
-          aria-label={`${tabsCardTitle(activeTab)}内容`}
-          placeholder="输入页签内容…"
-          value={activeTab.content}
-          rows={4}
-          spellCheck={false}
-          onChange={(event) => apply(setTabsCardTabContent(valueRef.current, activeIndex, event.target.value), false)}
-          onCompositionStart={() => { composingRef.current = true; clearTimer(); }}
-          onCompositionEnd={(event) => {
-            composingRef.current = false;
-            const next = setTabsCardTabContent(valueRef.current, activeIndex, event.currentTarget.value);
-            if (next !== valueRef.current) { valueRef.current = next; setValue(next); pendingRef.current = next; }
-            if (pendingRef.current) scheduleFlush();
-          }}
-          onBlur={() => { if (pendingRef.current) flush(); }}
-        />
+        {activeTab.format === "lake" ? (
+          <Suspense fallback={<div className="lake-tabs-card__lake-loading" role="status">正在加载页签内容…</div>}>
+            <LazyEmbeddedLakeEditor
+              key={activeIndex}
+              body={activeTab.content}
+              outerEditor={editor}
+              className="lake-tabs-card__lake"
+              onChange={(next) => apply(setTabsCardTabContent(valueRef.current, activeIndex, next), false)}
+            />
+          </Suspense>
+        ) : (
+          <textarea
+            className="lake-tabs-card__content"
+            aria-label={`${tabsCardTitle(activeTab)}内容`}
+            placeholder="输入页签内容…"
+            value={activeTab.content}
+            rows={4}
+            spellCheck={false}
+            onChange={(event) => apply(setTabsCardTabContent(valueRef.current, activeIndex, event.target.value), false)}
+            onCompositionStart={() => { composingRef.current = true; clearTimer(); }}
+            onCompositionEnd={(event) => {
+              composingRef.current = false;
+              const next = setTabsCardTabContent(valueRef.current, activeIndex, event.currentTarget.value);
+              if (next !== valueRef.current) { valueRef.current = next; setValue(next); pendingRef.current = next; }
+              if (pendingRef.current) scheduleFlush();
+            }}
+            onBlur={() => { if (pendingRef.current) flush(); }}
+          />
+        )}
       </div>
     </div>
   );

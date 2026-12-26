@@ -1,0 +1,73 @@
+{
+  "at": "2026-12-26T14:46:36.096Z",
+  "baseCommit": "5592d873",
+  "branch": "spike/lake-tabs-richtext",
+  "method": "see docs/LAKE-TABS-RICH-EXPERIMENT.md",
+  "summary": {
+    "control": {
+      "rounds": 3,
+      "median": {
+        "editorReadyMs": 180,
+        "innerReadyMs": null,
+        "settledMs": 667,
+        "maxFrameGapMs": 116,
+        "longTaskTotalMs": 85,
+        "nodes": 4636,
+        "heapUsedMiB": 33.92
+      },
+      "innerCreateMs": ""
+    },
+    "text1": {
+      "rounds": 3,
+      "median": {
+        "editorReadyMs": 162,
+        "innerReadyMs": null,
+        "settledMs": 716,
+        "maxFrameGapMs": 133,
+        "longTaskTotalMs": 93,
+        "nodes": 4659,
+        "heapUsedMiB": 34.06
+      },
+      "innerCreateMs": ""
+    },
+    "text3": {
+      "rounds": 3,
+      "median": {
+        "editorReadyMs": 179,
+        "innerReadyMs": null,
+        "settledMs": 754,
+        "maxFrameGapMs": 133,
+        "longTaskTotalMs": 90,
+        "nodes": 4685,
+        "heapUsedMiB": 34.11
+      },
+      "innerCreateMs": ""
+    },
+    "lake1": {
+      "rounds": 3,
+      "median": {
+        "editorReadyMs": 179,
+        "innerReadyMs": 291,
+        "settledMs": 840,
+        "maxFrameGapMs": 117,
+        "longTaskTotalMs": 88,
+        "nodes": 4862,
+        "heapUsedMiB": 35.33
+      },
+      "innerCreateMs": "26/26/27"
+    },
+    "lake3": {
+      "rounds": 3,
+      "median": {
+        "editorReadyMs": 183,
+        "innerReadyMs": 296,
+        "settledMs": 912,
+        "maxFrameGapMs": 133,
+        "longTaskTotalMs": 91,
+        "nodes": 4863,
+        "heapUsedMiB": 36.18
+      },
+      "innerCreateMs": "27/18/26/17/27/18"
+    }
+  }
+}

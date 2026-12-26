@@ -12,11 +12,16 @@ export const TABS_CARD_VERSION = 1 as const;
 export const TABS_DEFAULT_TITLE = "页签项块";
 export const TABS_DEFAULT_TAB_COUNT = 2;
 
+/** 261226 试验：页签内容格式。缺省/ text = 旧纯文本；lake = content 是一份 .lake 子文档正文。 */
+export type TabsCardTabFormat = "text" | "lake";
+
 export interface TabsCardTab {
   /** 页签标题（允许空串——界面回退显示 TABS_DEFAULT_TITLE）。 */
   title: string;
-  /** 页签内容（多行纯文本）。 */
+  /** 页签内容（text 时是多行纯文本；format === 'lake' 时是 .lake 子文档正文）。 */
   content: string;
+  /** 内容格式（261226 富文本试验）：缺省 = text（纯文本）；lake = Lake 子文档正文。 */
+  format?: TabsCardTabFormat;
 }
 
 export interface TabsCardValue {
@@ -61,6 +66,7 @@ export function decodeTabsCardValue(raw: unknown): TabsCardValue {
   const tabs: TabsCardTab[] = source.filter(isRecord).map((tab) => ({
     title: typeof tab.title === "string" ? tab.title : "",
     content: typeof tab.content === "string" ? tab.content : "",
+    ...(tab.format === "lake" ? { format: "lake" as const } : {}),
   }));
   if (tabs.length === 0) return createTabsCardValue();
   return { version: TABS_CARD_VERSION, tabs, active: clampActive(parsed && typeof parsed === "object" ? (parsed as { active?: unknown }).active : 0, tabs.length) };
@@ -106,7 +112,7 @@ export function tabsCardWriteText(value: unknown): string {
   const decoded = decodeTabsCardValue(value);
   return decoded.tabs.map((tab) => {
     const title = tabsCardTitle(tab);
-    const content = tab.content.trim();
+    const content = (tab.format === "lake" ? lakeHtmlToPlainText(tab.content) : tab.content).trim();
     return content ? title + "\n" + content : title;
   }).join("\n\n");
 }
@@ -115,11 +121,30 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/** 粗粒度 HTML -> 纯文本（只用于搜索/字数镜像；精确结构由 Lake 自己渲染）。 */
+export function lakeHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|h[1-6]|li|blockquote|pre|tr|div)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** HTML 导出：保留每页标题与换行（复制到外部 / DOCX / PDF 均能看到全部分页）。 */
 export function tabsCardWriteHtml(value: unknown): string {
   const decoded = decodeTabsCardValue(value);
   return decoded.tabs.map((tab) => {
     const title = escapeHtml(tabsCardTitle(tab));
+    if (tab.format === "lake") {
+      return "<section data-lake-tabs-page><h3>" + title + "</h3>" + tab.content + "</section>";
+    }
     const content = escapeHtml(tab.content).replace(/\r\n|\r|\n/g, "<br>");
     return "<section data-lake-tabs-page><h3>" + title + "</h3>" + (content ? "<p>" + content + "</p>" : "") + "</section>";
   }).join("");

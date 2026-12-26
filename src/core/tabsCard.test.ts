@@ -74,4 +74,32 @@ describe("tabsCard 纯卡值模型", () => {
     expect(html).toContain("a<br>b");
     expect(html).toContain("<section data-lake-tabs-page>");
   });
+
+  it("format:'lake' 的页签保留 Lake 正文；缺省仍按旧纯文本解码（不吐 format 字段）", () => {
+    const rich = decodeTabsCardValue({
+      tabs: [{ title: "富文本", content: "<p><strong>加粗</strong></p>", format: "lake" }],
+      active: 0,
+    });
+    expect(rich.tabs[0].format).toBe("lake");
+    expect(rich.tabs[0].content).toBe("<p><strong>加粗</strong></p>");
+    const legacy = decodeTabsCardValue({ tabs: [{ title: "旧", content: "纯文本" }], active: 0 });
+    expect(legacy.tabs[0].format).toBeUndefined();
+    expect(decodeTabsCardValue({ tabs: [{ title: "x", content: "y", format: "html" }], active: 0 }).tabs[0].format).toBeUndefined();
+  });
+
+  it("lake 页签导出：writeText 抽纯文本，writeHtml 原样带 Lake 正文", () => {
+    const value = {
+      version: 1 as const,
+      tabs: [
+        { title: "富文本", content: "<p>第一段</p><p><strong>第二段</strong></p>", format: "lake" as const },
+        { title: "旧", content: "旧文本" },
+      ],
+      active: 0,
+    };
+    expect(tabsCardWriteText(value)).toBe("富文本\n第一段\n第二段\n\n旧\n旧文本");
+    const html = tabsCardWriteHtml(value);
+    expect(html).toContain("<h3>富文本</h3><p>第一段</p>");
+    expect(html).toContain("<strong>第二段</strong>");
+    expect(html).toContain(">旧文本<");
+  });
 });
