@@ -154,3 +154,11 @@ describe("画板内文字选区不弹文档选区浮栏（261223）", () => {
     expect(HOOK).toMatch(/EXCLUDED_SELECTOR = [^\n]*\.lakex-drawnix-core/);
   });
 });
+
+describe("嵌套嵌入 Lake 的选区不归外层浮栏（261226）", () => {
+  it("useSelectionToolbar 的外层容器判定必须放过内层 [data-embedded-lake] 选区/媒体卡", () => {
+    expect(HOOK).toContain("isForeignEmbeddedNode(sel.anchorNode, container)");
+    expect(HOOK).toContain("isForeignEmbeddedNode(media.cardEl, container)");
+    expect(HOOK).toContain("data-embedded-lake");
+  });
+});

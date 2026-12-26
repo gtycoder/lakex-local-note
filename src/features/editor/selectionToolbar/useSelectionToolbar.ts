@@ -12,6 +12,14 @@ export type SelectionTarget = TextTarget | ImageTarget | VideoTarget;
 const EXCLUDED_SELECTOR = ".ne-codeblock, ne-card[data-card-name='codeblock'], ne-card[data-card-name='table'], .ne-table, .lakex-drawnix-core";
 const MEDIA_CARD_SELECTOR = "ne-card[data-card-name='image'], ne-card[data-card-name='video']";
 
+/** 嵌套的 Lake 编辑面（页签卡/多维表展开）：它自己的选区浮栏归它自己，外层编辑器不得认领。 */
+export function isForeignEmbeddedNode(node: Node | Element | null, container: HTMLElement): boolean {
+  if (!node) return false;
+  const el = node.nodeType === 1 ? node as Element : (node as Node).parentElement;
+  const embedded = el?.closest?.("[data-embedded-lake]") as HTMLElement | null;
+  return !!embedded && !embedded.contains(container);
+}
+
 /** 块级命令（与内核固定栏状态按钮同判据）：checked = queryCommandState===1；disabled 见 readState。 */
 const BLOCK_STATE_COMMANDS = ["orderedList", "unorderedList", "taskList", "quote"] as const;
 
@@ -113,7 +121,7 @@ export function useSelectionToolbar(editor: LakeEditorInstance, container: HTMLE
     if (handleSuppressRef.current) return null;
     if (!container.isConnected || container.getClientRects().length === 0) return null;
     const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.rangeCount > 0 && container.contains(sel.anchorNode)) {
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0 && container.contains(sel.anchorNode) && !isForeignEmbeddedNode(sel.anchorNode, container)) {
       const range = sel.getRangeAt(0);
       const startEl = range.startContainer.nodeType === 1 ? (range.startContainer as Element) : range.startContainer.parentElement;
       if (!startEl || !startEl.closest(EXCLUDED_SELECTOR)) {
@@ -123,7 +131,7 @@ export function useSelectionToolbar(editor: LakeEditorInstance, container: HTMLE
       return null;
     }
     const media = mediaRef.current;
-    if (media && media.cardEl.isConnected && container.contains(media.cardEl)) {
+    if (media && media.cardEl.isConnected && container.contains(media.cardEl) && !isForeignEmbeddedNode(media.cardEl, container)) {
       if (media.kind === "image" && isImageCropping(media.cardEl)) return null;   // 内核裁剪态：浮框让位给裁剪框
       const r = media.cardEl.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return { ...media, rect: toRect(r) };

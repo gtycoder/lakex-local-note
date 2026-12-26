@@ -1228,12 +1228,15 @@ describe("Markdown 字段与展开浮窗护栏（261004）", () => {
     expect(FIELD_ICONS).toContain('case "markdown": return <TextQuote size={size} />;');
     expect(CARDS).toMatch(/case "markdown":\s*\n\s*return <MarkdownCell/);
     // 文本口径：筛选操作符/值类型都按文本（markdown 与 ai 同组）
-    expect(DOC).toMatch(/field\.type === "markdown"\) \{/);
+    expect(DOC).toMatch(/field\.type === "markdown" \|\| field\.type === "richText"\)/);
+    expect(DOC).toContain('richText: "富文本"');
+    expect(FIELD_ICONS).toContain('case "richText": return <FileText size={size} />;');
+    expect(CARDS).toMatch(/case "richText":\s*\n\s*return <RichTextCell/);
   });
 
   it("展开浮窗：共用壳（单一来源）+ 编辑·预览走 ln-segment 原语 + AI 头部重新生成（261004-b 样式归位）", () => {
     expect(CARDS).toContain("function ExpandPanel(");
-    expect(CARDS.match(/<ExpandPanel anchor=\{anchor\}/g)).toHaveLength(2);
+    expect(CARDS.match(/<ExpandPanel anchor=\{anchor\}/g)).toHaveLength(3);
     expect(CARDS).toContain('aria-label="编辑或预览"');
     expect(CARDS).toContain('className={"ln-segment__item" + (mode === "edit" ? " is-active" : "")}');
     expect(CARDS).toContain('onClick={() => setMode("preview")}');

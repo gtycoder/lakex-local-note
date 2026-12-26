@@ -7,6 +7,7 @@
 import { isAssetFilename } from "../assetNaming.js";
 import { formatDateTime as formatDateTimeCore, formatYmd } from "../dateFormat.js";
 import { contrastTextColor } from "../colorPalette.js";
+import { lakeHtmlToPlainText } from "../lakeHtmlText.js";
 import type { BitableAttachment, BitableDisplayContext, BitableField, BitableFieldType, BitableRecord, BitableStatType, BitableTable, BitableView } from "./types.js";
 import { BITABLE_FIELD_TYPES, nowIso } from "./types.js";
 
@@ -376,6 +377,8 @@ function bitableValueText(field: BitableField, value: unknown, ctx: BitableDispl
       return value === true ? "是" : value === false ? "否" : "";
     case "link":
       return typeof value === "string" ? value : "";
+    case "richText":
+      return typeof value === "string" ? lakeHtmlToPlainText(value) : "";
     case "createdTime":
     case "updatedTime":
       // 管线里值 = 本地日期串（bitableFieldValue）；单元格/卡片展示走 bitableFieldText 到分钟

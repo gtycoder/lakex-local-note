@@ -489,6 +489,11 @@ export interface LakeEditorPrefs {
    *
    */
   quickNoteUi?: "card" | "full";
+  /**
+   * 261226 嵌入式 Lake 编辑面（页签卡 / 多维表富文本）：不注册「页签卡」自身（防递归嵌套）、
+   * 不在选区浮栏里给 AI 入口。其它编辑器配置不变。
+   */
+  embeddedEditor?: boolean;
 }
 
 
@@ -576,4 +581,3 @@ export function appendDisposeExtras(editor: LakeEditorInstance, dispose: () => v
 export function recordLakeDocInitPerf(perf: LakeDocInitPerf): void {
   lakeLastDocInitPerf = perf;
 }
-

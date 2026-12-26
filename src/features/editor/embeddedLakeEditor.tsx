@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { createLakeDocument, destroyLakeEditor, type LakeEditorInstance, type LakeEditorPrefs } from "./lakeRuntime";
+import { isDesktop } from "../../lib/native";
+import { emptyLakeBody } from "../../core/lakeDocForm";
 
 /** 精简配置：不要固定工具条 / 原生 TOC / 虚拟渲染（子文档小，禁用避免滚动容器测量错位）。 */
 const EMBEDDED_LAKE_PREFS: LakeEditorPrefs = {
@@ -15,6 +17,7 @@ const EMBEDDED_LAKE_PREFS: LakeEditorPrefs = {
   disableNativeToc: true,
   collapseNativeToc: true,
   disableVirtualRendering: true,
+  embeddedEditor: true,
 };
 
 /** 宿主文档 id：显式 noteId 优先；否则查最近的 [data-note-id] 宿主，其次内核实例的 noteId。 */
@@ -42,9 +45,11 @@ export interface EmbeddedLakeEditorProps {
   outerEditor?: unknown;
   /** 额外类名（页签卡用 lake-tabs-card__lake 的排版作用域）。 */
   className?: string;
+  /** 只读（锁定文档的页签 Viewer / 多维表只读预览）：改挂 Lake viewer，不接收编辑。 */
+  readOnly?: boolean;
 }
 
-export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className }: EmbeddedLakeEditorProps) {
+export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className, readOnly = false }: EmbeddedLakeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const onChangeRef = useRef(onChange);
@@ -63,7 +68,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
     bodyRef.current = body;
     try {
       performance.mark("lake-tabs:inner-create-start");
-      editor = createLakeDocument(host, "editor", () => {
+      editor = createLakeDocument(host, readOnly ? "viewer" : "editor", () => {
         if (settingRef.current || !editor) return;
         try {
           const next = editor.getDocument("text/lake");
@@ -71,9 +76,14 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
           bodyRef.current = next;
           onChangeRef.current(next);
         } catch { /* 序列化失败不写坏旧值 */ }
-      }, false, noteId, null, EMBEDDED_LAKE_PREFS);
+      }, false, noteId, null, {
+        ...EMBEDDED_LAKE_PREFS,
+        // 桌面：选中文字出 Lake 选区浮栏（自己的 format/toolbar）；移动端暂不挂（走文档 dock 的路由另做）。
+        ...(readOnly || !isDesktop() ? {} : { floatingToolbar: true }),
+      });
       editorRef.current = editor;
-      editor.setDocument("text/lake", body);
+      // 空 content：用 single-source 空文档起内核（内核要 setDocument 才 ready；空串不会触发）。
+      editor.setDocument("text/lake", body.trim() ? body : emptyLakeBody(noteId));
       settingRef.current = false;
       setError(null);
       performance.mark("lake-tabs:inner-create-end");
@@ -91,7 +101,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
     };
     // only on mount: body 是打开快照；编辑中 props 回流会被 bodyRef 过滤
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outerEditor, noteIdProp]);
+  }, [outerEditor, noteIdProp, readOnly]);
 
   // 外部更新（外层撤销/重做、远端覆盖、调用方 setDocument）→ 重新 setDocument 跟到内层。
   useEffect(() => {

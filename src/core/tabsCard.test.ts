@@ -18,7 +18,7 @@ describe("tabsCard 纯卡值模型", () => {
   it("新建默认两页、active=0；插入 initValue 同形", () => {
     const value = createTabsCardValue();
     expect(value.version).toBe(1);
-    expect(value.tabs).toEqual([{ title: "", content: "" }, { title: "", content: "" }]);
+    expect(value.tabs).toEqual([{ title: "", content: "", format: "lake" }, { title: "", content: "", format: "lake" }]);
     expect(value.active).toBe(0);
     expect(decodeTabsCardValue(TABS_CARD_INITIAL_VALUE)).toEqual(value);
   });

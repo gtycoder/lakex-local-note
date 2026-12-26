@@ -80,13 +80,13 @@ export function filterValueKindFor(field: BitableField, operator: BitableFilterO
   if (field.type === "multiSelect" || isRelationFieldType(field.type)) return "multiSelect";
   if (field.type === "boolean") return "boolean";
   if (field.type === "attachment" || field.type === "image") return "file";
-  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown") return "text";
+  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown" || field.type === "richText") return "text";
   return "none";
 }
 
 /** 某个字段类型可用的筛选操作符（逐项对齐远端 lake 的类型分组）。 */
 export function filterOperatorsFor(field: BitableField): BitableFilterOperator[] {
-  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown") {
+  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown" || field.type === "richText") {
     return ["startsWith", "notStartsWith", "endsWith", "notEndsWith", "contains", "notContains", "isEmpty", "isNotEmpty"];
   }
   if (isNumericFieldType(field.type)) {
@@ -340,7 +340,7 @@ export function evaluateFilter(field: BitableField, value: unknown, rule: Bitabl
   if (operator === "isNotEmpty" || operator === "isNotEmptySelect") return !evaluateFilter(field, value, { ...rule, operator: operator === "isNotEmptySelect" ? "isEmptySelect" : "isEmpty" }, now);
   if (field.type === "date" || isSystemTimeField(field.type)) return dateMatches(value, rule, now);
   // markdown / ai 同样是文本域：漏掉会落到末尾 return true ⇒ 筛选静默恒真（CORE-01，2026-10-27 审计）
-  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown") {
+  if (field.type === "text" || field.type === "link" || field.type === "ai" || field.type === "markdown" || field.type === "richText") {
     return textMatches(bitableDisplayValue(field, value), String(rule.value ?? ""), operator);
   }
   if (isNumericFieldType(field.type)) return numericMatches(value, String(rule.value ?? ""), operator, field.type === "rating" || field.type === "progress");

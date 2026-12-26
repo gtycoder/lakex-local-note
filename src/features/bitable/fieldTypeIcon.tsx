@@ -7,7 +7,7 @@
  */
 import {
   ArrowLeftRight, Calendar, CalendarClock, CircleDot, Clock, Gauge, Hash, HelpCircle,
-  Image as ImageIcon, Link, Link2, Paperclip, Sparkles, SquareCheck, Star, Tags, TextQuote, Type,
+  FileText, Image as ImageIcon, Link, Link2, Paperclip, Sparkles, SquareCheck, Star, Tags, TextQuote, Type,
 } from "lucide-react";
 
 /** 字段类型图标（未知类型给 HelpCircle）。 */
@@ -30,6 +30,7 @@ export function FieldTypeIcon({ type, size = 14 }: { type: string; size?: number
     case "relationTwoWay": return <ArrowLeftRight size={size} />;
     case "ai": return <Sparkles size={size} />;
     case "markdown": return <TextQuote size={size} />;
+    case "richText": return <FileText size={size} />;
     default: return <HelpCircle size={size} />;
   }
 }

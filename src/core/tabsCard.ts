@@ -7,6 +7,8 @@
  * 新增页签追加到末尾并选中；删当前页优先选后一页否则前一页；至少保留 1 页。
  */
 
+import { lakeHtmlToPlainText } from "./lakeHtmlText.js";
+
 export const TABS_CARD_NAME = "lake-tabs";
 export const TABS_CARD_VERSION = 1 as const;
 export const TABS_DEFAULT_TITLE = "页签项块";
@@ -31,7 +33,8 @@ export interface TabsCardValue {
 }
 
 export function emptyTabsCardTab(): TabsCardTab {
-  return { title: "", content: "" };
+  // 261226 富文本：新页签默认 Lake 正文（空 content → EmbeddedLakeEditor 用 emptyLakeBody 起空文档）。
+  return { title: "", content: "", format: "lake" };
 }
 
 export function createTabsCardValue(): TabsCardValue {
@@ -119,22 +122,6 @@ export function tabsCardWriteText(value: unknown): string {
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-/** 粗粒度 HTML -> 纯文本（只用于搜索/字数镜像；精确结构由 Lake 自己渲染）。 */
-export function lakeHtmlToPlainText(html: string): string {
-  return html
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|h[1-6]|li|blockquote|pre|tr|div)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 /** HTML 导出：保留每页标题与换行（复制到外部 / DOCX / PDF 均能看到全部分页）。 */

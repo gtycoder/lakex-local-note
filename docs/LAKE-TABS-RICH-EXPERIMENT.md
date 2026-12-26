@@ -1,5 +1,7 @@
 # 页签卡富文本试验：把 Lake 编辑器挂进 Lake 文档（261226）
 
+> 261226 晚：本试验已进入实现（EmbeddedLakeEditor / 每篇 10 卡上限 / 多维表 richText 字段）；落地契约见 docs/LAKEX-CONTRACT.md §5.98。
+
 > 分支 spike/lake-tabs-richtext（基于 5592d873）。本文是性能测试报告，不是生产完成报告。
 > 原始汇总：[experiments-lake-tabs-rich-261226.json](./experiments-lake-tabs-rich-261226.json)
 

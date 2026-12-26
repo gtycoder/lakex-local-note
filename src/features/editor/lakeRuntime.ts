@@ -27,6 +27,7 @@ import { registerLockedTextCard, withLockedTextSlashItem } from "./lockedTextCar
 import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistantCard";
 import { registerDataTableCard, withDataTableSlashGroup } from "./dataTableCardRegistration";
 import { registerTabsCard, withTabsCardSlashItem } from "./tabsCardRegistration";
+import { installTabsCardLimit } from "./tabsCardLimit";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -140,6 +141,8 @@ export function createLakeDocument(
    * - 只裁剪「工具栏 items」，卡片注册、「+」面板、上传钩子、其余 option 全部照旧（261010 起面板不再过滤）。
    */
   const quickNoteUi = mode === "editor" ? prefs?.quickNoteUi : undefined;
+  /** 261226 嵌入编辑面（页签 / 多维表富文本）：不注册页签卡（防递归），AI 浮条入口关闭。 */
+  const embeddedEditor = prefs?.embeddedEditor === true;
   /**
    * 【task-26 / 边界 A】新插入图片的缩略「放行」器（只在启用显示缩略时创建；逻辑见 imageThumbUploadTracker.ts）。
    * 实测（261111，5554）：文件选择 / 粘贴在上传 promise resolve 之前，内核已把**真实 origin**
@@ -389,7 +392,7 @@ export function createLakeDocument(
     slash: {
       cardSelect: {
         general: {
-          groups: withTabsCardSlashItem(
+          groups: (embeddedEditor ? (groups: unknown[]) => groups : withTabsCardSlashItem)(
             withDataTableSlashGroup(
               withLockedTextSlashItem(
                 withAiAssistantSlashItem(
@@ -404,7 +407,7 @@ export function createLakeDocument(
           ),
         },
         table: {
-          groups: withTabsCardSlashItem(
+          groups: (embeddedEditor ? (groups: unknown[]) => groups : withTabsCardSlashItem)(
             withDataTableSlashGroup(
               withLockedTextSlashItem(
                 withAiAssistantSlashItem(
@@ -453,7 +456,8 @@ export function createLakeDocument(
   // 卡值 = core/dataTableCard 的 DataTableCardValue，卡内可编辑 + 300ms 防抖落盘。
   registerDataTableCard(mergedOptions);
   // 「页签卡」块卡（261226，复刻思源页签块）：斜杠入口在「布局和样式」分组；同样必须在 prepareCustomCards 之前。
-  registerTabsCard(mergedOptions);
+  // 嵌进页签内容的 Lake 实例不注册（避免页签里再套页签卡；宿主自己已有这一张卡）。
+  if (!embeddedEditor) registerTabsCard(mergedOptions);
 
   // 先收集图标：新 vendor 的 React `icon` 挂在 `{ config, icon }` 包装上，prepareCustomCards 解包后会丢。
   ensureCustomCardIcons(mergedOptions);
@@ -476,6 +480,8 @@ export function createLakeDocument(
   lakeMark("lake:create:end");
   lakeMeasure("lake:create:openEditor", "lake:create:start", "lake:create:end");
   hardenDestroyedHotKeyLookup(editor);
+  // 261226：每篇文档最多 10 个页签卡 —— 统一在 execCommand 入口拦「插入页签卡」（桌面 slash / 移动 dock 同源）。
+  if (mode === "editor" && !embeddedEditor) installTabsCardLimit(editor);
   appendDisposeExtras(editor, disposeKatexInjection);
   // 表格「删除行/列」悬停高亮的宿主兜底：内核 mouseleave 在 Electron 44 的表格 UI 内实测不派发，
   // 残留 ne-ui-selection-highlight-* 会让之后所有行/列选中都按 danger 色渲染（261211 用户报障）。
@@ -605,7 +611,7 @@ export function createLakeDocument(
   }
   // 浮动工具栏（桌面编辑态 opt-in）：选中文字/图片时在选区上方弹出浮框。
   if (mode === "editor" && prefs?.floatingToolbar) {
-    const disposeSelectionToolbar = mountSelectionToolbar(element, mount, editor, noteId, { allowAi: !quickNoteUi });
+    const disposeSelectionToolbar = mountSelectionToolbar(element, mount, editor, noteId, { allowAi: !quickNoteUi && !embeddedEditor });
     const prevDispose = editor.__disposeExtras;
     editor.__disposeExtras = () => {
       try { if (typeof prevDispose === "function") prevDispose(); } catch { /* ignore */ }

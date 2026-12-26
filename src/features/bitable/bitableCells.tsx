@@ -5,7 +5,7 @@
  * 组件里**不写静态内联样式**；仅浮层定位这类动态坐标用 inline style（与 Sidebar 右键菜单同做法）。
  * 单元格值按 fieldId 存，编辑通过 onChange(value) 回传，由 BitableEditor 统一写 doc。
  */
-import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { reportNativeActionError } from "../../lib/nativeErrors";
 import { Popover as OverlayPopover } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
@@ -25,11 +25,15 @@ import "./bitableMarkdown.css";
 import "./bitableExpandPreview.css";
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
 import { markdownToPlainText } from "../../lib/markdown/parseMarkdown";
+import { lakeHtmlToPlainText } from "../../core/lakeHtmlText";
 import { native } from "../../lib/native.js";
 import { ATTACHMENT_GRID, BITABLE_FIELD_TYPES, BITABLE_FIELD_TYPE_LABEL, BITABLE_PROGRESS_MAX, BITABLE_RATING_MAX, BITABLE_STAT_LABEL, aiPromptFieldNames, attachmentGridColumns, bitableAttachments, bitableDisplayValue, bitableFieldText, bitableRecordTitle, computeColumnStat, isKnownFieldType, optionChipStyle, relationRecordIds, relationTargetRecords, relationTargetTable, statDisplayText, type BitableAttachment, type BitableDisplayContext, type BitableField, type BitableFieldOption, type BitableRecord, type BitableStatType } from "../../core/bitableDoc.js";
 import { readOnlyBoolean, readOnlyLink, readOnlyProgress, readOnlyRating } from "../../core/bitableReadOnly.js";
 import type { CSSProperties } from "react";
 import { isImeConfirming } from "../../core/ime";
+
+/** 261226 富文本字段：Lake 内核懒加载（不开浮窗不拉内核 chunk）。 */
+const LazyEmbeddedLakeEditor = lazy(() => import("../../features/editor/embeddedLakeEditor"));
 
 /** 图片字段只收图片：`accept` 只约束「选文件」，拖拽/粘贴必须自己拦，否则会静默写进非图片。
  *  返回「可上传的」与「被拒数量」——拒绝要有可见提示，绝不静默丢弃。 */
@@ -961,6 +965,94 @@ export function MarkdownCell({ field, value, readOnly, onChange, onRegenerate }:
 
 
 
+const RICH_TEXT_COMMIT_DEBOUNCE_MS = 300;
+
+/**
+ * 富文本字段展开：内部 = 嵌入 Lake 编辑器（与页签卡同一份 EmbeddedLakeEditor）。
+ * 改动先防抖 300ms 再写回多维表记录；关窗/卸载立即 flush。只读时改挂 Lake viewer。
+ */
+function RichTextExpandPopover({ anchor, title, value, readOnly, noteId, onChange, onClose }: {
+  anchor: HTMLElement;
+  title: string;
+  value: string;
+  readOnly: boolean;
+  noteId: string;
+  onChange: (value: string) => void;
+  onClose: () => void;
+}) {
+  const pendingRef = useRef<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const flush = () => {
+    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    const next = pendingRef.current;
+    pendingRef.current = null;
+    if (next !== null) onChangeRef.current(next);
+  };
+
+  // 卸载（关闭浮窗/切走）确保最后一个防抖窗口里的内容落到记录。
+  useEffect(() => () => {
+    if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    const next = pendingRef.current;
+    pendingRef.current = null;
+    if (next !== null) onChangeRef.current(next);
+  }, []);
+
+  const schedule = (next: string) => {
+    if (readOnly) return;
+    pendingRef.current = next;
+    if (timerRef.current !== null) return;
+    timerRef.current = window.setTimeout(() => { timerRef.current = null; flush(); }, RICH_TEXT_COMMIT_DEBOUNCE_MS);
+  };
+
+  return (
+    <ExpandPanel anchor={anchor} remember="text" onClose={onClose}
+      head={<span className="bt-md-expand-title ln-ellipsis" title={title}>{title}</span>}
+      body={
+        <div className="bt-text-expand-body bt-richtext-expand-body">
+          <Suspense fallback={<div className="bt-richtext-expand-loading" role="status">正在加载富文本编辑器…</div>}>
+            <LazyEmbeddedLakeEditor body={value} noteId={noteId} onChange={schedule} readOnly={readOnly} />
+          </Suspense>
+        </div>
+      }
+    />
+  );
+}
+
+/** 富文本字段单元格：单行纯文本摘要 + 展开浮窗里挂 Lake 编辑器。 */
+export function RichTextCell({ field, value, readOnly, onChange, noteId }: {
+  field: BitableField;
+  value: unknown;
+  readOnly: boolean;
+  onChange: (value: unknown) => void;
+  noteId?: string;
+}) {
+  const text = typeof value === "string" ? value : value == null ? "" : String(value);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const preview = useMemo(() => lakeHtmlToPlainText(text), [text]);
+  return (
+    <div className="bt-md-cell bt-richtext-cell">
+      <span className="bt-md-cell-preview ln-ellipsis" title={preview || undefined}>{preview || "—"}</span>
+      <button
+        type="button"
+        className="bt-expand-btn"
+        title="展开富文本编辑"
+        aria-label="展开富文本编辑"
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => { event.stopPropagation(); setAnchor(event.currentTarget); }}
+      >
+        <Maximize2 size={12} />
+      </button>
+      {anchor && noteId ? (
+        <RichTextExpandPopover anchor={anchor} title={field.name} value={text} readOnly={readOnly} noteId={noteId}
+          onChange={(next) => onChange(next)} onClose={() => setAnchor(null)} />
+      ) : null}
+    </div>
+  );
+}
+
 /** 261008：统一选色盘 + 锚定浮层原语移到了共用组件；这里 re-export 保持既有调用点不变。 */
 export { ColorPalette, Popover } from "../../components/ui/ColorPalette";
 
@@ -1362,6 +1454,8 @@ export function CellEditor({ field, value, readOnly, readOnlyScalarDisplay, onCh
       return <AiFieldCell field={field} value={value} readOnly={readOnly} state={aiState} onGenerate={onAiGenerate} onStop={onAiStop} onChange={onChange} />;
     case "markdown":
       return <MarkdownCell field={field} value={value} readOnly={readOnly} onChange={onChange} />;
+    case "richText":
+      return <RichTextCell field={field} value={value} readOnly={readOnly} onChange={onChange} noteId={noteId} />;
     default:
       return <span className="bt-cell-unknown ln-ellipsis">{bitableDisplayValue(field, value) || "—"}</span>;
   }

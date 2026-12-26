@@ -36,6 +36,7 @@ import {
   type BitableView,
   type BitableViewType,
 } from "./bitableDoc.js";
+import { lakeHtmlIsEmpty } from "./lakeHtmlText.js";
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -502,10 +503,11 @@ export function addBitableView(doc: BitableDoc, tableId: string, type: BitableVi
 
 /** 字段是否已有数据（任一记录该字段「非空」即算）——类型互转的前置判据。 */
 export function fieldHasData(table: BitableTable, fieldId: string): boolean {
+  const field = table.fields.find((f) => f.id === fieldId);
   return table.records.some((record) => {
     const value = record.values[fieldId];
     if (value === undefined || value === null) return false;
-    if (typeof value === "string") return value.trim() !== "";
+    if (typeof value === "string") return field?.type === "richText" ? !lakeHtmlIsEmpty(value) : value.trim() !== "";
     if (Array.isArray(value)) return value.length > 0;
     if (typeof value === "number") return Number.isFinite(value);
     return true;

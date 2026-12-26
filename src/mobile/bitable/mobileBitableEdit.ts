@@ -58,6 +58,7 @@ export function mobileFieldNote(field: BitableField): string {
     case "relationTwoWay": return "关联字段：移动端暂只读，请在桌面编辑";
     case "ai": return "AI 字段：移动端暂只读，请在桌面生成";
     case "markdown": return "Markdown 字段：移动端暂只读，请在桌面编辑";
+    case "richText": return "富文本字段：移动端暂只读，请在桌面编辑";
     default: return "该字段类型暂不支持在移动端编辑";
   }
 }

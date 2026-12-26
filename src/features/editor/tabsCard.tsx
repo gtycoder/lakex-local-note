@@ -327,7 +327,15 @@ export function TabsCardViewer({ cardValue }: TabsCardProps) {
         role="tabpanel"
         aria-labelledby={`${instanceId}-tab-${activeIndex}`}
       >
-        {activeTab.content ? (
+        {activeTab.format === "lake" ? (
+          activeTab.content.trim() ? (
+            <Suspense fallback={<div className="lake-tabs-card__lake-loading" role="status">正在加载页签内容…</div>}>
+              <LazyEmbeddedLakeEditor key={activeIndex} body={activeTab.content} readOnly onChange={() => { /* viewer 不写回 */ }} />
+            </Suspense>
+          ) : (
+            <div className="lake-tabs-card__empty">暂无内容</div>
+          )
+        ) : activeTab.content ? (
           <div className="lake-tabs-card__read">{activeTab.content}</div>
         ) : (
           <div className="lake-tabs-card__empty">暂无内容</div>

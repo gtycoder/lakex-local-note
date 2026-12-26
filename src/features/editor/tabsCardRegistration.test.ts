@@ -50,7 +50,9 @@ describe("页签卡注册与插入入口（261226）", () => {
   });
 
   it("lakeRuntime 接线：general + table 两套面板都注入；注册在 prepareCustomCards 之前", () => {
-    expect((RUNTIME.match(/withTabsCardSlashItem\(/g) ?? [])).toHaveLength(2);
+    // 261226 富文本：嵌入编辑面（embeddedEditor）不重复注入页签卡斜杠项；普通文档的 general + table 两套仍注入。
+    expect((RUNTIME.match(/embeddedEditor \? \(groups: unknown\[\]\) => groups : withTabsCardSlashItem/g) ?? [])).toHaveLength(2);
+    expect(RUNTIME).toContain("if (!embeddedEditor) registerTabsCard(mergedOptions);");
     const registerAt = RUNTIME.indexOf("registerTabsCard(mergedOptions)");
     const prepareAt = RUNTIME.indexOf("prepareCustomCards(mergedOptions)");
     const iconsAt = RUNTIME.indexOf("ensureCustomCardIcons(mergedOptions)");

@@ -16,7 +16,7 @@ export const BITABLE_DOC_VERSION = 1 as const;
 export type BitableFieldType =
   | "text" | "number" | "select" | "multiSelect" | "date" | "attachment" | "image"
   | "boolean" | "link" | "rating" | "progress" | "createdTime" | "updatedTime"
-  | "relationOneWay" | "relationTwoWay" | "ai" | "markdown";
+  | "relationOneWay" | "relationTwoWay" | "ai" | "markdown" | "richText";
 
 /** 字段类型选择器的顺序（v1 只暴露这 7 种）。 */
 export const BITABLE_FIELD_TYPES: readonly BitableFieldType[] = [
@@ -37,6 +37,7 @@ export const BITABLE_FIELD_TYPES: readonly BitableFieldType[] = [
   "relationTwoWay",
   "ai",
   "markdown",
+  "richText",
 ] as const;
 
 export const BITABLE_FIELD_TYPE_LABEL: Record<BitableFieldType, string> = {
@@ -57,6 +58,7 @@ export const BITABLE_FIELD_TYPE_LABEL: Record<BitableFieldType, string> = {
   relationTwoWay: "双向关联",
   ai: "AI 字段",
   markdown: "Markdown",
+  richText: "富文本",
 };
 
 /** 单选/多选选项。 */

@@ -31,6 +31,7 @@ import { lineHeightValue, readCommandValue, type SelectionValues } from "./dockC
 import { dataTableInsertValue } from "../../features/editor/dataTableCard/initValues";
 // 261226：页签卡（lake-tabs）插入入口——卡值只用 core 纯模型（不把卡 UI 拖进移动入口静态图）。
 import { TABS_CARD_NAME, createTabsCardValue } from "../../core/tabsCard";
+import { TABS_CARD_LIMIT_MESSAGE, tabsCardLimitReached } from "../../features/editor/tabsCardLimit";
 // 插入命令的内核执行 + 卡片保护区（与 EditorDockHost 的 insertFiles/table 同一判据：非折叠选区会顶掉整卡）。
 import { editorCommandFailureMessage, execEditorCommandResult } from "./execCommand";
 import { notifyInsertBlocked, selectionTouchesCard } from "../../features/editor/insertGuard";
@@ -237,6 +238,7 @@ export function DockPanels({
    *  卡值从 core/tabsCard 纯模型新建（默认两页、active 0），不把卡 UI 拖进移动入口静态图。 */
   const insertTabsCard = () => {
     restoreSelection();
+    if (editor && tabsCardLimitReached(editor)) { showToast(TABS_CARD_LIMIT_MESSAGE, { type: "error" }); return; }
     if (selectionTouchesCard()) { notifyInsertBlocked(); return; }
     const result = execEditorCommandResult(editor, "insertCard", "customBlock", { $name: TABS_CARD_NAME, $htmlStr: "", ...createTabsCardValue() }, true);
     if (!result.ok) {

@@ -19,6 +19,7 @@ import { DESKTOP_HIDEABLE_SPACES, DESKTOP_HIDDEN_SPACES_KEY, DESKTOP_PRIMARY_SPA
 import type { TreeNode } from "../lib/types";
 import { initialOutlineMode, initialOutlineSidebarWidth, initialSidebarMode, initialSidebarWidth, OUTLINE_SIDEBAR_MAX_WIDTH, OUTLINE_SIDEBAR_MIN_WIDTH, SIDEBAR_HOVER_HIDE_DELAY_MS, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, type DesktopWorkspace, type NoticeState } from "./desktopTypes";
 import { shouldCollapseSidebarOnHoverLeave, shouldKeepSidebarPreviewOpen } from "../components/model/sidebarInteraction";
+import { subscribeTabsCardLimitNotice } from "../features/editor/tabsCardLimit";
 
 /** 窄窗断点：与 `styles.css` 的 `@media (max-width: 760px)` **严格一致**（改一处必须改另一处）。
  *  窄窗下目录栏/大纲一律以浮层呈现，不再占一列——用户 260915 定稿（"窄窗不能出现固定目录栏"）。 */
@@ -180,6 +181,12 @@ export function useDesktopShell(options: UseDesktopShellOptions) {
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => setNotice(null), 2200);
   }, []);
+
+  // 页签卡达到每篇 10 个的上限时（execCommand 闸门拦下插入）给用户同一份提示，不静默失败。
+  useEffect(() => {
+    const dispose = subscribeTabsCardLimitNotice((message) => showNotice(message));
+    return dispose;
+  }, [showNotice]);
 
   /** 带动作的通知（同步冲突/删除提示）：8s 自动消失 + 卸载清理（复用 noticeTimer）。 */
   const showNoticeWithAction = useCallback((text: string, action: NoticeState["action"]) => {
