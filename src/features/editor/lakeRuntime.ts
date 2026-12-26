@@ -41,7 +41,7 @@ import { installBookmarkCoverFallbackGuard } from "./bookmarkCoverFallbackGuard"
 import { setupTocScrollFollow } from "./lakeTocScrollFollow";
 import { subscribeDocInitPerf } from "./lakePerfSubscription";
 import { setupViewerTocClickAssist } from "./lakeTileRender";
-import { VIRTUAL_RENDERING, appendDisposeExtras, lakeBridge, deepMerge, ensureCustomCardIcons, ensureLakeLongTaskObserver, lakeMark, lakeMeasure, prepareCustomCards, recordLakeDocInitPerf, resolveScrollNode, QUICK_NOTE_TOOLBAR_ITEMS, QUICK_NOTE_FULL_TOOLBAR_ITEMS } from "./kernelConfig";
+import { VIRTUAL_RENDERING, appendDisposeExtras, lakeBridge, deepMerge, ensureCustomCardIcons, ensureLakeLongTaskObserver, lakeMark, lakeMeasure, prepareCustomCards, recordLakeDocInitPerf, resolveScrollNode, QUICK_NOTE_TOOLBAR_ITEMS, QUICK_NOTE_FULL_TOOLBAR_ITEMS, DEFAULT_TOOLBAR_ITEMS } from "./kernelConfig";
 import type { LakeEditorPrefs } from "./kernelConfig";
 import { hardenDestroyedHotKeyLookup } from "./kernelBookmarkDegrade";
 import { imageThumbDisplaySrc } from "./kernelImageThumb";
@@ -50,6 +50,12 @@ import { setupCardToolbarHoverBridge } from "./kernelToolbarBridge";
 import { setupTableSelectionHighlightGuard } from "./tableSelectionHighlightGuard";
 import { refreshTocSidebar } from "./kernelTocSidebar";
 import type { NativeTocSidebar } from "./kernelTocSidebar";
+
+/** 261227：页签卡 lite 的固定工具条 = 内核默认工具条去掉「+」cardSelect 及其后接管用的第一个分隔符。 */
+const LITE_TOOLBAR_WITHOUT_CARD_SELECT: string[] = (() => {
+  const items = DEFAULT_TOOLBAR_ITEMS.filter((item) => item !== "cardSelect");
+  return (items[0] === "|" ? items.slice(1) : items) as unknown as string[];
+})();
 
 export interface LakeKernelInstance {
   /** 内核命令入口（style/insertCard/insertAtSelection/delete… 与编辑器同一套命令）。 */
@@ -276,6 +282,10 @@ export function createLakeDocument(
             },
           },
         }
+      : {}),
+    // 261227：页签卡 lite → 隐藏固定工具栏「+」insert 按钮；其他默认工具项照旧（只这个上下文传）。
+    ...(prefs?.hideCardSelect && !quickNoteUi
+      ? { toolbar: { agentConfig: { default: { items: [...LITE_TOOLBAR_WITHOUT_CARD_SELECT] } } } }
       : {}),
     toc: {
       enable: !!tocEnabled && !prefs?.disableNativeToc,

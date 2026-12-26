@@ -501,6 +501,8 @@ export interface LakeEditorPrefs {
    * 例：页签卡 → TABS_INSERT_FORBIDDEN_CARD_NAMES；多维表富文本 → BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES。
    */
   forbiddenCardNames?: readonly string[];
+  /** 261227：嵌入上下文隐藏固定工具栏的「+」cardSelect 入口（页签卡 lite；其他编辑器不传）。 */
+  hideCardSelect?: boolean;
 }
 
 
@@ -539,7 +541,7 @@ export const QUICK_NOTE_TOOLBAR_ITEMS = [
  * 内核合并 toolbar option 时 `agentConfig` 这一层是**整体替换**（实测：只传 note 项 ⇒ 默认工具条变空），
  * 所以补 note 项时必须把默认项一并带上。内核版本已 pin（v1.99.0，勿随意升级）。
  */
-const DEFAULT_TOOLBAR_ITEMS = [
+export const DEFAULT_TOOLBAR_ITEMS = [
   "cardSelect", "|", "undo", "redo", "formatPainter", "clearFormat", "|",
   "style", "fontsize", "bold", "italic", "strikethrough", "underline", "mixedTextStyle", "|",
   "color", "bgColor", "|",

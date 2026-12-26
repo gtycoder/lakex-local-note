@@ -150,3 +150,53 @@
   body.lake-mobile .lake-tabs-card__add { width: 36px; height: 36px; }
   body.lake-mobile .lake-tabs-card__tab-remove { width: 24px; height: 24px; opacity: 1; pointer-events: auto; }
 }
+
+/* 261227：嵌入式 Lake 的 .ne-engine 继承整页文档的 90px 底部留白 → 块内看着像一大块空白。
+   只把嵌入上下文压到 20px（同顶部）；页面文档编辑的 90px 不改。 */
+.lake-embedded-editor .lake-editor-mount .ne-engine { padding-bottom: var(--lake-space-xxl); }
+
+/* 261227：页签块底部拖拽句柄（只编辑态渲染；高度设备本地存，不进卡值）。 */
+.lake-tabs-card__resize {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: var(--lake-space-lg);
+  cursor: row-resize;
+  touch-action: none;
+  color: var(--lake-text-4);
+}
+.lake-tabs-card__resize-grip {
+  display: block;
+  width: 28px;
+  height: 2px;
+  border-radius: var(--lake-radius-2xs);
+  background: currentColor;
+  opacity: 0.65;
+}
+.lake-tabs-card__resize:hover { color: var(--lake-text-2); }
+.lake-tabs-card__resize:hover .lake-tabs-card__resize-grip { opacity: 1; }
+.lake-tabs-card__resize:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: -2px; }
+
+/* 261227：固定高度时把高度链接到 Lake 内部滚动容器（否则内部 240px 不跟块高）。 */
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel {
+  height: var(--lake-tabs-card-panel-height);
+  min-height: 0;
+  overflow: hidden;
+}
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel > .lake-embedded-editor,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .lake-editor-mount,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-body,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-wrap,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-wrap-content,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-outer-wrap-box,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-wrap-box,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-editor-box,
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-engine-box {
+  height: 100%;
+  min-height: 0;
+}
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .ne-engine { min-height: 100%; }
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .lake-tabs-card__content { height: 100%; min-height: 0; }
+.lake-tabs-card[data-tabs-card-resized="true"] .lake-tabs-card__panel .lake-tabs-card__read { height: 100%; overflow: auto; }

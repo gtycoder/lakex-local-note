@@ -21,8 +21,9 @@ export const DATA_TABLE_CARD_NAMES = [
   "lake-data-table-kanban",
 ] as const;
 
-/** 页签卡里的禁用集：页签卡自身 + 画板能力（整个「画板」分组）。 */
-export const TABS_INSERT_FORBIDDEN_CARD_NAMES = ["lake-tabs", ...BOARD_FAMILY_CARD_NAMES] as const;
+/** 261227 晚用户改判「仅页签卡禁用」：页签卡上下文只禁页签卡自身；画板 4 项不再连带禁。
+ * （该上下文固定工具栏的「+」也已隐藏：hideCardSelect；这条仍挡 slash 等其它入口。） */
+export const TABS_INSERT_FORBIDDEN_CARD_NAMES = ["lake-tabs"] as const;
 
 /** 多维表「富文本」字段里的禁用集：数据表 / 画册 / 看板。 */
 export const BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES = [...DATA_TABLE_CARD_NAMES] as const;

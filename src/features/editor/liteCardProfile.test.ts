@@ -8,6 +8,8 @@ import {
   TABS_INSERT_FORBIDDEN_CARD_NAMES,
 } from "./liteCardProfile";
 
+const TABS_WITH_BOARD = ["lake-tabs", ...BOARD_FAMILY_CARD_NAMES] as const;
+
 function opts() {
   return {
     customCard: { cards: [
@@ -33,7 +35,8 @@ describe("lite 动态插入禁用（261227）", () => {
     const o = opts();
     const cardsBefore = o.customCard.cards;
     const cardsJson = JSON.stringify(o.customCard);
-    const res = applyForbiddenCardInserts(o, TABS_INSERT_FORBIDDEN_CARD_NAMES);
+    expect(TABS_INSERT_FORBIDDEN_CARD_NAMES).toEqual(["lake-tabs"]);
+    const res = applyForbiddenCardInserts(o, TABS_WITH_BOARD);
     expect(o.customCard.cards).toBe(cardsBefore);
     expect(JSON.stringify(o.customCard)).toBe(cardsJson);
     expect([...new Set(res.removedSlashItems)].sort()).toEqual([
@@ -75,7 +78,7 @@ describe("installForbiddenCardInsertGuard", () => {
   it("intercept insertCard(customBlock, 禁用卡) → false；允许的卡与其他命令照常", () => {
     const calls: unknown[][] = [];
     const editor = { execCommand: (name: string, ...args: unknown[]) => { calls.push([name, ...args]); return "original"; } };
-    installForbiddenCardInsertGuard(editor, TABS_INSERT_FORBIDDEN_CARD_NAMES);
+    installForbiddenCardInsertGuard(editor, TABS_WITH_BOARD);
     expect(editor.execCommand("insertCard", "customBlock", { $name: "lake-tabs" })).toBe(false);
     expect(editor.execCommand("insertCard", "customBlock", { $name: "drawing-board" })).toBe(false);
     expect(editor.execCommand("insertCard", "customBlock", { $name: "lake-note-ref" })).toBe("original");

@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 const SRC = readFileSync(new URL("./embeddedLakeEditor.tsx", import.meta.url), "utf8");
 const TABS = readFileSync(new URL("./tabsCard.tsx", import.meta.url), "utf8");
 const BITABLE = readFileSync(new URL("../bitable/bitableCells.tsx", import.meta.url), "utf8");
+const RUNTIME = readFileSync(new URL("./lakeRuntime.ts", import.meta.url), "utf8");
 
-describe("EmbeddedLakeEditor 固定工具条（261226 晚）", () => {
-  it("用 Lake 固定工具条，不挂浮动工具栏", () => {
+describe("EmbeddedLakeEditor 固定工具条（261226 晚；261227 晚恢复浮动）", () => {
+  it("用 Lake 固定工具条，并恢复浮动工具栏", () => {
     expect(SRC).toContain("showToolbar: true");
-    expect(SRC).not.toContain("floatingToolbar");
+    expect(SRC).toContain("floatingToolbar: true");
   });
 });
 
@@ -23,5 +24,12 @@ describe("lite 动态插入禁用接线（261227）", () => {
     expect(TABS).toContain('from "./liteCardProfile"');
     expect(BITABLE).toContain("forbiddenCardNames={BITABLE_RICH_TEXT_FORBIDDEN_CARD_NAMES}");
     expect(BITABLE).toContain("from \"../../features/editor/liteCardProfile\"");
+  });
+  it("页签卡隐藏 + 号插入入口（hideCardSelect，只页签上下文；其他嵌入不传）", () => {
+    expect(SRC).toContain("hideCardSelect?: boolean");
+    expect(SRC).toContain("...(hideCardSelect ? { hideCardSelect: true } : {})");
+    expect(TABS).toContain("hideCardSelect");
+    expect(RUNTIME).toContain("LITE_TOOLBAR_WITHOUT_CARD_SELECT");
+    expect(RUNTIME).toContain("prefs?.hideCardSelect && !quickNoteUi");
   });
 });

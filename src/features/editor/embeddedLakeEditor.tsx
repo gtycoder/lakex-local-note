@@ -10,9 +10,10 @@ import { AlertCircle } from "lucide-react";
 import { createLakeDocument, destroyLakeEditor, type LakeEditorInstance, type LakeEditorPrefs } from "./lakeRuntime";
 import { emptyLakeBody } from "../../core/lakeDocForm";
 
-/** 精简配置：固定工具条（不再挂浮动栏）/ 原生 TOC / 虚拟渲染（子文档小，禁用避免滚动容器测量错位）。 */
+/** 261227：固定工具条 + 选字浮栏（按用户 261227 晚重新打开）；无原生 TOC；子文档小禁用虚拟渲染。 */
 const EMBEDDED_LAKE_PREFS: LakeEditorPrefs = {
   showToolbar: true,
+  floatingToolbar: true,
   disableNativeToc: true,
   collapseNativeToc: true,
   disableVirtualRendering: true,
@@ -48,9 +49,11 @@ export interface EmbeddedLakeEditorProps {
   readOnly?: boolean;
   /** 261227：该上下文禁止插入的 customBlock 卡名（只挡入口 + insertCard，不摘注册）。 */
   forbiddenCardNames?: readonly string[];
+  /** 261227：页签卡 lite 隐藏固定工具栏「+」插入按钮（其它嵌入上下文不传）。 */
+  hideCardSelect?: boolean;
 }
 
-export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className, readOnly = false, forbiddenCardNames }: EmbeddedLakeEditorProps) {
+export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp, outerEditor, className, readOnly = false, forbiddenCardNames, hideCardSelect = false }: EmbeddedLakeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const onChangeRef = useRef(onChange);
@@ -81,6 +84,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
       }, false, noteId, null, {
         ...EMBEDDED_LAKE_PREFS,
         ...(forbiddenCardNames?.length ? { forbiddenCardNames } : {}),
+        ...(hideCardSelect ? { hideCardSelect: true } : {}),
       });
       editorRef.current = editor;
       // 空 content：用 single-source 空文档起内核（内核要 setDocument 才 ready；空串不会触发）。
@@ -102,7 +106,7 @@ export default function EmbeddedLakeEditor({ body, onChange, noteId: noteIdProp,
     };
     // only on mount: body 是打开快照；编辑中 props 回流会被 bodyRef 过滤
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outerEditor, noteIdProp, readOnly, forbiddenCardKey]);
+  }, [outerEditor, noteIdProp, readOnly, forbiddenCardKey, hideCardSelect]);
 
   // 外部更新（外层撤销/重做、远端覆盖、调用方 setDocument）→ 重新 setDocument 跟到内层。
   useEffect(() => {

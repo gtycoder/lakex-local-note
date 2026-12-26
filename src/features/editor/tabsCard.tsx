@@ -7,7 +7,7 @@
  * 261226 试验：tab.format === 'lake' 时改挂 EmbeddedLakeEditor（独立 .lake 子文档）；缺省旧数据仍走 textarea。
  * 卡值结构 = core/tabsCard.ts 的 TabsCardValue；所有写操作走那边的纯函数。
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Plus, X } from "lucide-react";
 import {
   addTabsCardTab,
@@ -22,8 +22,18 @@ import {
 import "./tabsCard.css";
 import { isCapacitorNativePlatform } from "../../lib/native";
 import { TABS_INSERT_FORBIDDEN_CARD_NAMES } from "./liteCardProfile";
+import { clampTabsCardHeight, readTabsCardHeights, writeTabsCardHeight } from "./tabsCardHeight";
 
 export const TABS_COMMIT_DEBOUNCE_MS = 300;
+
+/** 当前页签卡在 DOM 里的设备本地高度身份（noteId + cardId）；缺任一返回 null。 */
+function tabsCardIdentity(root: HTMLElement | null): { noteId: string; cardId: string } | null {
+  if (!root) return null;
+  const noteId = root.closest<HTMLElement>("[data-note-id]")?.dataset.noteId?.trim() ?? "";
+  const cardEl = root.closest<HTMLElement>("ne-card");
+  const cardId = cardEl?.id || cardEl?.getAttribute("data-lake-id") || "";
+  return noteId && cardId ? { noteId, cardId } : null;
+}
 
 /** 261226 试验：页签富文本内容 = 精简 Lake 实例（单独 chunk，纯文本测试不加载内核）。 */
 const LazyEmbeddedLakeEditor = lazy(() => import("./embeddedLakeEditor"));
@@ -57,6 +67,9 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
   const [editing, setEditing] = useState<number | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const instanceId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelHeight, setPanelHeight] = useState<number | null>(null);
+  const panelResizeCleanupRef = useRef<(() => void) | null>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
@@ -126,6 +139,15 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
   // 卸载（切换文档/关标签）补写最后一个防抖窗口里的输入。
   useEffect(() => () => { flush(); }, [flush]);
 
+  // 261227：块底拖拽句柄 → 只记设备本地高度（同代码块）；重开恢复。
+  useEffect(() => {
+    const identity = tabsCardIdentity(rootRef.current);
+    if (!identity) return;
+    const stored = readTabsCardHeights(identity.noteId)[identity.cardId];
+    if (typeof stored === "number") setPanelHeight(clampTabsCardHeight(stored));
+  }, []);
+  useEffect(() => () => { panelResizeCleanupRef.current?.(); }, []);
+
   useEffect(() => {
     if (editing === null) return;
     const input = titleRef.current;
@@ -191,11 +213,68 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
     });
   }
 
+  /** 261227：底部拖拽句柄。pointermove 直接改 CSS 变量；松手写设备本地（noteId+cardId）。 */
+  const startPanelResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (panelResizeCleanupRef.current) return;
+    const root = rootRef.current;
+    const panel = panelRef.current;
+    if (!root || !panel) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const identity = tabsCardIdentity(root);
+    const pointerId = event.pointerId;
+    const startY = event.clientY;
+    const startHeight = clampTabsCardHeight(panel.getBoundingClientRect().height);
+    let currentHeight = startHeight;
+
+    const setHeight = (height: number): void => {
+      currentHeight = clampTabsCardHeight(height);
+      root.style.setProperty("--lake-tabs-card-panel-height", `${currentHeight}px`);
+      if (root.getAttribute("data-tabs-card-resized") !== "true") root.setAttribute("data-tabs-card-resized", "true");
+    };
+    setHeight(startHeight);
+
+    const cleanup = (): void => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onEnd, true);
+      window.removeEventListener("pointercancel", onEnd, true);
+      window.removeEventListener("blur", onBlur);
+      if (panelResizeCleanupRef.current === cleanup) panelResizeCleanupRef.current = null;
+    };
+    const commit = (): void => {
+      cleanup();
+      if (identity) writeTabsCardHeight(identity.noteId, identity.cardId, currentHeight);
+      setPanelHeight(currentHeight);
+    };
+    function onMove(moveEvent: PointerEvent): void {
+      if (moveEvent.pointerId !== pointerId) return;
+      moveEvent.preventDefault();
+      moveEvent.stopPropagation();
+      setHeight(startHeight + (moveEvent.clientY - startY));
+    }
+    function onEnd(endEvent: PointerEvent): void {
+      if (endEvent.pointerId !== pointerId) return;
+      endEvent.preventDefault();
+      endEvent.stopPropagation();
+      commit();
+    }
+    function onBlur(): void { commit(); }
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onEnd, true);
+    window.addEventListener("pointercancel", onEnd, true);
+    window.addEventListener("blur", onBlur);
+    panelResizeCleanupRef.current = cleanup;
+  };
+
   // 261226 用户定：移动端页签卡只读（也不能从 dock 插入）。editorComponent 在 Capacitor 端直接渲染 Viewer。
   if (isCapacitorNativePlatform()) return <TabsCardViewer cardValue={cardValue} />;
 
   return (
-    <div className="lake-tabs-card" ref={rootRef} data-tabs-card="true">
+    <div className="lake-tabs-card" ref={rootRef} data-tabs-card="true"
+      data-tabs-card-resized={panelHeight !== null ? "true" : undefined}
+      style={panelHeight !== null ? ({ "--lake-tabs-card-panel-height": `${panelHeight}px` } as CSSProperties) : undefined}>
       <div className="lake-tabs-card__bar">
         <div className="lake-tabs-card__list" role="tablist" aria-label="页签" onKeyDown={onTabListKeyDown}>
           {value.tabs.map((tab, index) => editing === index ? (
@@ -258,6 +337,7 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
       </div>
       <div
         className="lake-tabs-card__panel"
+        ref={panelRef}
         id={`${instanceId}-panel-${activeIndex}`}
         role="tabpanel"
         aria-labelledby={`${instanceId}-tab-${activeIndex}`}
@@ -270,6 +350,7 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
               outerEditor={editor}
               className="lake-tabs-card__lake"
               forbiddenCardNames={TABS_INSERT_FORBIDDEN_CARD_NAMES}
+              hideCardSelect
               onChange={(next) => apply(setTabsCardTabContent(valueRef.current, activeIndex, next), false)}
             />
           </Suspense>
@@ -293,6 +374,16 @@ export function TabsCardEditor({ editor, cardValue, updateCardValue }: TabsCardP
           />
         )}
       </div>
+      <div
+        className="lake-tabs-card__resize"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="拖动调整页签块高度"
+        title="拖动调整页签块高度"
+        onPointerDown={startPanelResize}
+      >
+        <span className="lake-tabs-card__resize-grip" aria-hidden="true" />
+      </div>
     </div>
   );
 }
@@ -302,12 +393,23 @@ export function TabsCardViewer({ cardValue }: TabsCardProps) {
   const value = useMemo(() => decodeTabsCardValue(cardValue), [cardValue]);
   const [localActive, setLocalActive] = useState(value.active);
   const instanceId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelHeight, setPanelHeight] = useState<number | null>(null);
   useEffect(() => { setLocalActive((current) => Math.min(Math.max(0, current), value.tabs.length - 1)); }, [value]);
   useEffect(() => { setLocalActive(value.active); }, [value.active]);
+  useEffect(() => {
+    const identity = tabsCardIdentity(rootRef.current);
+    if (!identity) return;
+    const stored = readTabsCardHeights(identity.noteId)[identity.cardId];
+    if (typeof stored === "number") setPanelHeight(clampTabsCardHeight(stored));
+  }, []);
   const activeIndex = Math.max(0, Math.min(localActive, value.tabs.length - 1));
   const activeTab = value.tabs[activeIndex] ?? value.tabs[0];
   return (
-    <div className="lake-tabs-card lake-tabs-card--readonly" data-tabs-card="true">
+    <div className="lake-tabs-card lake-tabs-card--readonly" data-tabs-card="true" ref={rootRef}
+      data-tabs-card-resized={panelHeight !== null ? "true" : undefined}
+      style={panelHeight !== null ? ({ "--lake-tabs-card-panel-height": `${panelHeight}px` } as CSSProperties) : undefined}>
       <div className="lake-tabs-card__bar">
         <div className="lake-tabs-card__list" role="tablist" aria-label="页签">
           {value.tabs.map((tab, index) => (
@@ -329,6 +431,7 @@ export function TabsCardViewer({ cardValue }: TabsCardProps) {
       </div>
       <div
         className="lake-tabs-card__panel"
+        ref={panelRef}
         id={`${instanceId}-panel-${activeIndex}`}
         role="tabpanel"
         aria-labelledby={`${instanceId}-tab-${activeIndex}`}
