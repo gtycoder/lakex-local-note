@@ -28,6 +28,7 @@ import { registerAiAssistantCard, withAiAssistantSlashItem } from "./aiAssistant
 import { registerDataTableCard, withDataTableSlashGroup } from "./dataTableCardRegistration";
 import { registerTabsCard, withTabsCardSlashItem } from "./tabsCardRegistration";
 import { installTabsCardLimit } from "./tabsCardLimit";
+import { applyLiteCardProfile } from "./liteCardProfile";
 import type { ResourceUploadOutput } from "../../lib/types";
 import { ASSET_ORIGIN } from "../../lib/assetPort";
 import { createImageThumbUploadTracker } from "./imageThumbUploadTracker";
@@ -443,6 +444,10 @@ export function createLakeDocument(
       : {}),
   };
 
+  // 261227：vendor 的 customCard 默认是模块级单例 —— 不显式给 override 时 deepMerge 只浅拷贝，
+  // register/prepare 会原地改单例的 cards，且每次建实例都累积重复卡（实测同一会话累积到 137）。
+  // 给一个空 customCard 触发 deepMerge 的 cards 拼接分支，拿到本实例自己的副本。
+  customOptions.customCard = {};
   const mergedOptions = deepMerge(defaultConfig, customOptions);
 
   // 「文档引用」卡（R2，261008）：追加自定义卡 + 斜杠项；必须在 prepareCustomCards 之前注册
@@ -458,6 +463,9 @@ export function createLakeDocument(
   // 「页签卡」块卡（261226，复刻思源页签块）：斜杠入口在「布局和样式」分组；同样必须在 prepareCustomCards 之前。
   // 嵌进页签内容的 Lake 实例不注册（避免页签里再套页签卡；宿主自己已有这一张卡）。
   if (!embeddedEditor) registerTabsCard(mergedOptions);
+
+  // 261227 试验：liteCards → 摘掉重卡注册与 slash 插入项（必须在 ensureCustomCardIcons / prepareCustomCards 之前）。
+  if (prefs?.liteCards) applyLiteCardProfile(mergedOptions);
 
   // 先收集图标：新 vendor 的 React `icon` 挂在 `{ config, icon }` 包装上，prepareCustomCards 解包后会丢。
   ensureCustomCardIcons(mergedOptions);

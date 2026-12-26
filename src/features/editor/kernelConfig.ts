@@ -494,6 +494,11 @@ export interface LakeEditorPrefs {
    * 不在选区浮栏里给 AI 入口。其它编辑器配置不变。
    */
   embeddedEditor?: boolean;
+  /**
+   * 261227 试验：轻量卡配置（不注册画板/导图/流程图/UML/文本绘图/数据表3种/加密文本/文档引用/AI助手/页签卡，
+   * 并从所有 slash 面板拿掉其插入项）。未定稿的 full/lite profile 雏形，只用于本轮减负测量。
+   */
+  liteCards?: boolean;
 }
 
 
