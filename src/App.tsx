@@ -15,11 +15,7 @@ import { retryableLazy as lazy } from "./lib/retryableLazy";
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isCloudActive } from "./core/cloudState";
-import { ChevronDown, X } from "lucide-react";
-import { Menu } from "./components/ui/Overlay";
-import { usePopoverPosition } from "./hooks/usePopoverPosition";
-import { TabItemVisual } from "./features/editor/TabItemVisual";
-import { TabContextMenu } from "./features/editor/TabContextMenu";
+import { DesktopDiaryTabStrip } from "./desktop/DesktopDiaryTabStrip";
 import { Sidebar } from "./components/app/Sidebar";
 import { SIDEBAR_CORRIDOR_SELECTORS, isInSidebarCorridor } from "./components/model/sidebarCorridor";
 import { useWindowShortcuts } from "./hooks/useWindowShortcuts";
@@ -40,6 +36,8 @@ import { OutlineSidebar } from "./features/outline/OutlineSidebar";
 import { useDocumentStats } from "./hooks/useDocumentStats";
 import { useNoteActions } from "./hooks/useNoteActions";
 import { useSyncRefresh } from "./hooks/useSyncRefresh";
+import { useSyncConflictHost } from "./hooks/useSyncConflictHost";
+import { useSplitTabs } from "./hooks/useSplitTabs";
 import { useSyncProgress } from "./hooks/useSyncProgress";
 import { deriveDesktopView } from "./hooks/desktopDerivedState";
 import { useDesktopLifecycle } from "./hooks/useDesktopLifecycle";
@@ -487,6 +485,12 @@ export function App() {
   const { refreshDraftEntries, handleTrashRestored, handleHistoryRestored, reloadNoteTab } = useSyncRefresh({
     setPendingSummary, setDraftEntries, setTreeNodes, setNotes, setOpenTabs, noteReloadGuardRef, openTabsRef, bumpRevision,
   });
+  // 同步记录（顶栏浮窗 / 设置同步诊断共用）的宿主回调只在这里构造一份。
+  const syncConflictHost = useSyncConflictHost({
+    openNote, quickNotesRef, handleHistoryRestored,
+    openQuickNoteHistory: openQuickNoteHistoryFromNotice,
+    setHistoryNoteId, setHistoryOpen,
+  });
 
   /**
    * 回收站发生变化（彻底删除 / 清空）后的本机对账（261114）：本机 purge 不会通知已打开的标签，
@@ -562,43 +566,10 @@ export function App() {
     clearScrollMemory,
   });
 
-  // ---- 分屏（261008）：左右两栏、最多两个、不同文档、临时不持久化 ----
-  /** 分屏开关：把另一个已打开标签放到右栏（焦点留在原栏）。 */
-  const enterSplit = useCallback((noteId: string) => {
-    if (!activeNoteId || noteId === activeNoteId) return;
-    // 261012 修：分屏会隐藏两栏面包屑右端的「更多」触发钮 ⇒ 若顶栏菜单正开着，它的锚点元素被卸载，
-    // 浮层停在旧坐标且再无按钮可对齐（DesktopOverlays 取 moreMenuWrapRef 的 rect，取不到就没有锚点）。
-    closeMenus();
-    setSplitPair({ left: activeNoteId, right: noteId });
-  }, [activeNoteId, setSplitPair, closeMenus]);
-  const exitSplit = useCallback(() => setSplitPair(null), [setSplitPair]);
-  const swapSplit = useCallback(() => setSplitPair((p) => (p ? { left: p.right, right: p.left } : p)), [setSplitPair]);
-  // 标签关掉/被淘汰后自愈：任一侧不在已开标签里就退出分屏（不做嵌套、不留悬空）。
-  useEffect(() => {
-    if (!splitPair) return;
-    const ids = new Set(openTabs.map((t) => t.noteId));
-    if (splitPair.left === splitPair.right || !ids.has(splitPair.left) || !ids.has(splitPair.right)) setSplitPair(null);
-  }, [openTabs, splitPair, setSplitPair]);
-  /** 分屏组（261008 定稿，Edge 式）：标签栏里两页是**一个合并标签**，点它才回到分屏区域；
-   *  点其它标签 = 普通切换（**不再有"点第三个标签替换分屏栏"**）。组内记住最后焦点，供再次点开时恢复。 */
-  const splitFocusRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (splitPair && activeNoteId && (activeNoteId === splitPair.left || activeNoteId === splitPair.right)) {
-      splitFocusRef.current = activeNoteId;
-    }
-  }, [splitPair, activeNoteId]);
-  /** 点合并标签：回到分屏（焦点恢复到最后看的那一栏）。 */
-  const activateSplit = useCallback(() => {
-    if (!splitPair) return;
-    setActiveNoteId(splitFocusRef.current ?? splitPair.left);
-  }, [splitPair, setActiveNoteId]);
-  /** 合并标签上的 ×：**取消分屏、两个标签都保留**（不做任何分屏替换/连带关闭）。 */
-  const closeSplit = useCallback(() => setSplitPair(null), [setSplitPair]);
-  /** 关闭分屏中的标签：先退出分屏（标签本身照常关闭/淘汰）。 */
-  const closeTab = useCallback((noteId: string) => {
-    if (splitPair && (noteId === splitPair.left || noteId === splitPair.right)) setSplitPair(null);
-    void closeTabBase(noteId);
-  }, [splitPair, setSplitPair, closeTabBase]);
+  // ---- 分屏（261008）：左右两栏、最多两个、不同文档、临时不持久化（状态机在 useSplitTabs）----
+  const { enterSplit, exitSplit, swapSplit, activateSplit, closeSplit, closeTab } = useSplitTabs({
+    splitPair, setSplitPair, activeNoteId, setActiveNoteId, openTabs, closeMenus, closeTabBase,
+  });
 
   /** 壳层快捷键 ⇧⌘[ / ⇧⌘]（注册表 prev-tab / next-tab）：在本空间标签间循环。
    *  单标签/无标签 no-op（不跨空间、不新建）；顺序 = 打开顺序（与标签条一致）。 */
@@ -817,9 +788,6 @@ export function App() {
     setActiveNoteId(next);
   }, [desktopWorkspace, activeNoteId, openTabs, diaryNoteIds]);
 
-  /** 日记标签右键菜单（261110）：动作集与文档标签一致（关闭/关闭其他/全部/左侧/右侧/钉住），复用 TabContextMenu。 */
-  const [diaryTabCtx, setDiaryTabCtx] = useState<{ noteId: string; x: number; y: number } | null>(null);
-
   /** 261110：重启后若上次活动的是日记 tab（workspace 默认回 library），把它切回日记空间，
    *  否则 tab 被空间分流隐藏、activeNoteId 悬空 ⇒ 编辑区空白（最容易被当成"又白屏"）。 */
   const initialSpaceRestoredRef = useRef(false);
@@ -834,13 +802,6 @@ export function App() {
     // 只在首次挂载跑一次（后续由空间切换 effect 接管）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  /** 日记标签切换器（▾）：打开时按可视位置弹菜单；与文档标签的切换器同语义、数据不同。 */
-  const [diaryTabMenu, setDiaryTabMenu] = useState<{ x: number; y: number } | null>(null);
-  const diaryTabMenuPos = usePopoverPosition({
-    open: Boolean(diaryTabMenu),
-    at: diaryTabMenu,
-  });
 
   // ===== 壳层快捷键（键位单一来源 = src/lib/shortcuts/registry.ts）=====
   // 壳层快捷键（261114）：键位/展示单一来源 = src/lib/shortcuts/registry.ts（思源口径，暂不支持自定义）。
@@ -918,11 +879,8 @@ export function App() {
         if (space === "quickNotes") { void openQuickNoteHistoryFromNotice(noteId); return; }
         setHistoryNoteId(noteId); setHistoryOpen(true);
       }}
-      onConflictRestored={(row, result) => {
-        if (row.space === "quickNotes") void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId);
-        else handleHistoryRestored(result.noteId);
-      }}
-      onConflictBeforeRestore={(row) => row.space === "quickNotes" ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true) : true}
+      onConflictRestored={syncConflictHost.onConflictRestored}
+      onConflictBeforeRestore={syncConflictHost.onConflictBeforeRestore}
       onOpenNote={(noteId: string) => { void openNote(noteId); }}
     />
   );
@@ -1163,106 +1121,21 @@ export function App() {
         </div>
         {/* 日记空间（261109）：独立空间页 —— 左 280 年月栏 + 主区复用 EditorTab；外置目录栏由 shell class 隐藏。 */}
         <div className={"workspace-view" + (desktopWorkspace === "diary" ? "" : " workspace-view--hidden")}>
-          <header className="tab-bar desktop-only" aria-label="顶栏">
-            <div className="tabbar-leading">{topBarLeadingFor("diary")}</div>
-            {diaryTabsOrdered.length > 0 && <span className="tabbar-divider" aria-hidden="true" />}
-            {/* 日记空间**独立 tab 条**（261109）：只列 `space==="diary"` 的标签，与文档空间互不影响。 */}
-            <div className="tab-items" role="tablist" aria-label="打开的日记">
-              {diaryTabsOrdered.map((tab) => (
-                <button
-                  key={tab.noteId}
-                  type="button"
-                  className={"tab-item" + (tab.noteId === activeNoteId ? " active" : "") + (pinnedNoteIds.has(tab.noteId) ? " pinned" : "")}
-                  role="tab"
-                  aria-selected={tab.noteId === activeNoteId}
-                  title={tab.title}
-                  onClick={() => { void openNote(tab.noteId, "", false, "diary"); }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setDiaryTabCtx({ noteId: tab.noteId, x: event.clientX, y: event.clientY });
-                  }}
-                >
-                  {/* 视觉原子与文档标签同源（features/editor/TabItemVisual）；右键动作与文档标签同源（TabContextMenu）。 */}
-                  <TabItemVisual
-                    title={tab.title}
-                    pinned={pinnedNoteIds.has(tab.noteId)}
-                    onClose={pinnedNoteIds.has(tab.noteId) ? undefined : () => closeTab(tab.noteId)}
-                  />
-                </button>
-              ))}
-            </div>
-            {/* 261214：右侧复用文档空间同一套切换器（.tab-switcher-wrap/.tab-switcher + 同款菜单结构）；
-                关闭全部走标签右键菜单（TabContextMenu），不再在条上单放一个按钮。 */}
-            {diaryTabsOrdered.length > 0 && (
-              <div className="tab-switcher-wrap">
-                <button
-                  className={"tab-switcher" + (diaryTabMenu ? " open" : "")}
-                  aria-label={"切换日记标签，共 " + diaryTabsOrdered.length + " 个"}
-                  aria-haspopup="menu"
-                  aria-expanded={Boolean(diaryTabMenu)}
-                  title={"切换标签（" + diaryTabsOrdered.length + "）"}
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setDiaryTabMenu({ x: rect.left, y: rect.bottom + 4 });
-                  }}
-                >
-                  <ChevronDown size={15} />
-                </button>
-                {diaryTabMenu && (
-                  <Menu
-                    surfaceClassName="tab-switcher-menu"
-                    surfaceRef={diaryTabMenuPos.surfaceRef}
-                    style={diaryTabMenuPos.style ?? undefined}
-                    onDismiss={() => setDiaryTabMenu(null)}
-                    aria-label="日记标签列表"
-                  >
-                    <div className="tab-switcher-heading"><strong>打开的标签</strong><span>{diaryTabsOrdered.length}</span></div>
-                    <div className="tab-switcher-list">
-                      {diaryTabsOrdered.map((tab) => (
-                        <div key={tab.noteId} className={"tab-switcher-item" + (tab.noteId === activeNoteId ? " active" : "")} role="menuitem">
-                          <button className="tab-switcher-select" onClick={() => { setDiaryTabMenu(null); void openNote(tab.noteId, "", false, "diary"); }} title={tab.title || "无标题"}>
-                            <span className="tab-switcher-title ln-ellipsis">{tab.title || "无标题"}</span>
-                          </button>
-                          <button className="tab-switcher-close" onClick={() => { setDiaryTabMenu(null); closeTab(tab.noteId); }} aria-label={"关闭" + (tab.title || "无标题")} title={"关闭" + (tab.title || "无标题")}>
-                            <X size={13} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </Menu>
-                )}
-              </div>
-            )}
-            <div className="tabbar-trailing">{topBarTrailingFor("diary")}</div>
-            {/* 日记标签右键菜单：与文档标签同一组件（关闭/其他/全部/左右/钉住），钉住项不参与批量关闭。 */}
-            {diaryTabCtx && (() => {
-              const index = diaryTabsOrdered.findIndex((tab) => tab.noteId === diaryTabCtx.noteId);
-              const canCloseOthers = diaryTabsOrdered.length > 1;
-              return (
-                <TabContextMenu
-                  x={diaryTabCtx.x}
-                  y={diaryTabCtx.y}
-                  pinned={pinnedNoteIds.has(diaryTabCtx.noteId)}
-                  canCloseOthers={canCloseOthers}
-                  hasLeft={index > 0}
-                  hasRight={index >= 0 && index < diaryTabsOrdered.length - 1}
-                  onTogglePin={() => {
-                    const next = new Set(pinnedNoteIds);
-                    if (next.has(diaryTabCtx.noteId)) next.delete(diaryTabCtx.noteId);
-                    else next.add(diaryTabCtx.noteId);
-                    setPinnedNoteIds(next);
-                  }}
-                  onCloseTab={() => closeTab(diaryTabCtx.noteId)}
-                  onCloseOthers={() => { for (const tab of diaryTabsOrdered) { if (tab.noteId !== diaryTabCtx.noteId && !pinnedNoteIds.has(tab.noteId)) closeTab(tab.noteId); } }}
-                  onCloseLeft={() => { for (const tab of diaryTabsOrdered.slice(0, index)) { if (!pinnedNoteIds.has(tab.noteId)) closeTab(tab.noteId); } }}
-                  onCloseRight={() => { for (const tab of diaryTabsOrdered.slice(index + 1)) { if (!pinnedNoteIds.has(tab.noteId)) closeTab(tab.noteId); } }}
-                  onCloseAll={() => { for (const tab of diaryTabsOrdered) { if (!pinnedNoteIds.has(tab.noteId)) closeTab(tab.noteId); } }}
-                  onClose={() => setDiaryTabCtx(null)}
-                />
-              );
-            })()}
-          </header>
+          <DesktopDiaryTabStrip
+            tabs={diaryTabsOrdered}
+            activeNoteId={activeNoteId}
+            pinnedNoteIds={pinnedNoteIds}
+            leading={topBarLeadingFor("diary")}
+            trailing={topBarTrailingFor("diary")}
+            onOpenTab={(noteId) => { void openNote(noteId, "", false, "diary"); }}
+            onCloseTab={closeTab}
+            onTogglePin={(noteId) => {
+              const next = new Set(pinnedNoteIds);
+              if (next.has(noteId)) next.delete(noteId);
+              else next.add(noteId);
+              setPinnedNoteIds(next);
+            }}
+          />
           {desktopWorkspace === "diary" && (
             <DesktopRecoveryBoundary scope="日记" title="日记加载失败" onClose={() => void switchDesktopWorkspace("library")}>
               <DiaryWorkspace
@@ -1396,16 +1269,10 @@ export function App() {
         onSyncSettingsChanged={handleSyncSettingsChanged}
         cloudConfigured={cloudConfigured}
         cloudEnabled={cloudEnabled}
-        onConflictRestored={(row, result) => {
-          if (row.space === "quickNotes") void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId);
-          else handleHistoryRestored(result.noteId);
-        }}
-        onConflictBeforeRestore={(row) => row.space === "quickNotes" ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true) : true}
-        onConflictOpenNote={(row) => { void openNote(row.noteId); }}
-        onConflictViewHistory={(row) => {
-          if (row.space === "quickNotes") { void openQuickNoteHistoryFromNotice(row.noteId); return; }
-          setHistoryNoteId(row.noteId); setHistoryOpen(true);
-        }}
+        onConflictRestored={syncConflictHost.onConflictRestored}
+        onConflictBeforeRestore={syncConflictHost.onConflictBeforeRestore}
+        onConflictOpenNote={syncConflictHost.onConflictOpenNote}
+        onConflictViewHistory={syncConflictHost.onConflictViewHistory}
       />
       <AiAssistantHost />
       {/* 大表格粘贴护栏（A+B，261008）：超阈值不粘进文档，改为明确提示 + 一键「存为表格文档」 */}

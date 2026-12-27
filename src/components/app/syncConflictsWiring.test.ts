@@ -18,6 +18,7 @@ const CSS = read("../../styles/components.css");
 const SECTION = read("./settings/sections/SyncSection.tsx");
 const OVERLAYS = read("../../desktop/DesktopOverlays.tsx");
 const APP = read("../../App.tsx");
+const HOST = read("../../hooks/useSyncConflictHost.ts");
 
 describe("同步记录 UI 接线（P1 第 4 项）", () => {
   it("角标：同步按钮上有未读小圆点 + 隐藏文案（a11y）；只有可见那份顶栏拉账本", () => {
@@ -87,11 +88,26 @@ describe("261224 · 设置→同步诊断 也能弹同一份同步记录", () =>
     expect(SECTION).toContain("c.onConflictOpenNote?.(row)");
     expect(SECTION).toContain("c.onConflictViewHistory?.(row)");
   });
+  it("顶栏与设置消费同一份模块级账本（useSyncExternalStore 单实例），不各建一份内存账本", () => {
+    expect(CONTROLLER).toContain("useSyncExternalStore");
+    expect(CONTROLLER).toContain("export const syncConflictsStore = createSyncConflictsStore()");
+    expect(CONTROLLER).not.toContain("useState<SyncConflictRow[]>");
+    expect(CONTROLLER).toContain("ensureLoaded");
+    expect(POPOVER).toContain("useSyncConflicts({");
+    expect(SECTION).toContain("useSyncConflicts({");
+  });
   it("设置弹窗宿主回调由 App 既有同步记录逻辑注入（打开设置 / 历史、恢复后刷新）", () => {
     expect(OVERLAYS).toContain("onConflictRestored={onConflictRestored}");
     expect(OVERLAYS).toContain("onConflictBeforeRestore={onConflictBeforeRestore}");
-    expect(APP).toContain("onConflictOpenNote={(row) => { void openNote(row.noteId); }}");
-    expect(APP).toContain("onConflictViewHistory={(row) => {");
-    expect(APP).toContain("void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId)");
+    // 261227：回调逻辑从 App 抽到 useSyncConflictHost（顶栏与设置共用一份）；App 只负责注入。
+    expect(APP).toContain("useSyncConflictHost({");
+    expect(APP).toContain("openQuickNoteHistory: openQuickNoteHistoryFromNotice");
+    expect(HOST).toContain("void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId)");
+    expect(HOST).toContain("prepareForHistoryRestore(row.noteId)");
+    expect(HOST).toContain("void openNote(row.noteId)");
+    expect(HOST).toContain("void openQuickNoteHistory(row.noteId)");
+    expect(APP).toContain("onConflictOpenNote={syncConflictHost.onConflictOpenNote}");
+    expect(APP).toContain("onConflictViewHistory={syncConflictHost.onConflictViewHistory}");
+    expect(APP).toContain("onConflictRestored={syncConflictHost.onConflictRestored}");
   });
 });

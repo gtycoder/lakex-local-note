@@ -12,6 +12,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SyncSection } from "./SyncSection";
 import type { SettingsPanelContext } from "../useSettingsPanelScope";
+import { resetSyncConflictsStoreForTests } from "../../useSyncConflicts";
 
 const s3Defaults = {
   endpoint: "https://s3-cn-east-1.qiniucs.com",
@@ -58,6 +59,8 @@ function makeContext(overrides: Partial<Record<string, unknown>> = {}) {
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  // 同步记录账本是模块级单实例：逐用例清空，避免上一条用例的已读/报错状态串进来。
+  resetSyncConflictsStoreForTests();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);

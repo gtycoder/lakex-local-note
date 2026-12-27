@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/native", () => ({ native: h }));
 
-import { useSyncConflicts, type SyncConflictsController } from "./useSyncConflicts";
+import { resetSyncConflictsStoreForTests, useSyncConflicts, type SyncConflictsController } from "./useSyncConflicts";
 
 /** 「同步记录」控制器（P1）：账本读数 / ack / 恢复成功失败路径。 */
 const row = (over: Record<string, unknown> = {}) => ({
@@ -30,6 +30,7 @@ function Harness({ enabled, syncToken, beforeRestore, onRestored }: {
   return null;
 }
 beforeEach(() => {
+  resetSyncConflictsStoreForTests();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   (window as unknown as { lakeNative?: unknown }).lakeNative = { listSyncConflicts: () => {}, ackSyncConflicts: () => {}, restoreSyncConflict: () => {} };
   // c1 较新（主进程也按 at 倒序返回；UI 再兜一次排序）。第一次是未读态；ack 后的重读返回已读态。
@@ -54,6 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  resetSyncConflictsStoreForTests();
   host.remove();
   delete (window as unknown as { lakeNative?: unknown }).lakeNative;
   vi.unstubAllGlobals();
@@ -158,5 +160,84 @@ describe("useSyncConflicts（同步记录控制器）", () => {
     expect(beforeRestore).toHaveBeenCalledWith(row);
     expect(h.restoreSyncConflict).toHaveBeenCalledWith("c1");
     expect(onRestored).toHaveBeenCalledWith(row, { ok: true, noteId: "n1", restoredFromHistory: true });
+  });
+});
+
+type HookOptions = Parameters<typeof useSyncConflicts>[0];
+const pairApi: { current: SyncConflictsController[] } = { current: [] };
+function PairHarness({ first, second }: { first: HookOptions; second: HookOptions }) {
+  const a = useSyncConflicts(first);
+  const b = useSyncConflicts(second);
+  pairApi.current = [a, b];
+  return null;
+}
+function renderPair(first: HookOptions, second: HookOptions) {
+  act(() => root.render(createElement(PairHarness, { first, second })));
+}
+
+describe("共享账本：顶栏浮窗与设置同步诊断同页热更新", () => {
+  it("两个消费方同时启用只发一次 IPC；一方 ack 后双方 items/unacked 同步更新", async () => {
+    renderPair(
+      { enabled: true, syncToken: "T1" },
+      { enabled: true },
+    );
+    await flush();
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(1);
+    expect(pairApi.current[0].items.map((item) => item.id)).toEqual(["c1", "c2"]);
+    expect(pairApi.current[1].unacked).toBe(2);
+    await act(async () => { await pairApi.current[0].ackAll(); await Promise.resolve(); });
+    expect(h.ackSyncConflicts).toHaveBeenCalledTimes(1);
+    expect(pairApi.current[0].unacked).toBe(0);
+    expect(pairApi.current[1].unacked).toBe(0);
+    expect(pairApi.current[1].items.every((item) => !!item.ackedAt)).toBe(true);
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(2);
+  });
+
+  it("一方恢复：双方 busyId/statusText/items 实时一致；beforeRestore/onRestored 只归属发起方", async () => {
+    let release!: (value: unknown) => void;
+    h.restoreSyncConflict.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    const beforeA = vi.fn(async () => true);
+    const beforeB = vi.fn(async () => true);
+    const restoredA = vi.fn();
+    const restoredB = vi.fn();
+    renderPair(
+      { enabled: true, syncToken: "T1", beforeRestore: beforeA, onRestored: restoredA },
+      { enabled: true, beforeRestore: beforeB, onRestored: restoredB },
+    );
+    await flush();
+    const row = pairApi.current[1].items[0];
+    let pending!: Promise<void>;
+    await act(async () => { pending = pairApi.current[1].restore(row); await Promise.resolve(); });
+    expect(pairApi.current[0].busyId).toBe("c1");
+    expect(pairApi.current[1].busyId).toBe("c1");
+    await act(async () => { release({ ok: true, noteId: "n1", restoredFromHistory: false }); await pending; await Promise.resolve(); });
+    expect(beforeB).toHaveBeenCalledWith(row);
+    expect(beforeA).not.toHaveBeenCalled();
+    expect(restoredB).toHaveBeenCalledWith(row, { ok: true, noteId: "n1", restoredFromHistory: false });
+    expect(restoredA).not.toHaveBeenCalled();
+    expect(pairApi.current[0].busyId).toBeNull();
+    expect(pairApi.current[0].statusText).toContain("已恢复本地版本");
+    expect(pairApi.current[1].statusText).toContain("回收站副本");
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(2);
+  });
+
+  it("syncToken 变化触发刷新；显式 reload 后双方拿到同一份新快照", async () => {
+    renderPair(
+      { enabled: true, syncToken: "T1" },
+      { enabled: true },
+    );
+    await flush();
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(1);
+    renderPair(
+      { enabled: true, syncToken: "T2" },
+      { enabled: true },
+    );
+    await flush();
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(2);
+    expect(pairApi.current[0].unacked).toBe(0);
+    expect(pairApi.current[1].unacked).toBe(0);
+    await act(async () => { await pairApi.current[1].reload(); });
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(3);
+    expect(pairApi.current[0].items.every((item) => !!item.ackedAt)).toBe(true);
   });
 });
