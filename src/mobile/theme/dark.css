@@ -98,7 +98,7 @@
   --lake-border-strong: #5c5c5c;
   /* 主色 = 思源蓝 #3575f0（midnight 同值）；文字蓝走 midnight link #8ab4f8 */
   --lake-accent: #3575f0;
-  --lake-accent-ink: #3575f0;
+  --lake-accent-ink: #3270ea;   /* 261227 AA：白字实心钮 4.53:1（原 #3575f0 为 4.24）；图形主色 --lake-accent 不变 */
   --lake-accent-ink-hover: #2c66e0;
   --lake-accent-ink-press: #2456c9;
   --lake-accent-tint: rgba(53,117,240,.24);

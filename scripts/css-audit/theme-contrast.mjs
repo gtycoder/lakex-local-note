@@ -7,7 +7,8 @@
  *  · 移动 6 套（暖色按注册表是桌面专属，不硬造移动文件）：text-1/2/3、accent-text 对 canvas/panel/block ≥ 4.5:1；
  *  · 移动 text-4 对上述三面 ≥ 3.0:1（文档写明的有意 3:1 档）；
  *  · 选中态 fg-selected/bg-selected、accent-text/accent-tint 按 canvas 打底合成后 ≥ 4.5:1；
- *  · 桌面 text-4 与两端口 text-on-accent/accent-ink 作为 advisory 报告（不阻断，已知历史差距如实打印）。
+ *  · 桌面 text-4 advisory = **intentional**（AGENTS §3#14：有意 3:1 档，不得提亮；差距如实打印但不阻断）；
+ *  · 两端口 text-on-accent/accent-ink advisory = **fixable**（主题令牌可调；修复后应清零，不阻断合同门禁）。
  *
  * 只解析主题 CSS 源文件（含 public/skins 按需皮肤），不启动浏览器、不改主题色。
  */
@@ -288,12 +289,15 @@ const META_THRESHOLD = 3.0;
 const ADVISORY_SURFACES_DESKTOP = DESKTOP_AA_SURFACES;
 
 function makeCheck(vars, definition, kind) {
-  const { foreground, background, threshold, underlay = "bg-canvas", note } = definition;
+  const { foreground, background, threshold, underlay = "bg-canvas", note, advisoryClass } = definition;
   const backdrop = resolveThemeColor(vars, underlay);
   const fg = resolveThemeColor(vars, foreground);
   const bg = resolveThemeColor(vars, background);
   const ratio = contrastRatio(fg, bg, backdrop);
-  return { foreground, background, ...(definition.underlay ? { underlay } : {}), threshold, ratio: Number(ratio.toFixed(2)), pass: ratio + 1e-9 >= threshold, kind, ...(note ? { note } : {}) };
+  return {
+    foreground, background, ...(definition.underlay ? { underlay } : {}), threshold, ratio: Number(ratio.toFixed(2)),
+    pass: ratio + 1e-9 >= threshold, kind, ...(advisoryClass ? { advisoryClass } : {}), ...(note ? { note } : {}),
+  };
 }
 
 export function analyzeThemeContrast(root, entry) {
@@ -313,12 +317,21 @@ export function analyzeThemeContrast(root, entry) {
       checks.push(makeCheck(vars, { foreground: "text-4", background: surface, threshold: META_THRESHOLD, note: "meta-tier: 3:1" }, "meta"));
     }
   } else {
-    // 桌面 text-4 是有意的 3:1 档，但 DESIGN 没有要求最差表面全过；作为 advisory 透明报告。
+    // 桌面 text-4 是有意的 3:1 档，但 DESIGN 没有要求最差表面全过；作为 **intentional** advisory 透明报告。
+    // 不得为了清零提亮 --lake-text-4（AGENTS §3#14 明文）；修复方向不是改这个令牌。
     for (const surface of ADVISORY_SURFACES_DESKTOP) {
-      checks.push(makeCheck(vars, { foreground: "text-4", background: surface, threshold: META_THRESHOLD, note: "desktop meta-tier advisory" }, "advisory"));
+      checks.push(makeCheck(vars, {
+        foreground: "text-4", background: surface, threshold: META_THRESHOLD,
+        note: "intentional desktop meta-tier advisory (AGENTS §3#14: never brighten text-4)",
+        advisoryClass: "intentional",
+      }, "advisory"));
     }
   }
-  checks.push(makeCheck(vars, { foreground: "text-on-accent", background: "accent-ink", threshold: AA_THRESHOLD, note: "solid primary button advisory" }, "advisory"));
+  // 反白实心主按钮的文字对比度 = 可修主题令牌问题（fixable）；不阻断合同面，但与 intentional 分开计数。
+  checks.push(makeCheck(vars, {
+    foreground: "text-on-accent", background: "accent-ink", threshold: AA_THRESHOLD,
+    note: "fixable solid primary button advisory", advisoryClass: "fixable",
+  }, "advisory"));
   const failures = checks.filter((check) => !check.pass);
   return { id: entry.id, platform: entry.platform, checks, failures };
 }
@@ -332,11 +345,16 @@ export function buildContrastReport(root = REPO_ROOT) {
   }
   const contractFailures = [];
   const advisoryGaps = [];
+  let advisoryIntentional = 0;
+  let advisoryFixable = 0;
   for (const theme of themes) {
     for (const check of theme.failures) {
       const row = { theme: theme.id, platform: theme.platform, ...check };
-      if (check.kind === "advisory") advisoryGaps.push(row);
-      else contractFailures.push(row);
+      if (check.kind === "advisory") {
+        advisoryGaps.push(row);
+        if (check.advisoryClass === "intentional") advisoryIntentional += 1;
+        else advisoryFixable += 1;
+      } else contractFailures.push(row);
     }
   }
   const summary = {
@@ -344,11 +362,13 @@ export function buildContrastReport(root = REPO_ROOT) {
     checks: themes.reduce((sum, theme) => sum + theme.checks.length, 0),
     contractFailures: contractFailures.length,
     advisoryGaps: advisoryGaps.length,
+    advisoryIntentional,
+    advisoryFixable,
     errors: errors.length,
   };
   return {
     version: 1,
-    standard: "WCAG 2.1 AA: normal text 4.5:1, meta tier 3:1 (intentional)",
+    standard: "WCAG 2.1 AA: normal text 4.5:1; mobile meta tier 3:1; desktop text-4 advisory intentional (never brighten)",
     ok: errors.length === 0 && contractFailures.length === 0,
     themes, unsupported: UNSUPPORTED_THEME_PLATFORMS, contractFailures, advisoryGaps, errors, summary,
   };
@@ -368,16 +388,22 @@ export function formatHumanContrastReport(report) {
     lines.push("", "合同面未通过：");
     for (const row of report.contractFailures) lines.push("  [FAIL] " + row.platform + " " + row.theme + " " + row.foreground + "/" + row.background + " = " + row.ratio.toFixed(2) + " < " + row.threshold + (row.note ? "（" + row.note + "）" : ""));
   }
-  if (report.advisoryGaps.length) {
-    lines.push("", "非阻断 advisory（如实报告，不在本轮 AA 合同面）：");
-    for (const row of report.advisoryGaps) lines.push("  [advisory] " + row.platform + " " + row.theme + " " + row.foreground + "/" + row.background + " = " + row.ratio.toFixed(2) + " < " + row.threshold + (row.note ? "（" + row.note + "）" : ""));
+  const intentionalGaps = report.advisoryGaps.filter((row) => row.advisoryClass === "intentional");
+  const fixableGaps = report.advisoryGaps.filter((row) => row.advisoryClass !== "intentional");
+  if (intentionalGaps.length) {
+    lines.push("", "有意保留的 advisory — intentional（AGENTS §3#14：--lake-text-4 是有意 3:1 档，不得提亮；不阻断）：");
+    for (const row of intentionalGaps) lines.push("  [advisory:intentional] " + row.platform + " " + row.theme + " " + row.foreground + "/" + row.background + " = " + row.ratio.toFixed(2) + " < " + row.threshold + (row.note ? "（" + row.note + "）" : ""));
+  }
+  if (fixableGaps.length) {
+    lines.push("", "可修 advisory — fixable（主题令牌可调；不阻断合同门禁，目标清零，不应与 intentional 混为一类）：");
+    for (const row of fixableGaps) lines.push("  [advisory:fixable] " + row.platform + " " + row.theme + " " + row.foreground + "/" + row.background + " = " + row.ratio.toFixed(2) + " < " + row.threshold + (row.note ? "（" + row.note + "）" : ""));
   }
   if (report.errors.length) {
     lines.push("", "解析错误：");
     for (const row of report.errors) lines.push("  [ERROR] " + row.platform + " " + row.theme + "：" + row.message);
   }
-  lines.push("", "汇总：" + report.summary.themes + " 个 theme×platform；" + report.summary.checks + " 项检查；合同失败 " + report.summary.contractFailures + "；advisory " + report.summary.advisoryGaps + "；解析错误 " + report.summary.errors + "。");
-  lines.push(report.ok ? "结论：通过（AA 合同面全部达标）。" : "结论：未通过（主题色未自动修改；请按失败项人工修主题或评审口径）。");
+  lines.push("", "汇总：" + report.summary.themes + " 个 theme×platform；" + report.summary.checks + " 项检查；合同失败 " + report.summary.contractFailures + "；advisory " + report.summary.advisoryGaps + "（intentional " + (report.summary.advisoryIntentional ?? 0) + " / fixable " + (report.summary.advisoryFixable ?? 0) + "）；解析错误 " + report.summary.errors + "。");
+  lines.push(report.ok ? "结论：通过（AA 合同面全部达标；advisory 不入合同门禁）。" : "结论：未通过（主题色未自动修改；请按失败项人工修主题或评审口径）。");
   return lines.join("\n");
 }
 
@@ -402,6 +428,7 @@ function main(argv) {
   if (options.help) {
     console.log("用法：node scripts/css-audit/theme-contrast.mjs [--json] [--check]");
     console.log("纯 Node 解析 7 套内置主题（桌面 7 + 移动 6）的根令牌并计算 WCAG 对比度；--check 在 AA 合同面失败时 exit 1。");
+    console.log("advisory 分类：intentional（桌面 text-4，按 AGENTS §3#14 保留、不得提亮）与 fixable（实心主按钮文字/主色，可调令牌）；均不阻断 --check。");
     return;
   }
   const report = buildContrastReport(REPO_ROOT);
