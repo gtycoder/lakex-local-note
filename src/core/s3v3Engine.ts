@@ -858,13 +858,14 @@ export class S3v3SyncEngine {
     this.phase("round-apply");
     // 与既有路径一致：即使本轮没发布，也要把「当前云端代际」报给上层（否则日志/状态栏显示 gen=null）。
     report.generation = round.nextPointer.generation;
-    const bodyFailed = new Set(round.apply.entries.filter((e) => e.status !== "applied").map((e) => e.space + ":" + e.id));
-    // 261124 A8：下载失败的正文进「正文恢复」队列（信封持久化 = 跨轮记忆）——下轮开头 heal 从云端拉回；
-    // 仍在队列里的条目在 plan 侧按可疑抑制（见 runRoundOnce），堵死「败者上行 → 胜者正文被 GC」的链条。
-    const bodyRecoveryAdd = [...bodyFailed].filter((k) => k.startsWith("lake:")).map((k) => k.slice("lake:".length));
-    if (bodyRecoveryAdd.length > 0) {
-      state.bodyRecoveryPending = [...new Set([...(state.bodyRecoveryPending ?? []), ...bodyRecoveryAdd])];
-    }
+    const failedBodyReads = round.apply.entries.filter((e) => e.status !== "applied");
+    const bodyFailed = new Set(failedBodyReads.map((e) => e.space + ":" + e.id));
+    // 正文下载失败（含 GET 抛错/写入失败，applyPlan 记 status="failed"）不得推进基线：
+    // 基线仍是上一份已落地索引 ⇒ 下一轮继续按「远端改了、本地没改」重新下载并收敛；
+    // 若本轮硬推进基线，本地旧 hash 会被误判为本轮新编辑，反向覆盖云端（数据回滚）。
+    // 这里也不再把它塞进 bodyRecoveryPending：heal 会无条件用远端字节覆盖本地，用户若在失败后
+    // 编辑过正文会被覆盖；保留旧基线重试是更安全、且两端（按文件算 hash / 按行存 hash）一致的路径。
+    const holdBaseline = failedBodyReads.length > 0;
     const merged = mergeRoundIntoState(state, round, { bodyFailed });
     // 标记结算要用**本轮发布后的**远端视图：恢复轮自己的发布内容也必须计入（否则恢复成功的副本仍挂着"云端已删除"标）。
     const effectiveLake = round.publish?.lake ?? lastRemoteLake;
@@ -899,13 +900,15 @@ export class S3v3SyncEngine {
     // 失败只记 warning，不阻断同步。
     await this.recordSyncConflicts(round, state);
     if (round.commit.status === "published" && round.publish) {
-      await this.device.saveBaseline({
-        epoch: round.nextPointer.epoch,
-        generation: round.nextPointer.generation,
-        lakeCommit: round.commit.lakeCommit,
-        quickNotesCommit: round.commit.quickNotesCommit,
-        lake: round.publish.lake,
-        quickNotes: round.publish.quickNotes });
+      if (!holdBaseline) {
+        await this.device.saveBaseline({
+          epoch: round.nextPointer.epoch,
+          generation: round.nextPointer.generation,
+          lakeCommit: round.commit.lakeCommit,
+          quickNotesCommit: round.commit.quickNotesCommit,
+          lake: round.publish.lake,
+          quickNotes: round.publish.quickNotes });
+      }
       report.published = true;
       report.generation = round.commit.generation;
 
@@ -913,7 +916,7 @@ export class S3v3SyncEngine {
     // 纯拉取轮也要把基线推进到云端 pointer（否则下一轮拿旧基线判三方冲突/重复发布）。
     // bootstrap 底稿（261123）：无论 pointer 是否动过，本轮结束都必须推进成真基线——否则下一轮仍拿
     // 「导出时刻快照」当 base，把已应用的远端内容反复判成「两边都改」重复下载/留假历史。
-    if (round.commit.status !== "published" && lastRemoteLake && lastRemoteQuick
+    if (!holdBaseline && round.commit.status !== "published" && lastRemoteLake && lastRemoteQuick
       && (baseline.bootstrap === true || round.nextPointer.lake.commit !== baseline.lakeCommit
         || round.nextPointer.quickNotes.commit !== baseline.quickNotesCommit || round.nextPointer.generation !== baseline.generation)) {
       await this.device.saveBaseline({

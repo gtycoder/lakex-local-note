@@ -45,7 +45,7 @@ export interface ApplyOptions {
   onBodiesBatch?: (partial: ApplyResult) => void | Promise<void>;
 }
 
-export type AppliedStatus = "applied" | "skipped-remote-missing" | "skipped-hash-mismatch";
+export type AppliedStatus = "applied" | "skipped-remote-missing" | "skipped-hash-mismatch" | "failed";
 
 export interface AppliedEntry { space: Space; id: string; bodyHash: string | null; status: AppliedStatus }
 
@@ -171,7 +171,12 @@ export async function applyPlan(plan: SyncPlan, ports: ApplyPorts, opts: ApplyOp
     for (const e of readRun.errors) {
       const item = chunk[e.index];
       // 单对象 GET 失败必须同时留「结构化警告」：只进 errors 的话 UI/诊断看不到"少了一篇"。
-      if (item) warn({ code: "remote_incomplete", space: item.space, id: item.id, detail: "正文下载失败: " + (e.error instanceof Error ? e.error.message : String(e.error)) });
+      if (item) {
+        warn({ code: "remote_incomplete", space: item.space, id: item.id, detail: "正文下载失败: " + (e.error instanceof Error ? e.error.message : String(e.error)) });
+        // 抛错（网络/写盘失败）的条目也必须落成「未应用」：上层据此保留本地条目、推迟基线，
+        // 否则下一轮会把本地旧字节误判成新编辑（或用远端 hash 顶掉本地行）。
+        result.entries.push({ space: item.space, id: item.id, bodyHash: item.hash, status: "failed" });
+      }
       result.errors.push({ op: "read", detail: item ? item.space + ":" + item.id : undefined, error: e.error });
     }
     bodyBytesOffset += readRun.bytes;

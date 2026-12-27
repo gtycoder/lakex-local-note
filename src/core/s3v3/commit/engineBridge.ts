@@ -321,16 +321,31 @@ export function mergeRoundIntoState(state: DeviceState, round: RoundResult, opts
     const publishedLake = round.publish!.lake;
     let lakeNotes = publishedLake.notes;
     if (cloudDeleted.size > 0 || failedIds.size > 0) {
+      const localLakeById = new Map(sd.lake.notes.map((n) => [n.id, n] as const));
       const byId = new Map(lakeNotes.map((n) => [n.id, n] as const));
       for (const n of sd.lake.notes) {
-        if ((cloudDeleted.has(n.id) && !byId.has(n.id)) || failedIds.has("lake:" + n.id)) byId.set(n.id, n);
+        if (cloudDeleted.has(n.id) && !byId.has(n.id)) byId.set(n.id, n);
+      }
+      // 失败条目：本地已有 ⇒ 保留本地（下轮重试）；本地没有 ⇒ 撤回发布世界刚引入的远端条目
+      // （否则新远端文档下载失败后会被当成「已应用」，正文永远补不回来）。
+      for (const key of failedIds) {
+        if (!key.startsWith("lake:")) continue;
+        const id = key.slice("lake:".length);
+        const local = localLakeById.get(id);
+        if (local) byId.set(id, local); else byId.delete(id);
       }
       lakeNotes = [...byId.values()];
     }
     let quickItems = round.publish!.quickNotes.items;
     if (failedIds.size > 0) {
+      const localQuickById = new Map(sd.quickNotes.items.map((q) => [q.id, q] as const));
       const byId = new Map(quickItems.map((q) => [q.id, q] as const));
-      for (const q of sd.quickNotes.items) if (failedIds.has("quickNotes:" + q.id)) byId.set(q.id, q);
+      for (const key of failedIds) {
+        if (!key.startsWith("quickNotes:")) continue;
+        const id = key.slice("quickNotes:".length);
+        const local = localQuickById.get(id);
+        if (local) byId.set(id, local); else byId.delete(id);
+      }
       quickItems = [...byId.values()];
     }
     // An active quick note is authoritative over a stale delete ledger. Keep deletes only for
