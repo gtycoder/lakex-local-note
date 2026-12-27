@@ -45,7 +45,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
     >
       {padTwoPane ? (
         <>
-          <button className="toolbar__button" onClick={props.onBack} aria-label="返回知识库" title="返回知识库"><ArrowLeft /></button>
+          <button className="mb-iconbtn" onClick={props.onBack} aria-label="返回知识库" title="返回知识库"><ArrowLeft /></button>
           {/* 平板：中 = 桌面式文档页签（关闭/新增就地完成，替代手机的全屏标签列表） */}
           <div className="pad-tabs" data-prevent-swipe>
             {tabs.map((t) => (
@@ -60,23 +60,23 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           <div className="pad-topbar-actions">
             {/* 文档内查找：内核查找面板只随工具栏 search 挂载，手机没有；平板用同一套 MobileFindBar。 */}
             <button
-              className={"toolbar__button" + (findOpen ? " toolbar__icon--active" : "")}
+              className={"mb-iconbtn" + (findOpen ? " toolbar__icon--active" : "")}
               onClick={props.onToggleFind}
               disabled={!active?.loaded || kind !== "doc"}
               aria-label="在文档中查找"
               title={kind !== "doc" ? "该文档类型不支持查找" : "在文档中查找"}
             ><Search /></button>
             <button
-              className={"toolbar__button" + (active?.editing ? " toolbar__icon--active" : "")}
+              className={"mb-iconbtn" + (active?.editing ? " toolbar__icon--active" : "")}
               onClick={props.onToggleEdit}
               disabled={!canEdit}
               aria-label={active?.editing ? "完成" : "编辑"}
               title={!canEdit ? "该文档类型在移动端只读" : active?.editing ? "完成" : "编辑"}
             >{active?.editing ? <Check /> : <Pencil />}</button>
             <MobileCloudSyncButton onClick={props.onSync} />
-            {/* 261103 六批 A4：关闭当前页签 —— toolbar__button 天生 44×44，满足 44 Rule；没有活动页签时禁用。 */}
+            {/* 261103 六批 A4：关闭当前页签 —— mb-iconbtn 天生 44×44，满足 44 Rule；没有活动页签时禁用。 */}
             <button
-              className="toolbar__button"
+              className="mb-iconbtn"
               onClick={() => { if (activeId) props.onCloseTab(activeId); }}
               disabled={!activeId}
               aria-label="关闭当前页签"
@@ -86,7 +86,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
         </>
       ) : (
         <>
-          <button className="toolbar__button" onClick={props.onBack} aria-label="返回"><ArrowLeft /></button>
+          <button className="mb-iconbtn" onClick={props.onBack} aria-label="返回"><ArrowLeft /></button>
           <input
             className={"toolbar__title" + (active?.editing && active.loaded ? "" : " toolbar__title--readonly")}
             value={active?.title ?? title}
@@ -98,7 +98,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           />
           {/* doc / 表格 / 数据表 / 画板 / 手写板都可编辑（261020 起数据表不再只读；各自一个专用 viewer/editor）。 */}
           <button
-            className={"toolbar__button" + (active?.editing ? " toolbar__icon--active" : "")}
+            className={"mb-iconbtn" + (active?.editing ? " toolbar__icon--active" : "")}
             onClick={props.onToggleEdit}
             disabled={!canEdit}
             aria-label={active?.editing ? "完成" : "编辑"}
@@ -107,7 +107,7 @@ export function WorkspaceTopBar(props: WorkspaceTopBarProps) {
           {/* 文档内查找（移动端）：内核查找面板在移动端不存在（工具栏插件被关），
               故入口收在这里、由 MobileFindBar 做 DOM 内查找；工作区胶囊是定稿四格、不放搜索。 */}
           <button
-            className={"toolbar__button" + (findOpen ? " toolbar__icon--active" : "")}
+            className={"mb-iconbtn" + (findOpen ? " toolbar__icon--active" : "")}
             onClick={props.onToggleFind}
             disabled={!active?.loaded || kind !== "doc"}
             aria-label="在文档中查找"

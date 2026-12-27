@@ -13,7 +13,7 @@ import { waitHome, settle, clickText, setLibraryView, clearTabs, reload, tapSel,
 /** 设置子页统一入口：已开抽屉不重复点「设置」（会关掉），直接对行做 DOM click + scrollIntoView。 */
 const openSettingsItem = async (page, label) => {
   if (!(await page.evaluate("!!document.querySelector('.mobile-settings-list')"))) {
-    await clickText(page, ".toolbar__button", "设置");
+    await clickText(page, ".mobile-topbar .mb-iconbtn", "设置");
     await page.sleep(600);
   }
   const clicked = await page.evaluate("(function(){var rows=[...document.querySelectorAll('.mobile-settings-row')];var e=rows.find(function(x){return ((x.textContent||'')).indexOf(" + JSON.stringify(label) + ")>=0;});if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true;})()");
@@ -45,7 +45,7 @@ export const STATES = [
   } },
   { name: "home-library-list", view: "shelf", nav: async (page) => {
     await clickText(page, ".mb-home-dock__item", "知识库");
-    if (!(await tapByLabel(page, ".toolbar__button", "切换到列表", 800))) throw new Error("home-library-list: 顶栏右上角没有「切换到列表」按钮");
+    if (!(await tapByLabel(page, ".mobile-topbar .mb-iconbtn", "切换到列表", 800))) throw new Error("home-library-list: 顶栏右上角没有「切换到列表」按钮");
     await expectOn(page, "!!document.querySelector('.nb-list')", "知识库 · 列表视图");
   } },
   { name: "home-doc", view: "shelf", nav: async (page) => {
@@ -87,8 +87,8 @@ export const STATES = [
       "活动 pane 的文档内容（.ne-viewer / .ne-engine）",
     );
   } },
-  { name: "settings", nav: async (page) => { await clickText(page, ".toolbar__button", "设置"); await page.sleep(600); await expectOn(page, "!!document.querySelector('.mobile-settings-list')", "设置抽屉根页"); } },
-  { name: "settings-appearance", nav: async (page) => { await clickText(page, ".toolbar__button", "设置"); await page.sleep(600); await clickText(page, ".mobile-settings-row", "外观"); await page.sleep(600); await expectOn(page, "!!document.querySelector('.mobile-settings-page--full')", "设置 · 外观子页"); } },
+  { name: "settings", nav: async (page) => { await clickText(page, ".mobile-topbar .mb-iconbtn", "设置"); await page.sleep(600); await expectOn(page, "!!document.querySelector('.mobile-settings-list')", "设置抽屉根页"); } },
+  { name: "settings-appearance", nav: async (page) => { await clickText(page, ".mobile-topbar .mb-iconbtn", "设置"); await page.sleep(600); await clickText(page, ".mobile-settings-row", "外观"); await page.sleep(600); await expectOn(page, "!!document.querySelector('.mobile-settings-page--full')", "设置 · 外观子页"); } },
   // 261110：设置子页纳入快照（S3/备份/关于）。设置抽屉可能因上一态未关而仍开着，
   // 再点「设置」会把它关掉 ⇒ 先判已开则不点；底部行先滚到菜单底部再点。
   { name: "settings-s3", nav: async (page) => {

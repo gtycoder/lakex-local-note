@@ -218,7 +218,7 @@ export function S3SettingsSection({
                     <div className="mb-set-block__name">最近 3 轮同步</div>
                     <div className="mb-set-item__desc">最近 3 次同步的结果与耗时，仅保存在本机；反馈问题时可复制。</div>
                     {syncDiagText ? (
-                      <div className="mb-input mb-input--multiline">
+                      <div className="mb-input mb-input--multiline mb-input--code">
                         <textarea rows={5} readOnly spellCheck={false} value={syncDiagText} aria-label="最近 3 轮同步诊断" />
                       </div>
                     ) : (
@@ -289,7 +289,7 @@ export function S3SettingsSection({
                 <Group title="导出配置迁移码" icon={<Cloud size={16} />}>
                     <div className="mb-set-item">
                       <div className="mb-set-item__main">
-                        <div className="mb-input mb-input--multiline">
+                        <div className="mb-input mb-input--multiline mb-input--code">
                           <textarea ref={transferRef} rows={6} readOnly spellCheck={false} value={s3Export.code} />
                         </div>
                         <div className="mb-set-item__desc">迁移码包含 S3 密钥，可用于在桌面端导入；请仅在本人设备间使用。</div>

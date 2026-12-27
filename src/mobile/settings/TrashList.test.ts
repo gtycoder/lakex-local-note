@@ -58,6 +58,12 @@ const button = (text: string) => [...host.querySelectorAll("button")].find((el) 
 const click = async (element: HTMLElement) => { await act(async () => { element.click(); }); };
 
 describe("移动端总回收站 · 云端已删除徽标", () => {
+  it("空回收站使用 EmptyState 说明当前页签为空", async () => {
+    await render();
+    expect(host.querySelector(".mobile-trash-empty")).toBeNull();
+    expect(host.querySelector(".mb-empty")?.textContent).toContain("文档回收站为空");
+  });
+
   it("笔记/小记的 cloudDeleted 行显示「云端已删除（仅本地）」，普通回收站行不显示", async () => {
     const ts = "2026-10-25T00:00:00.000Z";
     listTrashTree.mockResolvedValue([

@@ -74,7 +74,7 @@ export function S3ConfigImportSheet({ open, onClose, onImport }: S3ConfigImportS
         <div className="mb-form__desc">
           粘贴另一台设备生成的迁移码。导入会覆盖本机 S3 配置（同步策略不变）；请先测试连接，再启用云同步。
         </div>
-        <div className="mb-input mb-input--multiline">
+        <div className="mb-input mb-input--multiline mb-input--code">
           <textarea
             ref={textareaRef}
             rows={6}

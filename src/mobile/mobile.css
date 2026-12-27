@@ -13,9 +13,8 @@ html, body, #root { margin: 0; padding: 0; height: var(--mb-app-h, 100%); }
 /* v2 柔光纸面（261107）：body 只做外壳画布兜底，真实光场在 .mobile-app（见下）。 */
 body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); color: var(--lake-text-1); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
 /* 自有 Lucide 图标描边与桌面一致；不改变内核/第三方图标与触达尺寸。 */
-.toolbar__button > svg.lucide, .toolbar__icon > svg.lucide,
+.toolbar__icon > svg.lucide,
 .mobile-bottom-bar__item > svg.lucide,
-.mobile-settings-close > svg.lucide,
 .minfo-title > svg.lucide { stroke-width: 1.75; }
 
 .poc-center { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--lake-font-size-small); color: var(--lake-text-2); }
@@ -140,7 +139,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
  * 响应式几何全部走本组变量（窄屏只改变量，不重复声明属性 ⇒ 不给层围栏添重复组）。 */
 .mobile-topbar.mobile-topbar--home {
   --mb-home-col-gap: 2px;
-  --mb-topbar-icon-w: var(--mb-tap-min);
   /* 261110 用户点单：首页顶栏 52 → **44**（40 偏薄、52 偏厚取中间）——内容高走 compact（data-size）；
      减重项 = 去顶部 8px 空气（--mb-chrome-air-top 清零）、左右内距 12；其它页顶栏仍 regular 52。 */
   --mb-chrome-air-top: 0px;
@@ -150,7 +148,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   column-gap: var(--mb-home-col-gap);
 }
-.mobile-topbar--home .toolbar__button { width: var(--mb-topbar-icon-w); height: var(--mb-topbar-icon-w); }
 .mobile-topbar-group { display: flex; align-items: center; min-width: 0; }
 .mobile-topbar-group--start { justify-content: flex-start; }
 .mobile-topbar-group--end { justify-content: flex-end; }
@@ -161,9 +158,9 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 @media (max-width: 385px) {
   .mobile-topbar-gap { display: none; }
   .mobile-topbar { gap: 0; padding-left: max(12px, var(--mobile-left-safe-area)); padding-right: max(12px, var(--mobile-right-safe-area)); }
-  .mobile-topbar--home { --mb-home-col-gap: 0px; --mb-topbar-icon-w: 40px; --mb-home-side-pad: 4px; }
+  .mobile-topbar--home { --mb-home-col-gap: 0px; --mb-home-side-pad: 4px; }
 }
-/* 栏内图标按钮 = 思源 .toolbar__button：48×48、svg 20、按压缩口底色（不做缩放，避免密集栏抖动） */
+/* 栏内图标按钮：svg 20、按压缩口底色（不做缩放，避免密集栏抖动） */
 .mobile-icon-btn {
   width: var(--mobile-topbar-height); height: var(--mobile-topbar-height); border: none; background: transparent;
   border-radius: var(--lake-radius-sm); display: flex; align-items: center; justify-content: center;
@@ -399,10 +396,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   display: flex; align-items: center; justify-content: center; color: var(--lake-accent-text); cursor: pointer; flex: 0 0 auto;
 }
 .create-nb-emoji { font-size: var(--lake-font-size-h1); }
-.create-nb-input { flex: 1; border: .5px solid var(--lake-border-1); border-radius: var(--lake-radius-md); padding: 12px 14px; font-size: var(--lake-font-size-body); outline: none; background: var(--lake-bg-window); color: var(--lake-text-1); }
-.create-nb-input:focus { border-color: var(--lake-accent); }
-.create-nb-input::placeholder { color: var(--lake-text-3); opacity: 1; }
-
 /* 261013：建库/设图标的选图标改用移动端自带面板 mobile/ui/EmojiPanel（微信样式）⇒ 旧的内联网格与"清除自定义图标"规则删除。 */
 .create-nb-emoji-picker { margin-top: 12px; }
 .create-nb-error { color: var(--lake-status-error); font-size: var(--lake-font-size-micro); margin-top: 10px; }
@@ -494,13 +487,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-settings-page:not(.mobile-settings-page--full) .mobile-settings-title {
   font-size: var(--mb-font-page); font-weight: var(--lake-font-weight-bold); letter-spacing: -.025em;
 }
-.mobile-settings-close {
-  width: 44px; height: 44px; border: 0; background: transparent; border-radius: var(--lake-radius-sm);
-  display: flex; align-items: center; justify-content: center; color: var(--lake-text-2, var(--lake-text-1));
-  cursor: pointer;
-}
-.mobile-settings-close:active { background: var(--lake-bg-panel, var(--lake-bg-window)); }
-
 /* 261106 task-76：一级「标签」页页头复用设置页 .mobile-settings-head（sticky + 左/中/右三格），只需一处覆盖：
    背景不能 inherit —— 首页 .mobile-scroll 没有底色，滚动内容会从 sticky 页头下发透出来。
    顶部几何走契约：该页头 data-edge="nested"（首页顶栏之下）⇒ inset=0，padding-top = calc(12px + 0) = 12px，
@@ -618,8 +604,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mobile-trash-tree { list-style: none; margin: 0; padding: 0; min-width: 0; }
 .mobile-trash-children { margin-inline-start: var(--lake-space-sm); padding-inline-start: var(--lake-space-sm); border-inline-start: 1px solid var(--lake-border-1); }
 .mobile-trash-preview { border: 0; background: transparent; padding: 0; text-align: start; color: inherit; font: inherit; cursor: pointer; }
-.mobile-trash-empty { padding: 40px 24px; text-align: center; color: var(--lake-text-2, var(--lake-text-3)); font-size: var(--lake-font-size-tiny); }
-
 /* ===== 第二层工作区（精仿思源移动端：胶囊栏 + 左/右抽屉 + 全屏tab列表） ===== */
 /* 261209 用户点单：文档工作区**不要柔光/渐变**——顶栏后面那条灰绿渐变在文档页上多余且突兀。
    工作区与正文纸面同色（--lake-bg-canvas），顶栏透明时自然连成一片；首页/设置页的光场不受影响。 */
@@ -787,13 +771,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .toolbar__icon--active,
 .toolbar__icon:not(.toolbar__icon-deactivate):active,
 .toolbar__icon:not(.toolbar__icon-deactivate):focus-visible { background-color: var(--lake-bg-hover); }
-.toolbar__button {
-  appearance: none; display: flex; align-items: center; justify-content: center;
-  width: var(--mobile-topbar-height); height: var(--mobile-topbar-height); padding: 0; flex-shrink: 0;
-  border: 0; border-radius: var(--lake-radius-sm); background: transparent;
-  color: var(--lake-text-2); cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.toolbar__button > svg { width: 20px; height: 20px; }
 .mb-cloud-sync--pending { color: var(--lake-cloud-upload); }
 .mb-cloud-sync--download { color: var(--lake-cloud-download); }
 .mb-cloud-sync-directions { display: grid; grid-template-columns: repeat(2, 1fr); justify-items: center; line-height: 1; }
@@ -801,7 +778,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .mb-cloud-sync-directions .mb-cloud-sync-up, .mb-cloud-sync-directions .mb-cloud-sync-down { width: 12px; height: 12px; }
 .mb-cloud-sync-up { color: var(--lake-cloud-upload); }
 .mb-cloud-sync-down { color: var(--lake-cloud-download); }
-.toolbar__button:active, .toolbar__button:focus-visible { background-color: var(--lake-bg-hover); }
 .toolbar__title {
   /* 261013：命中区补到 44（原 30 高，走查 smallTap 实测 254×30）。顶栏 48 高，44 装得下。 */
   flex: 1; min-width: 1px; min-height: var(--mb-tap-min); line-height: 30px; font-size: var(--lake-font-size-title); padding: 0; border: 0; outline: none;

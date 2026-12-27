@@ -58,9 +58,11 @@ export function MobileBitableTableActions({ open, tableName, recordCount, editab
       {mode === "rename" ? (
         <label className="mbt-actions-field">
           <span className="mbt-actions-field__label">数据表名称</span>
-          <input className="mbt-form-input" autoFocus value={draft} aria-label="数据表名称"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event) && draft.trim()) onRename(draft); }} />
+          <span className="mb-input">
+            <input autoFocus value={draft} aria-label="数据表名称"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event) && draft.trim()) onRename(draft); }} />
+          </span>
         </label>
       ) : (
         <>

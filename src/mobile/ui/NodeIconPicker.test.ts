@@ -42,6 +42,8 @@ describe("移动端节点图标（261020 精简）", () => {
     expect(host.querySelector('[aria-label="图标类型"]')).toBeNull();
     expect(host.querySelector(".mb-node-picker__grid--notebook")).toBeNull();
     expect(host.querySelector(".mb-node-picker__categories")).not.toBeNull();
+    expect(host.querySelector(".mb-node-picker__empty")).toBeNull();
+    expect(host.querySelector(".mb-empty")?.textContent).toContain("用过的表情会出现在这里");
   });
   it("容器切到表情页后选表情同样是落表情字符", () => {
     const picked = vi.fn();

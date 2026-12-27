@@ -125,7 +125,6 @@
 .qn-tag-sheet__input-row > button:disabled { color: var(--lake-text-4); }
 .qn-tag-sheet__error { color: var(--lake-status-error); font-size: var(--lake-font-size-small); }
 .qn-tag-sheet__section { display: flex; align-items: center; gap: 6px; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
-.qn-tag-sheet__empty { padding: 16px 8px; color: var(--lake-text-3); font-size: var(--lake-font-size-small); text-align: center; }
 
 /* 261105 标签管理（移动端）：行内 [置顶][名称][计数][更多] + 展开动作行；复用 qn-tag-sheet 面板骨架，不新建浮层。 */
 .qn-tag-manager__row { display: flex; align-items: center; gap: 6px; min-height: var(--mb-tap-min); }

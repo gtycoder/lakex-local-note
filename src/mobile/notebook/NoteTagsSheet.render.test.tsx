@@ -131,8 +131,20 @@ describe("NoteTagsSheet（文档标签多选）", () => {
     let rejectRead: ((reason: unknown) => void) | null = null;
     mocks.listNoteTagLinks.mockReturnValue(new Promise((_resolve, reject) => { rejectRead = reject; }));
     await render();
+    expect(host.querySelector(".mb-empty[role=\"status\"]")?.textContent).toContain("读取中…");
     expect(host.textContent).toContain("读取中…");
     await act(async () => { rejectRead!(new Error("目录库忙")); await Promise.resolve(); });
     expect(host.textContent).toContain("目录库忙");
+  });
+
+  it("筛选无匹配时使用 EmptyState 提示", async () => {
+    await render();
+    const input = host.querySelector("input[aria-label=\"标签名\"]") as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "不存在");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelector(".mb-empty")?.textContent).toContain("没有匹配的可选标签");
   });
 });

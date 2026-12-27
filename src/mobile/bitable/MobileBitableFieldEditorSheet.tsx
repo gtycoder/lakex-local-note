@@ -10,7 +10,7 @@
  *
  * 外观（261030 二轮 UI 整改）：**只接已有原语**，不再自造一套表单几何 ——
  * 骨架/行 = kit 的 .mb-set-section / .mb-set-item（与「编辑记录」面板同一形态）、
- * 取值胶囊 = .mb-chip、输入 = .mbt-form-input（多维表自有输入）、开关 = .mb-switch、
+ * 取值胶囊 = .mb-chip、输入 = .mb-input 外壳、开关 = .mb-switch、
  * 底栏 = .mb-sheet__foot、页内距 = .mb-sheet__body--form（--mb-page-pad）。
  * 本文件只保留「选项行 / 色板」两个布局槽（数据驱动）。
  *
@@ -172,8 +172,9 @@ export function MobileBitableFieldEditorSheet({ open, field, hasData, onSave, on
           <div className="mb-set-item mb-set-item--field">
             <div className="mb-set-item__main"><span className="mb-set-name">标题</span></div>
             <div className="mb-set-item__ctl">
-              <input className="mbt-form-input" value={name} aria-label="字段标题"
-                onChange={(event) => setName(event.target.value)} />
+              <span className="mb-input">
+                <input value={name} aria-label="字段标题" onChange={(event) => setName(event.target.value)} />
+              </span>
             </div>
           </div>
 
@@ -249,15 +250,17 @@ export function MobileBitableFieldEditorSheet({ open, field, hasData, onSave, on
                           aria-label={"选项颜色：" + (option.name || "选项 " + (index + 1))}
                           aria-expanded={colorOptionId === option.id}
                           onClick={() => setColorOptionId((current) => (current === option.id ? null : option.id))} />
-                        <input className="mbt-form-input" value={option.name} placeholder={"选项 " + (index + 1)} aria-label={"选项 " + (index + 1)}
-                          ref={(el) => { optionInputRefs.current[index] = el; }}
-                          onChange={(event) => commitOptionName(option.id, event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" && !isImeConfirming(event)) {
-                              event.preventDefault();
-                              advanceFromOption(index);
-                            }
-                          }} />
+                        <span className="mb-input mb-flex1">
+                          <input value={option.name} placeholder={"选项 " + (index + 1)} aria-label={"选项 " + (index + 1)}
+                            ref={(el) => { optionInputRefs.current[index] = el; }}
+                            onChange={(event) => commitOptionName(option.id, event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" && !isImeConfirming(event)) {
+                                event.preventDefault();
+                                advanceFromOption(index);
+                              }
+                            }} />
+                        </span>
                         <button type="button" className="mb-iconbtn" aria-label={"删除选项 " + (option.name || index + 1)} onClick={() => removeOption(option.id)}><Trash2 size={17} /></button>
                       </div>
                       {colorOptionId === option.id && (
@@ -319,8 +322,10 @@ export function MobileBitableFieldEditorSheet({ open, field, hasData, onSave, on
                     </div>
                   ) : type === "progress" ? (
                     <>
-                      <input className="mbt-form-input" inputMode="numeric" value={defaultText} aria-label="进度默认值" placeholder="0-100"
-                        onChange={(event) => setDefaultText(event.target.value.replace(/[^0-9]/g, ""))} />
+                      <span className="mb-input">
+                        <input inputMode="numeric" value={defaultText} aria-label="进度默认值" placeholder="0-100"
+                          onChange={(event) => setDefaultText(event.target.value.replace(/[^0-9]/g, ""))} />
+                      </span>
                       <span className="mb-form__desc">进度条颜色</span>
                       <div className="mbt-feditor__colors">
                         <button type="button" className={"mbt-feditor__color" + (!progressColor ? " is-on" : "")} aria-label="默认颜色" onClick={() => setProgressColor(undefined)} />
@@ -332,9 +337,11 @@ export function MobileBitableFieldEditorSheet({ open, field, hasData, onSave, on
                       </div>
                     </>
                   ) : (
-                    <input className="mbt-form-input" type={type === "number" ? "number" : "text"} value={defaultText} aria-label="默认值"
-                      placeholder={type === "link" ? "https://" : undefined}
-                      onChange={(event) => setDefaultText(event.target.value)} />
+                    <span className="mb-input">
+                      <input type={type === "number" ? "number" : "text"} value={defaultText} aria-label="默认值"
+                        placeholder={type === "link" ? "https://" : undefined}
+                        onChange={(event) => setDefaultText(event.target.value)} />
+                    </span>
                   )}
                 </div>
               </div>

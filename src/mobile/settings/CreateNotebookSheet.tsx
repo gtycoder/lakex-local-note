@@ -55,15 +55,16 @@ export function CreateNotebookSheet(props: CreateNotebookSheetProps) {
         <button className="create-nb-icon" onClick={() => setShowEmoji((v) => !v)} aria-label="选择图标">
           {icon ? <span className="create-nb-emoji"><MobileNodeIconGlyph value={icon} /></span> : <Book size={22} />}
         </button>
-        <input
-          className="create-nb-input"
-          placeholder="知识库名称"
-          enterKeyHint="done"
-          value={title}
-          autoFocus
-          onChange={(e) => { setTitle(e.target.value); setError(null); }}
-          onKeyDown={(e) => { if (e.key === "Enter" && !isImeConfirming(e)) void submit(); }}
-        />
+        <span className="mb-input mb-flex1">
+          <input
+            placeholder="知识库名称"
+            enterKeyHint="done"
+            value={title}
+            autoFocus
+            onChange={(e) => { setTitle(e.target.value); setError(null); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !isImeConfirming(e)) void submit(); }}
+          />
+        </span>
       </div>
       {showEmoji && (
         <div className="create-nb-emoji-picker">

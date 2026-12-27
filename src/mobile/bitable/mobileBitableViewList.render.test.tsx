@@ -102,7 +102,7 @@ describe("MobileBitableViewer（新建表单视图 / 新增字段进编辑）", 
     expect(host.querySelectorAll(".mbt-viewtab")).toHaveLength(2);
     expect(host.querySelector(".mbt-form-fields")).not.toBeNull();
     expect(host.querySelectorAll(".mbt-field")).toHaveLength(1);
-    const area = host.querySelector<HTMLTextAreaElement>(".mbt-form-textarea")!;
+    const area = host.querySelector<HTMLTextAreaElement>(".mbt-form .mb-input--multiline > textarea")!;
     expect(area).not.toBeNull();
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     act(() => { setter.call(area, "第一条"); area.dispatchEvent(new Event("input", { bubbles: true })); });

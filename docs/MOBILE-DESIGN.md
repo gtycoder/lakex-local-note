@@ -373,7 +373,7 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 
 `mb-btn`（**4 语义 + 危险 + 链接**：--primary/--outlined/--secondary/--ghost + --danger/--danger-text + --link；默认 44 / --sm 36 / --block；default/press/disabled/focus-visible/is-selected 六态；261110 与桌面同模型、独立实现，原 `--settings` 已收敛为 `--outlined`；触屏几何沿用 44/36，不对齐桌面 27/22）· `mb-iconbtn`（--compact）·
 `mb-row`（--two-line、__icon/__main/__title/__sub/__meta/__chevron/__action/__actions、.is-selected）·
-`mb-list`/`mb-list-item`（__text/__meta）· `mb-input`（--num）· `mb-select` · `mb-tag`(--pending/--ok/--error) ·
+`mb-list`/`mb-list-item`（__text/__meta）· `mb-input`（--num / --multiline / --code）· `mb-select` · `mb-tag`(--pending/--ok/--error) ·
 `mb-segment`/__item · `mb-chip`/`mb-chip-row`（选项胶囊：字段类型/筛选值/多选值；261030 把 bitable 并存的 `.mbt-feditor__choice`/`.mbt-chip`/`.mbt-form-chip` 三套收敛成这一件）· `mb-card`（__head/__body）· `mb-form__desc` · `mb-menu-note`/`mb-menu-head-action` ·
 `mb-chevron`/--spacer · `mb-tree-icon` · `mb-indent` · `mb-spacer`/`mb-flex1`/`mb-ellipsis` ·
 **选择器 = `PickerSheet`（`mb-select--trigger` 触发器 + `mb-sheet--picker` 底部列表、选中项打勾）** ·
@@ -386,7 +386,7 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 `prefers-reduced-motion` 下关掉呼吸）** ·
 `mb-switch` · `mb-kbd` · **勾选原语**（`.mobile-app input[type=checkbox|radio]`，排除内核待办框）。
 
-**搜索输入（261218）**：一律 `.mb-input` 外壳（带 Search 图标的也算；input 本体不再直接挂 `.mb-input`，也不要自写 border/outline）——全局搜索、文档内查找、多维表数据表抽屉已收编。焦点由 `.mb-input:focus-within` 统一画（`tokens.css :focus-visible` 的 2px 直角框不再漏进输入框）；占位色由 `.mb-input > input::placeholder` 统一。`.mb-segment__item` 不再折行（nowrap + 不缩），容器放不下时用 `overflow-x:auto` 横向滚动，禁止把字竖排。
+**搜索输入（261218）**：一律 `.mb-input` 外壳（带 Search 图标的也算；input 本体不再直接挂 `.mb-input`，也不要自写 border/outline）——全局搜索、文档内查找、多维表数据表抽屉已收编。焦点由 `.mb-input:focus-within` 统一画（`tokens.css :focus-visible` 的 2px 直角框不再漏进输入框）；占位色由 `.mb-input > input::placeholder` 统一。**表单输入（261227 组件统一第二批）**：单行用 `.mb-input` 外壳，多行用 `.mb-input--multiline`，代码/JSON 多行加 `.mb-input--code`；不再自造 `.mbt-form-input`/`.create-nb-input`。`.mb-segment__item` 不再折行（nowrap + 不缩），容器放不下时用 `overflow-x:auto` 横向滚动，禁止把字竖排。
 
 **Sheet 内页内容的两件契约（261030 固化为原语）**：页内距用 `mb-sheet__body--form`（= `--mb-page-pad`；行内列表再给自带内距的类时用 `--flush` 语义的裸 body），
 底部动作栏用 `mb-sheet__foot`（左右页内距 + 底部安全区 + 发丝线；不要再在业务里写 footer padding）。
@@ -414,7 +414,7 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 - **横向手势只对文档开放**（与手机同一条判据）：`usePanelDrag` 的 `allowFrom` 允许从 Lake 正文（contenteditable）起手，`canOpen` 收窄为**只认文档类型**；表格/多维表/画板/手写板自身有横滑语义 ⇒ 手势 no-op（胶囊入口照常可用）。
 - **expanded 只多两件事**：① 更宽 —— 正文满宽 + `--mb-reader-pad: 32px`（手机 20）；首页内容宽 = **同一条** `--pad-content-width: min(92%,1200px)`（小记时间线与知识库同宽、随窗口自适应；书架列按 `repeat(auto-fill, minmax(96px,1fr))`）；② 树 / 大纲默认**悬浮覆盖**（`.pad-tree` = `--pad-tree-width: clamp(240px,22vw,360px)` / `.pad-outline` = `--pad-outline-width: clamp(240px,25vw,420px)`，top = `--pad-float-top`；层序 `--mobile-z-drawer`(45)，**不要用桌面 `--lake-z-sidebar`(250)**），收起路径 = 胶囊 / 点正文 / Esc；面板头有**固定按钮**，固定 = `position:static` 停靠进布局（`.pad-main--docked` 三栏、可编辑空间收窄），再次点击回到悬浮。固定状态**持久化**（设备本地 `lakex-local-notes-mobile.pad-panels`，只存 pinned；不进正文/同步；门禁每态前清掉以保证基线稳定）。
 - **正文画布吃满可视编辑空间**：`.mobile-doc-body > .lake-editor` 与 `.lake-editor-mount` 在 expanded 下 `height:100%`（内核原本按内容撑成 ~85px ⇒ 下方一大块空白点不到）。
-- **261103 六批 A1/A4**：横屏刘海让位 —— `.pad-tree`（padding-left）/ `.pad-outline`（padding-right）接 `--mobile-left/right-safe-area`；**页签关闭已满足 44 Rule** —— 页签内小 × 删除，关闭动作改为顶栏右侧 `.toolbar__button`（44×44，关闭当前页签，无活动页签禁用）；「＋ 打开文档」仍在页签条内 30×30（唯一残留的小目标）。
+ - **261103 六批 A1/A4**：横屏刘海让位 —— `.pad-tree`（padding-left）/ `.pad-outline`（padding-right）接 `--mobile-left/right-safe-area`；**页签关闭已满足 44 Rule** —— 页签内小 × 删除，关闭动作改为顶栏右侧 `.mb-iconbtn`（44×44，关闭当前页签，无活动页签禁用）；「＋ 打开文档」仍在页签条内 30×30（唯一残留的小目标）。
 - 细节规格以 `docs/PAD-ADAPTATION.md` §10 最新一批为准（该文件是长期 pad 规格）。
 
 ## Motion

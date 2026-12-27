@@ -22,7 +22,9 @@ describe("MobileBitableFieldEditorSheet（修改字段）", () => {
   it("日期：标题/类型/三态默认值/必填；选「添加记录当天」→ 确认写 dateAutoFill", () => {
     const onSave = vi.fn();
     render({ ...createBitableField("date", "日期", "f-date"), defaultValue: "2026-06-09" }, onSave);
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="字段标题"]')!.value).toBe("日期");
+    const titleInput = host.querySelector<HTMLInputElement>('input[aria-label="字段标题"]')!;
+    expect(titleInput.value).toBe("日期");
+    expect(titleInput.parentElement!.classList.contains("mb-input")).toBe(true);
     expect(text()).toContain("日期");
     expect(btnByText("无")).toBeTruthy();
     expect(btnByText("指定日期")).toBeTruthy();

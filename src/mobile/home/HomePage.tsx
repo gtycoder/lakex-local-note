@@ -812,11 +812,11 @@ export function HomePage(props: HomePageProps) {
             **tab 恒在整栏居中**；右侧（排序/视图 + 云同步）永远靠右，加 tab 也不会被挤出去。 */}
         <div className="mobile-topbar-group mobile-topbar-group--start">
           {onReturnToSource ? (
-            <button className="toolbar__button" onClick={onReturnToSource} aria-label="返回标签" title="返回标签"><ArrowLeft /></button>
+            <button className="mb-iconbtn" onClick={onReturnToSource} aria-label="返回标签" title="返回标签"><ArrowLeft /></button>
           ) : (
-            <button className="toolbar__button" onClick={onOpenDrawer} aria-label="设置" title="设置"><Settings /></button>
+            <button className="mb-iconbtn" onClick={onOpenDrawer} aria-label="设置" title="设置"><Settings /></button>
           )}
-          {tab === "ai" && <button type="button" className="toolbar__button" onClick={() => aiActions.current?.openHistory()}
+          {tab === "ai" && <button type="button" className="mb-iconbtn" onClick={() => aiActions.current?.openHistory()}
             aria-label="历史对话" title="历史对话"><Clock /></button>}
         </div>
         <div className="mobile-topbar-group mobile-topbar-group--center">
@@ -826,11 +826,11 @@ export function HomePage(props: HomePageProps) {
         <div className="mobile-topbar-group mobile-topbar-group--end">
           {/* 用户 261014 定稿：排序（小记）/ 视图（知识库）+ 云同步**固定挂在顶栏右上角**，云同步恒在最右。 */}
           {tab === "quick" ? (
-            <button className="toolbar__button" onClick={() => setFilterOpen(true)} aria-label="排序" title="排序"><ArrowUpDown /></button>
+            <button className="mb-iconbtn" onClick={() => setFilterOpen(true)} aria-label="排序" title="排序"><ArrowUpDown /></button>
           ) : tab === "library" ? (
-            <button className="toolbar__button" onClick={toggleView} aria-label={libraryView === "shelf" ? "切换到列表" : "切换到书架"} title={libraryView === "shelf" ? "切换到列表" : "切换到书架"}>{viewIcon}</button>
+            <button className="mb-iconbtn" onClick={toggleView} aria-label={libraryView === "shelf" ? "切换到列表" : "切换到书架"} title={libraryView === "shelf" ? "切换到列表" : "切换到书架"}>{viewIcon}</button>
           ) : null}
-          {tab === "ai" && <button type="button" className="toolbar__button" onClick={() => aiActions.current?.newChat()}
+          {tab === "ai" && <button type="button" className="mb-iconbtn" onClick={() => aiActions.current?.newChat()}
             aria-label="新对话" title="新对话"><Plus /></button>}
           {/* 261110 用户要求：云同步入口**始终可见**（不收起、不藏进菜单），恒在最右。 */}
           <MobileCloudSyncButton onClick={() => void requestManualSync()} />

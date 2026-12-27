@@ -4,6 +4,7 @@ import { isInTrashTreeScope, trashTreeOf, type TrashBranch, type TrashScope } fr
 import { bridge } from "../bridge";
 import type { MobileTrashTreeItem } from "../data/trashRepository";
 import { confirmMobile } from "../ui/ConfirmDialog";
+import { EmptyState } from "../ui/EmptyState";
 import { showToast } from "../ui/toastBus";
 import { toastActionError } from "../lib/actionError";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
@@ -168,7 +169,7 @@ export function TrashList({ title = "回收站", onChanged, onPreview }: TrashLi
           onClick={() => void remove(tabRows, true)}>清空</button>
       </div>
       <div role="tabpanel" aria-label={label}>
-        {tree.length === 0 ? <div className="mobile-trash-empty">{label}回收站为空</div>
+        {tree.length === 0 ? <EmptyState inset>{label}回收站为空</EmptyState>
           : <ul className="mobile-trash-tree">
             {tree.map((branch) => <TrashTreeRow key={branch.row.id} branch={branch} root actions={actions} />)}
           </ul>}

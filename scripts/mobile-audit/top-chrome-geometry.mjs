@@ -161,14 +161,14 @@ export default async ({ page, args }) => {
     if (!(await p.evaluate("!!document.querySelector('.mobile-ai-page--embedded')"))) throw new Error("AI 内嵌页未挂载");
   });
   await sweep("settings", async (p) => {
-    await clickText(p, ".toolbar__button", "设置");
+    await clickText(p, ".mobile-topbar .mb-iconbtn", "设置");
     await p.sleep(800);
     if (!(await p.evaluate("!!document.querySelector('.mobile-settings-list')"))) throw new Error("设置抽屉根页未打开");
   });
   await sweep("settings-subpage", async (p) => {
     // 设置行可能在折叠线下 ⇒ 滚入视口再点（与 mobile-snap 的 openSettingsItem 同口径）
     if (!(await p.evaluate("!!document.querySelector('.mobile-settings-list')"))) {
-      await clickText(p, ".toolbar__button", "设置");
+      await clickText(p, ".mobile-topbar .mb-iconbtn", "设置");
       await p.sleep(800);
     }
     const clicked = await p.evaluate("(function(){var rows=[...document.querySelectorAll('.mobile-settings-row')];var e=rows.find(function(x){return ((x.textContent||'')).indexOf('关于')>=0;});if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true;})()");

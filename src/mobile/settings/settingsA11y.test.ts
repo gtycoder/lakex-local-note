@@ -10,7 +10,10 @@ import { describe, expect, it } from "vitest";
 const read = (rel: string): string => readFileSync(path.join(process.cwd(), rel), "utf8");
 const DRAWER = read("src/mobile/settings/SettingsDrawer.tsx");
 const PRIMITIVES = read("src/mobile/ui/settingsPrimitives.tsx");
+const PANEL_LOADING = read("src/mobile/ui/PanelLoading.tsx");
 const CSS = read("src/mobile/mobile.css");
+const KIT = read("src/mobile/kit.css");
+const TOKENS = read("src/mobile/theme/tokens.css");
 
 describe("移动端设置页可访问性", () => {
   it("页面标题是 h1，分组标题是 h2（不跳级）", () => {
@@ -19,7 +22,13 @@ describe("移动端设置页可访问性", () => {
   });
 
   it("设置页返回/关闭按钮与左右槽都是 44×44 触达", () => {
-    expect(CSS).toMatch(/\.mobile-settings-close \{[^}]*width: 44px; height: 44px;/);
+    expect(DRAWER.match(/className="mb-iconbtn"/g)).toHaveLength(2);
+    expect(PANEL_LOADING.match(/className="mb-iconbtn"/g)).toHaveLength(2);
+    expect(DRAWER).not.toContain("mobile-settings-close");
+    expect(PANEL_LOADING).not.toContain("mobile-settings-close");
+    expect(CSS).not.toContain(".mobile-settings-close");
+    expect(KIT).toMatch(/\.mb-iconbtn \{[^}]*width: var\(--mb-ctl-h\); height: var\(--mb-ctl-h\);/);
+    expect(TOKENS).toMatch(/--mb-ctl-h: 44px;/);
     expect(CSS).toMatch(/\.mobile-settings-spacer \{ flex: 0 0 auto; width: 44px; \}/);
   });
 });

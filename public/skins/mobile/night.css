@@ -617,10 +617,6 @@ html[data-skin="night"][data-theme] .mb-input > input, html[data-skin="night"][d
 
 html[data-skin="night"][data-theme] .mb-input > input::placeholder, html[data-skin="night"][data-theme] .mb-input > textarea::placeholder { color: var(--night-ink-4); }
 
-html[data-skin="night"][data-theme] .create-nb-input { background-color: var(--night-input-bg); border-color: var(--night-line); color: var(--night-ink-1); }
-
-html[data-skin="night"][data-theme] .create-nb-input:focus { border-color: var(--night-purple); }
-
 html[data-skin="night"][data-theme] .mobile-dropdown { background-color: var(--night-bg-2); box-shadow: 0 0 0 0.5px var(--night-line), 0 16px 36px -16px rgba(0, 0, 0, 0.7); }
 
 html[data-skin="night"][data-theme] .mb-segment { background-color: var(--night-input-bg); box-shadow: inset 0 0 0 0.5px var(--night-line-soft); }

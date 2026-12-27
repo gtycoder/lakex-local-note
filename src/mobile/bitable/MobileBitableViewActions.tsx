@@ -59,9 +59,11 @@ export function MobileBitableViewActions({ open, viewName, editable, canDelete, 
       {mode === "rename" ? (
         <label className="mbt-actions-field">
           <span className="mbt-actions-field__label">视图名称</span>
-          <input className="mbt-form-input" autoFocus value={draft} aria-label="视图名称"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event) && draft.trim()) onRename(draft); }} />
+          <span className="mb-input">
+            <input autoFocus value={draft} aria-label="视图名称"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && !isImeConfirming(event) && draft.trim()) onRename(draft); }} />
+          </span>
         </label>
       ) : (
         <>

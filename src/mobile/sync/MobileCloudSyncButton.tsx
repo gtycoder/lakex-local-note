@@ -16,7 +16,7 @@ export function MobileCloudSyncButton({ onClick }: { onClick: () => void }) {
     : download ? "有待下载的变更，立即同步"
     : "立即同步";
   return (
-    <button type="button" className={"toolbar__button" + (upload ? " mb-cloud-sync--pending" : "") + (download ? " mb-cloud-sync--download" : "")}
+    <button type="button" className={"mb-iconbtn" + (upload ? " mb-cloud-sync--pending" : "") + (download ? " mb-cloud-sync--download" : "")}
       onClick={onClick} title={label} aria-label={label}>
       {upload && download ? (
         <span className="mb-cloud-sync-directions" aria-hidden="true">
