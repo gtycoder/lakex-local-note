@@ -60,7 +60,7 @@ const FILES = [
 // · mobile.css +55 = 外壳光场/顶栏透明与 is-scrolled/折叠标题/tab/卡片化/胶囊玻璃/设置大标题
 // · editor-dock +2 = 浮动玻璃 dock（含 -webkit- 前缀）
 const BASELINE: Record<string, { decls: number; dupGroups: number }> = {
-  "mobile/settings/skinPackUi.css": { decls: 132, dupGroups: 0 }, // 261227：皮肤管理 Sheet 专用版式（随 MobileSkinPackSheet 懒加载，不进入口 CSS；全为新增形态，无重复组）
+  "mobile/settings/skinPackUi.css": { decls: 137, dupGroups: 0 }, // 261227：皮肤管理 Sheet 专用版式（随 MobileSkinPackSheet 懒加载，不进入口 CSS；全为新增形态，无重复组）；+5 = .mb-skinpacks 内容根容器（display/flex/gap/min-width/padding），补 Sheet body 横向 0 内距的页边距。
   "mobile/topChrome.css": { decls: 10, dupGroups: 0 }, // 261117 新文件：Top Chrome 契约（方案 B · docs/MOBILE-TOP-CHROME-REFACTOR.md）——内容高/inset 分离 + data-edge 映射（viewport/overlay ⇒ 消费安全区一次；nested/sheet ⇒ 0）+ iOS 喂值口子注释；护栏 topChromeContract.test.ts
   "mobile/theme/index.css": { decls: 0, dupGroups: 0 },
   "mobile/theme/base.css": { decls: 15, dupGroups: 0 }, // 261213 清透材质：+12 = prefers-reduced-transparency 下把 canvas/glass/shadow/blur 令牌回退实色（原 v2 平涂时代不需要这套降级）。

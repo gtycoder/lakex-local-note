@@ -29,13 +29,14 @@ let themeApplySeq = 0;
 
 /** 应用皮肤（261227）：内置皮肤同步应用；自定义皮肤包在按需 chunk（skinPackCustomTheme）里按
  *  「base 内置皮肤 + data-custom-skin + 已编译作用域 CSS」叠加。首帧由 index/mobile.html 内联脚本预先挂载。 */
-export function applyTheme(theme: ThemeMode): void {
+export function applyTheme(theme: ThemeMode): void | Promise<void> {
   const seq = ++themeApplySeq;
   if (isLakeThemeId(theme)) {
     applyBuiltinTheme(theme);
     return;
   }
-  void import("./skinPackCustomTheme").then(({ applyCustomSkinTheme }) => {
+  // 返回 Promise 便于调用方/测试等待异步 chunk 落定；常规调用方忽略返回值即可（内置皮肤仍同步生效）。
+  return import("./skinPackCustomTheme").then(({ applyCustomSkinTheme }) => {
     if (seq !== themeApplySeq) return;
     applyCustomSkinTheme(theme, applyBuiltinTheme);
   }).catch(() => { /* chunk 加载失败：保留首帧已由内联脚本挂载的样式 */ });

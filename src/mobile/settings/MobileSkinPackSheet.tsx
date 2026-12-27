@@ -175,6 +175,7 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
 
   return (
     <MobileSheet open={open} title="皮肤管理" onClose={onClose}>
+      <div className="mb-skinpacks">
       <div className="mb-segment mb-skinpacks-tabs" role="tablist" aria-label="皮肤管理分区">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
@@ -321,6 +322,7 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
           </div>
         </div>
       )}
+      </div>
     </MobileSheet>
   );
 }

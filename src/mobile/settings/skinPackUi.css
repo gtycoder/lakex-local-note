@@ -1,4 +1,5 @@
 /* 移动端皮肤管理 Sheet 专用版式（仅随 MobileSkinPackSheet 懒加载；颜色/字号只走 --lake-* 令牌）。 */
+.mb-skinpacks { display: flex; flex-direction: column; gap: var(--lake-space-sm); min-width: 0; padding: 0 var(--mb-page-pad); }
 .mb-skinpacks-pane { display: flex; flex-direction: column; gap: var(--lake-space-sm); }
 .mb-skinpacks-tabs { align-self: flex-start; margin-bottom: var(--lake-space-sm); }
 .mb-skinpacks-section { display: flex; flex-direction: column; gap: var(--lake-space-xs); padding-bottom: var(--lake-space-sm); border-bottom: .5px solid var(--lake-border-2); }

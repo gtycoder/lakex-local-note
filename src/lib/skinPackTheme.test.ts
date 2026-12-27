@@ -18,9 +18,8 @@ function record(overrides: Record<string, unknown> = {}): Record<string, unknown
   return { base: "night", name: "琥珀暮色", css: CSS, installedAt: 1, ...overrides };
 }
 const custom = (id = "amber-dusk"): ThemeMode => id as ThemeMode;
-const flush = async () => { await new Promise((resolve) => setTimeout(resolve, 30)); };
 /** 自定义皮肤应用走按需 chunk（异步）；测试统一等它落定。 */
-async function apply(theme: ThemeMode): Promise<void> { applyTheme(theme); await flush(); }
+async function apply(theme: ThemeMode): Promise<void> { await applyTheme(theme); }
 
 beforeEach(() => {
   localStorage.clear();
@@ -144,9 +143,9 @@ describe("applyTheme：自定义皮肤包", () => {
 
   it("异步应用中切回内置：过期自定义回调不覆盖后选主题", async () => {
     seed(record());
-    applyTheme(custom());
+    const pending = applyTheme(custom());
     applyTheme("dark");
-    await flush();
+    await pending;
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.hasAttribute("data-custom-skin")).toBe(false);
     expect(document.getElementById(SKIN_CUSTOM_STYLE_ID)).toBeNull();
