@@ -99,6 +99,15 @@ const click = async (el: Element | null | undefined): Promise<void> => {
   expect(el).toBeTruthy();
   await act(async () => { (el as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
 };
+/** 懒加载浮层（261227 起 BatchTagPickerSheet 按需分包）首次打开是异步的：轮询等待挂载。 */
+const waitForSelector = async (selector: string): Promise<Element | null> => {
+  for (let i = 0; i < 100; i += 1) {
+    const el = host.querySelector(selector);
+    if (el) return el;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  }
+  return null;
+};
 const topBar = (): HTMLElement | null => host.querySelector('[role="toolbar"][aria-label="多选操作"]');
 const topButtons = (): HTMLButtonElement[] => [...(topBar()?.querySelectorAll("button") ?? [])] as HTMLButtonElement[];
 const actionBar = (): HTMLElement | null => host.querySelector('[role="group"][aria-label="批量操作"]');
@@ -208,7 +217,7 @@ describe("小记列表多选（task-82）", () => {
     await renderHome();
     await longPress(cards()[0]);
     await click(actionButton("打标签"));
-    expect(host.querySelector('input[aria-label="搜索标签"]')).toBeTruthy();
+    expect(await waitForSelector('input[aria-label="搜索标签"]')).toBeTruthy();
     const tagRow = [...host.querySelectorAll<HTMLButtonElement>(".qn-tag-sheet__body .mb-chip[aria-pressed]")]
       .find((el) => (el.textContent ?? "").includes("工作"))!;
     await click(tagRow);

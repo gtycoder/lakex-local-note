@@ -12,8 +12,8 @@
  * 边界（不要在本文件里加视觉）：
  *  · 只有**底部** Sheet；左右抽屉走 `.side-panel` + `usePanelDrag`，不属本原语。
  *  · 可下钻菜单走 `MobileSheetMenu`（子菜单整屏平移、返回栈先退子层），不要套本原语。
- *  · 焦点：打开时把焦点收进面板、关闭时还给原元素；**不做 Tab 硬陷阱** —— 移动端没有 Tab 遍历，
- *    硬 trap 会跟 WebView 软键盘/输入法抢焦点，且本仓没有设备门禁能验（AGENTS §7#17 口径）。
+ *  · 焦点：打开时把焦点收进面板、关闭时还给原元素；Tab/Shift+Tab 在面板内首尾循环（useSheetModalFocus），
+ *    输入法组合态放行、不抢 autoFocus 子内容的焦点。
  *  · 滚动锁：打开期间锁住页面滚动（html/body 的 overflow），按**打开中的面板数**嵌套计数，
  *    叠层时先关掉的那一个不会把锁提前放开。
  *  · 下滑关闭：判据 = `swipeDownDismiss.ts`、接线 = `useSwipeDownDismiss.ts`；拖动进度写在 scrim 与 sheet
