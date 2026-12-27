@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useLongPress } from "../ui/useLongPress";
+import { prefersReducedMotion } from "../hooks/useRouteTransition";
 import { computeDropPosition, createDragGhost, moveDragGhost, removeDragGhost, type DragGhost } from "../../components/model/treeDrag";
 import { bridge } from "../bridge";
 import { showToast } from "../ui/toastBus";
@@ -28,6 +29,9 @@ export function treeDragEnabled(space: string | null | undefined): boolean {
   return space !== "diary";
 }
 
+/** FLIP 收尾兜底：过渡本身走 CSS 令牌（--mobile-duration-panel = 250ms），兜底多留 50ms。 */
+const TREE_DRAG_FLIP_FALLBACK_MS = 300;
+
 export interface TreeDragState {
   id: string;
   overId: string | null; position: "before" | "after" | "inside" | null;
@@ -46,6 +50,12 @@ export function useTreeDrag(options: UseTreeDragOptions) {
   const dragRef = useRef<typeof drag>(null);
   dragRef.current = drag;
   const ghostRef = useRef<DragGhost | null>(null);
+  /** 当前 FLIP 的清理函数：新拖拽 / 卸载 / 收尾时取消 rAF 与定时器并清掉行内过渡。 */
+  const flipCleanupRef = useRef<(() => void) | null>(null);
+  const cancelFlip = useCallback(() => {
+    flipCleanupRef.current?.();
+    flipCleanupRef.current = null;
+  }, []);
   /** 长按目标（hook 只能挂一次 ⇒ 用 ref 传"当前按下的那一行"）。 */
   const pressedNode = useRef<NotebookTreeItem | null>(null);
   const setPressedNode = useCallback((item: NotebookTreeItem) => { pressedNode.current = item; }, []);
@@ -56,6 +66,7 @@ export function useTreeDrag(options: UseTreeDragOptions) {
     if (!enabledRef.current) return;
     const node = pressedNode.current;
     if (!node) return;
+    cancelFlip();
     {
       const startX = touch.clientX;
       const startY = touch.clientY;
@@ -96,19 +107,49 @@ export function useTreeDrag(options: UseTreeDragOptions) {
       return i === undefined ? moved : { ...moved, sortOrder: i };
     }));
     if (d.position === "inside") expandGroup(over.id);
-    // FLIP：重排后从旧位置平移到新位置（松手回弹）
-    window.requestAnimationFrame(() => {
-      const el = document.querySelector('.side-panel-body [data-node-id="' + d.id + '"]') as HTMLElement | null;
+    // FLIP：重排后从旧位置平移到新位置（松手回弹）。reduced-motion 下不写行内过渡，直接落位。
+    cancelFlip();
+    if (prefersReducedMotion()) return;
+    let frame = 0;
+    let innerFrame = 0;
+    let settleTimer = 0;
+    let el: HTMLElement | null = null;
+    let finished = false;
+    function restore() {
+      if (!el) return;
+      el.removeEventListener("transitionend", onTransitionEnd);
+      el.style.transition = "";
+      el.style.transform = "";
+    }
+    function onTransitionEnd(event: TransitionEvent) {
+      if (!el || event.target !== el || event.propertyName !== "transform") return;
+      finish();
+    }
+    function finish() {
+      if (finished) return;
+      finished = true;
+      if (frame) window.cancelAnimationFrame(frame);
+      if (innerFrame) window.cancelAnimationFrame(innerFrame);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      restore();
+      if (flipCleanupRef.current === finish) flipCleanupRef.current = null;
+    }
+    flipCleanupRef.current = finish;
+    frame = window.requestAnimationFrame(() => {
+      if (finished) return;
+      el = document.querySelector<HTMLElement>('.side-panel-body [data-node-id="' + d.id + '"]');
       const after = el?.getBoundingClientRect();
-      if (!el || !before || !after) return;
+      if (!el || !before || !after) { finish(); return; }
       const fromDy = before.top - after.top;
-      if (Math.abs(fromDy) <= 1) return;
+      if (Math.abs(fromDy) <= 1) { finish(); return; }
       el.style.transition = "none";
       el.style.transform = "translateY(" + fromDy + "px)";
-      window.requestAnimationFrame(() => {
-        el.style.transition = "transform 180ms cubic-bezier(.2,.8,.2,1)";
+      innerFrame = window.requestAnimationFrame(() => {
+        if (finished || !el) return;
+        el.style.transition = "transform var(--mobile-duration-panel) var(--mobile-ease-out)";
         el.style.transform = "";
-        window.setTimeout(() => { el.style.transition = ""; el.style.transform = ""; }, 220);
+        el.addEventListener("transitionend", onTransitionEnd);
+        settleTimer = window.setTimeout(finish, TREE_DRAG_FLIP_FALLBACK_MS);
       });
     });
     // 持久化（仅在失败时重读纠正）
@@ -176,7 +217,7 @@ export function useTreeDrag(options: UseTreeDragOptions) {
   }, [drag !== null, commitDrag]);
 
   // 组件卸载时清掉可能残留的拖拽浮层
-  useEffect(() => () => { removeDragGhost(ghostRef.current); ghostRef.current = null; }, []);
+  useEffect(() => () => { cancelFlip(); removeDragGhost(ghostRef.current); ghostRef.current = null; }, [cancelFlip]);
 
   return { drag, longPress, setPressedNode };
 }

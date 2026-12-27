@@ -507,8 +507,8 @@ describe("行主区 / 长按拖拽", () => {
     expect(byText("移除标签")).toBeTruthy();
     await click(byText("取消"));
 
-    // 菜单收完再验返回栈（MobileSheetMenu 退场 170ms 后才卸载它的 backStack 处理器）。
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    // 菜单收完再验返回栈（MobileSheetMenu 退场 250ms + 50ms 兜底后才卸载它的 backStack 处理器）。
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
     // 详情注册了返回栈：consumeBack 先回列表（不会落到「两次返回退出」）。
     await act(async () => { expect(consumeBack()).toBe(true); });
     expect(inDetail()).toBe(false);

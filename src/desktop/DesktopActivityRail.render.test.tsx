@@ -34,12 +34,11 @@ const hoverEnter = vi.fn();
 const hoverLeave = vi.fn();
 
 const LABELS = ["小记", "知识库", "标签", "AI 写作", "日记"];
+const animateMock = vi.fn(() => ({ cancel: vi.fn() }));
 
 beforeAll(() => {
   // jsdom 没有 Web Animations API；轨重排后的 FLIP 让位会调用 animate。
-  if (typeof Element.prototype.animate !== "function") {
-    Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn() })) as unknown as Element["animate"];
-  }
+  Element.prototype.animate = animateMock as unknown as Element["animate"];
 });
 
 beforeEach(() => {
@@ -56,6 +55,7 @@ beforeEach(() => {
   onReorderStart.mockReset();
   hoverEnter.mockReset();
   hoverLeave.mockReset();
+  animateMock.mockClear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -94,6 +94,19 @@ function mockRects() {
       top: y, bottom: y + 27, height: 27, y,
       left: 0, right: 38, width: 38, x: 0, toJSON: () => ({}),
     }) as DOMRect;
+  });
+}
+
+/** 给按钮按当前 DOM 顺序造单列几何（重排前后 top 会变，供 FLIP 计算差值）。 */
+function mockOrderedRects() {
+  buttons().forEach((b) => {
+    b.getBoundingClientRect = () => {
+      const y = buttons().indexOf(b) * 40;
+      return {
+        top: y, bottom: y + 27, height: 27, y,
+        left: 0, right: 38, width: 38, x: 0, toJSON: () => ({}),
+      } as DOMRect;
+    };
   });
 }
 
@@ -184,6 +197,41 @@ describe("桌面活动轨（单列表 + 自定义顺序）", () => {
     dragTo(95);
     expect(getRailOrder().slice(0, 4)).toEqual(["quick-notes", "tags", "library", "ai-writing"]);
     release();
+  });
+
+  it("FLIP 读取 --lake-motion-panel / --lake-ease-standard；reduced-motion 下不创建动画", () => {
+    render();
+    mockOrderedRects();
+    buttons().forEach((b) => {
+      b.style.setProperty("--lake-motion-panel", "340ms");
+      b.style.setProperty("--lake-ease-standard", "ease-out");
+    });
+    animateMock.mockClear();
+    key("日记", "ArrowUp");
+    expect(animateMock).toHaveBeenCalledTimes(2);
+    const firstFrames = (animateMock.mock.calls as unknown as Array<[Array<{ transform: string }>, unknown]>)
+      .map(([keyframes]) => keyframes[0].transform);
+    expect(firstFrames.sort()).toEqual(["translateY(-40px)", "translateY(40px)"]);
+    for (const [keyframes, options] of animateMock.mock.calls as unknown as [Array<{ transform: string }>, { duration: number; easing: string }][]) {
+      expect(keyframes[1].transform).toBe("none");
+      expect(options).toEqual({ duration: 340, easing: "ease-out" });
+    }
+
+    animateMock.mockClear();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }));
+    try {
+      key("日记", "ArrowDown");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(animateMock).not.toHaveBeenCalled();
   });
 
   it("拖到底：开始回调触发；松手后那次 click 被吞，随后可正常切空间", async () => {

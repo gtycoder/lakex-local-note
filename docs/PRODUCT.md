@@ -101,7 +101,7 @@ Electron 桌面（macOS 优先）+ Android（Capacitor WebView）
 
 ### 基线（5 条，做得到的）
 1. **对比度**：自有文字正文 ≥ **4.5:1**、大字（≥18.66px 或 ≥14px 且粗体）≥ **3:1**。`--lake-text-4` 是**有意的 3:1 档**（元信息/占位），不追 4.5。判据 = 走查探针 `scripts/css-audit/walkthrough.mjs` / `mobile-walkthrough.mjs`（排除内核 `ne-*` 与 univer/drawnix）。
-2. **reduced-motion**：`prefers-reduced-motion: reduce` 下动画压到 1ms + 位移白名单，由 `src/styles/a11y.css`（层序最高、**不用 `!important`**）统一兜底，组件不写自己的 reduce 分支。
+2. **reduced-motion**：`prefers-reduced-motion: reduce` 下动画压到 1ms + 仅 opacity 过渡白名单（颜色/背景/边框/阴影仍瞬时），由 `src/styles/a11y.css`（层序最高、**不用 `!important`**）统一兜底，组件不写自己的 reduce 分支。
 3. **焦点可见**：自有控件有 `:focus-visible` 焦点环（2px 主题色）；第三方编辑器宿主（内核 / Univer / 画板）由 `src/styles/vendor-focus.css` 收口；dev 下 `window.__vendorFocusProbe()` 空数组才算干净。
 4. **触控命中**：移动端可点目标 ≥ **44×44**；视觉小于 44 的用 `::after` 扩命中区（**不放大盒子**），判据 = 走查 `smallTap`。
 5. **键盘可达**：浮层 Esc 关闭并锁焦点、子菜单方向键/Home/End、分隔条可键盘调整；新增交互必须给键盘路径。

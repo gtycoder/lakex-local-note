@@ -337,7 +337,11 @@ button.mb-set-item__main {
 @keyframes mb-empty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .mb-empty--enter { animation: mb-empty-in var(--mobile-duration-panel) var(--mobile-ease-out) both; }
 /* reduced-motion 关闭必须写在**原语自有文件**里（primitives.test：跨所有权覆盖基线 = 0；外壳层改 .mb-* 会被判红）。 */
-@media (prefers-reduced-motion: reduce) { .mb-empty--enter { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .mb-empty--enter { animation: none; }
+  /* 树箭头旋转 / 开关滑块位移在 reduced-motion 下瞬时到位（保留目标状态，不改几何）。 */
+  .mb-chevron, .mb-switch__knob { transition: none; }
+}
 /* 便携包导入·分阶段指示（261116 C）：7 段 = 导入管线真实阶段数（settings/portableImportStep.ts）。
    进度回调没有字节/行总数 ⇒ 只画阶段、不画百分比、不做装饰性流动；填充色用主题强调色。 */
 .mb-import-steps { display: flex; gap: 4px; margin-top: var(--lake-space-sm); }

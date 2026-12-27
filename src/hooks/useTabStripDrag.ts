@@ -1,6 +1,6 @@
 /**
  * 标签条拖拽排序（pointer 事件，无外部依赖）：按下 → 越过 6px 阈值 → 按**槽位**移动 →
- * 展开成真实顺序（分屏合并标签 = 整组落回同一槽位，expandTabSlots）+ FLIP 归位动画（180ms）。
+ * 展开成真实顺序（分屏合并标签 = 整组落回同一槽位，expandTabSlots）+ FLIP 归位动画（reduced-motion 下瞬移）。
  *
  * D-10（261125 审计终审批次）：从 features/editor/MultiTabEditor.tsx 纯搬家（零行为变化）。
  * 语义指针：261012 分屏组期间**也允许拖拽**（合并标签带 data-note-id = 组内靠前那页，整体作为一个
@@ -41,6 +41,7 @@ export function useTabStripDrag({ tabs, onTabClose, onTabsReorder, splitPair = n
   useLayoutEffect(() => {
     const strip = tabItemsRef.current;
     if (!strip) return;
+    const reduceMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const els = [...strip.querySelectorAll<HTMLElement>(".tab-item")];
     for (const el of els) {
       const id = el.dataset.noteId;
@@ -48,10 +49,10 @@ export function useTabStripDrag({ tabs, onTabClose, onTabsReorder, splitPair = n
       const prev = flipRects.current.get(id);
       const next = el.getBoundingClientRect().left;
       flipRects.current.set(id, next);
-      if (prev != null && Math.abs(prev - next) > 1) {
+      if (!reduceMotion && prev != null && Math.abs(prev - next) > 1) {
         el.animate(
           [{ transform: `translateX(${prev - next}px)` }, { transform: "translateX(0)" }],
-          { duration: 180, easing: "cubic-bezier(.22, 1, .36, 1)" }
+          { duration: 180, easing: "ease-out" }
         );
       }
     }

@@ -13,6 +13,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const MOBILE = readFileSync(new URL("../mobile.css", import.meta.url), "utf8");
+const FLOATING = readFileSync(new URL("../floating.css", import.meta.url), "utf8");
+const KIT = readFileSync(new URL("../kit.css", import.meta.url), "utf8");
 
 /** 去掉注释（注释里提到的类名/属性不参与匹配）。 */
 function stripComments(css: string): string {
@@ -50,9 +52,29 @@ function ruleBody(text: string, selector: string): string {
 }
 
 const CSS = stripComments(MOBILE);
+const FLOATING_CSS = stripComments(FLOATING);
+const KIT_CSS = stripComments(KIT);
 const PREVIEW = ruleBody(CSS, ".mobile-settings-preview");
 const KEYFRAMES = blockAt(CSS, CSS.indexOf("{", CSS.indexOf("@keyframes mobile-preview-in")));
 const REDUCED = blockAt(CSS, CSS.indexOf("{", CSS.indexOf("@media (prefers-reduced-motion: reduce)")));
+
+/** 一个文件可能有多块 reduced-motion（floating.css 含两端历史登记），全部取出再断言。 */
+function reducedBlocks(css: string): string {
+  const marker = "@media (prefers-reduced-motion: reduce)";
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const at = css.indexOf(marker, from);
+    if (at < 0) break;
+    const open = css.indexOf("{", at);
+    out += blockAt(css, open) + "\n";
+    from = open + 1;
+  }
+  return out;
+}
+
+const FLOATING_REDUCED = reducedBlocks(FLOATING_CSS);
+const KIT_REDUCED = reducedBlocks(KIT_CSS);
 
 describe("F-F 预览层入场位移（mobile.css）", () => {
   it("入场动画走既有令牌：mobile-preview-in + --mobile-duration-panel + --mobile-ease-out", () => {
@@ -79,5 +101,31 @@ describe("F-F 预览层入场位移（mobile.css）", () => {
     expect(at, "prefers-reduced-motion 名单缺 .mobile-settings-preview").toBeGreaterThan(-1);
     const rule = blockAt(REDUCED, REDUCED.indexOf("{", at));
     expect(rule).toContain("animation: none");
+  });
+});
+
+describe("M-02 移动端 reduced-motion 漏项登记", () => {
+  it(".mb-sheet 入场只保留 opacity 淡入，去掉 translateY 位移与 transform 过渡", () => {
+    const sheet = ruleBody(FLOATING_REDUCED, ".mb-sheet");
+    expect(sheet).toContain("animation-name: mb-fade-in");
+    expect(sheet).toContain("transition: none");
+    expect(sheet).not.toMatch(/translate|transform|scale/);
+    const fade = blockAt(FLOATING_CSS, FLOATING_CSS.indexOf("{", FLOATING_CSS.indexOf("@keyframes mb-fade-in")));
+    expect(fade).not.toMatch(/translate|transform|scale/);
+  });
+
+  it("菜单 Sheet / 子菜单与动作面板在 reduced-motion 下关闭 transform 过渡", () => {
+    expect(FLOATING_REDUCED).toMatch(/\.mb-menusheet,\s*\.mb-menusheet__submenu\s*\{\s*transition:\s*none;\s*\}/);
+    expect(FLOATING_REDUCED).toMatch(/\.mb-scrim,\s*\.mb-actionsheet,\s*\.mb-toast\s*\{[^}]*transition:\s*none/);
+  });
+
+  it(".mb-scrim 的 opacity 淡入在 reduced-motion 下仍保留", () => {
+    expect(FLOATING_CSS).toMatch(/\.mb-scrim\s*\{[^}]*animation:\s*mb-fade-in/);
+    expect(FLOATING_REDUCED).not.toMatch(/\.mb-scrim[^{]*\{[^}]*animation:\s*none/);
+  });
+
+  it("kit：树箭头旋转 / 开关滑块在 reduced-motion 下关闭 transform 过渡", () => {
+    expect(KIT_REDUCED).toMatch(/\.mb-chevron,\s*\.mb-switch__knob\s*\{\s*transition:\s*none;\s*\}/);
+    expect(KIT_REDUCED).not.toMatch(/scale:\s*1/);
   });
 });

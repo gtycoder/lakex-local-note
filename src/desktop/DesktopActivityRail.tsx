@@ -8,7 +8,7 @@
  * 交互：单击切空间；选中态 = --lake-bg-selected 淡底 + --lake-fg-selected 图标 + 0.5px 主色内描边 +
  *       aria-current（261218 用户改口：要着重变色；底部指示线已按用户要求撤回）；提示 = Tooltip（含快捷键）。
  * 拖动：按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture）；指针处渲染跟手幽灵，
- *      原按钮留主题色占位；指针越过元素中点即插入；重排用 FLIP 180ms 平滑让位；
+ *      原按钮留主题色占位；指针越过元素中点即插入；重排用 FLIP（--lake-motion-panel / --lake-ease-standard）平滑让位；
  *      拖动期间取消召唤、松手吞掉随后那次 click（仅真换位时）。
  * 判据单一来源 = spaceNav（元素/默认顺序/归一化/移动）+ railOrderStore（设备本地存储）。
  */
@@ -32,6 +32,10 @@ import { isDesktopHideableSpace } from "./spaceVisibility";
 
 /** 拖动判定阈值（px）：小于它仍算点击（切空间）。 */
 const DRAG_THRESHOLD_PX = 6;
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 export interface DesktopRailHoverHandlers {
   onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -152,15 +156,18 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
   useLayoutEffect(() => {
     const tops = flipTopsRef.current;
     flipTopsRef.current = null;
-    if (!tops || (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    if (!tops || prefersReducedMotion()) return;
     itemRefs.current.forEach((el, id) => {
       const before = tops.get(id);
       if (before == null) return;
       const delta = before - el.getBoundingClientRect().top;
       if (Math.abs(delta) < 1) return;
+      const cs = getComputedStyle(el);
+      const duration = parseFloat(cs.getPropertyValue("--lake-motion-panel")) || 250;
+      const easing = cs.getPropertyValue("--lake-ease-standard").trim() || "ease-out";
       el.animate(
         [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-        { duration: 180, easing: "cubic-bezier(.2,0,0,1)" },
+        { duration, easing },
       );
     });
   }, [visibleItems]);

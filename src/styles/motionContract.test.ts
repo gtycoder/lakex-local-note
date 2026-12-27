@@ -84,6 +84,12 @@ describe("动效契约", () => {
     expect(existsSync(path.resolve(HERE, "../lib/uiTokens.ts"))).toBe(false);
   });
 
+  it("reduced-motion 不再给颜色/背景/边框/阴影开过渡（只保留 opacity）", () => {
+    const a11y = stripComments(read("a11y.css"));
+    expect(a11y).toMatch(/transition-property:\s*opacity;/);
+    expect(a11y).not.toMatch(/transition-property:[^;]*(color|background|border|box-shadow|fill|stroke)/);
+  });
+
   it("设置/历史/回收站浮窗入场时长走 --lake-motion-panel（不再裸 180ms）", () => {
     // 261022 D2：settings.css 的 .floating-dialog 入场原本写死 180ms，偏离 190ms 的 panel 档；
     // 动效时长只有 --lake-motion-* 一套来源（§3#14），这里把那一行钉回令牌，禁止再散回裸值。

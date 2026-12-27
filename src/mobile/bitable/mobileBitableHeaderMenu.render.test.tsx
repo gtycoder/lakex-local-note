@@ -64,8 +64,8 @@ describe("MobileBitableViewer（列头排序/筛选快捷入口）", () => {
     act(() => headerBtn("标题")!.click());
     expect(menuLabels()).toEqual(["升序", "降序", "筛选此字段"]);
     act(() => menuItem("升序")!.click());
-    // 菜单关闭（.mb-menusheet 退场有 170ms 过渡，等它卸载）+ 升序写进 view.sorts（该列成为唯一/主排序键）
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
+    // 菜单关闭（.mb-menusheet 退场 250ms + 50ms 兜底，等它卸载）+ 升序写进 view.sorts（该列成为唯一/主排序键）
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
     expect(host.querySelector(".mb-menusheet")).toBeNull();
     expect(lastSorts(onChange)).toEqual([{ fieldId: "fld_text", desc: false }]);
 

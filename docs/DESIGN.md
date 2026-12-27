@@ -260,7 +260,7 @@ components:
 
 **顶栏（261221 用户裁决；同日二改）**：左上 = `Lakex ▾` 工作区菜单 + 云同步 / 磁盘状态，紧挨为一组；`Lakex` 入口按思源两态：无光标时透明纯文本（无框无底），hover 才浮出 `--lake-bg-hover` 轻块底；展开用 `--lake-bg-selected` 淡底。七个空间共享 `DesktopTopBarLeading` 一个渲染点，`DesktopWorkspaceSlotProvider` 只包 leading 槽（只有活动副本接管 `syncBtnRef`）。菜单一级平铺：资源 → 回收站 → 分隔线 → 设置（⌘,）。未配置 S3 或关闭云同步 = 磁盘图标（`isCloudActive` 判据，文案「当前仅本地」）；开启才显示云状态。右上只剩 全文搜索（知识库再加 分屏）。原先「云在搜索右侧」「顶栏左侧无菜单」作废。
 
-**轨道顺序（261221 单列表）**：五个一级空间单列、设备本地自定义；区内拖动换位 / `⌥↑⌥↓` 列表内换位（到边界停住），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = 平铺 id 数组；旧 `{ top, bottom }` 读入时按 top→bottom 过滤掉工具 id，不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 180ms `ease-out` 让位；`prefers-reduced-motion` 下关闭补间。
+**轨道顺序（261221 单列表）**：五个一级空间单列、设备本地自定义；区内拖动换位 / `⌥↑⌥↓` 列表内换位（到边界停住），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = 平铺 id 数组；旧 `{ top, bottom }` 读入时按 top→bottom 过滤掉工具 id，不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 250ms `ease-out` 让位（时长/曲线读 `--lake-motion-panel` / `--lake-ease-standard`）；`prefers-reduced-motion` 下关闭补间。
 
 **标签页状态（261221–261222 用户三轮定稿）**：选中 = `.tab-item.active` 更深一档 accent 淡底（`--lake-bg-selected-hover`）+ accent 58% 描边 + accent-text 600；**无底部横线**（261222 用户否定），hover 再加深；不是实心深底反白。钉住 = `.tab-item.pinned` 浅一档 `--lake-bg-selected` 底 + accent 48% 描边 + accent-text 600 + 12px 线性图钉 `.tab-pin`（accent-text 68%，当前页签内 95%，无圆章底色）。261222 末轮定稿：去掉圆形色章，用「普通透明 → 钉住浅底 → 当前深底」三层底色 + 小线性图钉区分，避免独立色块太突兀。未选中普通态维持 medium。
 
@@ -316,7 +316,7 @@ components:
 2. **浮层入场挂在原语上；退场只做「菜单/气泡」**：入场 = `.ln-overlay-surface` 挂载帧起播（定位 hook 的落位在首帧绘制前完成），**不要用 rAF/相位门控**（隐藏窗口里 rAF 不触发会把菜单卡成不可见）。退场（261208 D1）= `Overlay` 在 `open` 落下的那一帧给表面加 `.is-leaving`（`animation: ln-surface-out var(--lake-motion-quick)`，只动 opacity + `scale(.98)`），等 `animationend` 或 **150ms 兜底**再卸载，期间 `pointer-events: none`（不能点到正在消失的菜单）。**范围红线**：只有 menu/popover 有退场，**对话框/抽屉仍是"关闭即卸载"**，也不要把它做成「所有浮层常驻」；父级把浮层整块卸载（`{open && <Menu/>}` 这类条件渲染）时同步摘除，不补退场、不卡住。
 3. **按压反馈只放在 kit 原语上**（`.ln-btn` / `.ln-iconbtn` 的 `transform`），不在业务组件里另写一套。
 4. **一个交互语义只有一档时长**：同一类元素不只换曲线、不各写毫秒值；新动效先找既有令牌。
-5. **reduced-motion 由 a11y 层统一兜底**（`animation-duration: 1ms` + 位移过渡白名单），组件不写自己的 reduce 分支。
+5. **reduced-motion 由 a11y 层统一兜底**（`animation-duration: 1ms` + 仅 opacity 的过渡白名单；颜色/背景/边框/阴影仍瞬时），组件不写自己的 reduce 分支。
 6. **尽量不做装饰性过渡**：颜色 / 背景 / 边框 / 阴影的 hover 与状态切换已删过渡 ⇒ 瞬时切换；保留的过渡只有**浮层入场/退场**与**有实体的位移**（抽屉、面板、指示线、滑块）。给 hover 加回过渡 = 回退，评审直接打回。
 
 ### Scroll Edges

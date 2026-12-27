@@ -216,6 +216,17 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, directoryRef, onExpa
     const settled = currentOrder.join("|") === releaseState.expectedOrder.join("|");
     if (!settled) return;
 
+    // reduced-motion：行内 transition 会绕过 a11y 层的过渡白名单，直接落位并清掉可能残留的行内样式。
+    const reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      rows.forEach((row) => { row.style.transition = ""; row.style.transform = ""; });
+      setReleaseState(null);
+      setDraggingId(null);
+      setDragMoved(false);
+      setDropTarget(null);
+      return;
+    }
+
     // 先读后写：一次性读取所有行位置（单次布局），再统一写 transform。
     // 原实现边写 style 边读 getBoundingClientRect → 每行强制重排一次，500+ 行时拖一次要 2s+。
     const currentTops: Array<{ row: HTMLElement; top: number }> = [];
@@ -235,7 +246,7 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, directoryRef, onExpa
     });
     const frame = window.requestAnimationFrame(() => {
       animated.forEach((row) => {
-        row.style.transition = "transform 250ms ease";
+        row.style.transition = "transform var(--lake-motion-panel) var(--lake-ease-standard)";
         row.style.transform = "translateY(0px)";
       });
     });
@@ -247,7 +258,11 @@ export function useTreeDrag({ nodes, treeIndex, onMoveNode, directoryRef, onExpa
       setDropTarget(null);
     };
     const timer = window.setTimeout(clear, 280);
-    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      rows.forEach((row) => { row.style.transition = ""; row.style.transform = ""; });
+    };
   }, [nodes, releaseState]);
 
   useEffect(() => {

@@ -416,8 +416,8 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 - `--mobile-duration-press: 250ms`（令牌保留；**按压反馈已改为即时**，不再做过渡，不要拿它去做动画）。
 - 曲线只有一条：`--mobile-ease-panel` = `--mobile-ease-out` = `cubic-bezier(.22,1,.36,1)`（强 ease-out；进出统一 —— 遮罩不再 linear、抽屉不再用思源 Material 曲线）。
 - 桌面侧同名令牌的现值是 `--lake-motion-fast/panel/slow = 250ms` + 字面 `ease-out`；移动端这两条是**强 ease-out**（同一意图、更利落的收尾），不要为了"完全一致"改成桌面字面值。
-`prefers-reduced-motion: reduce` 下所有浮层/抽屉/指示线动画与过渡关闭（`mobile.css` 与 `floating.css` 各有一份名单，
-**新增浮层必须登记进去**）。
+`prefers-reduced-motion: reduce` 下所有浮层/抽屉/指示线的位移、缩放动画与 transform 过渡关闭；原位 `opacity`
+淡入淡出保留（`mobile.css` 与 `floating.css` 各有一份名单，**新增浮层必须登记进去**）。
 
 **261118 P2-9 动效归一（清点 `src/mobile/theme/**` + 顶层 `src/mobile/*.css`）**：范围内 transition/animation 已全部走
 `--mobile-duration-panel` / `--mobile-ease-out`。归一三处（只换令牌引用、不改结构）：`brand-launch.css` 启动入场

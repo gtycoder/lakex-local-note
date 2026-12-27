@@ -36,24 +36,75 @@ export function confirmMobile(opts: ConfirmOptions): Promise<boolean> {
   if (pending) { const prev = pending; pending = null; prev.resolve(false); }
   return new Promise<boolean>((resolve) => { pending = { ...opts, id: ++seq, resolve }; emit(); });
 }
-function settle(ok: boolean) { const p = pending; pending = null; if (p) p.resolve(ok); emit(); }
+function settle(id: number, ok: boolean) {
+  const p = pending;
+  // 旧请求的退场收尾绝不能 resolve 新请求（连续弹出确认时旧定时器到点）。
+  if (!p || p.id !== id) return;
+  pending = null;
+  p.resolve(ok);
+  emit();
+}
+
+/** CSS 退场 = --mobile-duration-panel（250ms）+ 50ms 余量；只作 transitionend 缺失时的兜底。 */
+const EXIT_FALLBACK_MS = 300;
 
 export function ConfirmHost() {
   const req = useSyncExternalStoreLite();
   const [shown, setShown] = useState(false);
-  const timer = useRef<number | null>(null);
+  const [closing, setClosing] = useState<{ id: number; ok: boolean } | null>(null);
+  const closingIdRef = useRef<number | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!req) { setShown(false); return; }
+    if (!req) {
+      setShown(false);
+      setClosing(null);
+      closingIdRef.current = null;
+      return;
+    }
+    // 新请求顶掉旧请求（confirmMobile 已把旧 Promise resolve(false)）：撤销旧退场收尾。
+    if (closingIdRef.current !== null) {
+      closingIdRef.current = null;
+      setClosing(null);
+    }
     const raf = requestAnimationFrame(() => setShown(true));
     return () => cancelAnimationFrame(raf);
   }, [req]);
 
+  // 退场等待 .mb-actionsheet 的 transform transitionend；缺失（reduced-motion / 掉帧）时走 ≥250ms 兜底。
+  // cleanup 在新请求 / 卸载时取消，旧收尾不会碰到新请求。
+  useEffect(() => {
+    if (!closing) return;
+    const sheet = sheetRef.current;
+    const reqId = closing.id;
+    const ok = closing.ok;
+    let done = false;
+    let timer = 0;
+    function cleanup() {
+      if (timer) window.clearTimeout(timer);
+      if (sheet) sheet.removeEventListener("transitionend", onEnd);
+    }
+    function finish() {
+      if (done) return;
+      done = true;
+      cleanup();
+      settle(reqId, ok);
+    }
+    function onEnd(event: Event) {
+      if (event.target !== sheet || (event as TransitionEvent).propertyName !== "transform") return;
+      finish();
+    }
+    if (sheet) sheet.addEventListener("transitionend", onEnd);
+    timer = window.setTimeout(finish, EXIT_FALLBACK_MS);
+    return () => { done = true; cleanup(); };
+  }, [closing]);
+
   const close = useCallback((ok: boolean) => {
+    if (!req || closingIdRef.current === req.id) return;
+    closingIdRef.current = req.id;
     setShown(false);
-    if (timer.current != null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { timer.current = null; settle(ok); }, 150);
-  }, []);
+    setClosing({ id: req.id, ok });
+  }, [req]);
 
   useEffect(() => { if (!req) return; return pushBackHandler(() => { close(false); return true; }); }, [req, close]);
 
@@ -61,7 +112,7 @@ export function ConfirmHost() {
   return (
     <>
       <div className={"mb-scrim mb-scrim--state" + (shown ? " is-open" : "")} data-prevent-swipe onClick={() => close(false)} />
-      <div className={"mb-actionsheet" + (shown ? " is-open" : "")} role="alertdialog" aria-label={req.title} data-prevent-swipe>
+      <div ref={sheetRef} className={"mb-actionsheet" + (shown ? " is-open" : "")} role="alertdialog" aria-label={req.title} data-prevent-swipe>
         <div className="mb-actionsheet__group">
           <div className="mb-actionsheet__title">{req.title}</div>
           {req.body && <div className="mb-actionsheet__message">{req.body}</div>}

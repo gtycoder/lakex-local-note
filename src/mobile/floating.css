@@ -171,7 +171,10 @@
 
 /* 减弱动效：与 mobile.css 的 reduced-motion 块同口径（新增浮层也必须在名单里） */
 @media (prefers-reduced-motion: reduce) {
-  .mb-scrim, .mb-sheet, .mb-actionsheet, .mb-toast { transition: none; }
+  .mb-scrim, .mb-actionsheet, .mb-toast { transition: none; }
+  .mb-menusheet, .mb-menusheet__submenu { transition: none; }
+  /* Sheet 入场保留原位 opacity 淡入，去掉 translateY 位移与拖拽回弹过渡。 */
+  .mb-sheet { animation-name: mb-fade-in; transition: none; }
 }
 
 /* ── 菜单式 Sheet（下钻菜单；原 .mobile-menu*）─────────────────────────
@@ -254,7 +257,6 @@
 
 /* 261110：下滑关闭的拖动态（禁过渡保跟手）与减少动效兜底。 */
 .mb-sheet.is-dragging { transition: none; }
-@media (prefers-reduced-motion: reduce) { .mb-sheet { transition: none; } }
 
 
 /* ── 261120 文档引用 Sheet（用户点单：移动端「＋ → 文档引用」）────────────────

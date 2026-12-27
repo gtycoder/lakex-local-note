@@ -3,7 +3,8 @@
  *  - 贴底面板、高 56dvh、顶部 grabber、遮罩走 --lake-scrim；
  *  - 根层无标题，下钻后标题 = 上一层项名 + 左箭头返回；
  *  - 子菜单 = 整屏横向平移（.is-show > .mb-menusheet__submenu）；
- *  - 危险项 .mb-menusheet__item.is-danger（--lake-status-error）；进出场 250ms（--mobile-duration-panel）。
+ *  - 危险项 .mb-menusheet__item.is-danger（--lake-status-error）；进出场 250ms（--mobile-duration-panel），
+ *    退场由 transform transitionend 收尾（300ms 兜底，可被重开/卸载取消）。
  * 替换原 .mobile-dropdown（跟随手指的小浮层 = 桌面右键语义）。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -35,26 +36,48 @@ export interface MobileSheetMenuProps {
   headerAction?: ReactNode;
 }
 
-const CLOSE_MS = 170;
+/** CSS 退场 = --mobile-duration-panel（250ms）+ 50ms 余量；只作 transitionend 缺失时的兜底。 */
+const CLOSE_FALLBACK_MS = 300;
 
 export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }: MobileSheetMenuProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
   const [path, setPath] = useState<MobileSheetItem[]>([]);
-  const timer = useRef<number | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      if (timer.current != null) { window.clearTimeout(timer.current); timer.current = null; }
       setMounted(true);
       setPath([]);
       const raf = requestAnimationFrame(() => setShown(true));
       return () => cancelAnimationFrame(raf);
     }
     setShown(false);
-    timer.current = window.setTimeout(() => { timer.current = null; setMounted(false); }, CLOSE_MS);
-    return () => { if (timer.current != null) { window.clearTimeout(timer.current); timer.current = null; } };
+    const sheet = sheetRef.current;
+    if (!sheet) {
+      setMounted(false);
+      return;
+    }
+    const sheetEl: HTMLDivElement = sheet;
+    let done = false;
+    let fallback = 0;
+    function cleanup() {
+      if (fallback) window.clearTimeout(fallback);
+      sheetEl.removeEventListener("transitionend", onEnd);
+    }
+    function finish() {
+      if (done) return;
+      done = true;
+      cleanup();
+      setMounted(false);
+    }
+    function onEnd(event: Event) {
+      if (event.target !== sheetEl || (event as TransitionEvent).propertyName !== "transform") return;
+      finish();
+    }
+    sheetEl.addEventListener("transitionend", onEnd);
+    fallback = window.setTimeout(finish, CLOSE_FALLBACK_MS);
+    return () => { done = true; cleanup(); };
   }, [open]);
 
   const close = useCallback(() => { setShown(false); onClose(); }, [onClose]);
@@ -111,7 +134,7 @@ export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }
   const title = path.length === 0 ? null : path[path.length - 1].label;
   return (
     <>
-      <div className="mb-scrim mb-scrim--state is-open" data-prevent-swipe onClick={close} aria-hidden="true" />
+      <div className={"mb-scrim mb-scrim--state" + (shown ? " is-open" : "")} data-prevent-swipe onClick={close} aria-hidden="true" />
       <div ref={sheetRef} className={"mb-menusheet" + (shown ? " is-open" : "")} role="menu" data-prevent-swipe>
         <div className={"mb-menusheet__title" + (path.length === 0 ? " mb-menusheet__title--root" : "")} onClick={() => { back(); }} data-prevent-swipe>
           {path.length > 0 && <span className="mb-menusheet__icon"><ChevronLeft size={18} /></span>}
