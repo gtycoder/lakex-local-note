@@ -7,6 +7,10 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- 2026-12-27 **综合优化第二轮（同分支，代码/功能项收口）**：① 设置元数据单源：新增 `src/components/model/settingsCatalog.ts`（桌面 84 行 + 15 快捷键 + 6 个移动专属 S3 项），`settingsSearch` 的 `SETTING_ITEMS` / `MOBILE_ONLY_SETTING_IDS` 与设置 UI 静态标题/描述由目录派生，移动专属文案放 `src/lib/settingsMobileCatalog.ts`；真实 SettingsPanel 7 分类 84 行渲染对拍。② 移动生命周期与诊断：首页被工作区/捕获覆盖且空闲 10s 释放隐藏 pane 内容（保留外壳/inert；切回恢复筛选/排序/选中/滚动），AI 页隐藏 15s 安全休眠（草稿/滚动/会话保留）；设置→清理与维护新增「复制诊断报告」（隐私安全结构化 JSON，仅计数/同步轮次摘要，不含标题/正文/ID/路径/密钥）。③ 移动入口 45,000B / CSS 138,000B / 首屏 340,000B 收紧并达标（见 §1）。④ 长任务：`src/core/taskControl.ts` + `cancel_task` IPC（通道 208）；PDF 文本解析/文件扫描/便携包导出/深度清理/手动备份支持 signal+进度，设置页补进度与取消。⑤ Store 写路径故障注入 29 例并修：远程导入覆盖文件旧备份回滚、note/folder 墓碑退役入事务、quick-note→Lake 同会话重试幂等与转换墓碑推进。⑥ CSS：13 项层基线收紧、内联 style 86→74（并移除 1 处）、移动浅/深 `--lake-accent-ink` AA、theme-contrast advisory 16 全 intentional、`css:coverage` 只读 CDP 工具。
+- 2026-12-27 **第二轮验证与实机**：单元 1330 文件 / 8741 项通过（14 文件、30 项跳过），性能 2 文件 / 4 项通过（5 项跳过）；双 tsc、双 build、check:core/arch/bundle/mobileui/cssbaseline/themecontrast/ui-metrics/vendor-css、git diff --check 全过。dev CDP：设置搜索「诊断」命中 4 个单源条目（一致性检查/最近 3 轮同步/复制诊断信息/导出诊断报告），关于与更新保留两个诊断按钮；`css:coverage` 实跑 64 表 / 13,312 规则 / 704 命中（修正原先把 ruleUsage 当全量导致“100% 覆盖”的口径）。Android `lake_mobile` 新包：进入工作区 11.5s 后 5 个 pane 内容全部释放、返回首页恢复 quick/shelf；AI 页草稿跨 16s 休眠恢复后已清空；「复制诊断报告」toast + 原生 Clipboard 读回 1,167B JSON（schemaVersion/kind/app/data/crashes/diaryWarnings/sync/redaction 齐、无标题/草稿/路径/密钥）；AI/日记/小记 composer/文档编辑 dock 截图无缺样式；应用回首页。修复实机发现的 `.mb-empty--enter` 保留动画层导致空态文字被 Android WebView 水平裁切（去掉 `fill-mode: both`，动画终点=常态，复验完整显示）。
+- 2026-12-27 **第二轮已知边界**：便携包导出前的强制同步仍不可取消（取消在同步结束后生效、不写文件）；`VACUUM INTO` 同步不可抢占，备份取消在小记快照前可能丢弃主库快照；深度清理取消后 pending 幂等重试；自动备份共享基础设施但无 UI cancel taskId。移动前台首页切 tab 时非活动 pane 仍挂载（横滑手势/入口预算取舍；AI 页任何离开即释放）；quick 虚拟列表滚动恢复依赖首帧 layout effect（低端机待观察）；诊断报告不含自由文本/崩溃原文（隐私红线）。模拟器日记页 sticky 头部标题行有既有 WebView 合成层裁切（去 blur/sticky 无效、同 DOM 下移/放大字号正常渲染；本轮未改该 header 样式，待实体机复现）。图片/附件预览懒 CSS 因无夹具未实机点验。
+
 - 2026-12-27 **综合优化大分支 `perf/full-optimization-261227`（从 `feat/skin-system` @ cc261e00 切出；`master` 0c692bca 未动、未 push）**：Electron 冷模块全部按需加载（main 静态 external 只剩 better-sqlite3/electron-log）+ PDF/docx/xlsx 经 utilityProcess（超时/取消/崩溃重试/降级）；AI stream 按约 16ms 合帧；慢 IPC 记录载荷字节；Fuses + 权限默认拒绝；启动阶段/进程内存观测 + 导出本地诊断报告（关于与更新）；ASAR 排除依赖文档/测试/示例。桌面重标签只保留最近 5 个（当前/分屏/钉住/dirty 强制保留，切回按需重挂）；同步冲突账本全应用单实例；设置搜索快捷键与 UpdateCenter 补齐 + 漂移扫描；移动入口懒加载四个首页浮层、Tags/Diary 首次访问才挂载；Sheet/菜单/确认框 Tab 圈闭；皮肤包合集备份/批量恢复 + 对比度提示；同步模型/故障注入测试 + 正文下载失败 `pendingPullAll`（增量/全量/reset）修复；轮次统计与 SQLite 查询计划基线；测试分 unit/perf（`npm test`=unit，`npm run test:perf`=perf 单 worker，`npm run test:all`=全量）。**验证**：单元 1319 文件/8664 通过（14 文件/30 项跳过），性能 2 文件/4 通过（5 项跳过）；双 tsc、双 build、check:core/arch/bundle/mobileui/cssbaseline/themecontrast/ui-metrics、git diff --check 全过；移动入口 45,901/47,000B、首屏 344,612/345,000B，桌面首屏 584,409/592,000B；unsigned packaged build（Fuses + ad-hoc 签名）通过 macOS packaged smoke；真实桌面验证诊断导出、xlsx→utilityProcess、重标签 5 上限与切回重挂、皮肤包入口；Android 新包验证皮肤管理设计器/对比度、Tab 圈闭、Esc/焦点归还，应用回首页、皮肤包为空。
 - 2026-12-27 **小记快路径文字渐变修复（用户现场）**：内核把渐变色写成 `style="color: c1,c2"`（双色）；旧 `readSpanStyle` 把逗号色值直接交给 React `color` ⇒ 浏览器丢弃变继承黑色。修：按内核 `E6` 规则拆 `run.color`（首色）+ `run.gradientEnd`（第二色，支持 rgba 内逗号、`var(` 不拆、内层普通颜色清第二色）；无 `background-color`/下划线/删除线时按内核 CSS 画 `linear-gradient(90deg, c1 0%, c2 100%)` + `background-clip:text` + `-webkit-text-fill-color:transparent`，有背景/下划线/删除线时按内核 `:not(...)` 只显示首色。新增 `quickNotePreviewGradient.render.test.tsx`（3 例）+ parser 渐变断言。**用户新小记 c75bf5… 核对**：parser 无 `unsupported`、DOM 无 `.quick-note-kernel-preview`（未触发 Lake 兜底；dateCard/image/lists/task/hr 全快路径）；`1232322` 现为橙→粉渐变；`代发打发打发` 内核编辑态=首色橙+绿底（内核对 `ne-bg-color` 禁用渐变），预览已对齐。契约 §5 回填。全量 Vitest 1,273 files / 8,367 passed / 35 skipped；tsc 0。
 - 2026-12-27 **小记快路径补行内叶卡（日期/表情/状态标签）**：用户确认 `label` = 图 2 的状态标签。`dateCard`/`unicodeEmoji`/`label` 从整条 Lake 兜底改走快路径行内渲染：`PreviewRun.card` 留在段落/标题/列表项 runs 内按序混排（不再拆兄弟块）；日期 `M月D日`（跨年补年、`time`、`reminderType` 图标）；标签 `{label,colorIndex}` 六色 + 空值「设置状态」占位（label 先解实体化）；表情直接渲染值。**当前小记工具条表情插文本、不产 unicodeEmoji 卡**；日历卡（含日程事件）、表格、代码块仍走兜底，普通待办 task list 本来就快路径。令牌 `--lake-label-color{0..5}-{bg,text}` 落桌面 light/dark/warm 与移动 light/dark；CSS 基线 desktop quick-notes 729 / mobile quick-notes 313、mobile theme 92/167。新增 `quickNoteInlineCards.render.test.tsx`（3 例）+ parser/fallback 增例；契约 §5 回填。全量 Vitest 1,272 files / 8,364 passed / 35 skipped；tsc 0；check:mobileui 过。
@@ -226,6 +230,8 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-27 综合优化第二轮（同分支）：单元 1330 文件 / 8741 项通过（14 文件、30 项跳过），性能项目 2 文件 / 4 项通过（5 项跳过）；双构建与全部门禁通过；移动首屏 **338,772 / 340,000B**（入口 JS **44,593 / 45,000B**、CSS **136,964 / 138,000B**、preload 8/12）、桌面首屏 585,890 / 592,000B；真实桌面与 Android 验收见 §0。
+
 - 2026-12-27 综合优化大分支：单元 1319 文件 / 8664 项通过（14 文件、30 项跳过），性能项目 2 文件 / 4 项通过（5 项跳过）；双构建与全部门禁通过；unsigned packaged smoke 通过；移动入口 45,901/47,000B、移动首屏 344,612/345,000B、桌面首屏 584,409/592,000B；真实桌面与 Android 验收见 §0。
 - 2026-12-26 页签卡（lake-tabs；桌面「布局和样式」插入 + 移动 dock＋）：全量 Vitest 1,265 files / 8,336 passed / 35 skipped；双 tsc、双 build、check:core/arch/bundle/mobileui、ui-metrics、git diff --check 过；dev CDP 实插（默认两页 / 点击切页 / 双击改「我的心页面」/ ＋ 新页签 / textarea 内容 500ms 写盘 / reload 仍在 / 锁定 Viewer 只读）；Android 模拟器 `--sync --install` + dock「＋ → 页签卡」插入默认两页（设备截图）。
 - 2026-12-26 锁定态标题进 Viewer 滚动内容（`.ne-viewer-body` 紧前，随正文滚动、不固定悬浮）+ 退出闸保存完成后自动续退（beforeunload → persistTab/confirmLeave → `quit-after-save` → app.quit）：全量 Vitest 1,261 files / 8,306 passed / 35 skipped；双 tsc、check:core / check:arch / ui-metrics / check:bundle / git diff --check 过；隔离 dev CDP 实测锁定标题与两条脏退出路径。
@@ -273,6 +279,10 @@
 
 ## 2. 风险与已知不稳定（跨批次，别再踩）
 
+- **261227 第二轮长任务取消边界**：便携包导出先强制同步（暂不可取消）；备份的 `VACUUM INTO` 同步不可抢占，取消在其返回后的安全点生效，且在写小记快照前取消可能丢弃主库快照（重跑即可）；深度清理取消后 pending 保持幂等；自动备份无 UI cancel taskId。不要把「取消」当作即时中断或已回滚的承诺。
+- **261227 第二轮移动端边界**：HomePage pane 休眠仅 active=false（工作区/捕获覆盖）且空闲 10s；前台切 tab 不释放（横滑相邻页与预算取舍），AI 页任何离开立即释放并 15s 后卸载；quick 虚拟列表滚动恢复无 rAF 重试；诊断报告按隐私红线不含自由文本/标题/ID/文件名/错误 message，排障要原文需另评。Android WebView 在 `lake_mobile` 模拟器上对 `.mb-empty--enter` 的 `both` 保留层裁字（已改无 fill）；日记页 sticky 页头标题行裁切仍存在（无 DOM 遮挡，下移/放大即正常，疑似 WebView 合成层，待实体机复现）。
+- **CSS 覆盖率工具口径**：`npm run css:coverage` 需已运行且带 CDP 的桌面实例；CDP `CSS.stopRuleUsageTracking` 只返回命中规则，unused = 全量解析规则 − 精确命中；`@layer/@media` 容器 usage 计入 `summary.atRuleUsages`，其余未映射进 `unmatchedUsages`；unused ≠ 死 CSS，不挂 CI。实机 dev 观察 64 表 / 13,312 规则 / 704 命中；结果随窗口/状态变化，别当固定基线。
+
 - **快照门禁依赖设备数据**：只在专用 AVD + 固定夹具上跑；改外壳几何/构成、重灌夹具、`pm clear`、装新构建、跑过造数据探针后**必须先重烤基线**（`--from <warm>.json --write-baseline`），否则下次全量必红。5554/5556 实例有验证数据，误跑必假红。23 屏走查装置修过「菜单页误点关闭」的潜伏 bug ⇒ **历史绿灯不完全可信**。
 - **模拟器 `force-stop`/`am kill` 会丢最近的 WebView localStorage 写入**（261110 控制变量实测，**不是产品代码问题**）：验「默认空间 / 主题 / 侧栏宽度」这类本机偏好要用 App 自己的退出路径（首页连按两次返回退出再启动）。
 - **验收状态**：「已合并 / 已双推 / 已发布」≠「用户逐条点收」。设备绿灯只代表装置与计算值，不代表真实第三方环境（分享面板 / 文件选择器 / AI 外部服务 / S3 覆盖恢复）。
@@ -282,7 +292,7 @@
 - **设备装置不进 CI**（无 AVD/GPU）：PR 门禁只覆盖 tsc/vitest/双 build/core/ui-metrics/bundle/arch；设备类验证必须人工跑。
 - **`npx cap sync` 会改写 `android/capacitor.settings.gradle`**（`../../lakex-local-notes/node_modules` → `../node_modules`，本机等价）⇒ 每次 android 构建后、提交前 `git checkout -- android/capacitor.settings.gradle`，生成文件不要提交。
 - **并行会话共用工作树**：提交前必须 `git status` 分辨；只 stage 本批文件；共享基线文件（如 `src/styles/cssLayers.test.ts`）被双方各改几行时，用 `git hash-object -w` + `git update-index --cacheinfo` 只提交本批版本；**绝不用 `git add -A`**。
-- **门禁预算与测试入口现状（261227 更新）**：① 桌面首屏 **584,409 / 592,000B**（余 7,591B）；② 移动首屏 **344,612 / 345,000B**（余 388B）、移动入口 JS **45,901 / 47,000B**（余 1,099B）；③ `npx vitest run` / `npm test` 只跑主单测（unit），`npm run test:perf` 跑性能/基准（单 worker、不重试），`npm run test:all` = 主单测 + 性能；④ 判断「是不是这次改坏了」仍先做对照，别把既有欠账算到新批头上；体积门禁在 `pr.yml` 与 `budget-gate.yml` 都跑，新增首屏资源前先看归因，不允许靠上调预算掩盖增长。
+- **门禁预算与测试入口现状（261227 第二轮更新）**：① 桌面首屏 **585,890 / 592,000B**（余 6,110B）；② 移动首屏 **338,772 / 340,000B**（余 1,228B）、移动入口 JS **44,593 / 45,000B**（余 407B）、入口 CSS **136,964 / 138,000B**（余 1,036B）、preload 8/12；③ `npx vitest run` / `npm test` 只跑主单测（unit），`npm run test:perf` 跑性能/基准（单 worker、不重试），`npm run test:all` = 主单测 + 性能；④ 判断「是不是这次改坏了」仍先做对照，别把既有欠账算到新批头上；体积门禁在 `pr.yml` 与 `budget-gate.yml` 都跑，新增首屏资源前先看归因，不允许靠上调预算掩盖增长。
 - **全量 vitest 的 `electron/s3v3/perf.integration.test.ts` 在「多模拟器 + 构建」并行时会因宿主负载误报**（261112 实测：全量跑 1 例红、单跑通过；它是 500/2000 文档的阶段耗时门禁）⇒ 见它红先看宿主负载/单跑。
 - **死代码/死 CSS 清理的常踩假阳性**：`SplitHandle` 的 `${className}-handle` 定位类是命中带的 `position: relative` 锚点（删了 = 「拖不动」，261110 真 bug）；移动大纲层级 `.lv1–3`、`.diary-split-handle` 同类动态类。判「没人用」先按 AGENTS §3#14 三排除；批量删样式/注释后必须核对 `mobile.css` 注释配平并跑一次视觉门禁自证。
 - **删文档/审计产物前先消引用**：例 = `audit-261027/` 4 份（5 处源码注释 + 4 处文档引用）：先把结论搬进 `RESILIENCE`/`SYNC-PROTOCOL` 并改注释再删（261112 Q16 做法），否则出处断链、后续会话只能去 git 里捞。
@@ -322,6 +332,12 @@
   - 仍待候选版外部环境验收：Windows 实机安装、首次启动、窄窗及多选；低内存 Android 实体设备上的大标签、图片预览、内存占用及后台传输恢复。当前本机为 macOS ARM64，未连接实体 Android 设备，也没有 Windows 运行环境；独立 Android 16 模拟器的冷启动、5,001 篇离线导入、5,000 项标签分页/追加和视觉基线已通过。
 
 > 规则：只有「真问题 / 不做有代价 / 收益大于复杂度」才进本节（AGENTS §3#17）；完成后**直接删行**，历史留 git。
+
+**261227 综合优化第二轮（代码项已闭合；余设备点收）**
+
+- **实体 Android 点收**：懒加载 CSS 的图片/附件预览（无夹具未实机点）、低端机首帧滚动恢复、首页切 tab / 工作区覆盖休眠手感；模拟器日记页头裁切待实体机复现（见 §2）。
+- **真实 S3 长任务点收**：手动备份 / 便携包导出 / 深度清理的进度与取消、取消后重跑；便携包导出前强制同步暂不可取消（见 §2）。
+- **桌面 stylesnap 42 态未重烤**：本轮未改桌面视觉，但样式层基线收紧，需要时按装置重烤。
 
 **261218 review 待办**
 

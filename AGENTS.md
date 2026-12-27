@@ -54,7 +54,7 @@
     - **文字色阶**：`--lake-text-*` 按「实际会铺到的最浅/最深表面」标定；`--lake-text-4` 是**有意的 3:1 档，不要提亮**；文字一律 `--lake-accent-text`，`--lake-accent` 只做图形/边框/焦点环/底纹。
     - **死 CSS 判定**（`scripts/css-audit/audit-dead-css.mjs`，报告非门禁）：判「没人用」必须排除①内核/第三方命名空间（`ne- ant- lakex- plait- univer- b3- fn__`）②动态拼接类名（串中间的拼接也要算）③设计词表（`kit.css`/`themes/`/`fonts/`/`kernel-theme.css`/`compat.css`）。只删确认无人施加的规则。
     - **思源层与类名已清零（261022）**：`src/b3/**` 已删，产品代码 `.b3-*`/`fn__*` 已改 `ln-*`；**不要再引入**；AGPL 署名保留在设置页「关于」与 `compat.css` 文件头。
-    - **设置页**骨架 `.config-*` 由 `compat.css` 定义；**每加/改一行必须同步 `settingsSearch.ts` 的 `SETTING_ITEMS`**（`settingsSearch.test.ts`）。
+    - **设置页**骨架 `.config-*` 由 `compat.css` 定义；**每加/改一行必须登记 `src/components/model/settingsCatalog.ts`（单源，测试守）**。
     - **碰内核**：内核用 `focus()` 聚焦普通 `div[tabindex]` 时要补我们自己的 `:focus-visible` 环；碰到库的**模块级单例**（缓存/标志位）判据必须限定在本实例容器内（`.contains(document.activeElement)`），多实例会串台。
     - **自写「外点关闭」必须放行嵌套浮层**：`<Submenu>` 这种二级菜单是 `HoverPopover` 的**独立 portal 表面**（不在父菜单 DOM 里）⇒ 任何 `pointerdown`/`mousedown` 外点关闭一律用 `components/ui/Overlay` 的 `isInsideOverlaySurface()`（`[data-context-menu]`）豁免，否则父菜单先在 pointerdown 卸载、子项 `click` 永远到不了 `onClick`（261112 顶栏「导出」六项全灭；护栏 `hooks/useTopMenus.render.test.tsx`）。
     - **第三方焦点视觉归属**：`tokens.css` 全局 `:where(input, textarea, select, [role=button]):focus-visible` 只服务自有控件；第三方编辑器宿主（`.usheet-editor` / `[data-lake-univer-floating]` / `.lake-editor-mount` / `.ne-overlay-container` / `.board-editor`）由 `src/styles/vendor-focus.css` 收口（否则就是「输入框两层/三层边框」）。新增宿主两处一起补：`vendor-focus.css` 的 `:is()` + `vendorFocusProbe.ts` 的 `VENDOR_HOST_SELECTORS`（dev 下 `window.__vendorFocusProbe()` 空数组才算干净）。
