@@ -83,7 +83,11 @@ const MOBILE_ENTRY_PRELOAD_BUDGET = 12;
 // 实测 mobile-entry-js 46,836B（原预算 46,000，+836B）、mobile-entry-css 141,680B（原预算 141,312，+368B）。
 // 首屏资源图实测 344,070B，仍低于 check-arch 的 345,000B 总预算（余 930B）；入口 JS 仍低于 50KB 目标。
 // 按「实测 + 小余量」登记上调：JS 46,000 → 48,000、CSS 138KiB → 144,000；不动 check-arch 的首屏总预算。
-const MOBILE_ENTRY_JS_GZIP_BUDGET = 48_000;
+// 261227 移动端入口瘦身：首页 4 个点开才出现的浮层（NameSheet / CreateSheet / BatchTagPickerSheet /
+// MobileQuickNoteTagSheet）改 lazy 分包；实测入口 JS 45,839B、首屏 342,956B（preload 10 → 8 条）。
+// 后续焦点圈闭接入共用 hook 后实测入口 JS 45,881B、首屏 343,609B ⇒ 预算随实测收紧 48,000 → 47,000，
+// 留 1,119B 余量（check-arch 同步收紧到 345,000 目标值）。
+const MOBILE_ENTRY_JS_GZIP_BUDGET = 47_000;
 // 入口 CSS 原为 138KiB 冻结值（261103）；261227 因真实增量按「实测 + 2,320B 余量」登记为 144,000B，
 // 首屏总预算仍由 check-arch 守（不随本项放宽）。
 const MOBILE_ENTRY_CSS_GZIP_BUDGET = 144_000;
