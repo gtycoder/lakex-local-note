@@ -171,7 +171,7 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
     <NativeDialog label="皮肤管理" onDismiss={onClose} className="skin-pack-dialog">
       <header className="ln-dialog__head">
         <h2 className="ln-dialog__title">皮肤管理</h2>
-        <button type="button" className="ln-close" aria-label="关闭" onClick={onClose}><X size={15} aria-hidden="true" /></button>
+        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="关闭" onClick={onClose}><X size={15} aria-hidden="true" /></button>
       </header>
       <div className="ln-dialog__body skin-pack-dialog__body">
         <div className="ln-segment skin-pack-tabs" role="tablist" aria-label="皮肤管理分区">
