@@ -151,7 +151,7 @@ export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH"
 cd "$(git rev-parse --show-toplevel)"    # 仓库根（在各 clone 里直接跑即可）
 npm run setup:remotes    # 首次/新 clone：配 Gitee+GitHub 双推
 npm run setup:lakex      # 首次/新 clone：恢复闭源内核（缺归档会报错并给指引）
-npx tsc --noEmit && npx vitest run && git diff --check   # 日常门禁（31–36s）
+npx tsc --noEmit && npm test && git diff --check   # 日常门禁（全量：test:all）
 npx vite build && npx vite build -c vite.mobile.config.ts # 两条构建
 node scripts/ui-metrics.mjs && npm run check:core && npm run check:mobileui && npm run check:bundle
 bash scripts/clean-dev-artifacts.sh   # 清可重建垃圾；默认 dry-run，--apply 才删

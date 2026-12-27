@@ -29,8 +29,10 @@ fi
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   echo "==> vite build"
   npx vite build
-  echo "==> electron-builder --dir（unsigned）"
-  CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --dir
+  echo "==> electron-builder --dir（unsigned，Fuses 后强制 ad-hoc 签名）"
+  # Electron Fuses 会改 Electron 二进制；macOS arm64 若不重签会以 Code Signature Invalid 崩溃。
+  # 这里只给本地/CI 的无签名冒烟包做 ad-hoc 签名；正式发布仍由 release workflow 的 Developer ID 签名。
+  CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --dir -c.mac.identity=-
 fi
 
 if [ ! -d "$APP" ]; then

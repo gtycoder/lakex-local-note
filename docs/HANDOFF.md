@@ -7,6 +7,7 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- 2026-12-27 **综合优化大分支 `perf/full-optimization-261227`（从 `feat/skin-system` @ cc261e00 切出；`master` 0c692bca 未动、未 push）**：Electron 冷模块全部按需加载（main 静态 external 只剩 better-sqlite3/electron-log）+ PDF/docx/xlsx 经 utilityProcess（超时/取消/崩溃重试/降级）；AI stream 按约 16ms 合帧；慢 IPC 记录载荷字节；Fuses + 权限默认拒绝；启动阶段/进程内存观测 + 导出本地诊断报告（关于与更新）；ASAR 排除依赖文档/测试/示例。桌面重标签只保留最近 5 个（当前/分屏/钉住/dirty 强制保留，切回按需重挂）；同步冲突账本全应用单实例；设置搜索快捷键与 UpdateCenter 补齐 + 漂移扫描；移动入口懒加载四个首页浮层、Tags/Diary 首次访问才挂载；Sheet/菜单/确认框 Tab 圈闭；皮肤包合集备份/批量恢复 + 对比度提示；同步模型/故障注入测试 + 正文下载失败 `pendingPullAll`（增量/全量/reset）修复；轮次统计与 SQLite 查询计划基线；测试分 unit/perf（`npm test`=unit，`npm run test:perf`=perf 单 worker，`npm run test:all`=全量）。**验证**：单元 1319 文件/8664 通过（14 文件/30 项跳过），性能 2 文件/4 通过（5 项跳过）；双 tsc、双 build、check:core/arch/bundle/mobileui/cssbaseline/themecontrast/ui-metrics、git diff --check 全过；移动入口 45,901/47,000B、首屏 344,612/345,000B，桌面首屏 584,409/592,000B；真实桌面验证诊断导出、xlsx→utilityProcess、重标签 5 上限与切回重挂、皮肤包入口；Android 新包验证皮肤管理设计器/对比度、Tab 圈闭、Esc/焦点归还，应用回首页、皮肤包为空。
 - 2026-12-27 **小记快路径文字渐变修复（用户现场）**：内核把渐变色写成 `style="color: c1,c2"`（双色）；旧 `readSpanStyle` 把逗号色值直接交给 React `color` ⇒ 浏览器丢弃变继承黑色。修：按内核 `E6` 规则拆 `run.color`（首色）+ `run.gradientEnd`（第二色，支持 rgba 内逗号、`var(` 不拆、内层普通颜色清第二色）；无 `background-color`/下划线/删除线时按内核 CSS 画 `linear-gradient(90deg, c1 0%, c2 100%)` + `background-clip:text` + `-webkit-text-fill-color:transparent`，有背景/下划线/删除线时按内核 `:not(...)` 只显示首色。新增 `quickNotePreviewGradient.render.test.tsx`（3 例）+ parser 渐变断言。**用户新小记 c75bf5… 核对**：parser 无 `unsupported`、DOM 无 `.quick-note-kernel-preview`（未触发 Lake 兜底；dateCard/image/lists/task/hr 全快路径）；`1232322` 现为橙→粉渐变；`代发打发打发` 内核编辑态=首色橙+绿底（内核对 `ne-bg-color` 禁用渐变），预览已对齐。契约 §5 回填。全量 Vitest 1,273 files / 8,367 passed / 35 skipped；tsc 0。
 - 2026-12-27 **小记快路径补行内叶卡（日期/表情/状态标签）**：用户确认 `label` = 图 2 的状态标签。`dateCard`/`unicodeEmoji`/`label` 从整条 Lake 兜底改走快路径行内渲染：`PreviewRun.card` 留在段落/标题/列表项 runs 内按序混排（不再拆兄弟块）；日期 `M月D日`（跨年补年、`time`、`reminderType` 图标）；标签 `{label,colorIndex}` 六色 + 空值「设置状态」占位（label 先解实体化）；表情直接渲染值。**当前小记工具条表情插文本、不产 unicodeEmoji 卡**；日历卡（含日程事件）、表格、代码块仍走兜底，普通待办 task list 本来就快路径。令牌 `--lake-label-color{0..5}-{bg,text}` 落桌面 light/dark/warm 与移动 light/dark；CSS 基线 desktop quick-notes 729 / mobile quick-notes 313、mobile theme 92/167。新增 `quickNoteInlineCards.render.test.tsx`（3 例）+ parser/fallback 增例；契约 §5 回填。全量 Vitest 1,272 files / 8,364 passed / 35 skipped；tsc 0；check:mobileui 过。
 - 2026-12-27 **小记内核兜底补失败出口（#1）**：`QuickNoteKernelPreview` 接受并透传 `onError` 给 `useReadOnlyKernelViewer`；`QuickNotePreview` 在 viewer create/setDocument 抛错时退回快路径并显示原 unsupported 占位（槽位模式保留占位文本），lazy chunk reject / 渲染期抛错由 `QuickNoteKernelErrorBoundary` 接住同样回退；`body`/`noteId` 变化重置失败状态（被 React 缓存的 chunk reject 需刷新页面）。失败不写回正文。新增 `quickNoteKernelFallbackError.render.test.tsx`（2 例）。**未改快路径范围**：表格/代码块仍走 Lake 兜底。记录：RESILIENCE §3.9、契约 §5（兜底触发规则 + 失败出口）。全量 Vitest 1,271 files / 8,358 passed / 35 skipped；tsc 0。
@@ -225,6 +226,7 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-27 综合优化大分支：单元 1319 文件 / 8664 项通过（14 文件、30 项跳过），性能项目 2 文件 / 4 项通过（5 项跳过）；双构建与全部门禁通过；移动入口 45,901/47,000B、移动首屏 344,612/345,000B、桌面首屏 584,409/592,000B；真实桌面与 Android 验收见 §0。
 - 2026-12-26 页签卡（lake-tabs；桌面「布局和样式」插入 + 移动 dock＋）：全量 Vitest 1,265 files / 8,336 passed / 35 skipped；双 tsc、双 build、check:core/arch/bundle/mobileui、ui-metrics、git diff --check 过；dev CDP 实插（默认两页 / 点击切页 / 双击改「我的心页面」/ ＋ 新页签 / textarea 内容 500ms 写盘 / reload 仍在 / 锁定 Viewer 只读）；Android 模拟器 `--sync --install` + dock「＋ → 页签卡」插入默认两页（设备截图）。
 - 2026-12-26 锁定态标题进 Viewer 滚动内容（`.ne-viewer-body` 紧前，随正文滚动、不固定悬浮）+ 退出闸保存完成后自动续退（beforeunload → persistTab/confirmLeave → `quit-after-save` → app.quit）：全量 Vitest 1,261 files / 8,306 passed / 35 skipped；双 tsc、check:core / check:arch / ui-metrics / check:bundle / git diff --check 过；隔离 dev CDP 实测锁定标题与两条脏退出路径。
 - 2026-12-25 v2.1.4（macOS arm64 sharp 跨架构修复）：全量 Vitest 1,256 files / 8,276 passed / 35 skipped；双 tsc、git diff --check、本机双架构 packaged smoke 过。
@@ -280,7 +282,7 @@
 - **设备装置不进 CI**（无 AVD/GPU）：PR 门禁只覆盖 tsc/vitest/双 build/core/ui-metrics/bundle/arch；设备类验证必须人工跑。
 - **`npx cap sync` 会改写 `android/capacitor.settings.gradle`**（`../../lakex-local-notes/node_modules` → `../node_modules`，本机等价）⇒ 每次 android 构建后、提交前 `git checkout -- android/capacitor.settings.gradle`，生成文件不要提交。
 - **并行会话共用工作树**：提交前必须 `git status` 分辨；只 stage 本批文件；共享基线文件（如 `src/styles/cssLayers.test.ts`）被双方各改几行时，用 `git hash-object -w` + `git update-index --cacheinfo` 只提交本批版本；**绝不用 `git add -A`**。
-- **门禁预算现状（261120 更新）**：① 桌面首屏已瘦身并收紧到 **592,000**（实测 579,041，余 13KB），此前的「超预算 1.7KB 既有欠账」已清掉；② `check:bundle` 的 **mobile-entry 只剩约 0.1KB 余量**（51,330/51,440），脚本冻结的是「现状值」——不要把它当绿，也不要把冻结值当目标，移动端入口任何新增都要先瘦身；③ 判断「是不是这次改坏了」仍先 `git stash` 重建对照，别把既有欠账算到新批头上；④ **体积门禁已上 CI**（`.github/workflows/budget-gate.yml`，push master 触发），漂移会在下一次推送就红。
+- **门禁预算与测试入口现状（261227 更新）**：① 桌面首屏 **584,409 / 592,000B**（余 7,591B）；② 移动首屏 **344,612 / 345,000B**（余 388B）、移动入口 JS **45,901 / 47,000B**（余 1,099B）；③ `npx vitest run` / `npm test` 只跑主单测（unit），`npm run test:perf` 跑性能/基准（单 worker、不重试），`npm run test:all` = 主单测 + 性能；④ 判断「是不是这次改坏了」仍先做对照，别把既有欠账算到新批头上；体积门禁在 `pr.yml` 与 `budget-gate.yml` 都跑，新增首屏资源前先看归因，不允许靠上调预算掩盖增长。
 - **全量 vitest 的 `electron/s3v3/perf.integration.test.ts` 在「多模拟器 + 构建」并行时会因宿主负载误报**（261112 实测：全量跑 1 例红、单跑通过；它是 500/2000 文档的阶段耗时门禁）⇒ 见它红先看宿主负载/单跑。
 - **死代码/死 CSS 清理的常踩假阳性**：`SplitHandle` 的 `${className}-handle` 定位类是命中带的 `position: relative` 锚点（删了 = 「拖不动」，261110 真 bug）；移动大纲层级 `.lv1–3`、`.diary-split-handle` 同类动态类。判「没人用」先按 AGENTS §3#14 三排除；批量删样式/注释后必须核对 `mobile.css` 注释配平并跑一次视觉门禁自证。
 - **删文档/审计产物前先消引用**：例 = `audit-261027/` 4 份（5 处源码注释 + 4 处文档引用）：先把结论搬进 `RESILIENCE`/`SYNC-PROTOCOL` 并改注释再删（261112 Q16 做法），否则出处断链、后续会话只能去 git 里捞。
@@ -313,7 +315,7 @@
 
 ## 3. 待办（唯一待办清单）
 
-- **261224 v2.1.2 发版前 review 剩余（低优先，未修）**：数据表卡内部 MIME 剪贴板仍只有 EditorTab 的单卡通路（移动端/小记与多卡选区走 DOM 兜底）；顶栏与设置各一个 `useSyncConflicts` 实例不实时互刷；导图根节点 underline 的 CSS 仍是整板全局；旧 data.mindMarkers 在可编辑打开时仍会迁移写一次（已去掉 undo 与只读路径）；另有少量测试缺口（viewTransition 异步时序 / virtual list 实测高度 / quickNote 历史 click 等）。
+- **261224 v2.1.2 发版前 review 剩余（低优先，未修）**：数据表卡内部 MIME 剪贴板仍只有 EditorTab 的单卡通路（移动端/小记与多卡选区走 DOM 兜底）；导图根节点 underline 的 CSS 仍是整板全局；旧 data.mindMarkers 在可编辑打开时仍会迁移写一次（已去掉 undo 与只读路径）；另有少量测试缺口（viewTransition 异步时序 / virtual list 实测高度 / quickNote 历史 click 等）。
 
 - 按用户现场的 MiMo 模型和服务地址复测首段正文到达时间。隔离开发配置没有可用的真实 MiMo 凭据，本地流式服务已验证客户端链路。
 - **261215 收尾审计**　A1–A4、B1–B5、C1–C4、样式、D1–D3 的本地实现、自动回归、文档交接与 `v2.0.0` 发布均已完成。真实 S3 三实例 108/108 与真实小米 MiMo 的图片/PDF/流式取消已在 `2.0.0` 候选包验收通过，证据见 §0。D1 已按用户裁决移除旧主库标签迁移及旧单库备份/便携包的恢复兼容；现行备份改为成对生成和配对恢复。
