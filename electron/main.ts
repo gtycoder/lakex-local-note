@@ -1,4 +1,4 @@
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, session, shell } from "electron";
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ import type { FirstEncounterChoice } from "../src/core/firstEncounter.js";
 import type { SyncResult, SyncProgress } from "./syncTypes.js";
 import type { NoteDocument } from "../src/lib/types.js";
 import { syncNowViaEngine } from "./syncEngineController.js";
-import { initLogger, log, logHeapPeak, logStartupInfo } from "./logger.js";
+import { initLogger, log, logBootPhase, logHeapPeak, logProcessMemory, logStartupInfo } from "./logger.js";
+import { StartupTimeline } from "./startupMetrics.js";
 import { errorFields, formatLogFields } from "../src/core/logFormat.js";
 import { setQuickNotesStoreForV3 } from "./s3v3/quickNotesRegistry.js";
 import { readSyncErrorInfo } from "./s3v3/syncErrorInfo.js";
@@ -50,6 +51,7 @@ import { syncOnAppOpen } from "./boot/syncWiring.js";
 import { createBootWindow, type BootSplashDeps } from "./window/bootSplash.js";
 import { createWindow, type MainWindowDeps } from "./window/createMainWindow.js";
 import { createSenderValidator } from "./window/windowSecurity.js";
+import { installAppPermissions } from "./window/appPermissions.js";
 
 /** 构建产物目录（= dist-electron 的运行时绝对路径，**唯一**依赖入口位置的路径）。
  *  boot.html / preload / dist / CDN 镜像都从它派生：派生规则集中在 `electron/buildTarget.ts`
@@ -258,6 +260,8 @@ function focusOrCreateMainWindow(): void {
 
 /** 启动计时基准（main.js 加载即开始）：[perf] boot.ready 用它算到主窗口首帧的耗时。 */
 const BOOT_STARTED_AT = Date.now();
+/** 启动阶段时间线（261227）：每阶段一行 [perf] boot.<phase>，并供本地诊断导出读取。 */
+const startupTimeline = new StartupTimeline(BOOT_STARTED_AT);
 
 /**
  * 崩溃 / 未捕获错误留档（261023；261105 P1-5 补持久标记）。
@@ -345,6 +349,8 @@ if (!app.requestSingleInstanceLock()) {
     const userDataDir = app.getPath("userData");
     // 崩溃标记必须在任何启动动作之前读：上次运行留下未捕获异常时，本次启动（含恢复页）要能提示。
     installCrashLogging(userDataDir);
+    // 安全：应用级权限默认拒绝（只对可信窗口 + 应用页面放行 clipboard/fullscreen 白名单）。
+    installAppPermissions({ session: session.defaultSession, isTrustedWebContents: (id) => trustedWebContents.has(id) });
     createBootWindow(bootSplashDeps());
     logStartupInfo();
     startEventLoopLagMonitor({ warn: (message) => log.app.warn(message) });
@@ -359,11 +365,14 @@ if (!app.requestSingleInstanceLock()) {
     const startupDecision = startupProbe.startupDecision;
     if (startupDecision.mode === "recovery" || !startupProbe.openedStore) {
       // E：恢复模式 = 销毁 splash，换成可操作的最小恢复页（boot/recoveryWiring）。
+      logBootPhase(startupTimeline.mark("startup-recovery"));
+      logProcessMemory("startup-recovery");
       enterStartupRecovery({ userDataDir, workspaceRoot, getBootWindow: () => bootWindow, setBootWindow: (w) => { bootWindow = w; } }, startupDecision);
       return;
     }
     // 正常启动判定完成；崩溃标记等**启动真正跑通**（建主窗口前）再消费，避免半途失败时丢掉线索。
     store = startupProbe.openedStore;
+    logBootPhase(startupTimeline.mark("store-open"));
     // F：文件↔元数据对账（低频只报告；boot/fileReconcileWiring）。
     restartFileScanReconciler = startFileReconciler({
       store,
@@ -380,6 +389,7 @@ if (!app.requestSingleInstanceLock()) {
       store,
       registerQuickNotesForV3: (q) => setQuickNotesStoreForV3(q),
     });
+    logBootPhase(startupTimeline.mark("workspace-open"));
     drafts = new DraftJournal(draftJournalDir(workspaceRoot()));
     // J：自动备份 runner + 6h tick（boot/backupWiring；启动不立即跑）。
     autoBackupRunner = startAutoBackup({ store, enqueueMaintenance, workspaceRoot });
@@ -387,6 +397,7 @@ if (!app.requestSingleInstanceLock()) {
     updateService = assembleUpdateService({ userDataDir, store, trustedWebContents, getWebServerController: () => webServerController });
     // L：资产服务（固定端口）+ CDN/资产 token 重定向（boot/protocolWiring）。
     await startAssetServices({ workspaceRoot, appDir: APP_DIR, assetToken, trustedWebContents });
+    logBootPhase(startupTimeline.mark("asset-services"));
     // M：IPC 接线依赖**全部显式传入**（单例仍在 main：token/窗口白名单/定时器/控制器都不搬家）。
     const webApiRegistry = registerIpc({
       store,
@@ -410,15 +421,19 @@ if (!app.requestSingleInstanceLock()) {
       isTrustedWebContents: (id) => trustedWebContents.has(id),
       getSafeModeState: () => safeModeState,
       onSafeModeExit: () => { safeModeActive = false; safeModeState = null; },
+      startupPhases: () => startupTimeline.snapshot(),
     });
+    logBootPhase(startupTimeline.mark("ipc-registered"));
     // N：浏览器端（Web 客户端）服务装配（boot/protocolWiring；serveAppDist 先于 createWindow）。
     webServerController = startWebClient({ appDir: APP_DIR, registry: webApiRegistry, webApiToken, assetToken });
+    logBootPhase(startupTimeline.mark("web-client"));
     // 正常启动已跑通 ⇒ 消费崩溃标记（它已在启动日志里提示过；恢复模式不会走到这里，保留给恢复页）。
     // 正常启动已跑通 ⇒ 消费崩溃标记（旧语义）；安全模式**不清**标记（诊断线索保留到用户显式退出）。
     if (startupDecision.crashMarker && !safeModeActive) removeCrashMarker(userDataDir);
     // 正常启动顺手清掉遗留状态文件：别让下一次启动误读上一次的 active:true。
     if (!safeModeActive) removeSafeModeState(userDataDir);
     void createWindow(mainWindowDeps());
+    logBootPhase(startupTimeline.mark("window-created"));
     // 更新中心：启动后延迟一次自动检查 + 每 N 小时（安全模式不联网检查）；失败只记状态，不阻断启动。
     if (!safeModeActive) updateService?.start();
     // P2-B：正常启动已跑通；「上次 OK」在正常退出（will-quit）时落盘，运行中崩溃保持 dirty ⇒ 下次深检。
@@ -450,6 +465,8 @@ if (!app.requestSingleInstanceLock()) {
       isSafeModeActive: () => safeModeActive,
       autoSyncAllowed,
     });
+    logBootPhase(startupTimeline.mark("startup-complete"));
+    logProcessMemory("startup-complete");
 
     // 点 Dock 图标（含「关窗后重开」）：有主窗口只唤前台，没有才补建；绝不按窗口计数判。
     app.on("activate", focusOrCreateMainWindow);

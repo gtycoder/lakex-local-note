@@ -77,6 +77,8 @@ export function buildMainWindowOptions(input: BuildMainWindowOptionsInput): Brow
       // PDF 内联预览：plugins 默认 false（electron.d.ts 注释确认）会禁用 <embed> 插件渲染
       // → PDF viewer 空白（实测）。plugins: true 启用 Chromium PDF viewer。
       plugins: true,
+      // 261227：关闭原生拼写检查（笔记/AI 输入不依赖英文拼写建议；省掉渲染进程拼写词典加载与检查开销）。
+      spellcheck: false,
     },
   };
   if (platform === "darwin") {

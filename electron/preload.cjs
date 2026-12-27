@@ -241,6 +241,8 @@ contextBridge.exposeInMainWorld("lakeNative", {
   getSafeModeState: () => invoke("get_safe_mode_state"),
   exitSafeMode: () => invoke("exit_safe_mode"),
   copySafeModeDiagnostics: () => invoke("copy_safe_mode_diagnostics"),
+  // 261227：隐私安全的本地诊断 JSON 导出（只含版本/平台/启动与进程指标/脱敏日志摘要）。
+  exportLocalDiagnostics: () => invoke("export_local_diagnostics"),
   getWebStatus: () => invoke("get_web_status"),
   setWebEnabled: (enabled) => invoke("set_web_enabled", enabled),
   openWebClient: () => invoke("open_web_client"),

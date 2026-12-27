@@ -78,6 +78,12 @@ export type SafeModeExitResult =
   | { ok: true; state: { active: boolean; exitedAt?: string } }
   | { ok: false; reason: string; state?: { active: boolean; exitedAt?: string } };
 
+/** 本地诊断 JSON 导出结果（取消/成功路径/写盘失败）。 */
+export type LocalDiagnosticsExportResult =
+  | { ok: true; path: string }
+  | { ok: false; canceled: true }
+  | { ok: false; canceled?: false; error: string };
+
 /** 日记转为小记的结果（与主进程 electron/diaryQuickNoteConversion.ts 同形，跨片契约）。 */
 export interface DiaryToQuickNoteResultShape {
   quickNoteId: string;
@@ -485,6 +491,8 @@ export interface LakeNative {
   exitSafeMode(): Promise<SafeModeExitResult>;
   /** 复制诊断（崩溃现场/环境/日志路径）到系统剪贴板。 */
   copySafeModeDiagnostics(): Promise<SafeModeDiagnosticsResult>;
+  /** 导出隐私安全本地诊断 JSON（不含笔记正文/密钥/token/路径/文件内容）。 */
+  exportLocalDiagnostics(): Promise<LocalDiagnosticsExportResult>;
   /** 浏览器端服务（桌面附属窗口；仅本机、不落盘、每次启动默认关闭）。 */
   getWebStatus(): Promise<{ enabled: boolean; port: number; url: string }>;
   setWebEnabled(enabled: boolean): Promise<{ enabled: boolean; port: number; url: string }>;
@@ -751,6 +759,7 @@ export const native = {
   getSafeModeState: () => api().getSafeModeState(),
   exitSafeMode: () => api().exitSafeMode(),
   copySafeModeDiagnostics: () => api().copySafeModeDiagnostics(),
+  exportLocalDiagnostics: () => api().exportLocalDiagnostics(),
   getWebStatus: () => api().getWebStatus(),
   setWebEnabled: (enabled: boolean) => api().setWebEnabled(enabled),
   openWebClient: () => api().openWebClient(),
