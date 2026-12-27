@@ -5,18 +5,18 @@ import type { SettingsPanelContext } from "../useSettingsPanelScope";
 import { Group, Item } from "../../../ui/settingsPrimitives";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import { Monitor } from "lucide-react";
-import { DEFAULT_THEME_ID, LAKE_THEMES, isLakeThemeId } from "../../../../lib/themes";
+import { DEFAULT_THEME_ID, isLakeThemeId, themesForPlatform } from "../../../../lib/themes";
 
 export function AppearanceSection({ c }: { c: SettingsPanelContext }) {
   const { onChange, settings } = c;
   return (
     <>
               <Group title="外观" icon={<Monitor size={16} />}>
-                <Item itemId="appearance-theme" name="主题">
+                <Item itemId="appearance-theme" name="皮肤">
                   <AdaptiveSelect
-                    label="主题"
+                    label="皮肤"
                     value={settings.theme}
-                    options={LAKE_THEMES.map((theme) => ({ value: theme.id, label: theme.label }))}
+                    options={themesForPlatform("desktop").map((theme) => ({ value: theme.id, label: theme.label }))}
                     onChange={(value) => onChange({ theme: isLakeThemeId(value) ? value : DEFAULT_THEME_ID })}
                   />
                 </Item>

@@ -194,6 +194,14 @@ components:
 
 **The Printed Ink Rule.** 颜色字面量只允许出现在 `src/styles/themes/*`。其他任何 CSS 里出现 hex/rgb 都算缺陷。
 
+### 皮肤（261227 用户授权）
+
+- **七套内置皮肤共用一个入口**：经典四套（`light` / `dark` / `warm` / `chat`）继续使用原有 CSS 与 `data-theme`；新增 `paper`（纸白）/ `night`（墨夜）/ `proof`（校样）作为按需皮肤，登记在 `src/lib/themes.ts` 的同一注册表，桌面/移动「外观 → 皮肤」选择器共用。
+- **不改版式**：新增皮肤的样式只覆盖颜色、表面、边线、圆角、阴影、焦点与控件状态，不写布局几何属性；静态护栏见 `src/lib/skinAssets.test.ts`。
+- **按需加载、不进首屏**：新皮肤 CSS 位于 `public/skins/{desktop,mobile}/<id>.css`，由 [skinStyles.ts](../src/lib/skinStyles.ts) 在选中时挂载 `<link>`；首帧由 index/mobile.html 中的轻量预挂载脚本处理。经典四套继续随入口加载。
+- **属性契约**：新皮肤以基础色阶 `data-theme`（`light` 或 `dark`；`night` 用 `dark` 兼容既有内核/画板暗色判据）叠加 `data-skin="<id>"`。所有选择器必须限定在 `html[data-skin="<id>"][data-theme]` 下；桌面样式放 `@layer skins`，移动沿用现有未分层主题加载方式。
+- **后续皮肤包**：自定义皮肤包必须遵循同一属性契约（仅声明式视觉令牌/受限 CSS、不执行 JS、不允许改动几何）；内置七套保留为不可卸载的 `classic` / `modern` 组。
+
 ## Typography
 
 **Display Font:** 与正文同族（MiSans 人文黑体，系统栈回退）

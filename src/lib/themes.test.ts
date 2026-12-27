@@ -20,14 +20,15 @@ describe("LAKE_THEMES 注册表", () => {
     expect(isLakeThemeId("nope")).toBe(false);
   });
 
-  it("每个主题都有桌面 CSS；移动端支持的主题也有移动 CSS", () => {
-    // 移动端目前只有 light/dark/chat 三套（warm 是桌面专属，移动端选到它时会退回 light —— 既有行为）。
-    const MOBILE_SUPPORTED = new Set(["light", "dark", "chat"]);
+  it("每个主题都有样式资产：经典主题在入口 CSS，按需皮肤在 public/skins", () => {
+    // 移动端保持既有口径：经典暖色仅桌面可用；其余主题两端都提供。
     for (const theme of LAKE_THEMES) {
-      const desktop = path.join(ROOT, "styles/themes", theme.id + ".css");
+      const desktopDir = theme.deferred ? path.join(ROOT, "..", "public", "skins", "desktop") : path.join(ROOT, "styles/themes");
+      const desktop = path.join(desktopDir, theme.id + ".css");
       expect(existsSync(desktop), desktop).toBe(true);
-      if (!MOBILE_SUPPORTED.has(theme.id)) continue;
-      const mobile = path.join(ROOT, "mobile/theme", theme.id + ".css");
+      if (theme.mobileSupported === false) continue;
+      const mobileDir = theme.deferred ? path.join(ROOT, "..", "public", "skins", "mobile") : path.join(ROOT, "mobile/theme");
+      const mobile = path.join(mobileDir, theme.id + ".css");
       expect(existsSync(mobile), mobile).toBe(true);
     }
   });

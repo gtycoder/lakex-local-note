@@ -23,7 +23,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>window.KITCHEN_URL = "./vendor/lakex-doc/kitchen-iconfont.js";</script>
+    <script>window.KITCHEN_URL = "./vendor/lakex-doc/kitchen-iconfont.js";(function(){try{var theme=JSON.parse(localStorage.getItem("lakex-local-notes-v1.settings")||"{}").theme;if(theme==="paper"||theme==="night"||theme==="proof"){var link=document.createElement("link");link.id="lake-skin-stylesheet";link.rel="stylesheet";link.dataset.lakeSkin="true";link.href="/skins/mobile/"+theme+".css";document.head.appendChild(link);}}catch(e){}})();</script>
     <script type="module" src="/src/mobile/main.tsx"></script>
   </body>
 </html>

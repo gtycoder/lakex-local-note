@@ -22,7 +22,7 @@ const MOBILE_CSP =
   // 261010 收紧：内联脚本只放行 mobile.html 里那一句 KITCHEN_URL 的 sha256 hash（与桌面 prod 同款、hash 相同）；
   // 去掉 unsafe-inline 与 unsafe-eval —— 全产物 chunk 实测不含 new Function/eval，也没有第二个内联脚本。
   // hash 漂移护栏：src/mobile/mobileCspSingleSource.test.ts 会拿 mobile.html 的内联脚本重算并比对。
-  "script-src 'self' 'sha256-r1Dc4EBzntnjCYkAEc8BC4xSaA3dOE5dL5hlL2pG/6s=' https://localhost capacitor://localhost; " +
+  "script-src 'self' 'sha256-iWxLXbrqFHPXfVPtruqJK7LcDH49dlBZf4enZDGYaAk=' https://localhost capacitor://localhost; " +
   "style-src 'self' 'unsafe-inline'; " +
   // 本地资源服务（http://127.0.0.1:19876）是 canonical URL 的真实来源：img/media 都要放行
   "img-src 'self' data: blob: https://localhost http://127.0.0.1:*; " +

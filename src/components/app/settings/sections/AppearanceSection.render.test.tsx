@@ -54,7 +54,7 @@ describe("外观 · 主题（261116：分段按钮 → 下拉）", () => {
     const { host, root } = mount(ctx);
     try {
       expect(host.querySelector(".ln-segment__item")).toBeNull();
-      const select = host.querySelector<HTMLSelectElement>('select[aria-label="主题"]');
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="皮肤"]');
       expect(select).not.toBeNull();
       expect(select!.className).toContain("ln-select--native");
       expect(select!.className).toContain("settings-select");
@@ -72,14 +72,14 @@ describe("外观 · 主题（261116：分段按钮 → 下拉）", () => {
     const { host, root } = mount(ctx);
     try {
       expect(host.querySelector("select")).toBeNull();
-      const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="主题"]');
+      const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="皮肤"]');
       expect(trigger).not.toBeNull();
       expect(trigger!.className).toContain("ln-select");
       expect(trigger!.className).not.toContain("ln-select--native");
       expect(trigger!.textContent).toContain("深色");
 
       act(() => { trigger!.click(); });
-      const listbox = document.querySelector<HTMLElement>('[role="listbox"][aria-label="主题"]');
+      const listbox = document.querySelector<HTMLElement>('[role="listbox"][aria-label="皮肤"]');
       expect(listbox).not.toBeNull();
       const option = [...(listbox!.querySelectorAll<HTMLElement>('[role="option"]'))]
         .find((el) => (el.textContent ?? "").includes("清爽"));
@@ -94,7 +94,7 @@ describe("外观 · 主题（261116：分段按钮 → 下拉）", () => {
     const { ctx } = makeCtx("light");
     const { host, root } = mount(ctx);
     try {
-      const select = host.querySelector<HTMLSelectElement>('select[aria-label="主题"]')!;
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="皮肤"]')!;
       expect(select.options.length).toBe(LAKE_THEMES.length);
       expect(LAKE_THEMES.length).toBeGreaterThanOrEqual(4);
     } finally { unmount(host, root); }

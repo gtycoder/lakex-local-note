@@ -4,7 +4,7 @@
  * legacy 层内部相对顺序 = 原 main.tsx 的 import 顺序，逐字不变（引入当天应 0 视觉变化）。
  * 详见 docs/DESIGN.md §3.1。 */
 
-@layer vendor, legacy, tokens, kit, shell, feature, overlay, a11y;   /* 261021：+vendor（第三方 CSS 自动入层，排最底）  // 260923：删掉声明了却没人 import 的 reset 空层 */
+@layer vendor, legacy, tokens, kit, shell, feature, overlay, skins, a11y;   /* 261227：+skins（按需皮肤样式层）；261021：+vendor（第三方 CSS 自动入层，排最底）  // 260923：删掉声明了却没人 import 的 reset 空层 */
 
 /* ---- 内置字体（自托管 @font-face）：MiSans（界面/正文）+ JetBrains Mono（等宽） ---- */
 @import "./fonts/misans/misans.css";

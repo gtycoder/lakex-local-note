@@ -1,5 +1,5 @@
 import { Palette, Info, Archive, HardDrive } from "lucide-react";
-import { Group, Item, Seg, NumField } from "../ui/settingsPrimitives";
+import { Group, Item, NumField } from "../ui/settingsPrimitives";
 import type { AppSettings } from "../../lib/settings";
 import type { HistoryMobileSettings } from "../bridge";
 import type { useSettingsSectionData } from "./useSettingsSectionData";
@@ -9,17 +9,27 @@ import { formatCrashEntries, readCrashLog } from "../lib/crashLog";
 import { formatDiaryWarnings, readDiaryWarnings } from "../lib/diaryWarnLog";
 import { showToast } from "../ui/toastBus";
 import { UpdateCenterSection } from "./UpdateCenterSection";
+import { themesForPlatform, themeShortLabel } from "../../lib/themes";
 
 export function AppearanceSettingsSection({ settings, update }: { settings: AppSettings; update(patch: Partial<AppSettings>): void }) {
+  const themes = themesForPlatform("mobile");
   return (
             <Group>
-              {/* 用户 261012：说明文案去掉，只留选项（名字即语义）；261107 v2 增加「纯黑（OLED）」。 */}
-              <Item itemId="appearance-theme" name="主题" icon={<Palette size={16} />} tone="#b9822f">
-                <Seg ariaLabel="主题">
-                  <button className={"mb-segment__item" + (settings.theme === "light" ? " is-active" : "")} onClick={() => update({ theme: "light", oled: false })}>浅色</button>
-                  <button className={"mb-segment__item" + (settings.theme === "dark" && !settings.oled ? " is-active" : "")} onClick={() => update({ theme: "dark", oled: false })}>深色</button>
-                  <button className={"mb-segment__item" + (settings.theme === "dark" && settings.oled ? " is-active" : "")} onClick={() => update({ theme: "dark", oled: true })}>纯黑</button>
-                </Seg>
+              {/* 261227：外观入口升级为「皮肤」；经典四套与新三套共用同一选择器，OLED 保留为深色的纯黑档。 */}
+              <Item itemId="appearance-theme" name="皮肤" icon={<Palette size={16} />} tone="#b9822f" stacked>
+                <div className="mb-chip-row" role="radiogroup" aria-label="皮肤">
+                  {themes.map((theme) => {
+                    const active = settings.theme === theme.id && !(theme.id === "dark" && settings.oled);
+                    return (
+                      <button key={theme.id} type="button" role="radio" aria-checked={active}
+                        className={"mb-chip" + (active ? " is-on" : "")}
+                        onClick={() => update({ theme: theme.id, oled: false })}>{themeShortLabel(theme)}</button>
+                    );
+                  })}
+                  <button type="button" role="radio" aria-checked={settings.theme === "dark" && settings.oled}
+                    aria-label="纯黑（OLED）" className={"mb-chip" + (settings.theme === "dark" && settings.oled ? " is-on" : "")}
+                    onClick={() => update({ theme: "dark", oled: true })}>纯黑</button>
+                </div>
               </Item>
             </Group>
   );

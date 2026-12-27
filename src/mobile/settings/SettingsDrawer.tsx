@@ -35,6 +35,7 @@ import { ResourceCleanupSheet, type ResourceCleanupMode } from "./ResourceCleanu
 import { SyncConflictsSheet } from "./SyncConflictsSheet";
 import type { OrphanAsset } from "./useSettingsSectionData";
 import { showToast } from "../ui/toastBus";
+import { themeById, themeShortLabel } from "../../lib/themes";
 import { DEFAULT_HOME_TAB, DEFAULT_SPACE_OPTIONS, readDefaultHomeTab, writeDefaultHomeTab } from "./defaultSpace";
 import { useHiddenHomeTabs } from "./useHiddenHomeTabs";
 import type { HomeTab } from "../home/tabPager";
@@ -472,7 +473,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 if (!m) return null;
                 const Icon = m.icon;
                 const value = key === "general"
-                  ? (settings.theme === "light" ? "浅色" : settings.theme === "dark" ? "深色" : "暖色")
+                  ? (settings.theme === "dark" && settings.oled ? "纯黑" : themeShortLabel(themeById(settings.theme)))
                   : null;
                 return (
                   <button
