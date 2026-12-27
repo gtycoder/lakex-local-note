@@ -7,13 +7,13 @@ import { writeLocalStorage } from "../../lib/localStorageSafe";
 
 export const TABS_CARD_HEIGHT_KEY_PREFIX = "lakex-local-notes-v3.tabs-card-height.";
 export const TABS_CARD_HEIGHT_MIN = 120;
-export const TABS_CARD_HEIGHT_MAX = 1600;
 
 export type TabsCardHeightMap = Record<string, number>;
 
 export function clampTabsCardHeight(value: number): number {
   if (!Number.isFinite(value)) return TABS_CARD_HEIGHT_MIN;
-  return Math.max(TABS_CARD_HEIGHT_MIN, Math.min(TABS_CARD_HEIGHT_MAX, Math.round(value)));
+  // 不设上限（与代码块同口径）：若上限小于块的自然高度，第一次 pointerdown 会把块瞬间压短。
+  return Math.max(TABS_CARD_HEIGHT_MIN, Math.round(value));
 }
 
 export function readTabsCardHeights(noteId: string): TabsCardHeightMap {
@@ -24,7 +24,7 @@ export function readTabsCardHeights(noteId: string): TabsCardHeightMap {
     const out: TabsCardHeightMap = {};
     for (const [cardId, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof value !== "number" || !Number.isFinite(value) || value < TABS_CARD_HEIGHT_MIN) continue;
-      out[cardId] = Math.min(TABS_CARD_HEIGHT_MAX, Math.round(value));
+      out[cardId] = Math.round(value);
     }
     return out;
   } catch {

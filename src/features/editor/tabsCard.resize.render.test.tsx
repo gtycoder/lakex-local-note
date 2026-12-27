@@ -73,4 +73,18 @@ describe("页签卡高度拖拽", () => {
     expect(viewerCard.style.getPropertyValue("--lake-tabs-card-panel-height")).toBe("250px");
     expect(host.querySelector(".lake-tabs-card__resize")).toBeNull(); // 只读没有拖拽句柄
   });
+
+  it("自然高度 > 旧 1600 上限时，第一次 pointerdown 不会被压短（261227 GIF 回归）", () => {
+    act(() => root.render(<TabsCardEditor cardValue={VALUE} updateCardValue={() => {}} />));
+    const card = host.querySelector<HTMLElement>(".lake-tabs-card")!;
+    const panel = host.querySelector<HTMLElement>(".lake-tabs-card__panel")!;
+    Object.defineProperty(panel, "getBoundingClientRect", { configurable: true, value: () => ({ height: 1862, top: 0, left: 0, bottom: 1862, right: 500, width: 500, x: 0, y: 0, toJSON() { return this; } }) });
+    const handle = host.querySelector<HTMLElement>(".lake-tabs-card__resize")!;
+    act(() => handle.dispatchEvent(pointerEvent("pointerdown", 100)));
+    expect(card.style.getPropertyValue("--lake-tabs-card-panel-height")).toBe("1862px");
+    act(() => window.dispatchEvent(pointerEvent("pointermove", 90)));
+    expect(card.style.getPropertyValue("--lake-tabs-card-panel-height")).toBe("1852px");
+    act(() => window.dispatchEvent(pointerEvent("pointerup", 90)));
+    expect(readTabsCardHeights("note-resize")).toEqual({ "tabs-resize-1": 1852 });
+  });
 });

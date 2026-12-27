@@ -4,7 +4,6 @@ import {
   clampTabsCardHeight,
   readTabsCardHeights,
   TABS_CARD_HEIGHT_KEY_PREFIX,
-  TABS_CARD_HEIGHT_MAX,
   TABS_CARD_HEIGHT_MIN,
   writeTabsCardHeight,
 } from "./tabsCardHeight";
@@ -13,9 +12,9 @@ beforeEach(() => localStorage.clear());
 afterEach(() => localStorage.clear());
 
 describe("页签卡高度：设备本地存储（261227）", () => {
-  it("read/write 按 noteId 分桶，并夹紧到区间", () => {
+  it("read/write 按 noteId 分桶，只有下限、不设上限（大块首拖不被压短）", () => {
     expect(clampTabsCardHeight(1)).toBe(TABS_CARD_HEIGHT_MIN);
-    expect(clampTabsCardHeight(99999)).toBe(TABS_CARD_HEIGHT_MAX);
+    expect(clampTabsCardHeight(99999)).toBe(99999);
     expect(writeTabsCardHeight("note-a", "tabs-1", 376.6)).toBe(true);
     expect(readTabsCardHeights("note-a")).toEqual({ "tabs-1": 377 });
     expect(readTabsCardHeights("note-b")).toEqual({});
