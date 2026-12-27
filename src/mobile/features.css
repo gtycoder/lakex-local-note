@@ -114,16 +114,3 @@
   color: var(--lake-text-1); font-size: var(--lake-font-size-bodyLg);
 }
 .attachment-preview__hint { margin: 0; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
-
-/* ── 编辑器宿主出错态（LakeEditor，共享组件）─────────────────────────────
- * 261016 C4-5 护栏查出：本类桌面有规则（src/styles/app/misc.css 的 .editor-error），
- * 移动端此前**没有** ⇒ LakeEditor 渲染 error 态时是**裸元素**（移动端入口 = mobile/trash/TrashPreviewPage）。
- * 按移动端令牌补齐：几何走 mb 档（页内距/间距/圆角），色走 status-error。
- * 这是**新增样式**（原来无样式），不是覆盖；移动端观感未经设备验收，登记在 HANDOFF。 */
-.editor-error {
-  display: flex; align-items: center; gap: var(--mb-gap);
-  margin: 16px var(--mb-page-pad); padding: 12px;
-  border: .5px solid var(--lake-status-error-soft); border-radius: var(--mb-radius);
-  color: var(--lake-status-error); background: var(--lake-status-error-soft);
-  font-size: var(--lake-font-size-small);
-}

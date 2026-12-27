@@ -49,6 +49,8 @@ import { aiProviderDef, type AiThinkingMode } from "../../core/aiProviders";
 import { inferAiProviderId, readAiProviderId } from "./aiProviderPrefs";
 import { AI_WRITING_MODES, type AiWritingMode } from "../../core/aiWriting";
 import { AiReplyStatus, AiReplyTime } from "./AiReplyMeta";
+// 261227：AI 页专用外观随懒 chunk 加载（入口不再静态带入；设置抽屉/更新日志用到 .ai-* 的另一处各自引入）。
+import "./ai.css";
 
 export interface MobileAiPageProps {
   open: boolean;

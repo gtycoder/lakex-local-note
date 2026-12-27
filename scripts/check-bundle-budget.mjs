@@ -87,10 +87,15 @@ const MOBILE_ENTRY_PRELOAD_BUDGET = 12;
 // MobileQuickNoteTagSheet）改 lazy 分包；实测入口 JS 45,839B、首屏 342,956B（preload 10 → 8 条）。
 // 后续焦点圈闭接入共用 hook 后实测入口 JS 45,881B、首屏 343,609B ⇒ 预算随实测收紧 48,000 → 47,000，
 // 留 1,119B 余量（check-arch 同步收紧到 345,000 目标值）。
-const MOBILE_ENTRY_JS_GZIP_BUDGET = 47_000;
+// 261227 移动首屏继续结构性瘦身（只移动懒加载边界，不改功能）：ai/diary 外观随各自懒页；图片/附件预览外观与
+// 编辑器 dock 外观随懒 chunk；编辑面内核几何收口随 DocumentEditor/QuickNoteComposer；崩溃记录改为出错时动态
+// import，图片预览「保存到手机」动作随 Lightbox 懒 chunk 注册。实测入口 JS 44,907B（原 45,910）、入口 CSS
+// 136,965B（原 141,510）、preload 仍 8 条；首屏资源图同步降到 339,070B（收紧见 check-arch）。
+// 预算按实测 + 小余量向下收紧：JS 47,000 → 45,000（对齐 ≤45,000 目标，余 93B）、CSS 144,000 → 138,000（余 1,035B）。
+const MOBILE_ENTRY_JS_GZIP_BUDGET = 45_000;
 // 入口 CSS 原为 138KiB 冻结值（261103）；261227 因真实增量按「实测 + 2,320B 余量」登记为 144,000B，
 // 首屏总预算仍由 check-arch 守（不随本项放宽）。
-const MOBILE_ENTRY_CSS_GZIP_BUDGET = 144_000;
+const MOBILE_ENTRY_CSS_GZIP_BUDGET = 138_000;
 
 const mobileHtml = path.resolve("dist-mobile/index.html");
 if (!fs.existsSync(mobileHtml)) {

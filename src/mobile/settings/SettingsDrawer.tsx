@@ -43,6 +43,8 @@ import { EmptyState } from "../ui/EmptyState";
 import { DelayedLoading } from "../ui/delayedLoading";
 import { PortableExportBlock } from "./PortableExportBlock";
 import { PortableImportSection } from "./PortableImportSection";
+// 261227：AI 设置节与更新日志（.ai-md）复用 ai.css；随设置抽屉懒 chunk 加载，不回到入口。
+import "../ai/aiStyles";
 
 /** 回收站只读预览（内含 Lake 内核编辑器）：**按需加载**——设置页/首屏都不需要内核。 */
 const TrashPreviewPage = lazy(() => import("../trash/TrashPreviewPage").then((m) => ({ default: m.TrashPreviewPage })));

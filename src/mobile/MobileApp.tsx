@@ -50,8 +50,8 @@ import { readSyncProgress, subscribeSyncProgress } from "./sync/syncProgressStor
 const MobileSyncHost = lazy(() => import("./sync/MobileSyncHost").then(m => ({ default: m.MobileSyncHost })));
 import { Toasts } from "./ui/Toasts";
 // 261116：MobileTitleTips 改空闲后动态加载（entry 预算吃紧；长按提示不是首屏能力）
-const AttachmentPreview = lazy(() => import("../features/attachment/AttachmentPreview").then(m => ({ default: m.AttachmentPreview })));
-const ImageLightbox = lazy(() => import("../features/editor/ImageLightbox").then(m => ({ default: m.ImageLightbox })));
+const AttachmentPreview = lazy(() => import("./ui/attachmentPreviewLazy").then(m => ({ default: m.AttachmentPreview })));
+const ImageLightbox = lazy(() => import("./ui/imageLightboxLazy").then(m => ({ default: m.ImageLightbox })));
 // 启动三页（启动失败/坏库/冷启动骨架）已拆到 ./MobileBootPages（M-06② 纯搬移）。
 import { MobileBootErrorPage, MobileDatabaseProblemPage, MobileHomeSkeleton } from "./MobileBootPages";
 import { subscribeAiShortcut, subscribeQuickNoteShortcut, type QuickNoteCaptureMode } from "./native/quickNoteShortcut";
