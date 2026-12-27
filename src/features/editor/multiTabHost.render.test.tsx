@@ -11,7 +11,7 @@
  *
  * 为什么手写 createRoot + act：仓内没有 @testing-library/react，试点不为此引入新依赖。
  */
-import { act, useRef } from "react";
+import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorCaptureHandler } from "../../core/editorCapture";
@@ -365,6 +365,43 @@ describe("MultiTabEditor 宿主层（DT-04 试点）", () => {
       expect(glueRef.current?.handleCaptureContent("sheet-1")).toBeUndefined();
       expect(glueRef.current?.handleCaptureContent("bitable-1")).toBe("bitable:body");
       expect(glueRef.current?.handleCaptureContent("board-1")).toBe("board:body");
+    } finally {
+      await act(async () => { root.unmount(); });
+      container.remove();
+    }
+  });
+});
+
+describe("重标签休眠（超过保留上限的后台标签按需重挂）", () => {
+  it("只保留最近 5 个重标签；切到休眠标签会挂载它并释放最久未活跃的标签", async () => {
+    const tabs: TabInfo[] = ["t1", "t2", "t3", "t4", "t5", "t6"].map((id) => ({ noteId: id, title: id, content: "" }));
+    let changeActive: (id: string) => void = () => undefined;
+    function ControlledHost() {
+      const [active, setActive] = useState("t1");
+      changeActive = setActive;
+      return (
+        <MultiTabEditor
+          tabs={tabs}
+          activeNoteId={active}
+          tocEnabled={false}
+          outlineEnhance={false}
+          onTabChange={() => undefined}
+          onTabClose={() => undefined}
+          onContentChange={() => undefined}
+        />
+      );
+    }
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const mountedDocs = (): string[] => [...container.querySelectorAll<HTMLElement>('[data-testid="host-doc"]')].map((el) => el.dataset.noteId ?? "");
+    try {
+      await act(async () => { root.render(<ControlledHost />); });
+      await waitFor(() => mountedDocs().length === 5 && !mountedDocs().includes("t2"), "初始休眠 t2");
+      expect(mountedDocs().sort()).toEqual(["t1", "t3", "t4", "t5", "t6"]);
+      await act(async () => { changeActive("t2"); });
+      await waitFor(() => mountedDocs().includes("t2") && !mountedDocs().includes("t3") && mountedDocs().length === 5, "切回 t2 并休眠 t3");
+      expect(mountedDocs().sort()).toEqual(["t1", "t2", "t4", "t5", "t6"]);
     } finally {
       await act(async () => { root.unmount(); });
       container.remove();

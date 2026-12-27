@@ -17,6 +17,7 @@ import { File, TriangleAlert } from "lucide-react";
 // D-10（261125）：标签条 + 切换器浮层 + 标签右键菜单在 ./TabStrip，拖拽排序 + FLIP 在 hooks/useTabStripDrag。
 import { TabStrip } from "./TabStrip";
 import { SplitHandle } from "../../components/ui/SplitHandle";
+import { heavyTabKeepIds, shouldMountHeavyTab, useHeavyTabRecency } from "./heavyTabMounting";
 import { SPLIT_WIDTH_LIMITS, clampSplitLeft } from "./splitGeometry";
 import { beginDocumentViewTransition } from "./documentViewTransition";
 // 261111：懒加载兜底 = 编辑器同构骨架（纯静态、无内核依赖，不改变 lazy 边界）。
@@ -240,6 +241,10 @@ export function MultiTabEditor({
   }, [splitActive, splitPair]);
   /** 本标签是否显示：分屏组激活时两栏都显示（右栏非焦点由 data-pane-visible 放行）；否则只有焦点标签。 */
   const paneVisible = useCallback((noteId: string) => (splitActive && splitPair ? paneOf(noteId) != null : noteId === activeNoteId), [splitActive, splitPair, paneOf, activeNoteId]);
+  // 261227：重标签休眠。只保留最近活跃的少量实例（当前/分屏/钉住/dirty 强制保留）；
+  // 后台干净标签释放 DOM，切回时沿用现有 lazy 边界按 tab.content 重挂载。
+  const heavyRecency = useHeavyTabRecency(tabs, activeNoteId);
+  const heavyKeepIds = useMemo(() => heavyTabKeepIds(tabs, heavyRecency), [tabs, heavyRecency]);
   /**
    * 内核 floating 层（表格黄叹号 / 菜单 / 对话框）被补丁 portal 到 `document.body`。
    * 为什么在 body：放在实例宿主里会让「自定义排序」对话框进入 measure/reflow 死循环（渲染进程 100%+ CPU、
@@ -369,7 +374,9 @@ export function MultiTabEditor({
           <h2>开始写第一篇笔记</h2>
           <p className="empty-workspace-hint">新建文档开始记录，或按 ⌘K 搜索已有笔记</p>
           {emptyAction}
-        </section> : tabs.map((tab) => (
+        </section> : tabs.map((tab) => {
+          if (!shouldMountHeavyTab(tab, { visible, paneVisible, pinned, keepIds: heavyKeepIds })) return null;
+          return (
           tab.bodyMissing ? (
             <MissingBodyPanel
               key={"mb-" + tab.noteId}
@@ -467,7 +474,8 @@ export function MultiTabEditor({
           />
           </EditorErrorBoundary>
           )
-        ))}
+          );
+        })}
         {splitActive && (
           <SplitHandle
             className="split-view-handle"
