@@ -91,18 +91,20 @@ contextBridge.exposeInMainWorld("lakeNative", {
   rebuildOrphanNotes: (ids) => invoke("rebuild_orphan_notes", ids),
   getBackupSettings: () => invoke("get_backup_settings"),
   saveBackupSettings: (settings) => invoke("save_backup_settings", settings),
-  runBackupNow: () => invoke("run_backup_now"),
+  runBackupNow: (taskId) => invoke("run_backup_now", taskId),
   getBackupUsage: () => invoke("get_backup_usage"),
   batchNotes: (payload) => invoke("batch_notes", payload),
   duplicateNotes: (payload) => invoke("duplicate_notes", payload),
   cancelDuplicateNotes: (requestId) => invoke("cancel_duplicate_notes", requestId),
+  /** 长任务取消（taskId 由渲染层生成，随任务参数传入；任务结束/不存在返回 false）。 */
+  cancelTask: (taskId) => invoke("cancel_task", taskId),
   onDuplicateProgress: (callback) => {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on("duplicate-progress", listener);
     return () => ipcRenderer.removeListener("duplicate-progress", listener);
   },
   pickMarkdownFiles: () => invoke("pick_markdown_files"),
-  pickImportFiles: (kind) => invoke("pick_import_files", kind),
+  pickImportFiles: (kind, taskId) => invoke("pick_import_files", kind, taskId),
   readImportImage: (filePath) => invoke("read_import_image", filePath),
   exportNotesBatch: (payload) => invoke("export_notes_batch", payload),
   writeBatchExportFile: (payload) => invoke("write_batch_export_file", payload),
@@ -234,8 +236,8 @@ contextBridge.exposeInMainWorld("lakeNative", {
   // 261109 便携包导出（桌面 → 手机全量搬运；进度走 portable-export-progress 事件）
   portableExportStatus: () => invoke("portable_export_status"),
   portableExportPickDir: () => invoke("portable_export_pick_dir"),
-  portableExportRun: () => invoke("portable_export_run"),
-  runS3DeepCleanup: (dryRun, ignoreRetention = false) => invoke("run_s3_deep_cleanup", dryRun, ignoreRetention),
+  portableExportRun: (taskId) => invoke("portable_export_run", taskId),
+  runS3DeepCleanup: (dryRun, ignoreRetention = false, taskId) => invoke("run_s3_deep_cleanup", dryRun, ignoreRetention, taskId),
   getTrashReminder: () => invoke("get_trash_reminder"),
   // Batch3-B 安全模式：读状态 / 复制诊断 / 显式退出（下次启动正常）
   getSafeModeState: () => invoke("get_safe_mode_state"),
@@ -308,6 +310,18 @@ contextBridge.exposeInMainWorld("lakeNative", {
     const listener = (_event, progress) => callback(progress);
     ipcRenderer.on("portable-export-progress", listener);
     return () => { ipcRenderer.removeListener("portable-export-progress", listener); };
+  },
+  /** 数据库备份进度（主库/小记库快照与轮转）；返回取消订阅。 */
+  onBackupProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on("backup-progress", listener);
+    return () => { ipcRenderer.removeListener("backup-progress", listener); };
+  },
+  /** S3 深度清理进度（声明/列举/批删）；返回取消订阅。 */
+  onDeepCleanupProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on("deep-cleanup-progress", listener);
+    return () => { ipcRenderer.removeListener("deep-cleanup-progress", listener); };
   },
   /** macOS 菜单「设置…（⌘,）」→ 打开设置面板（主进程只发事件，渲染层决定开哪块）。 */
   onOpenSettings: (callback) => {

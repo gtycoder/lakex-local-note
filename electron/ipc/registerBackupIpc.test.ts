@@ -75,6 +75,8 @@ describe("registerBackupIpc：通道注册", () => {
     const result = await h.call("run_backup_now");
     expect(h.runNow).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ state: STATE, message: STATE.message });
+    await h.call("run_backup_now", "backup-task-1");
+    expect(h.runNow).toHaveBeenLastCalledWith("backup-task-1");
   });
 });
 

@@ -34,6 +34,8 @@ import type { S3TransferSummary } from "../core/s3ConfigTransfer";
 import type { HostCapabilityFlags } from "./hostCapabilities";
 import type { UpdateSettings, UpdateSettingsPatch, UpdateState } from "../core/update/updateTypes";
 import type { PortableExportProgress, PortableExportResult, PortableExportStatus } from "../core/portable/portableFormat";
+import type { BackupProgress } from "../core/taskControl";
+import type { S3v3DeepCleanupProgress } from "../core/s3v3Engine";
 
 /** 全库搜索命中（IPC search_notes 返回项；DT-16：内联匿名类型改命名类型）。 */
 export interface NoteSearchHit {
@@ -270,8 +272,10 @@ export interface LakeNative {
   /** 261105：自动备份配置 + 上次备份状态（本机 settings）。 */
   getBackupSettings(): Promise<{ settings: import("./types").BackupSettingsShape; state: import("./types").BackupStateShape | null }>;
   saveBackupSettings(settings: import("./types").BackupSettingsShape): Promise<{ settings: import("./types").BackupSettingsShape }>;
-  /** 261105：立即备份（main 单飞；失败返回可读 message，不抛）。 */
-  runBackupNow(): Promise<{ state: import("./types").BackupStateShape | null; message: string }>;
+  /** 261105：立即备份（main 单飞；失败返回可读 message，不抛；taskId = 跨 IPC 取消标识）。 */
+  runBackupNow(taskId?: string): Promise<{ state: import("./types").BackupStateShape | null; message: string; canceled?: boolean }>;
+  /** 261227：备份进度（主库/小记库快照、轮转）；返回取消订阅。 */
+  onBackupProgress(callback: (progress: BackupProgress) => void): () => void;
   /** 261105 task-68：备份目录只读占用统计（份数/总字节/最新最旧；不读文件内容、不删文件）。 */
   getBackupUsage(): Promise<import("./types").BackupUsageShape>;
   /** 261106 批量操作（move / trash / tag-add / tag-remove）：先全部校验再单事务执行，逐条结果。 */
@@ -284,8 +288,10 @@ export interface LakeNative {
   onDuplicateProgress(callback: (progress: import("./types").DuplicateNotesProgressShape) => void): () => void;
   /** 261106 Markdown 导入：多选 .md 文件（取消 → 空数组；正文由主进程读取，>20MB 标记 tooLarge）。 */
   pickMarkdownFiles(): Promise<import("./types").MarkdownPickedFileShape[]>;
-  /** 261108 多选导入：按类型过滤（缺省 all）；返回 Markdown / Word(.docx) / Excel(.xlsx) / CSV。 */
-  pickImportFiles(kind?: import("./types").ImportPickerKind): Promise<import("./types").ImportPickedFileShape[]>;
+  /** 261108 多选导入：按类型过滤（缺省 all）；taskId = 可选跨 IPC 取消标识。 */
+  pickImportFiles(kind?: import("./types").ImportPickerKind, taskId?: string): Promise<import("./types").ImportPickedFileShape[]>;
+  /** 261227：取消长任务（taskId 随任务调用传入；无此任务/已结束返回 false）。 */
+  cancelTask(taskId: string): Promise<boolean>;
   /** 261106 Markdown 导入：选择文件夹递归扫描（保留 relativePath；上限 500 截断）。 */
   /** 261106 Markdown 导入：读一张本地图片字节（png/jpg/jpeg/gif/webp，≤20MB）。 */
   readImportImage(filePath: string): Promise<import("./types").ImportImageShape>;
@@ -466,14 +472,16 @@ export interface LakeNative {
   portableExportStatus(): Promise<PortableExportStatus>;
   /** 选择导出目录（返回路径不能由渲染层伪造；导出只认最近一次选择）。取消 = null。 */
   portableExportPickDir(): Promise<string | null>;
-  /** 执行导出（进度走 onPortableExportProgress 事件）。 */
-  portableExportRun(): Promise<PortableExportResult>;
+  /** 执行导出（进度走 onPortableExportProgress 事件；taskId = 可选跨 IPC 取消标识）。 */
+  portableExportRun(taskId?: string): Promise<PortableExportResult>;
   onPortableExportProgress(callback: (progress: PortableExportProgress) => void): () => void;
   /** 关于页：在文件管理器中显示白名单目录（kind 由主进程解析，绝不传路径）。 */
   revealDataFolder(kind: import("./types").DataFolderKind): Promise<{ ok: boolean; path: string }>;
   /** 画板自定义素材文件夹（设备本地；list/save/delete/open 单入口）。 */
   boardMaterials(request: import("../core/boardMaterialFile").BoardMaterialsRequest): Promise<unknown>;
-  runS3DeepCleanup(dryRun: boolean, ignoreRetention?: boolean): Promise<DeepCleanupResult>;
+  runS3DeepCleanup(dryRun: boolean, ignoreRetention?: boolean, taskId?: string): Promise<DeepCleanupResult>;
+  /** 261227：深度清理进度（scan/declarations/list/delete/done）；返回取消订阅。 */
+  onDeepCleanupProgress(callback: (progress: S3v3DeepCleanupProgress) => void): () => void;
   getTrashReminder(): Promise<Array<{ id: string; title: string; deletedAt: string }>>;
   /** 安全模式（Batch3-B）：本次启动是否处于安全模式 + 崩溃摘要。 */
   /** 同步记录（P1）：本机账本（按时间倒序 + 未读数）。 */
@@ -614,14 +622,16 @@ export const native = {
   saveFileScanSettings: (settings: { intervalHours: number }) => api().saveFileScanSettings(settings),
   getBackupSettings: () => api().getBackupSettings(),
   saveBackupSettings: (settings: import("./types").BackupSettingsShape) => api().saveBackupSettings(settings),
-  runBackupNow: () => api().runBackupNow(),
+  runBackupNow: (taskId?: string) => api().runBackupNow(taskId),
+  onBackupProgress: (callback: (progress: BackupProgress) => void) => api().onBackupProgress(callback),
   getBackupUsage: () => api().getBackupUsage(),
   batchNotes: (payload: import("./types").BatchNotesRequestShape) => api().batchNotes(payload),
   duplicateNotes: (payload: import("./types").DuplicateNotesRequestShape) => api().duplicateNotes(payload),
   cancelDuplicateNotes: (requestId: string) => api().cancelDuplicateNotes(requestId),
   onDuplicateProgress: (callback: (progress: import("./types").DuplicateNotesProgressShape) => void) => api().onDuplicateProgress(callback),
   pickMarkdownFiles: () => api().pickMarkdownFiles(),
-  pickImportFiles: (kind?: import("./types").ImportPickerKind) => api().pickImportFiles(kind),
+  pickImportFiles: (kind?: import("./types").ImportPickerKind, taskId?: string) => taskId === undefined ? api().pickImportFiles(kind) : api().pickImportFiles(kind, taskId),
+  cancelTask: (taskId: string) => api().cancelTask(taskId),
   readImportImage: (filePath: string) => api().readImportImage(filePath),
   exportNotesBatch: (payload: import("./types").BatchExportRequestShape) => api().exportNotesBatch(payload),
   writeBatchExportFile: (payload: import("./types").WriteBatchExportFileShape) => api().writeBatchExportFile(payload),
@@ -745,11 +755,12 @@ export const native = {
   onUpdateState: (callback: (state: UpdateState) => void) => api().onUpdateState(callback),
   portableExportStatus: () => api().portableExportStatus(),
   portableExportPickDir: () => api().portableExportPickDir(),
-  portableExportRun: () => api().portableExportRun(),
+  portableExportRun: (taskId?: string) => taskId === undefined ? api().portableExportRun() : api().portableExportRun(taskId),
   onPortableExportProgress: (callback: (progress: PortableExportProgress) => void) => api().onPortableExportProgress(callback),
   revealDataFolder: (kind: import("./types").DataFolderKind) => api().revealDataFolder(kind),
   boardMaterials: <T = unknown>(request: import("../core/boardMaterialFile").BoardMaterialsRequest): Promise<T> => api().boardMaterials(request) as Promise<T>,
-  runS3DeepCleanup: (dryRun: boolean, ignoreRetention = false) => api().runS3DeepCleanup(dryRun, ignoreRetention),
+  runS3DeepCleanup: (dryRun: boolean, ignoreRetention = false, taskId?: string) => taskId === undefined ? api().runS3DeepCleanup(dryRun, ignoreRetention) : api().runS3DeepCleanup(dryRun, ignoreRetention, taskId),
+  onDeepCleanupProgress: (callback: (progress: S3v3DeepCleanupProgress) => void) => api().onDeepCleanupProgress(callback),
   getTrashReminder: () => api().getTrashReminder(),
   listSyncConflicts: () => api().listSyncConflicts(),
   ackSyncConflicts: (ids?: string[]) => api().ackSyncConflicts(ids),

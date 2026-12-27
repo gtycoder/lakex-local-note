@@ -4,6 +4,7 @@ import { AI_PDF_MAX_BYTES } from "../../src/core/aiAttachmentFiles.js";
 import { runCpuTask } from "../cpuTaskClient.js";
 import { CpuTaskRemoteError, CpuTaskTimeoutError } from "../cpuTaskHost.js";
 import type { PdfTextTaskResult } from "../cpuTaskProtocol.js";
+import { isTaskAbortError, throwIfTaskAborted } from "../../src/core/taskControl.js";
 export { AI_PDF_MAX_BYTES, AI_PDF_MAX_CHARS } from "../../src/core/aiAttachmentFiles.js";
 export const AI_PDF_TIMEOUT_MS = 10_000;
 
@@ -38,7 +39,8 @@ function cacheSet(key: string, entry: PdfCacheEntry): void {
  * 解析本身在 CPU 任务宿主里执行：Electron 下走 utilityProcess（unpdf 不再压主事件循环）；
  * 非 Electron / worker 启动失败时由宿主回退到主进程内实现并只警告一次。缓存仍留主进程。
  */
-export async function extractPdfText(bytes: Buffer, cacheKey?: string): Promise<{ text: string; pages: number; truncated: boolean }> {
+export async function extractPdfText(bytes: Buffer, cacheKey?: string, signal?: AbortSignal): Promise<{ text: string; pages: number; truncated: boolean }> {
+  throwIfTaskAborted(signal, "已取消读取 PDF");
   if (bytes.length > AI_PDF_MAX_BYTES) throw new AppError("InvalidInput", "PDF 文件过大（上限 " + Math.round(AI_PDF_MAX_BYTES / 1024 / 1024) + "MB）");
   if (cacheKey) {
     const hit = cacheGet(cacheKey);
@@ -46,13 +48,20 @@ export async function extractPdfText(bytes: Buffer, cacheKey?: string): Promise<
   }
   let result: PdfTextTaskResult;
   try {
-    result = await runCpuTask("pdfText", { bytes }, { timeoutMs: AI_PDF_TIMEOUT_MS, timeoutMessage: "读取 PDF 超时" });
+    result = await runCpuTask("pdfText", { bytes }, {
+      timeoutMs: AI_PDF_TIMEOUT_MS,
+      timeoutMessage: "读取 PDF 超时",
+      ...(signal ? { signal } : {}),
+    });
   } catch (error) {
+    // 取消 = 标准 AbortError：原样透传（排队/运行中的任务由 CPU 宿主取消；运行中 worker 会被回收）。
+    if (isTaskAbortError(error)) throw error;
     // 跨进程后 AppError 的 instanceof 丢失：按序列化下来的 kind 还原既有用户可见语义。
     if (error instanceof CpuTaskTimeoutError) throw new AppError("InvalidInput", "读取 PDF 超时");
     if (error instanceof CpuTaskRemoteError && error.appErrorKind === "InvalidInput") throw new AppError("InvalidInput", error.message);
     throw error;
   }
+  throwIfTaskAborted(signal, "已取消读取 PDF");
   const { text, pages, truncated } = result;
   if (cacheKey) cacheSet(cacheKey, { text, pages, truncated, at: Date.now() });
   return { text, pages, truncated };

@@ -260,4 +260,51 @@ describe("v3 深度清理保护（parity F3/F4）", () => {
     expect(remote.objects.has(versionedKey)).toBe(true);
   });
 
+  it("取消：已取消 signal 在读取前拒绝；批次边界中止后已删对象幂等，重跑只删剩余", async () => {
+    const remote = new MtimeRemote();
+    const a = await device("cancel-boundary");
+    await addDoc(a, "live", "body");
+    await engine(remote, a, "A").sync({ onEmptyCloud: "upload" });
+    const old = Date.now() - 10 * DAY;
+    const keys = Array.from({ length: 1005 }, (_, index) => "assets/orphan-" + String(index).padStart(4, "0") + "/f.png");
+    for (const key of keys) remote.add(key, "old", old);
+
+    const pre = new AbortController();
+    pre.abort();
+    const get = remote.get.bind(remote);
+    let gets = 0;
+    remote.get = async (key) => { gets += 1; return get(key); };
+    await expect(engine(remote, a, "A").deepCleanup({ signal: pre.signal, retentionDays: 0 })).rejects.toMatchObject({ name: "AbortError" });
+    expect(gets).toBe(0); // 取消后不发起读 pointer/索引请求
+    expect(keys.every((key) => remote.objects.has(key))).toBe(true);
+    remote.get = get;
+
+    const controller = new AbortController();
+    const deleteMany = remote.deleteMany.bind(remote);
+    let deleteCalls = 0;
+    const batches: string[][] = [];
+    remote.deleteMany = async (batch) => {
+      deleteCalls += 1;
+      batches.push([...batch]);
+      await deleteMany(batch);
+      if (deleteCalls === 1) controller.abort(); // 第一批完成后、下一批边界前取消
+    };
+    const progress: Array<{ phase: string; done: number; total: number }> = [];
+    const now = () => new Date(Date.now() + 180_000);
+    await expect(engine(remote, a, "A").deepCleanup({
+      signal: controller.signal, retentionDays: 0, now, onProgress: (p) => progress.push(p),
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(deleteCalls).toBe(1);
+    expect(batches[0]).toHaveLength(1000);
+    const remaining = keys.filter((key) => remote.objects.has(key));
+    expect(remaining).toHaveLength(5);
+    expect(progress.some((p) => p.phase === "delete" && p.done === 1000 && p.total === 1005)).toBe(true);
+    expect(progress.some((p) => p.phase === "declarations" || p.phase === "list")).toBe(true);
+
+    remote.deleteMany = deleteMany;
+    const retry = await engine(remote, a, "A").deepCleanup({ retentionDays: 0, now });
+    expect(retry.deleted.sort()).toEqual(remaining.sort());
+    expect(keys.every((key) => !remote.objects.has(key))).toBe(true);
+  });
+
 });

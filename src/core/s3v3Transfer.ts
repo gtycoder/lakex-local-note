@@ -7,6 +7,8 @@
  * 纯逻辑、无 node 依赖（桌面/移动共用）。并发上限由调用方给（引擎默认 16–24，clamp 见引擎）。
  */
 
+import { isTaskAbortError, TaskCancelledError, throwIfTaskAborted } from "./taskControl.js";
+
 export const DEFAULT_UPLOAD_CONCURRENCY = 12;
 export const DEFAULT_DOWNLOAD_CONCURRENCY = 20;
 
@@ -42,7 +44,7 @@ export async function runTransferPipeline<T>(
   items: readonly T[],
   limit: number,
   worker: (item: T, index: number) => Promise<number>,
-  opts: { onProgress?: (p: TransferProgress) => void; phase?: TransferPhase; offsetDone?: number; offsetBytes?: number; totalOverride?: number; bytesTotal?: number } = {},
+  opts: { onProgress?: (p: TransferProgress) => void; phase?: TransferPhase; offsetDone?: number; offsetBytes?: number; totalOverride?: number; bytesTotal?: number; signal?: AbortSignal } = {},
 ): Promise<TransferPipelineResult> {
   const concurrency = Number.isSafeInteger(limit) && limit >= 1 ? limit : 1;
   const errors: Array<{ index: number; error: unknown }> = [];
@@ -64,14 +66,17 @@ export async function runTransferPipeline<T>(
   };
   const lane = async (): Promise<void> => {
     for (;;) {
+      throwIfTaskAborted(opts.signal);
       const index = cursor++;
       if (index >= items.length) return;
       try {
         const n = await worker(items[index], index);
         if (Number.isFinite(n) && n > 0) bytes += n;
       } catch (error) {
+        if (opts.signal?.aborted || isTaskAbortError(error)) throw new TaskCancelledError();
         errors.push({ index, error });
       }
+      throwIfTaskAborted(opts.signal);
       done += 1;
       emit();
     }

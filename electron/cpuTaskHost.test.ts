@@ -234,6 +234,23 @@ describe("CpuTaskHost：超时 / 取消 / 崩溃 / 排队上限", () => {
     host.dispose();
   });
 
+  it("已取消的 signal：直接拒绝且不拉起 worker；进程内回退取消只拒绝调用方", async () => {
+    const { spawnWorker } = workerPool();
+    const host = new CpuTaskHost({ spawnWorker, fallback: vi.fn(), startupTimeoutMs: 500 });
+    const pre = new AbortController();
+    pre.abort();
+    await expect(host.run("pdfText", PDF_PAYLOAD, { signal: pre.signal })).rejects.toBeInstanceOf(CpuTaskCancelledError);
+    expect(spawnWorker).not.toHaveBeenCalled();
+
+    const fallbackHost = new CpuTaskHost({ spawnWorker: () => null, fallback: () => new Promise(() => undefined), warn: () => {} });
+    const running = new AbortController();
+    const pending = fallbackHost.run("docxDescribe", { absPath: "/a.docx" }, { timeoutMs: 2000, signal: running.signal });
+    running.abort();
+    await expect(pending).rejects.toBeInstanceOf(CpuTaskCancelledError);
+    host.dispose();
+    fallbackHost.dispose();
+  });
+
   it("等待队列有上限：超出 maxPending 的任务回退进程内（不丢任务、不扩大 worker 队列）", async () => {
     const { workers, spawnWorker } = workerPool();
     const fallback = vi.fn(async (_kind: string, payload: unknown) => ({ html: "<p>fallback " + (payload as { absPath: string }).absPath + "</p>" }));

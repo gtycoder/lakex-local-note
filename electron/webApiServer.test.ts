@@ -85,6 +85,10 @@ describe("webApiServer", () => {
     expect(shim).toContain('"note-body-changed"');
     // AI 流式（261028）：ai:stream 加入 SSE 事件白名单，shim 提供 onAiStream
     expect(shim).toContain(`onAiStream: function (cb) { return subscribe("ai:stream", cb); }`);
+    // 261227：长任务进度（便携包导出 / 数据库备份 / 深度清理）与桌面 preload 同方法面。
+    expect(shim).toContain(`onPortableExportProgress: function (cb) { return subscribe("portable-export-progress", cb); }`);
+    expect(shim).toContain(`onBackupProgress: function (cb) { return subscribe("backup-progress", cb); }`);
+    expect(shim).toContain(`onDeepCleanupProgress: function (cb) { return subscribe("deep-cleanup-progress", cb); }`);
     // 二进制入参（浏览器端插图/附件）：JSON 序列化把 TypedArray 转 number[]，主进程再归一
     expect(shim).toContain("ArrayBuffer.isView(value)");
     // 宿主能力矩阵（显式字段，见 src/lib/hostCapabilities.ts）+ 浏览器等价实现

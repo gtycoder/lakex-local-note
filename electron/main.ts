@@ -23,6 +23,8 @@ import type { BackupIpcRunner } from "./ipc/registerBackupIpc.js";
 import type { UpdateService } from "./update/updateService.js";
 import { DraftJournal, draftJournalDir } from "./draftJournal.js";
 import type { PortableExportProgress } from "../src/core/portable/portableFormat.js";
+import type { BackupProgress } from "../src/core/taskControl.js";
+import type { S3v3DeepCleanupProgress } from "../src/core/s3v3Engine.js";
 import type { WebServerController } from "./webApiServer.js";
 import { registerAppSchemePrivileges } from "./appProtocol.js";
 import { buildAppMenuTemplate } from "./appMenu.js";
@@ -296,12 +298,25 @@ function broadcastNoteBodyChanged(saved: NoteDocument): void {
   webServerController?.broadcast("note-body-changed", payload);
 }
 
-function broadcastPortableProgress(progress: PortableExportProgress): void {
+/** 长任务进度（窗口 + Web 客户端 SSE 同频道广播）。 */
+function broadcastTaskProgress(channel: string, progress: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!trustedWebContents.has(win.webContents.id)) continue;
-    try { win.webContents.send("portable-export-progress", progress); } catch { /* 窗口已关闭 */ }
+    try { win.webContents.send(channel, progress); } catch { /* 窗口已关闭 */ }
   }
-  webServerController?.broadcast("portable-export-progress", progress);
+  webServerController?.broadcast(channel, progress);
+}
+
+function broadcastPortableProgress(progress: PortableExportProgress): void {
+  broadcastTaskProgress("portable-export-progress", progress);
+}
+
+function broadcastBackupProgress(progress: BackupProgress): void {
+  broadcastTaskProgress("backup-progress", progress);
+}
+
+function broadcastDeepCleanupProgress(progress: S3v3DeepCleanupProgress): void {
+  broadcastTaskProgress("deep-cleanup-progress", progress);
 }
 
 // Increase renderer memory limit for large documents with base64 images
@@ -392,7 +407,7 @@ if (!app.requestSingleInstanceLock()) {
     logBootPhase(startupTimeline.mark("workspace-open"));
     drafts = new DraftJournal(draftJournalDir(workspaceRoot()));
     // J：自动备份 runner + 6h tick（boot/backupWiring；启动不立即跑）。
-    autoBackupRunner = startAutoBackup({ store, enqueueMaintenance, workspaceRoot });
+    autoBackupRunner = startAutoBackup({ store, enqueueMaintenance, workspaceRoot, broadcastProgress: broadcastBackupProgress });
     // K：更新中心装配 + onState 广播（boot/updateWiring）。
     updateService = assembleUpdateService({ userDataDir, store, trustedWebContents, getWebServerController: () => webServerController });
     // L：资产服务（固定端口）+ CDN/资产 token 重定向（boot/protocolWiring）。
@@ -409,6 +424,8 @@ if (!app.requestSingleInstanceLock()) {
       broadcastSyncProgress,
       broadcastNoteBodyChanged,
       broadcastPortableProgress,
+      broadcastBackupProgress,
+      broadcastDeepCleanupProgress,
       getWebServerController: () => webServerController,
       getUpdateService: () => updateService,
       getAutoBackupRunner: () => autoBackupRunner,

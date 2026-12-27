@@ -13,7 +13,8 @@ export interface BackupIpcRunner {
   getSettings(): AutoBackupSettings;
   getState(): AutoBackupState | null;
   saveSettings(settings: AutoBackupSettings): void;
-  runNow(): Promise<{ state: AutoBackupState | null; message: string }>;
+  /** taskId（可选，跨 IPC 取消用）：cancel_task(taskId) 在备份安全点生效。 */
+  runNow(taskId?: string): Promise<{ state: AutoBackupState | null; message: string; canceled?: boolean }>;
 }
 
 export function registerBackupIpc(ipc: IpcRegistrar, deps: { runner: BackupIpcRunner; userDataDir: string }): void {
@@ -25,7 +26,7 @@ export function registerBackupIpc(ipc: IpcRegistrar, deps: { runner: BackupIpcRu
     runner.saveSettings(settings);
     return { settings };
   });
-  ipc.handle("run_backup_now", () => runner.runNow());
+  ipc.handle("run_backup_now", (taskId?: string) => runner.runNow(typeof taskId === "string" ? taskId : undefined));
   // 只读统计：目录口径与轮转同一个 backupsDir（不手拼路径）；目录不存在返回 exists:false 而不是报错。
   ipc.handle("get_backup_usage", (): BackupUsage => measureBackupUsage(backupsDir(userDataDir)));
 }

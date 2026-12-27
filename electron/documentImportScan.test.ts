@@ -85,4 +85,16 @@ describe("261108 文档导入：文件识别与解码", () => {
     expect(sheet.s1?.cellData?.["0"]?.["0"]?.v).toBe("姓名");
     expect(sheet.s1?.cellData?.["1"]?.["1"]?.v).toBe("杭州");
   });
+
+  it("已取消的 signal：describeImportFile 抛 AbortError（取消不吞进 entry.error）", async () => {
+    const root = tempRoot();
+    const docx = path.join(root, "cancel.docx");
+    writeZip(docx, DOCX_FIXTURE);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(describeImportFile(docx, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    const markdown = path.join(root, "cancel.md");
+    fs.writeFileSync(markdown, "# x");
+    await expect(describeImportFile(markdown, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

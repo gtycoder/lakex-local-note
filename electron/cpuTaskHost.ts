@@ -21,6 +21,7 @@ import type {
   CpuTaskResults,
 } from "./cpuTaskProtocol.js";
 import { isCpuTaskReadyMessage, isCpuTaskResponse } from "./cpuTaskProtocol.js";
+import { TaskCancelledError } from "../src/core/taskControl.js";
 
 /** Electron UtilityProcess 的最小结构接口（测试可传替身）。 */
 export interface CpuWorkerProcess {
@@ -58,10 +59,10 @@ export class CpuTaskTimeoutError extends Error {
   }
 }
 
-export class CpuTaskCancelledError extends Error {
+/** 与统一任务契约同源：name = "AbortError"，可被 isTaskAbortError 识别。 */
+export class CpuTaskCancelledError extends TaskCancelledError {
   constructor() {
     super("CPU 任务已取消");
-    this.name = "AbortError";
   }
 }
 

@@ -220,4 +220,38 @@ describe("portableExport（桌面导出大统一迁移包 v2）", () => {
     // 生产上限常量本身也守住 4GiB 口径（261122 维持 4GiB，不做 5GiB）
     expect(() => assertPortableSize(PORTABLE_LIMIT_BYTES * 0.995)).toThrow();
   });
+
+  it("已取消 signal：开始前拒绝且不生成快照/文件；取消写 zip 删除半成品，同参数重跑幂等成功", async () => {
+    const workspace = makeWorkspace();
+    const target = tempDir("lakex-portable-cancel-");
+    let snapshots = 0;
+    const now = new Date("2026-11-09T12:00:00Z");
+    const pre = new AbortController();
+    pre.abort();
+    await expect(exportPortablePackage({
+      workspaceRoot: workspace, targetDir: target, appVersion: "1.0.4",
+      snapshotDatabases: (root) => { snapshots += 1; makeSnapshot(root); }, counts: COUNT_INPUT, now: () => now, signal: pre.signal,
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(snapshots).toBe(0);
+    expect(fs.readdirSync(target)).toEqual([]);
+
+    const controller = new AbortController();
+    let aborted = false;
+    await expect(exportPortablePackage({
+      workspaceRoot: workspace, targetDir: target, appVersion: "1.0.4",
+      snapshotDatabases: makeSnapshot, counts: COUNT_INPUT, now: () => now, signal: controller.signal,
+      onProgress: (event) => {
+        if (!aborted && event.phase === "write" && event.filesDone >= 1) { aborted = true; controller.abort(); }
+      },
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(aborted).toBe(true);
+    expect(fs.readdirSync(target)).toEqual([]); // 半成品 zip 已删除，临时快照清理
+
+    // 同参数重跑：不是加后缀，而是拿到原本的首个文件名（证明取消没有占位/残留）
+    const rerun = await exportPortablePackage({
+      workspaceRoot: workspace, targetDir: target, appVersion: "1.0.4", snapshotDatabases: makeSnapshot, counts: COUNT_INPUT, now: () => now,
+    });
+    expect(path.basename(rerun.path)).toBe("lakex-portable-2026-11-09-12-00-00.zip.lln");
+    expect(fs.existsSync(rerun.path)).toBe(true);
+  });
 });

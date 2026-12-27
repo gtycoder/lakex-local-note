@@ -11,6 +11,7 @@ vi.mock("electron", () => ({
 }));
 
 import { registerMarkdownImportIpc } from "./registerMarkdownImport.js";
+import { registerTaskControlIpc } from "./registerTaskControl.js";
 import { describeMarkdownFile } from "../markdownImportScan.js";
 
 /**
@@ -32,14 +33,15 @@ afterEach(() => {
   }
 });
 
-function harness() {
+function harness(deps?: Parameters<typeof registerMarkdownImportIpc>[1], withTaskControl = false) {
   const handlers = new Map<string, Handler>();
   const ipc = {
     handle: (channel: string, handler: Handler) => { handlers.set(channel, handler); },
     handleEvent: (channel: string, handler: Handler) => { handlers.set(channel, handler); },
     registry: new Map(),
   };
-  registerMarkdownImportIpc(ipc as unknown as Parameters<typeof registerMarkdownImportIpc>[0]);
+  registerMarkdownImportIpc(ipc as unknown as Parameters<typeof registerMarkdownImportIpc>[0], deps);
+  if (withTaskControl) registerTaskControlIpc(ipc as unknown as Parameters<typeof registerTaskControlIpc>[0]);
   return {
     channels: () => [...handlers.keys()].sort(),
     call: (channel: string, ...args: unknown[]) => handlers.get(channel)!(...args),
@@ -105,6 +107,35 @@ describe("registerMarkdownImportIpc：通道与取消语义", () => {
     expect(result).toHaveLength(2);
     expect(result[0]).toMatchObject({ name: "a.md", relativePath: "a.md", supported: true, text: "# A" });
     expect(result[1]).toMatchObject({ name: "b.txt", supported: false, text: "hello" });
+  });
+
+  it("解析阶段可经 cancel_task(taskId) 取消：describeImport 收到 signal，IPC 以 AbortError 拒绝并清理登记", async () => {
+    const root = tempRoot();
+    const a = path.join(root, "a.docx");
+    const b = path.join(root, "b.docx");
+    fs.writeFileSync(a, "a");
+    fs.writeFileSync(b, "b");
+    dialogMock.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [a, b] });
+    let started!: () => void;
+    const parsing = new Promise<void>((resolve) => { started = resolve; });
+    const seen: AbortSignal[] = [];
+    const h = harness({
+      describeImport: (_absPath, signal) => {
+        seen.push(signal!);
+        started();
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(Object.assign(new Error("导入解析已取消"), { name: "AbortError" })), { once: true });
+        });
+      },
+    }, true);
+    const pending = h.call("pick_import_files", "docx", "import-task-1");
+    await parsing;
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.aborted).toBe(false);
+    expect(h.call("cancel_task", "import-task-1")).toBe(true);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen[0]!.aborted).toBe(true);
+    expect(h.call("cancel_task", "import-task-1")).toBe(false);
   });
 });
 

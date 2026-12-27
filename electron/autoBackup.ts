@@ -16,6 +16,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import type { BackupProgress } from "../src/core/taskControl.js";
+
+export type { BackupProgress } from "../src/core/taskControl.js";
 
 /** 备份设置（settings key = auto_backup_settings）。 */
 export interface AutoBackupSettings {
@@ -312,6 +315,8 @@ export interface BackupCycleResult {
   reason: BackupPolicyReason;
   state: AutoBackupState | null;
   message: string;
+  /** 取消：在原子提交点前放弃，不生成新备份、不更新上次状态（旧备份原样保留）。 */
+  canceled?: boolean;
 }
 
 /**
@@ -325,6 +330,10 @@ export function runBackupCycle(opts: {
   settings: AutoBackupSettings;
   now?: Date;
   log?: (message: string) => void;
+  /** 取消安全点：prepare / 主库快照后（未提交前）/ 小记库校验后（原子提交点前）。
+   *  VACUUM INTO 本身是同步原子操作、不可抢占；取消在它返回后的下一个安全点生效。 */
+  signal?: AbortSignal;
+  onProgress?: (progress: BackupProgress) => void;
 }): BackupCycleResult {
   const now = opts.now ?? new Date();
   const at = now.toISOString();
@@ -333,6 +342,23 @@ export function runBackupCycle(opts: {
   const errors: string[] = [];
   let mainFile: string | null = null;
   let quickNotesFile: string | null = null;
+  const emit = (phase: BackupProgress["phase"]): void => {
+    try { opts.onProgress?.({ phase }); } catch { /* 进度回调失败不阻断备份 */ }
+  };
+  /** 原子提交点前取消：丢弃本次未成对/未提交的文件，状态保持不变（重跑幂等）。 */
+  const discardCurrentGroup = (): void => {
+    for (const name of [names.main, names.quickNotes]) {
+      for (const suffix of ["", "-wal", "-shm"]) {
+        try { fs.rmSync(path.join(dir, name + suffix), { force: true }); } catch { /* 尽力 */ }
+      }
+    }
+  };
+  const canceledResult = (reason: string): BackupCycleResult => {
+    opts.log?.("[backup] 备份已取消：" + reason);
+    return { ran: true, reason: "ok", state: null, message: "备份已取消（未生成新备份，旧备份已保留）", canceled: true };
+  };
+  emit("prepare");
+  if (opts.signal?.aborted) return canceledResult("开始前已取消");
   if (!opts.quickNotesDbPath) {
     const message = "备份失败：小记库不可用，本次未生成备份（现行备份必须同时包含主库与小记库）";
     opts.log?.("[backup] " + message);
@@ -344,6 +370,8 @@ export function runBackupCycle(opts: {
     return { ran: true, reason: "ok", state: { lastBackupAt: at, result: "failed", message, fingerprint: null, mainFile: null, quickNotesFile: null }, message };
   }
   try {
+    emit("main");
+    if (opts.signal?.aborted) return canceledResult("主库快照前已取消");
     const main = backupDatabaseFile({ dbPath: opts.mainDbPath, targetPath: path.join(dir, names.main) });
     if (main.ok) mainFile = main.path ?? names.main;
     else errors.push(main.message);
@@ -357,6 +385,11 @@ export function runBackupCycle(opts: {
         mainFile = null;
       }
     }
+    emit("main-verified");
+    // 安全点：VACUUM INTO 不可抢占 ⇒ 主库快照结束后才响应取消；此时小记库未开始，丢弃未成对快照。
+    if (opts.signal?.aborted) { discardCurrentGroup(); return canceledResult("主库快照后、成对提交前已取消"); }
+    emit("quick");
+    if (opts.signal?.aborted) { discardCurrentGroup(); return canceledResult("小记库快照前已取消"); }
     const quick = backupDatabaseFile({ dbPath: opts.quickNotesDbPath, targetPath: path.join(dir, names.quickNotes) });
     if (quick.ok) quickNotesFile = quick.path ?? names.quickNotes;
     else errors.push("小记库：" + quick.message);
@@ -369,6 +402,8 @@ export function runBackupCycle(opts: {
         quickNotesFile = null;
       }
     }
+    // 安全点（原子提交点前最后一次）：小记库快照结束且已校验；取消则成对丢弃，不留半成品。
+    if (opts.signal?.aborted) { discardCurrentGroup(); return canceledResult("小记库快照后、成对提交前已取消"); }
     if (!mainFile || !quickNotesFile) {
       // 成对备份是恢复前提：任一半失败就丢弃本次整组，不用单库快照挤掉旧的好备份。
       for (const name of [names.main, names.quickNotes]) {
@@ -378,12 +413,23 @@ export function runBackupCycle(opts: {
       opts.log?.("[backup] " + message);
       return { ran: true, reason: "ok", state: { lastBackupAt: at, result: "failed", message, fingerprint: null, mainFile: null, quickNotesFile: null }, message };
     }
+    // 原子提交点：主库 + 小记库两份快照都已写入且 quick_check 通过 ⇒ 本次备份有效，绝不回滚。
+    emit("quick-verified");
+    if (opts.signal?.aborted) {
+      // 提交点之后才收到的取消：保留完整备份，只跳过轮转（旧备份一份不删）；重试为幂等新增一组。
+      const fingerprint = readDatabaseFingerprint(opts.mainDbPath);
+      const message = "已备份主库：" + mainFile + "；小记库：" + quickNotesFile + "；已取消，跳过旧备份轮转";
+      opts.log?.("[backup] 提交点后收到取消：保留完整备份，跳过轮转");
+      return { ran: true, reason: "ok", state: { lastBackupAt: at, result: "ok", message, fingerprint, mainFile, quickNotesFile }, message };
+    }
+    emit("rotate");
     const rotation = rotateBackups({ dir, keepCount: opts.settings.keepCount, maxTotalBytes: opts.settings.maxTotalBytes, log: opts.log });
     errors.push(...rotation.warnings);
     const fingerprint = readDatabaseFingerprint(opts.mainDbPath);
     const result: AutoBackupState["result"] = errors.length > 0 ? "partial" : "ok";
     const message = (mainFile ? "已备份主库：" + mainFile : "主库备份失败") + (quickNotesFile ? "；小记库：" + quickNotesFile : "") + (errors.length > 0 ? "；注意：" + errors.join("；") : "");
     opts.log?.("[backup] " + JSON.stringify({ result, at, main: names.main, quickNotes: opts.quickNotesDbPath ? names.quickNotes : null, deleted: rotation.deleted.length, kept: rotation.kept, bytes: rotation.totalBytes }));
+    emit("done");
     return { ran: true, reason: "ok", state: { lastBackupAt: at, result, message, fingerprint, mainFile, quickNotesFile }, message };
   } catch (error) {
     const message = "备份失败：" + (error instanceof Error ? error.message : String(error));

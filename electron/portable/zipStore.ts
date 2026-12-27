@@ -16,6 +16,7 @@
 import { createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { PORTABLE_LIMIT_BYTES } from "../../src/core/portable/portableFormat.js";
+import { throwIfTaskAborted } from "../../src/core/taskControl.js";
 
 export class PortableSizeError extends Error {}
 
@@ -33,6 +34,8 @@ export interface WriteZipOptions {
   /** 硬上限（默认 = 便携包 4GiB）。超出立即失败并删除半成品。 */
   maxBytes?: number;
   onProgress?: (writtenBytes: number) => void;
+  /** 取消：安全点检查（条目/分块之间）；取消或失败都会删除半成品 zip。 */
+  signal?: AbortSignal;
 }
 
 export interface WriteZipResult {
@@ -105,6 +108,7 @@ function closeStream(stream: import("node:fs").WriteStream): Promise<void> {
 /** 写一个 store-only zip（流式；失败时删除半成品，避免用户拿到坏包）。 */
 export async function writeStoreZip(filePath: string, entries: ZipEntrySource[], options: WriteZipOptions = {}): Promise<WriteZipResult> {
   const maxBytes = options.maxBytes ?? PORTABLE_LIMIT_BYTES;
+  throwIfTaskAborted(options.signal, "便携包导出已取消");
   const stream = createWriteStream(filePath);
   await new Promise<void>((resolve, reject) => {
     stream.once("open", () => resolve());
@@ -138,6 +142,7 @@ export async function writeStoreZip(filePath: string, entries: ZipEntrySource[],
 
   try {
     for (const entry of entries) {
+      throwIfTaskAborted(options.signal, "便携包导出已取消");
       validateZipEntryName(entry.name);
       if (!Number.isSafeInteger(entry.size) || entry.size < 0) throw new Error("条目大小非法：" + entry.name);
       const nameBuffer = Buffer.from(entry.name, "utf8");
@@ -146,11 +151,13 @@ export async function writeStoreZip(filePath: string, entries: ZipEntrySource[],
       let crc = 0;
       let size = 0;
       for await (const chunk of entry.read()) {
+        throwIfTaskAborted(options.signal, "便携包导出已取消");
         crc = crc32Update(crc, chunk);
         size += chunk.length;
         if (size > entry.size) throw new Error("文件在导出过程中变大了：" + entry.name);
       }
       if (size !== entry.size) throw new Error("文件在导出过程中被修改：" + entry.name);
+      throwIfTaskAborted(options.signal, "便携包导出已取消");
 
       const header = Buffer.alloc(30 + nameBuffer.length);
       header.writeUInt32LE(LOCAL_HEADER_SIG, 0);
@@ -171,11 +178,13 @@ export async function writeStoreZip(filePath: string, entries: ZipEntrySource[],
       // 第二遍：写数据（再校验一次大小，防两遍之间被改）。
       let writtenSize = 0;
       for await (const chunk of entry.read()) {
+        throwIfTaskAborted(options.signal, "便携包导出已取消");
         writtenSize += chunk.length;
         if (writtenSize > size) throw new Error("文件在导出过程中变大了：" + entry.name);
         await write(chunk);
       }
       if (writtenSize !== size) throw new Error("文件在导出过程中被修改：" + entry.name);
+      throwIfTaskAborted(options.signal, "便携包导出已取消");
 
       const centralHeader = Buffer.alloc(46 + nameBuffer.length);
       centralHeader.writeUInt32LE(CENTRAL_HEADER_SIG, 0);
@@ -199,6 +208,7 @@ export async function writeStoreZip(filePath: string, entries: ZipEntrySource[],
       central.push(centralHeader);
     }
 
+    throwIfTaskAborted(options.signal, "便携包导出已取消");
     await flush();
     const centralDirOffset = written;
     for (const record of central) await write(record);
