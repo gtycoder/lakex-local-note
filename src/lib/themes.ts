@@ -1,6 +1,22 @@
 /** 内置皮肤 id（新增经典主题或按需皮肤时同步这里与 LAKE_THEMES） */
 export type LakeThemeId = "light" | "dark" | "warm" | "chat" | "paper" | "night" | "proof";
 
+declare const skinPackIdBrand: unique symbol;
+/** 自定义皮肤包 id（合法 slug，且不与内置 id 冲突；由 skinPackSchema 做安装期校验）。 */
+export type SkinPackId = string & { readonly [skinPackIdBrand]: "skin-pack" };
+/** settings.theme 的合法类型 = 内置皮肤 id 或已安装的自定义皮肤包 id。 */
+export type SkinThemeId = LakeThemeId | SkinPackId;
+
+/** 自定义皮肤包 id 形状（v1）：小写 slug，3–32 字符，不得占用内置 id。 */
+export const SKIN_PACK_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export function isSkinPackId(v: unknown): v is SkinPackId {
+  return typeof v === "string" && v.length >= 3 && v.length <= 32 && SKIN_PACK_ID_PATTERN.test(v) && !isLakeThemeId(v);
+}
+/** 可选作 settings.theme 的值：内置 id 或形状合法的自定义包 id（运行时再确认包是否已安装）。 */
+export function isThemeSelectableId(v: unknown): v is SkinThemeId {
+  return isLakeThemeId(v) || isSkinPackId(v);
+}
+
 /** 内置皮肤注册表（统一皮肤入口）：经典主题 = 入口 CSS + 这里登记；按需皮肤 = public/skins 资产 + deferred 标记。 */
 export interface LakeTheme {
   id: LakeThemeId;

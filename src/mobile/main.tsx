@@ -62,9 +62,12 @@ installImagePreviewSave();
 // 系统栏（状态栏/导航栏）也跟着主题：深色下否则会留一条近白硬边（见 systemBars.ts）。
 const applyThemeEverywhere = (settings: ReturnType<typeof loadSettings>): void => {
   applyTheme(settings.theme);
+  // 261227：applyTheme 已把自定义皮肤的 base 色阶解析进 data-theme（night/深色 base ⇒ "dark"）；
+  // 系统栏/OLED 只认解析后的 data-theme，不再直接比较自定义 id。
+  const dark = document.documentElement.dataset.theme === "dark";
   // 261107 v2：纯黑（OLED）档 = dark + html.oled（取值覆盖在 theme/dark.css 的 [data-theme="dark"].oled）。
   document.documentElement.classList.toggle("oled", settings.oled === true && settings.theme === "dark");
-  applySystemBarTheme(settings.theme);
+  applySystemBarTheme(dark);
 };
 applyThemeEverywhere(loadSettings());
 subscribeSettings((settings) => applyThemeEverywhere(settings));

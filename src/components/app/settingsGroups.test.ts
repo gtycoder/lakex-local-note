@@ -29,7 +29,7 @@ const shortcutIds = [
 describe("设置页分组归属（261217 重组后）", () => {
   it("通用 = 外观 / 编辑器 / 标签页 / 附件 / 空间 / 启动 / 快捷键", () => {
     expect([...itemIds("general"), ...shortcutIds].sort()).toEqual([
-      "appearance-theme", "editor-clear-tabs-on-exit", "editor-default-space", "editor-floating-toolbar", "editor-font-size",
+      "appearance-skin-packs", "appearance-theme", "editor-clear-tabs-on-exit", "editor-default-space", "editor-floating-toolbar", "editor-font-size",
       "editor-max-attachment", "editor-max-open-tabs", "editor-new-note-position", "editor-outline-enhance", "editor-toolbar",
       "shortcut-close-tab", "shortcut-esc", "shortcut-focus", "shortcut-history", "shortcut-lock-doc", "shortcut-move",
       "shortcut-new-document", "shortcut-next-tab", "shortcut-open", "shortcut-open-tab", "shortcut-prev-tab",

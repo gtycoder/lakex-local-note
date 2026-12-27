@@ -1,0 +1,35 @@
+{
+  "format": "lakex-skin",
+  "version": 1,
+  "id": "amber-dusk",
+  "name": "琥珀暮色",
+  "base": "night",
+  "preview": {
+    "bg": "#1b1714",
+    "panel": "#26201b",
+    "accent": "#d99a4e",
+    "text": "#f3e9dc"
+  },
+  "tokens": {
+    "--lake-bg-canvas": "#1b1714",
+    "--lake-bg-panel": "#26201b",
+    "--lake-bg-raised": "#2d251f",
+    "--lake-bg-window": "#14110e",
+    "--lake-text-1": "#f3e9dc",
+    "--lake-accent": "#d99a4e",
+    "--lake-accent-ink": "#d99a4e",
+    "--lake-accent-ink-hover": "#e3aa62",
+    "--lake-accent-text": "#e8b574",
+    "--lake-accent-tint": "#3a2b1b",
+    "--lake-border-1": "#44382d",
+    "--lake-border-2": "#352b23",
+    "--lake-border-strong": "#5c4a3a",
+    "--lake-ctl-rad": "10px",
+    "--lake-radius-sm": "8px",
+    "--lake-radius-md": "12px",
+    "--lake-radius-card": "14px",
+    "--mb-radius": "10px",
+    "--mb-radius-card": "14px"
+  },
+  "css": ".ln-btn--primary { box-shadow: 0 0 0 1px var(--lake-accent-tint); border-radius: 10px; }\n.mb-btn--primary { box-shadow: 0 0 0 1px var(--lake-accent-tint); }"
+}

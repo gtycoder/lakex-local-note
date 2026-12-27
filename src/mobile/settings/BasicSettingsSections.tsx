@@ -1,3 +1,4 @@
+import { Suspense, lazy, useState } from "react";
 import { Palette, Info, Archive, HardDrive } from "lucide-react";
 import { Group, Item, NumField } from "../ui/settingsPrimitives";
 import type { AppSettings } from "../../lib/settings";
@@ -11,9 +12,14 @@ import { showToast } from "../ui/toastBus";
 import { UpdateCenterSection } from "./UpdateCenterSection";
 import { themesForPlatform, themeShortLabel } from "../../lib/themes";
 
+// 皮肤管理（导入/设计/卸载）懒加载：校验器与设计器不进 mobile entry 静态图。
+const MobileSkinPackSheet = lazy(() => import("./MobileSkinPackSheet"));
+
 export function AppearanceSettingsSection({ settings, update }: { settings: AppSettings; update(patch: Partial<AppSettings>): void }) {
   const themes = themesForPlatform("mobile");
+  const [packsOpen, setPacksOpen] = useState(false);
   return (
+            <>
             <Group>
               {/* 261227：外观入口升级为「皮肤」；经典四套与新三套共用同一选择器，OLED 保留为深色的纯黑档。 */}
               <Item itemId="appearance-theme" name="皮肤" icon={<Palette size={16} />} tone="#b9822f" stacked>
@@ -31,7 +37,17 @@ export function AppearanceSettingsSection({ settings, update }: { settings: AppS
                     onClick={() => update({ theme: "dark", oled: true })}>纯黑</button>
                 </div>
               </Item>
+              <Item itemId="appearance-skin-packs" name="皮肤管理" desc="导入、设计或卸载自定义皮肤包；内置皮肤不可卸载。" icon={<Palette size={16} />} tone="#b9822f">
+                <button type="button" className="mb-btn mb-btn--outlined" onClick={() => setPacksOpen(true)}>管理</button>
+              </Item>
             </Group>
+            {packsOpen && (
+              <Suspense fallback={null}>
+                <MobileSkinPackSheet open currentTheme={settings.theme} currentOled={settings.oled}
+                  onSelect={(theme, oled) => update({ theme, oled })} onClose={() => setPacksOpen(false)} />
+              </Suspense>
+            )}
+            </>
   );
 }
 export function HistorySettingsSection({ hist, updateHist }: { hist: HistoryMobileSettings; updateHist(patch: Partial<HistoryMobileSettings>): void }) {

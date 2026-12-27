@@ -35,7 +35,7 @@ import { ResourceCleanupSheet, type ResourceCleanupMode } from "./ResourceCleanu
 import { SyncConflictsSheet } from "./SyncConflictsSheet";
 import type { OrphanAsset } from "./useSettingsSectionData";
 import { showToast } from "../ui/toastBus";
-import { themeById, themeShortLabel } from "../../lib/themes";
+import { isLakeThemeId, themeById, themeShortLabel } from "../../lib/themes";
 import { DEFAULT_HOME_TAB, DEFAULT_SPACE_OPTIONS, readDefaultHomeTab, writeDefaultHomeTab } from "./defaultSpace";
 import { useHiddenHomeTabs } from "./useHiddenHomeTabs";
 import type { HomeTab } from "../home/tabPager";
@@ -473,7 +473,7 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
                 if (!m) return null;
                 const Icon = m.icon;
                 const value = key === "general"
-                  ? (settings.theme === "dark" && settings.oled ? "纯黑" : themeShortLabel(themeById(settings.theme)))
+                  ? (settings.theme === "dark" && settings.oled ? "纯黑" : isLakeThemeId(settings.theme) ? themeShortLabel(themeById(settings.theme)) : "自定义")
                   : null;
                 return (
                   <button

@@ -1,0 +1,30 @@
+/* 移动端皮肤管理 Sheet 专用版式（仅随 MobileSkinPackSheet 懒加载；颜色/字号只走 --lake-* 令牌）。 */
+.mb-skinpacks-pane { display: flex; flex-direction: column; gap: var(--lake-space-sm); }
+.mb-skinpacks-tabs { align-self: flex-start; margin-bottom: var(--lake-space-sm); }
+.mb-skinpacks-section { display: flex; flex-direction: column; gap: var(--lake-space-xs); padding-bottom: var(--lake-space-sm); border-bottom: .5px solid var(--lake-border-2); }
+.mb-skinpacks-section:last-child { padding-bottom: 0; border-bottom: 0; }
+.mb-skinpacks-section__title { color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); font-weight: var(--lake-font-weight-medium); line-height: var(--lake-line-height-normal); }
+.mb-skinpacks-row { display: flex; flex-direction: column; gap: var(--lake-space-xs); padding: var(--lake-space-xs) 0; }
+.mb-skinpacks-row__top { display: flex; align-items: center; gap: var(--lake-space-xs); min-width: 0; }
+.mb-skinpacks-row__main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.mb-skinpacks-row__name { overflow: hidden; color: var(--lake-text-1); font-size: var(--lake-font-size-body); text-overflow: ellipsis; white-space: nowrap; }
+.mb-skinpacks-row__meta { overflow: hidden; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); text-overflow: ellipsis; white-space: nowrap; }
+.mb-skinpacks-row__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--lake-space-xs); }
+.mb-skinpacks-badge { flex: 0 0 auto; padding: 2px 8px; border-radius: var(--lake-radius-pill); background: var(--lake-accent-tint); color: var(--lake-accent-text); font-size: var(--lake-font-size-nano); }
+.mb-skinpacks-swatches { display: inline-flex; flex: 0 0 auto; align-items: center; }
+.mb-skinpacks-swatch { display: block; width: 14px; height: 24px; margin-left: -4px; border: .5px solid var(--lake-border-strong); }
+.mb-skinpacks-swatch:first-child { margin-left: 0; border-radius: var(--lake-radius-xs) 0 0 var(--lake-radius-xs); }
+.mb-skinpacks-swatch:last-child { border-radius: 0 var(--lake-radius-xs) var(--lake-radius-xs) 0; }
+.mb-skinpacks-empty { padding: var(--lake-space-md); border: .5px dashed var(--lake-border-1); border-radius: var(--lake-radius-card); color: var(--lake-text-3); font-size: var(--lake-font-size-small); line-height: var(--lake-line-height-normal); }
+.mb-skinpacks-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--lake-space-xs); }
+.mb-skinpacks-errors { display: flex; flex-direction: column; gap: 2px; padding: var(--lake-space-xs) var(--lake-space-sm); border: .5px solid var(--lake-status-error); border-radius: var(--lake-radius-sm); background: var(--lake-status-error-soft); color: var(--lake-status-error); font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); }
+.mb-skinpacks-note { margin: 0; color: var(--lake-status-ok); font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); }
+.mb-skinpacks-color-row { display: flex; align-items: center; gap: var(--lake-space-xs); width: 100%; min-width: 0; }
+.mb-skinpacks-swatch-preview { display: block; flex: 0 0 auto; width: 32px; height: 32px; border: .5px solid var(--lake-border-strong); border-radius: var(--lake-radius-sm); }
+.mb-skinpacks-preview { display: flex; flex-direction: column; gap: var(--lake-space-xs); padding: var(--lake-space-sm); border: .5px solid var(--lake-border-2); border-radius: var(--sp-card-rad, var(--mb-radius-card)); background: var(--sp-canvas, var(--lake-bg-canvas)); color: var(--sp-text, var(--lake-text-1)); }
+.mb-skinpacks-preview__panel { display: flex; flex-direction: column; gap: var(--lake-space-xs); padding: var(--lake-space-sm); border: .5px solid var(--lake-border-1); border-radius: var(--sp-card-rad, var(--mb-radius-card)); background: var(--sp-panel, var(--lake-bg-panel)); }
+.mb-skinpacks-preview__title { font-size: var(--lake-font-size-body); font-weight: var(--lake-font-weight-semibold); }
+.mb-skinpacks-preview__text { font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); opacity: .8; }
+.mb-skinpacks-preview__row { display: flex; align-items: center; gap: var(--lake-space-xs); }
+.mb-skinpacks-preview__btn { flex: 0 0 auto; padding: 6px 12px; border-radius: var(--sp-ctl-rad, var(--mb-radius-sm)); background: var(--sp-accent, var(--mb-accent)); color: var(--lake-text-on-accent); font-size: var(--lake-font-size-tiny); }
+.mb-skinpacks-preview__input { flex: 1 1 auto; min-width: 0; padding: 6px 10px; border: .5px solid var(--lake-border-strong); border-radius: var(--sp-ctl-rad, var(--mb-radius-sm)); background: var(--sp-panel, var(--lake-bg-panel)); font-size: var(--lake-font-size-tiny); }

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_THEME_ID, LAKE_THEMES, isLakeThemeId, themeById } from "./themes";
+import { DEFAULT_THEME_ID, LAKE_THEMES, isLakeThemeId, isSkinPackId, isThemeSelectableId, themeById } from "./themes";
 
 /**
  * 主题注册表护栏（261116）：新增主题 = 加一个 CSS 文件 + 注册表一行（见 themes.ts 注释）。
@@ -39,5 +39,19 @@ describe("LAKE_THEMES 注册表", () => {
       expect(theme.label.length).toBeGreaterThan(0);
     }
     expect(themeById("nope").id).toBe(DEFAULT_THEME_ID);
+  });
+});
+describe("自定义皮肤包 id 契约（261227）", () => {
+  it("合法 slug 可作为 settings.theme；内置 id 不得被自定义包占用", () => {
+    expect(isSkinPackId("amber-dusk")).toBe(true);
+    expect(isSkinPackId("my-skin-2")).toBe(true);
+    expect(isThemeSelectableId("amber-dusk")).toBe(true);
+    for (const theme of LAKE_THEMES) {
+      expect(isSkinPackId(theme.id), theme.id).toBe(false);
+      expect(isThemeSelectableId(theme.id), theme.id).toBe(true);
+    }
+    for (const bad of ["ab", "A", "a b", "skin-", "-skin", "1skin", "a".repeat(33), "light", "paper", ""]) {
+      expect(isSkinPackId(bad), bad).toBe(false);
+    }
   });
 });
