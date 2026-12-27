@@ -18,6 +18,8 @@ export interface MobileV3Baseline {
   bootstrap?: boolean;
   /** 云端目标身份盖章（换桶 = 新首次相遇；引擎 stampTargetKey 写入）。261124 ⑤P3-2：补字段对齐 core 结构。 */
   targetKey?: string;
+  /** 全量拉取有正文未落地时的重试标记（与 core DeviceBaseline.pendingPullAll 同步；设备本地、不上传）。 */
+  pendingPullAll?: boolean;
 }
 
 /**

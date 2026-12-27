@@ -293,6 +293,8 @@ async function runQuickPushOnce(deps: QuickPushDeps, id: string): Promise<QuickP
     const pointer = await readPointer(deps);
     return { status: "full-sync", reason: pointer ? "no-baseline" : "no-cloud" };
   }
+  // 全量拉取失败留下的占位基线不是可用的合并底稿：先回退整轮把正文拉完。
+  if (baseline.pendingPullAll === true) return { status: "full-sync", reason: "cloud-changed" };
   const restore = new Set(light?.restorePending ?? []);
   const purgedLocal = new Set(light?.remotePurged ?? []);
   // 261113（P2 #12）：本机这条是「云端已删除·仅本地」副本时，**没有显式恢复意图就绝不能推**

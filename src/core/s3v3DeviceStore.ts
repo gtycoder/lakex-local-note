@@ -94,6 +94,12 @@ export interface DeviceBaseline {
   bootstrap?: boolean;
   /** 基线所属的云端目标（targetKeyOf）：换桶/换前缀 ⇒ 不符 = 新的首次相遇（SYNC-PROTOCOL §21）。设备本地、绝不上传。 */
   targetKey?: string;
+  /**
+   * 上一轮全量拉取（pullAll / resetFromCloud）有正文没落地：这份基线的正文状态并不完整，
+   * 只是给下一轮重试保留的占位（旧基线原样打标；无旧基线则空世界占位）。引擎见到该标记必须先重跑
+   * 全量拉取，绝不按普通三方合并/零变更快路径消费它；成功重拉后清除。设备本地、绝不上传。
+   */
+  pendingPullAll?: boolean;
 }
 
 /** 单条小记推送的轻量状态（261110「保存并同步」提速）：只含这条小记与同步标记，
