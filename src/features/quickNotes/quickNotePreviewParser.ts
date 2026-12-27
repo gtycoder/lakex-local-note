@@ -6,7 +6,7 @@
  *   段落 / 标题 H1–H6 / 无序列表 / 有序列表 / 待办（勾选框）/ 引用 / 分割线 /
  *   加粗·斜体·下划线·行内代码·链接 / 图片·附件（视频音频同属附件卡）
  *
- * **还原不了的块**（表格、代码块、公式、画板、思维导图、日历、日期、表情…）在这里降级为 `unsupported` 节点 ——
+ * **还原不了的块**（表格、代码块、公式、画板、思维导图、日历…）在这里降级为 `unsupported` 节点 ——
  * 它不再是"占位显示"，而是**切换渲染器的信号**：`QuickNotePreview` 见到它就整条卡片改挂**内核只读视图**
  * （`QuickNoteKernelPreview`）。⇒ 格式覆盖度由内核保证，这里只需覆盖常见块。只读展示，绝不改写原文。
  *
@@ -22,6 +22,12 @@
  */
 import { decodeCardValue } from "../../core/fileCard";
 
+/** 行内叶卡：日期（dateCard）/ 表情（unicodeEmoji）/ 状态标签（label）。 */
+export type PreviewInlineCard =
+  | { kind: "date"; date: number; time?: string; reminder?: boolean }
+  | { kind: "emoji"; emoji: string }
+  | { kind: "label"; label: string; colorIndex: number };
+
 export interface PreviewRun {
   text: string;
   bold?: boolean;
@@ -34,6 +40,8 @@ export interface PreviewRun {
   fontSize?: number;
   color?: string;
   background?: string;
+  /** 行内叶卡（日期/表情/状态标签）：有值时 text 为空，由渲染器直接画该卡。 */
+  card?: PreviewInlineCard;
 }
 
 export interface PreviewListItem {
@@ -61,6 +69,8 @@ export type QuickNotePreviewNode =
   | { kind: "list"; ordered: boolean; items: PreviewListItem[]; depth: number }
   | { kind: "quote"; nodes: QuickNotePreviewNode[] }
   | { kind: "divider" }
+  /** 顶层直接出现的行内叶卡（正常在段落/列表的 runs 中）。 */
+  | { kind: "inlineCard"; card: PreviewInlineCard }
   /**
    * 媒体卡：`filename`（= URL 末段，磁盘文件名）用于在资源清单里找到对应资源，
    * `label` 是卡片自带的**原始展示名**（附件卡的 `name` / 音频卡的 `fileName`），取不到时回落资源名。
@@ -75,7 +85,7 @@ export type QuickNotePreviewNode =
     height?: number;
   }
   /**
-   * 快路径**还原不了**的块（表格/代码块/公式/画板/思维导图/日历/日期/表情…）。
+   * 快路径**还原不了**的块（表格/代码块/公式/画板/思维导图/日历…）。
    *
    * 它不再是"占位显示"，而是**切换渲染器的信号**：出现任意一个 ⇒ 整条卡片改由内核只读视图渲染
    * （见 quickNoteKernelPreview / hasUnsupportedNodes）。渲染层仍保留了兜底文案，防止未知环境漏渲染。
@@ -265,11 +275,24 @@ export function parsePreviewRuns(html: string): PreviewRun[] {
  */
 function parseInlineParts(html: string): PreviewListItemPart[] {
   const parts: PreviewListItemPart[] = [];
+  let pendingRuns: PreviewRun[] = [];
+  const flushText = () => {
+    if (pendingRuns.some((run) => run.text.trim() || run.card)) parts.push({ kind: "text", runs: pendingRuns });
+    pendingRuns = [];
+  };
   for (const part of splitParagraphCards(html)) {
-    if ("card" in part) { parts.push(...parseCardNode(part.card)); continue; }
-    const runs = parsePreviewRuns(part.text);
-    if (runs.some((run) => run.text.trim())) parts.push({ kind: "text", runs });
+    if ("card" in part) {
+      for (const node of parseCardNode(part.card)) {
+        // 日期/表情/标签是真正的行内叶卡：留在文字 runs 里按出现顺序跟文字混排，不再拆成兄弟块。
+        if (node.kind === "inlineCard") { pendingRuns.push({ text: "", card: node.card }); continue; }
+        flushText();
+        parts.push(node);
+      }
+      continue;
+    }
+    pendingRuns.push(...parsePreviewRuns(part.text));
   }
+  flushText();
   return parts;
 }
 
@@ -298,9 +321,44 @@ function parseListItems(html: string, state: { checkbox: number }): PreviewListI
   return items;
 }
 
+/** 卡值里的数字（内核有些路径把日期写成字符串）：只收有限数值。 */
+function cardNumber(raw: unknown): number | null {
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : Number.NaN;
+  return Number.isFinite(value) ? value : null;
+}
+
+/** 内核时间戳/表情/状态标签卡的 value → 快路径行内叶卡。 */
+function parseInlineCard(name: string, value: Record<string, unknown> | null): PreviewInlineCard | null {
+  if (name === "datecard") {
+    const date = cardNumber(value?.date);
+    if (date === null || Number.isNaN(new Date(date).getTime())) return null;
+    const time = typeof value?.time === "string" && value.time ? value.time : undefined;
+    return {
+      kind: "date",
+      date,
+      ...(time ? { time } : {}),
+      ...(value?.reminderType ? { reminder: true } : {}),
+    };
+  }
+  if (name === "unicodeemoji") {
+    const emoji = typeof value?.emoji === "string" ? value.emoji : "";
+    return emoji ? { kind: "emoji", emoji } : null;
+  }
+  if (name === "label") {
+    const rawColor = cardNumber(value?.colorIndex);
+    const colorIndex = rawColor !== null && Number.isInteger(rawColor) && rawColor >= 0 && rawColor <= 5 ? rawColor : 0;
+    // toLake 会把 label 里的实体编码进值（decodeCardValue 只做 URL 解码 + JSON.parse）。
+    const label = typeof value?.label === "string" ? decodeEntities(value.label) : "";
+    return { kind: "label", label, colorIndex };
+  }
+  return null;
+}
+
 function parseCardNode(attrs: string): QuickNotePreviewNode[] {
   const name = (attr(attrs, "name") ?? "").toLowerCase();
   const value = decodeCardValue(attr(attrs, "value"));
+  const inline = parseInlineCard(name, value);
+  if (inline) return [{ kind: "inlineCard", card: inline }];
   if (name === "hr") return [{ kind: "divider" }];
   if (MEDIA_CARD_NAMES.has(name)) {
     // 资源 URL 的字段名**按卡类型不同**（260920 用真实内核输出采样核对）：
@@ -324,6 +382,30 @@ function parseCardNode(attrs: string): QuickNotePreviewNode[] {
     }];
   }
   return [{ kind: "unsupported", label: name || "card" }];
+}
+
+/** 把段落/标题的「文字 / 卡片」切片按顺序合成 runs 与块节点：叶卡留在 runs，媒体/未知卡另起节点。 */
+function parseFlowParts(
+  parts: Array<{ text: string } | { card: string }>,
+  nodes: QuickNotePreviewNode[],
+  makeTextNode: (runs: PreviewRun[]) => QuickNotePreviewNode,
+): void {
+  let pending: PreviewRun[] = [];
+  const flush = () => {
+    if (pending.some((run) => run.text.trim() || run.card)) nodes.push(makeTextNode(pending));
+    pending = [];
+  };
+  for (const part of parts) {
+    if ("card" in part) {
+      for (const node of parseCardNode(part.card)) {
+        if (node.kind === "inlineCard") pending.push({ text: "", card: node.card });
+        else { flush(); nodes.push(node); }
+      }
+      continue;
+    }
+    pending.push(...parsePreviewRuns(part.text));
+  }
+  flush();
 }
 
 /**
@@ -434,19 +516,11 @@ export function parseQuickNotePreview(body: string, state: { checkbox: number } 
         nodes.push({ kind: "quote", nodes: parseQuickNotePreview(inner, state) });
       } else if (tag.length === 2 && tag.startsWith("h")) {
         // 261218：标题里也可能混进行内卡（与段落同形）⇒ 同样按 splitParagraphCards 切开：
-        // 文字 → heading 节点；卡片 → 兄弟节点（media/unsupported…），不让 markdown 落进 runs 变文字。
-        for (const part of splitParagraphCards(inner)) {
-          if ("card" in part) { nodes.push(...parseCardNode(part.card)); continue; }
-          const runs = parsePreviewRuns(part.text);
-          if (runs.some((run) => run.text.trim())) nodes.push({ kind: "heading", level: Number(tag[1]), runs, ...readBlockStyle(open.attrs) });
-        }
+        // 文字 + 行内叶卡留在 heading.runs；媒体/未知卡 → 兄弟节点（media/unsupported…），不让 markdown 落进 runs 变文字。
+        parseFlowParts(splitParagraphCards(inner), nodes, (runs) => ({ kind: "heading", level: Number(tag[1]), runs, ...readBlockStyle(open.attrs) }));
       } else {
-        // 段落：文字与行内媒体卡混排时**按出现顺序拆成多个节点**（旧实现只认"整段只有一张卡"，混排时卡片被丢）
-        for (const part of splitParagraphCards(inner)) {
-          if ("card" in part) { nodes.push(...parseCardNode(part.card)); continue; }
-          const runs = parsePreviewRuns(part.text);
-          if (runs.some((run) => run.text.trim())) nodes.push({ kind: "paragraph", runs, ...readBlockStyle(open.attrs) });
-        }
+        // 段落：文字 + 行内叶卡按序留在 runs；媒体/未知卡按出现顺序拆成兄弟节点。
+        parseFlowParts(splitParagraphCards(inner), nodes, (runs) => ({ kind: "paragraph", runs, ...readBlockStyle(open.attrs) }));
       }
       i = close ?? body.length;
       continue;

@@ -259,6 +259,16 @@
 .quick-note-preview-image { display: block; width: auto; height: auto; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: var(--lake-radius-sm); cursor: zoom-in; }
 .quick-note-preview-video { display: block; width: 100%; max-width: 420px; max-height: 260px; border-radius: var(--lake-radius-sm); background: var(--lake-media-video); }
 .quick-note-preview-audio { width: 100%; max-width: 420px; height: 36px; }
+.quick-note-preview-date { display: inline-flex; align-items: center; gap: 6px; margin: 0 .2em; padding: .1em 6px; border-radius: var(--lake-radius-xs); background: var(--lake-bg-block); white-space: nowrap; vertical-align: baseline; }
+.quick-note-preview-date > svg { flex: none; }
+.quick-note-preview-label { display: inline-block; max-width: 100%; margin: 0 .2em; padding: 0 .2em; border: 2px solid var(--lake-bg-panel); border-radius: calc(var(--lake-radius-xs) / 2); font-size: var(--lake-font-size-tiny); line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: baseline; }
+.quick-note-preview-label.is-empty { opacity: .45; }
+.quick-note-preview-label[data-color="0"] { color: var(--lake-label-color0-text); background: var(--lake-label-color0-bg); }
+.quick-note-preview-label[data-color="1"] { color: var(--lake-label-color1-text); background: var(--lake-label-color1-bg); }
+.quick-note-preview-label[data-color="2"] { color: var(--lake-label-color2-text); background: var(--lake-label-color2-bg); }
+.quick-note-preview-label[data-color="3"] { color: var(--lake-label-color3-text); background: var(--lake-label-color3-bg); }
+.quick-note-preview-label[data-color="4"] { color: var(--lake-label-color4-text); background: var(--lake-label-color4-bg); }
+.quick-note-preview-label[data-color="5"] { color: var(--lake-label-color5-text); background: var(--lake-label-color5-bg); }
 .quick-note-preview-unsupported { align-self: flex-start; padding: 4px 8px; border: 0.5px dashed var(--lake-border-2); border-radius: var(--lake-radius-xs); color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
 /* 261218 方案 A：列表项里的行内媒体卡（li 内 text runs + media 按序混排）。
    task li 是 flex（checkbox + 内容）；内容用一列纵向盒，让图落到文字下方（否则图片会挤在文字右侧）。 */

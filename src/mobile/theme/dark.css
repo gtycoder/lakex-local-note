@@ -151,6 +151,19 @@
   --lake-veil-soft: rgba(255, 255, 255, .06);
   --lake-veil-open: rgba(255, 255, 255, .12);
   --lake-hairline-soft: rgba(255, 255, 255, .07);
+  /* 状态标签卡（内核 label 卡）六色：与内核深色调色板对齐，快路径不加载内核也能画。 */
+  --lake-label-color0-bg: #5B2027;
+  --lake-label-color0-text: #E6BCC1;
+  --lake-label-color1-bg: #564825;
+  --lake-label-color1-text: #EEDEB4;
+  --lake-label-color2-bg: #445625;
+  --lake-label-color2-text: #D5E1C1;
+  --lake-label-color3-bg: #292929;
+  --lake-label-color3-text: #E2E2E2;
+  --lake-label-color4-bg: #253C56;
+  --lake-label-color4-text: #B5D0ED;
+  --lake-label-color5-bg: #252D56;
+  --lake-label-color5-text: #B5BEED;
 }
 
 /* ── 移动端内核桥接 · 深色（P1 整块迁入；261117 跟随思源 midnight 中性化）────

@@ -48,8 +48,8 @@ import { QuickNotePreview } from "../../features/quickNotes/QuickNotePreview";
 import { toggleTaskInBody } from "../../features/quickNotes/quickNotePreviewParser";
 import { HomePage, type MobileQuickNote } from "./HomePage";
 
-/** 内核真实产出的日期卡（快路径还原不了 ⇒ 内核兜底）。 */
-const DATE_CARD = '<card type="inline" name="dateCard" value="data:%7B%22date%22%3A%221789123456000%22%7D"></card>';
+/** 内核真实产出的日历卡（快路径还原不了 ⇒ 内核兜底；日期卡 261227 已进快路径）。 */
+const CALENDAR_CARD = '<card type="inline" name="calendar" value="data:%7B%7D"></card>';
 const PLAIN_BODY = '<p><span>摘要文本</span></p>';
 const IMAGE_BODY = '<p><span>看这张</span></p><p><card type="inline" name="image" value="data:' + encodeURIComponent(JSON.stringify({ src: "http://127.0.0.1:19876/quick-notes/q1/1794_a.png", name: "1794_a.png", originWidth: 1080, originHeight: 2400 })) + '"></card></p>';
 const IMAGE_ASSETS = [{ id: "i1", filename: "1794_a.png", mimeType: "image/png", width: 1080, height: 2400, size: 278755, hash: "h", url: "http://127.0.0.1:19876/quick-notes/q1/1794_a.png?token=t&w=1024" }];
@@ -176,7 +176,7 @@ describe("F-B 恒定槽位：正文到达不改卡高", () => {
 
 describe("F-C 内核兜底：fallback 与内核视图同框（高度曲线单阶）", () => {
   it("Suspense 期间保留占位文本、外框已上到折叠上限；内核落地不改外框", async () => {
-    await renderPreview({ slotFrame: "text", noteId: "q1", fallbackText: "今天", body: "<p><span>今天</span>" + DATE_CARD + "</p>" });
+    await renderPreview({ slotFrame: "text", noteId: "q1", fallbackText: "今天", body: "<p><span>今天</span>" + CALENDAR_CARD + "</p>" });
     const pending = slot();
     // fallback = 占位文本（不再换成 unsupported 标签片）⇒ 内核落地是同框换内容
     expect(pending.textContent).toContain("今天");

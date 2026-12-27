@@ -17,9 +17,11 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
 const PREVIEW_SRC = read("./QuickNotePreview.tsx");
 const KERNEL_SRC = read("./QuickNoteKernelPreview.tsx");
 
-/** 内核真实产出的日期卡（value 是 urlencode 过的 JSON）。 */
+/** 日期/表情/状态标签（261227 已进快路径）与日历卡（仍走兜底）的内核标记。 */
 const DATE_CARD = '<card type="inline" name="dateCard" value="data:%7B%22date%22%3A%221789123456000%22%7D"></card>';
 const EMOJI_CARD = '<card type="inline" name="unicodeEmoji" value="data:%7B%22emoji%22%3A%22%F0%9F%98%80%22%7D"></card>';
+const LABEL_CARD = '<card type="inline" name="label" value="data:%7B%22label%22%3A%22%E8%AE%BE%E7%BD%AE%E7%8A%B6%E6%80%81%22%2C%22colorIndex%22%3A0%7D"></card>';
+const CALENDAR_CARD = '<card type="inline" name="calendar" value="data:%7B%7D"></card>';
 
 describe("小记预览：快路径 + 内核只读兜底", () => {
   /**
@@ -43,10 +45,15 @@ describe("小记预览：快路径 + 内核只读兜底", () => {
     ).not.toMatch(/^\s*import\s+["']@dlient\/lakex-doc-react\/style\.css["']/m);
   });
 
-  it("快路径还原不了的块（日期卡/表情卡/表格）→ 触发内核兜底", () => {
-    expect(hasUnsupportedNodes(parseQuickNotePreview(`<p><span>今天</span>${DATE_CARD}</p>`))).toBe(true);
-    expect(hasUnsupportedNodes(parseQuickNotePreview(`<p>${EMOJI_CARD}</p>`))).toBe(true);
+  it("快路径还原不了的块（日历卡/页签卡/表格）→ 触发内核兜底", () => {
+    expect(hasUnsupportedNodes(parseQuickNotePreview(`<p><span>今天</span>${CALENDAR_CARD}</p>`))).toBe(true);
+    expect(hasUnsupportedNodes(parseQuickNotePreview('<card type="block" name="customBlock" customName="lake-tabs" value="data:x"></card>'))).toBe(true);
     expect(hasUnsupportedNodes(parseQuickNotePreview("<table><tr><td>单元格</td></tr></table>"))).toBe(true);
+  });
+
+  it("行内日期/表情/状态标签卡 → 快路径直接还原（不再触发内核兜底）", () => {
+    const body = `<p><span>今天</span>${DATE_CARD}${EMOJI_CARD}${LABEL_CARD}</p>`;
+    expect(hasUnsupportedNodes(parseQuickNotePreview(body))).toBe(false);
   });
 
   it("快路径能完整还原的正文 → 不挂内核实例（普通小记的代价不变）", () => {
@@ -61,7 +68,7 @@ describe("小记预览：快路径 + 内核只读兜底", () => {
   });
 
   it("引用块内部的卡也要被看见（递归判定，否则漏兜底）", () => {
-    expect(hasUnsupportedNodes(parseQuickNotePreview(`<blockquote>${DATE_CARD}</blockquote>`))).toBe(true);
+    expect(hasUnsupportedNodes(parseQuickNotePreview(`<blockquote>${CALENDAR_CARD}</blockquote>`))).toBe(true);
   });
 
   it("切换渲染器只用解析器自己的判据（不另立卡片白名单）", () => {

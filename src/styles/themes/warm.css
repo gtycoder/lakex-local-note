@@ -97,4 +97,17 @@
   --lake-veil-soft: rgba(255, 255, 255, .50);
   --lake-veil-open: rgba(255, 255, 255, .88);
   --lake-hairline-soft: rgba(228, 230, 234, .55);
+  /* 状态标签卡（内核 label 卡）六色：与内核调色板对齐，快路径不加载内核也能画。 */
+  --lake-label-color0-bg: #F8CED3;
+  --lake-label-color0-text: #70000D;
+  --lake-label-color1-bg: #F6E1AC;
+  --lake-label-color1-text: #664900;
+  --lake-label-color2-bg: #DBF1B7;
+  --lake-label-color2-text: #2A4200;
+  --lake-label-color3-bg: #EFF0F0;
+  --lake-label-color3-text: #262626;
+  --lake-label-color4-bg: #C0DDFC;
+  --lake-label-color4-text: #00346B;
+  --lake-label-color5-bg: #C0CAFC;
+  --lake-label-color5-text: #101E60;
 }

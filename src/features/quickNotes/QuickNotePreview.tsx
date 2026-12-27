@@ -10,11 +10,11 @@
  * （`QuickNoteKernelPreview`）。**格式覆盖度由内核保证，我们不再维护卡片白名单。**
  */
 import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, Paperclip } from "lucide-react";
+import { AlarmClock, CalendarDays, ChevronDown, ChevronUp, Paperclip } from "lucide-react";
 import { isQuickNoteImageMime } from "../../core/quickNoteModel";
 import type { QuickNoteImage } from "../../lib/types";
 import { imageBoxAttrs } from "../../lib/imageBox";
-import { hasUnsupportedNodes, parseQuickNotePreview, type PreviewRun, type QuickNotePreviewNode } from "./quickNotePreviewParser";
+import { hasUnsupportedNodes, parseQuickNotePreview, type PreviewInlineCard, type PreviewRun, type QuickNotePreviewNode } from "./quickNotePreviewParser";
 /**
  * 内核只读兜底 = **懒加载**（261014 冷启动修复）。
  *
@@ -50,8 +50,37 @@ class QuickNoteKernelErrorBoundary extends Component<{ fallback: ReactNode; rese
 
 type Asset = QuickNoteImage & { url?: string };
 
+/** 与内核日期卡同口径：今年只写「M月D日」，跨年补年份；卡片预览固定中文（与当前界面一致）。 */
+function formatPreviewDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const monthDay = `${pad(date.getMonth() + 1)}月${pad(date.getDate())}日`;
+  return date.getFullYear() === new Date().getFullYear() ? monthDay : `${date.getFullYear()}年${monthDay}`;
+}
+
+/** 行内叶卡：日期 / 表情 / 状态标签（快路径、零内核）。 */
+function InlineCard({ card }: { card: PreviewInlineCard }) {
+  if (card.kind === "date") {
+    return <span className="quick-note-preview-date">
+      <CalendarDays size={14} strokeWidth={1.75} aria-hidden="true" />
+      <span>{formatPreviewDate(card.date)}{card.time ? ` ${card.time}` : ""}</span>
+      {card.reminder && <AlarmClock size={14} strokeWidth={1.75} aria-hidden="true" />}
+    </span>;
+  }
+  if (card.kind === "label") {
+    return <span
+      className={"quick-note-preview-label" + (card.label ? "" : " is-empty")}
+      data-color={card.colorIndex}
+      title={card.label || "设置状态"}
+    >{card.label || "设置状态"}</span>;
+  }
+  return <span>{card.emoji}</span>;
+}
+
 function Runs({ runs }: { runs: PreviewRun[] }) {
   return <>{runs.map((run, index) => {
+    if (run.card) return <InlineCard key={index} card={run.card} />;
     let node: React.ReactNode = run.text;
     // 内核产出的**内容**样式（字号/颜色/背景）只能用行内 style 还原；这里不是 UI 版式，是数据。
     const style: React.CSSProperties = {};
@@ -175,6 +204,8 @@ function Nodes({ nodes, assets, onImageClick, onToggleTask, ellipsisClassName, h
         return <blockquote key={index} className="quick-note-preview-quote"><Nodes nodes={node.nodes} assets={assets} onImageClick={onImageClick} onToggleTask={onToggleTask} ellipsisClassName={ellipsisClassName} hiddenMediaNames={hiddenMediaNames} /></blockquote>;
       case "divider":
         return <hr key={index} className="quick-note-preview-divider" />;
+      case "inlineCard":
+        return <InlineCard key={index} card={node.card} />;
       case "media":
         // 封面已经展示了这张图 ⇒ 预览里跳过（只跳 image；附件/音视频没有封面语义，照常显示）。
         if (node.cardName === "image" && node.filename && hiddenMediaNames?.has(node.filename)) return null;

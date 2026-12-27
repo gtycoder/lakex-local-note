@@ -89,6 +89,36 @@ describe("小记预览解析（白名单块）", () => {
     ]);
   });
 
+  it("行内叶卡：日期/表情/状态标签留在段落 runs 中按序混排，不触发内核兜底", () => {
+    const card = (name: string, value: unknown) => `<card type="inline" name="${name}" value="data:${encodeURIComponent(JSON.stringify(value))}"></card>`;
+    const body = `<p><span>今天</span>${card("dateCard", { date: "1789123456000", time: "09:30", reminderType: 1 })}`
+      + `${card("label", { label: "设置&amp;状态", colorIndex: 2 })}${card("unicodeEmoji", { emoji: "😀" })}<span>完成</span></p>`;
+    const nodes = parseQuickNotePreview(body);
+    expect(nodes).toEqual([{ kind: "paragraph", runs: [
+      { text: "今天" },
+      { text: "", card: { kind: "date", date: 1789123456000, time: "09:30", reminder: true } },
+      { text: "", card: { kind: "label", label: "设置&状态", colorIndex: 2 } },
+      { text: "", card: { kind: "emoji", emoji: "😀" } },
+      { text: "完成" },
+    ] }]);
+    expect(hasUnsupportedNodes(nodes)).toBe(false);
+  });
+
+  it("列表项里的行内叶卡合并进同一段文字 runs；未知卡仍触发兜底", () => {
+    const card = (name: string, value: unknown) => `<card type="inline" name="${name}" value="data:${encodeURIComponent(JSON.stringify(value))}"></card>`;
+    const date = card("dateCard", { date: 1789123456000 });
+    const body = `<ul class="lake-list"><li class="lake-list-node"><span>前</span>${date}<span>后</span></li></ul>`;
+    const nodes = parseQuickNotePreview(body);
+    const list = nodes[0] as { kind: "list"; items: Array<{ parts: Array<{ kind: string }> }> };
+    expect(list.items[0].parts).toEqual([{ kind: "text", runs: [
+      { text: "前" },
+      { text: "", card: { kind: "date", date: 1789123456000 } },
+      { text: "后" },
+    ] }]);
+    expect(hasUnsupportedNodes(nodes)).toBe(false);
+    expect(hasUnsupportedNodes(parseQuickNotePreview(`<ul><li>前${card("calendar", {})}</li></ul>`))).toBe(true);
+  });
+
   it("行内标记：加粗/斜体/下划线/行内代码/链接", () => {
     expect(parsePreviewRuns(`<strong><span>加粗</span></strong>普通<em>斜</em>`)).toEqual([
       { text: "加粗", bold: true },
@@ -248,7 +278,7 @@ describe("列表项内联媒体卡（261218 方案 A）", () => {
   });
 
   it("行内未知卡仍产 unsupported ⇒ hasUnsupportedNodes 递归到列表项（触发内核兜底）", () => {
-    const body = `<ul class="lake-list"><li class="lake-list-node"><span>前</span><card type="inline" name="dateCard" value="data:%7B%22date%22%3A%221789123456000%22%7D"></card></li></ul>`;
+    const body = `<ul class="lake-list"><li class="lake-list-node"><span>前</span><card type="inline" name="calendar" value="data:%7B%7D"></card></li></ul>`;
     const nodes = parseQuickNotePreview(body);
     const list = nodes[0] as { kind: "list"; items: Array<{ parts: Array<{ kind: string }> }> };
     expect(list.items[0].parts.map((part) => part.kind)).toEqual(["text", "unsupported"]);
