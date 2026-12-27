@@ -1,7 +1,9 @@
-import { extractText, getDocumentProxy } from "unpdf";
 import { AppError } from "../../src/core/storeErrors.js";
 
-import { AI_PDF_MAX_BYTES, AI_PDF_MAX_CHARS } from "../../src/core/aiAttachmentFiles.js";
+import { AI_PDF_MAX_BYTES } from "../../src/core/aiAttachmentFiles.js";
+import { runCpuTask } from "../cpuTaskClient.js";
+import { CpuTaskRemoteError, CpuTaskTimeoutError } from "../cpuTaskHost.js";
+import type { PdfTextTaskResult } from "../cpuTaskProtocol.js";
 export { AI_PDF_MAX_BYTES, AI_PDF_MAX_CHARS } from "../../src/core/aiAttachmentFiles.js";
 export const AI_PDF_TIMEOUT_MS = 10_000;
 
@@ -29,17 +31,12 @@ function cacheSet(key: string, entry: PdfCacheEntry): void {
   cache.set(key, entry);
 }
 
-function withTimeout<T>(task: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new AppError("InvalidInput", message)), ms);
-    timer.unref?.();
-    task.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
-  });
-}
-
 /**
  * 抽取 PDF 文本（主进程）：供应商侧不支持 PDF 文档输入，统一在本地抽成文本。
  * 上限 = 源文件 32MiB / 结果 6 万字符 / 单文档 10s；抽不到文字（扫描件）明确报错，绝不静默发空。
+ *
+ * 解析本身在 CPU 任务宿主里执行：Electron 下走 utilityProcess（unpdf 不再压主事件循环）；
+ * 非 Electron / worker 启动失败时由宿主回退到主进程内实现并只警告一次。缓存仍留主进程。
  */
 export async function extractPdfText(bytes: Buffer, cacheKey?: string): Promise<{ text: string; pages: number; truncated: boolean }> {
   if (bytes.length > AI_PDF_MAX_BYTES) throw new AppError("InvalidInput", "PDF 文件过大（上限 " + Math.round(AI_PDF_MAX_BYTES / 1024 / 1024) + "MB）");
@@ -47,17 +44,16 @@ export async function extractPdfText(bytes: Buffer, cacheKey?: string): Promise<
     const hit = cacheGet(cacheKey);
     if (hit) return { text: hit.text, pages: hit.pages, truncated: hit.truncated };
   }
-  const pdf = await getDocumentProxy(new Uint8Array(bytes));
-  let result: { totalPages: number; text: string };
+  let result: PdfTextTaskResult;
   try {
-    result = await withTimeout(extractText(pdf, { mergePages: true }) as Promise<{ totalPages: number; text: string }>, AI_PDF_TIMEOUT_MS, "读取 PDF 超时");
-  } finally {
-    try { await (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.(); } catch { /* 忽略 */ }
+    result = await runCpuTask("pdfText", { bytes }, { timeoutMs: AI_PDF_TIMEOUT_MS, timeoutMessage: "读取 PDF 超时" });
+  } catch (error) {
+    // 跨进程后 AppError 的 instanceof 丢失：按序列化下来的 kind 还原既有用户可见语义。
+    if (error instanceof CpuTaskTimeoutError) throw new AppError("InvalidInput", "读取 PDF 超时");
+    if (error instanceof CpuTaskRemoteError && error.appErrorKind === "InvalidInput") throw new AppError("InvalidInput", error.message);
+    throw error;
   }
-  const raw = typeof result.text === "string" ? result.text : "";
-  const truncated = raw.length > AI_PDF_MAX_CHARS;
-  const text = truncated ? raw.slice(0, AI_PDF_MAX_CHARS) + "\n…（内容过长，已截断）" : raw;
-  if (!text.trim()) throw new AppError("InvalidInput", "PDF 里没有可提取的文字（可能是扫描件）");
-  if (cacheKey) cacheSet(cacheKey, { text, pages: result.totalPages, truncated, at: Date.now() });
-  return { text, pages: result.totalPages, truncated };
+  const { text, pages, truncated } = result;
+  if (cacheKey) cacheSet(cacheKey, { text, pages, truncated, at: Date.now() });
+  return { text, pages, truncated };
 }
