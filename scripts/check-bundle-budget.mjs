@@ -79,9 +79,14 @@ const MOBILE_ENTRY_PRELOAD_BUDGET = 12;
 // 261120 移动端入口瘦身（用户点单「先尝试推进瘦身」）：小记时间线的虚拟行窗口拆成懒组件
 // （QuickNotesVirtualList，@tanstack/virtual-core+react-virtual 不再进入口）+ 启动期后台维护与崩溃诊断
 // 改用时动态 import ⇒ **实测 42,603B（−8,727B）** ⇒ 预算按「实测 + ≈3.4KB」收紧 51,440 → 46,000B。
-const MOBILE_ENTRY_JS_GZIP_BUDGET = 46_000;
-// 入口 CSS 不在本轮目标内（首屏 ≤360KB 由 check-arch 守）；维持 261103 的现状冻结值。
-const MOBILE_ENTRY_CSS_GZIP_BUDGET = 138 * 1024;
+// 261227 v2.1.13：小记行内日期/表情/状态标签卡与渐变文字、页签卡富文本等进入入口共享代码；
+// 实测 mobile-entry-js 46,836B（原预算 46,000，+836B）、mobile-entry-css 141,680B（原预算 141,312，+368B）。
+// 首屏资源图实测 344,070B，仍低于 check-arch 的 345,000B 总预算（余 930B）；入口 JS 仍低于 50KB 目标。
+// 按「实测 + 小余量」登记上调：JS 46,000 → 48,000、CSS 138KiB → 144,000；不动 check-arch 的首屏总预算。
+const MOBILE_ENTRY_JS_GZIP_BUDGET = 48_000;
+// 入口 CSS 原为 138KiB 冻结值（261103）；261227 因真实增量按「实测 + 2,320B 余量」登记为 144,000B，
+// 首屏总预算仍由 check-arch 守（不随本项放宽）。
+const MOBILE_ENTRY_CSS_GZIP_BUDGET = 144_000;
 
 const mobileHtml = path.resolve("dist-mobile/index.html");
 if (!fs.existsSync(mobileHtml)) {
