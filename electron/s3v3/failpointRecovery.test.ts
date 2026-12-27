@@ -597,4 +597,157 @@ describe("确定性 failpoint：同步失败后重试续跑与收敛", () => {
     expect(idle.warningDetails.some((w) => w.noteId === "n1")).toBe(false);
     expect((await pointerOf(remote)).generation).toBe(previousGeneration);
   }, 60_000);
+
+  it("全量拉取（新设备 pullAll）：已有文档/新文档/小记正文 GET 失败 → 不写失败 state、留 pendingPullAll 基线；下一轮全量重试收敛", async () => {
+    const failpoints = new Failpoints();
+    const remote = new FailpointRemote(new MemoryRemote(), failpoints);
+    const a = await fileDevice("a-pullall");
+    const b = await fileDevice("b-pullall");
+    await seedFileDoc(a.store, "keep", "k1", T1);
+    await seedFileDoc(a.store, "n1", "v1", T1);
+    await seedFileQuick(a.store, "q1", "q1-v1", T1);
+    await engineFor(remote, a.store, "A").sync({ onEmptyCloud: "upload" });
+    const gen1 = (await pointerOf(remote)).generation;
+    expect(gen1).toBe(1);
+    // A 发布：已有文档改版 + 新文档 + 小记改版。
+    await seedFileDoc(a.store, "n1", "v2", T2);
+    await seedFileDoc(a.store, "n2", "n2-v1", T2);
+    await seedFileQuick(a.store, "q1", "q1-v2", T2);
+    await engineFor(remote, a.store, "A").sync();
+    const pointerBefore = await pointerOf(remote);
+    expect(pointerBefore.generation).toBe(gen1 + 1);
+    const n1Key = lakeBodyKey("n1", H("v2"));
+    const n2Key = lakeBodyKey("n2", H("n2-v1"));
+    const q1Key = bodyKey("quickNotes", "q1", H("q1-v2"));
+
+    // B 是全新空设备（无 state / 无 baseline）：正常 sync 直接走 pullAll（不触发首次相遇闸门）。
+    failpoints.failNext("get", (key) => key === n1Key, "injected pullAll n1 get failure");
+    failpoints.failNext("get", (key) => key === n2Key, "injected pullAll n2 get failure");
+    failpoints.failNext("get", (key) => key === q1Key, "injected pullAll q1 get failure");
+    const failed = await engineFor(remote, b.store, "B").sync();
+    expect(failpoints.fired).toEqual(expect.arrayContaining([
+      { op: "get", key: n1Key }, { op: "get", key: n2Key }, { op: "get", key: q1Key },
+    ]));
+    expect(failed.published).toBe(false);
+    expect(failed.warningDetails.some((w) => w.kind === "remote_incomplete" && w.noteId === "n1")).toBe(true);
+    expect(failed.warningDetails.some((w) => w.kind === "remote_incomplete" && w.noteId === "n2")).toBe(true);
+    expect(failed.warningDetails.some((w) => w.kind === "remote_incomplete" && w.noteId === "q1")).toBe(true);
+
+    // 失败的全量拉取不写本地状态（B 仍无 state）；只留 pendingPullAll 占位基线（来自失败前本地世界：空）。
+    expect(await b.store.loadState()).toBeNull();
+    expect(await b.store.readBody("n1")).toBeNull();
+    expect(await b.store.readBody("n2")).toBeNull();
+    expect(await b.store.readQuickBody("q1")).toBeNull();
+    const pending = await baselineOf(b.store);
+    expect(pending.pendingPullAll).toBe(true);
+    expect(pending.lake.notes).toEqual([]);
+    expect(pending.generation).toBeLessThan(pointerBefore.generation);
+    // pullAll 只拉不推：云端 pointer/索引完全未变，v2 仍在。
+    expect((await pointerOf(remote)).generation).toBe(pointerBefore.generation);
+    expect((await pointerOf(remote)).lake.commit).toBe(pointerBefore.lake.commit);
+    expect(noteIn((await remoteLakeOf(remote)).notes, "n1").contentHash).toBe(H("v2"));
+    expect(noteIn((await remoteLakeOf(remote)).notes, "n2").contentHash).toBe(H("n2-v1"));
+
+    // 清故障后的下一轮 sync 自动重跑 pullAll（pendingPullAll 分支，不需要用户再选首次相遇）并收敛。
+    const retried = await engineFor(remote, b.store, "B").sync();
+    expect(retried.generation).toBe(pointerBefore.generation);
+    expect(retried.warningDetails.some((w) => w.noteId === "n1" || w.noteId === "n2" || w.noteId === "q1")).toBe(false);
+    expect(dec((await b.store.readBody("n1"))!)).toBe("v2");
+    expect(dec((await b.store.readBody("n2"))!)).toBe("n2-v1");
+    expect(dec((await b.store.readQuickBody("q1"))!)).toBe("q1-v2");
+    expect(dec((await b.store.readBody("keep"))!)).toBe("k1");
+    const stateAfter = (await b.store.loadState())!;
+    expect(noteIn(stateAfter.lake.notes, "n1").contentHash).toBe(H("v2"));
+    expect(noteIn(stateAfter.lake.notes, "n2").contentHash).toBe(H("n2-v1"));
+    expect(stateAfter.quickNotes.items.find((item) => item.id === "q1")!.contentHash).toBe(H("q1-v2"));
+    const finalBaseline = await baselineOf(b.store);
+    expect(finalBaseline.pendingPullAll).toBeUndefined();
+    expect(finalBaseline.generation).toBe(pointerBefore.generation);
+    expect(finalBaseline.lakeCommit).toBe(pointerBefore.lake.commit);
+    expect(finalBaseline.quickNotesCommit).toBe(pointerBefore.quickNotes.commit);
+    expect(noteIn(finalBaseline.lake.notes, "n1").contentHash).toBe(H("v2"));
+    expect(noteIn(finalBaseline.lake.notes, "n2").contentHash).toBe(H("n2-v1"));
+    expect(finalBaseline.quickNotes.items.find((item) => item.id === "q1")!.contentHash).toBe(H("q1-v2"));
+
+    // 收敛后空跑一轮：不发布、无残留失败警告、云端保持 v2。
+    const idle = await engineFor(remote, b.store, "B").sync();
+    expect(idle.published).toBe(false);
+    expect(idle.generation).toBe(pointerBefore.generation);
+    expect(idle.warningDetails.some((w) => w.noteId === "n1" || w.noteId === "n2")).toBe(false);
+    expect((await pointerOf(remote)).generation).toBe(pointerBefore.generation);
+    expect(noteIn((await remoteLakeOf(remote)).notes, "n1").contentHash).toBe(H("v2"));
+  });
+
+  it("桌面 resetFromCloud 正文 GET 失败（已有文档 + 新文档）：旧 baseline 打 pendingPullAll 保留，下一轮 sync 重试全量拉取；本地独有文档只进回收站不上传", async () => {
+    const failpoints = new Failpoints();
+    const remote = new FailpointRemote(new MemoryRemote(), failpoints);
+    const a = await desktopDevice("a-reset-pull");
+    const b = await desktopDevice("b-reset-pull");
+    const notebook = a.store.createNotebook("NB");
+    a.store.createNoteInAtTopWithContent(notebook.id, "Doc1", "v1", [], "n1");
+    a.store.createNoteInAtTopWithContent(notebook.id, "Doc2", "m1", [], "m");
+    await engineFor(remote, a.adapter, "A").sync({ onEmptyCloud: "upload" });
+    await engineFor(remote, b.adapter, "B").sync({ firstEncounter: { mode: "smart" } });
+    const gen1 = (await pointerOf(remote)).generation;
+    const baselineBefore = await baselineOf(b.adapter);
+    // B 有一条仅本地的文档（从未同步）；它只能进本地回收站，绝不能被上传或被覆盖。
+    b.store.createNoteInAtTopWithContent(notebook.id, "LocalOnly", "L1", [], "local1");
+
+    // A 发布 n1 → v2，并新增 n2。
+    a.store.saveNote("n1", "Doc1", "v2");
+    a.store.createNoteInAtTopWithContent(notebook.id, "Doc2", "n2-v1", [], "n2");
+    await engineFor(remote, a.adapter, "A").sync();
+    const pointerBefore = await pointerOf(remote);
+    expect(pointerBefore.generation).toBe(gen1 + 1);
+    const n1Key = lakeBodyKey("n1", H("v2"));
+    const n2Key = lakeBodyKey("n2", H("n2-v1"));
+    failpoints.failNext("get", (key) => key === n1Key, "injected reset n1 get failure");
+    failpoints.failNext("get", (key) => key === n2Key, "injected reset n2 get failure");
+
+    const failed = await engineFor(remote, b.adapter, "B").resetFromCloud();
+    expect(failpoints.fired).toEqual(expect.arrayContaining([
+      { op: "get", key: n1Key }, { op: "get", key: n2Key },
+    ]));
+    expect(failed.warningDetails.some((w) => w.kind === "remote_incomplete" && w.noteId === "n1")).toBe(true);
+    expect(failed.warningDetails.some((w) => w.kind === "remote_incomplete" && w.noteId === "n2")).toBe(true);
+    // 失败后：本地仍是旧内容、本地独有文档仍在；旧 baseline 原样保留并打 pendingPullAll 标记。
+    expect(b.store.readNote("n1").content).toBe("v1");
+    expect(b.store.readNote("local1").content).toBe("L1");
+    const pending = await baselineOf(b.adapter);
+    expect(pending.pendingPullAll).toBe(true);
+    expect(pending.generation).toBe(baselineBefore.generation);
+    expect(pending.lakeCommit).toBe(baselineBefore.lakeCommit);
+    expect(noteIn(pending.lake.notes, "n1").contentHash).toBe(H("v1"));
+    expect((await pointerOf(remote)).generation).toBe(pointerBefore.generation);
+    expect(noteIn((await remoteLakeOf(remote)).notes, "n1").contentHash).toBe(H("v2"));
+    expect((await remoteLakeOf(remote)).notes.some((note) => note.id === "local1")).toBe(false);
+
+    // 下一次普通 sync 看到 pendingPullAll → 先重跑只拉不打的全量拉取；本地独有文档进回收站、不上传。
+    const retried = await engineFor(remote, b.adapter, "B").sync();
+    expect(retried.published).toBe(false);
+    expect(retried.generation).toBe(pointerBefore.generation);
+    expect(retried.warningDetails.some((w) => w.noteId === "n1" || w.noteId === "n2")).toBe(false);
+    expect(b.store.readNote("n1").content).toBe("v2");
+    expect(b.store.readNote("n2").content).toBe("n2-v1");
+    expect(b.store.readNote("local1").content).toBe("L1"); // 正文不丢，只软删
+    expect(b.store.listTreeNodes().some((node) => node.id === "local1")).toBe(false);
+    const remoteAfter = await remoteLakeOf(remote);
+    expect(remoteAfter.notes.some((note) => note.id === "local1")).toBe(false);
+    expect(noteIn(remoteAfter.notes, "n1").contentHash).toBe(H("v2"));
+    expect(noteIn(remoteAfter.notes, "n2").contentHash).toBe(H("n2-v1"));
+    expect((await pointerOf(remote)).generation).toBe(pointerBefore.generation);
+    const finalBaseline = await baselineOf(b.adapter);
+    expect(finalBaseline.pendingPullAll).toBeUndefined();
+    expect(finalBaseline.generation).toBe(pointerBefore.generation);
+    expect(finalBaseline.lakeCommit).toBe(pointerBefore.lake.commit);
+    expect(noteIn(finalBaseline.lake.notes, "n1").contentHash).toBe(H("v2"));
+    expect(noteIn(finalBaseline.lake.notes, "n2").contentHash).toBe(H("n2-v1"));
+
+    // 收敛后空跑：不再发布/重拉，远端仍无 local1、v2 不被回滚。
+    const idle = await engineFor(remote, b.adapter, "B").sync();
+    expect(idle.published).toBe(false);
+    expect(idle.generation).toBe(pointerBefore.generation);
+    expect((await pointerOf(remote)).generation).toBe(pointerBefore.generation);
+    expect(noteIn((await remoteLakeOf(remote)).notes, "n1").contentHash).toBe(H("v2"));
+  }, 60_000);
 });

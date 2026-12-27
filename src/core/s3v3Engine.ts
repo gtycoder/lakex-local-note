@@ -29,9 +29,12 @@ import {
   SYNC_OBJECT_PREFIXES } from "./s3v3/protocol/s3v3Keys.js";
 import {
   declarationHashOf,
+  indexHashOf,
   parseLakeIndexBytes,
   parseQuickNotesIndexBytes,
   pruneQuickPurgedIds,
+  serializeLakeIndex,
+  serializeQuickNotesIndex,
   validateAssetDeclaration,
   type AssetDeclaration,
   type LakeIndex,
@@ -73,6 +76,28 @@ const PUBLISH_LOCK_WAIT_MS = 10_000;
 /** 锁忙的外层总预算（含上面单次等待 + 退避）：超了才把 lock-busy 抛给 UI，避免无界空转。 */
 const PUBLISH_LOCK_BUSY_BUDGET_MS = 20_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * 全量拉取失败时写回的「待重试」基线。
+ * · 已有基线：原样保留并打标 pendingPullAll（旧内容/旧代际仍有效，只是不能作为完整同步结果）。
+ * · 没有基线：用**空世界**占位（空索引的真实 hash + 低于云端 pointer 的 generation）。
+ *   不用本地世界占位，是因为适配器 saveBaseline 会顺带把基线条目标 synced / 结算恢复标记，
+ *   占位基线不能触发这类「发布已成功」的副作用；下一轮只会被 pendingPullAll 分支消费。
+ */
+function pendingPullBaselineOf(pointer: S3v3Pointer, previous: DeviceBaseline | null): DeviceBaseline {
+  if (previous) return { ...previous, pendingPullAll: true };
+  const lake: LakeIndex = { v: 3, space: "lake", notes: [], folders: [] };
+  const quickNotes: QuickNotesIndex = { v: 3, space: "quickNotes", items: [], tags: [] };
+  return {
+    epoch: pointer.epoch,
+    generation: Math.max(0, pointer.generation - 1),
+    lakeCommit: indexHashOf(serializeLakeIndex(lake)),
+    quickNotesCommit: indexHashOf(serializeQuickNotesIndex(quickNotes)),
+    lake,
+    quickNotes,
+    pendingPullAll: true,
+  };
+}
 
 /**
  * 资产声明是**不可变内容寻址对象**（key = declHash）⇒ 进程内可安全跨轮/跨引擎复用。
@@ -512,7 +537,8 @@ export class S3v3SyncEngine {
     });
     if (out.generation !== null) {
       const baseline = await this.stampTargetKey();
-      if (target && baseline && out.generation === baseline.generation) {
+      // 待重试的占位基线不是已对齐的云端结果：不把它喂给回收站保留策略观察。
+      if (target && baseline && baseline.pendingPullAll !== true && out.generation === baseline.generation) {
         await this.device.observeTrashRetention?.(target, baseline.lake.trashRetention, proposal);
       }
     }
@@ -547,6 +573,11 @@ export class S3v3SyncEngine {
     }
     const rawBaseline = await this.device.loadBaseline(opts.targetKey);
     const pointer = await this.readPointer();
+    // 上一次全量拉取有正文读取失败（pendingPullAll 占位基线）：先重跑「只拉不打」的全量拉取，
+    // 不进入普通三方合并/首次相遇闸门，也不消费这份不完整的基线。
+    if (pointer && rawBaseline?.pendingPullAll === true) {
+      return await this.syncPullAllRound(pointer, state, report, opts);
+    }
     // 261123（便携包零基线迁移，docs/PORTABLE-TRANSFER.md §3.1）：bootstrap 基线 = 导出时刻内容快照当
     // 三方合并底稿、谱系未定。有 pointer ⇒ **血缘对齐**后走正常合并轮（谱系检查免做：从未同步过的设备
     // 没有谱系可校验，与新设备首连既有口径一致）；无 pointer ⇒ 与「无基线」同路径（空桶首传/竞态）。
@@ -1047,11 +1078,22 @@ export class S3v3SyncEngine {
     nextState.remotePurged = finalizeRemotePurged(nextState, {
       remoteIds: [...remote.lake.notes.map((n) => n.id), ...remote.quickNotes.items.map((q) => q.id), ...remote.lake.folders.map((f) => f.id)],
       restorePending: state.restorePending ?? [] }).remotePurged ?? [];
-    await this.device.saveState(nextState, state);
-    await this.device.saveBaseline({
-      epoch: pointer.epoch, generation: pointer.generation,
-      lakeCommit: pointer.lake.commit, quickNotesCommit: pointer.quickNotes.commit,
-      lake: remote.lake, quickNotes: remote.quickNotes });
+    // 有正文没读下来（GET 抛错 / 写盘失败 / 缺对象 / hash 不符）时：
+    // 本轮不写半成品的本地状态，也不把远端索引直接写成已对齐的完整基线（移动端按行存 hash 会
+    // 误以为远端版本已落地，下一轮不再重试，甚至把旧字节当本地编辑反向覆盖云端）。只留旧基线
+    // 打上 pendingPullAll 标记，下一轮 sync 立即重跑全量拉取；成功后才落 state/baseline。
+    const failedBodyReads = out.apply.entries.filter((entry) => entry.status !== "applied");
+    if (failedBodyReads.length > 0) {
+      const previous = await this.device.loadBaseline().catch(() => null);
+      await this.device.saveBaseline(pendingPullBaselineOf(pointer, previous));
+    } else {
+      await this.device.saveState(nextState, state);
+      await this.device.saveBaseline({
+        epoch: pointer.epoch, generation: pointer.generation,
+        lakeCommit: pointer.lake.commit, quickNotesCommit: pointer.quickNotes.commit,
+        lake: remote.lake, quickNotes: remote.quickNotes });
+      try { await this.device.clearPartialPull?.(); } catch { /* 标记清理失败不影响本轮结果 */ }
+    }
     report.generation = pointer.generation;
     report.downloadedDocuments = out.apply.downloaded.documents;
     report.downloadedQuickNotes = out.apply.downloaded.quickNotes;

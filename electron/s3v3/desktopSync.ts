@@ -223,7 +223,8 @@ export async function syncWithV3(
     // Del-6：v2 的 sync_base 账本已删，v3 基线是唯一事实）。
     try {
       const baseline = await device.loadBaseline();
-      if (baseline) {
+      // pendingPullAll 占位基线只用于触发下一轮全量拉取，不能拿它的条目集合去覆盖「可云恢复」id 投影。
+      if (baseline && baseline.pendingPullAll !== true) {
         store.syncState.markRemoteNoteIds(baseline.lake.notes.map((n) => n.id));
         quickNotes?.markRemoteQuickNoteIds(baseline.quickNotes.items.map((q) => q.id));
       }

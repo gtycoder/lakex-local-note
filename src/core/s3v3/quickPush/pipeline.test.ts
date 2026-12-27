@@ -195,6 +195,13 @@ describe("单条推送独立管线：回退四条件（各自 full-sync + 已释
     expect(summary(withPointer.remote.ops)).toEqual(["get " + S3V3_POINTER_KEY]);
   });
 
+  it("pendingPullAll 占位基线（全量拉取待重试）：不取锁、不读 pointer，直接 full-sync(cloud-changed)", async () => {
+    const f = fixture();
+    f.device.baseline = { ...f.device.baseline, pendingPullAll: true };
+    expect(await runQuickPush(f.deps, "q1")).toEqual({ status: "full-sync", reason: "cloud-changed" });
+    expect(f.remote.ops).toEqual([]);
+  });
+
   it("有 baseline 但云端无 pointer：取锁 → 读不到 pointer → full-sync(no-cloud) 并释放锁", async () => {
     const f = fixture({ pointer: false });
     expect(await runQuickPush(f.deps, "q1")).toEqual({ status: "full-sync", reason: "no-cloud" });
