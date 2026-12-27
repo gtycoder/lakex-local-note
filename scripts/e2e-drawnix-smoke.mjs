@@ -13,7 +13,12 @@ import fs from "node:fs/promises";
 
 const port = Number(process.env.LAKE_CDP_PORT || 9222);
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-const page = list.find((target) => target.type === "page");
+// 同 e2e-electron-smoke：排除启动遮罩窗（boot.html）等非主应用页 target。
+const devServerUrl = process.env.LAKE_DEV_SERVER_URL?.trim() || "http://127.0.0.1:1421";
+const page = list.find((target) => target.type === "page" && (
+  String(target.url || "").startsWith("lakexlocalnote-electron://")
+  || String(target.url || "").startsWith(devServerUrl)
+)) ?? list.find((target) => target.type === "page");
 if (!page) throw new Error(`没有找到 CDP page（端口 ${port}）`);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });

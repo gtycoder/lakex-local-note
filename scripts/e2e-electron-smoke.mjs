@@ -9,7 +9,14 @@ const port = Number(process.env.LAKE_CDP_PORT || 9222);
 const outputDir = process.env.LAKE_UI_EVIDENCE_DIR || "/tmp/lakex-local-notes-ui-smoke";
 await fs.mkdir(outputDir, { recursive: true });
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-const page = targets.find((target) => target.type === "page");
+// 启动遮罩窗（boot.html）也是 type=page 的 target；/json/list 顺序会在启动过渡期翻转。
+// 必须按 URL 选真正的主应用页，不能取第一个 page，否则会对着 boot.html 等到 60s 超时。
+const devServerUrl = process.env.LAKE_DEV_SERVER_URL?.trim() || "http://127.0.0.1:1421";
+const isAppPage = (target) => target.type === "page" && (
+  String(target.url || "").startsWith("lakexlocalnote-electron://")
+  || String(target.url || "").startsWith(devServerUrl)
+);
+const page = targets.find(isAppPage) ?? targets.find((target) => target.type === "page");
 if (!page) throw new Error(`没有找到 CDP page（端口 ${port}）`);
 const socket = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
@@ -54,14 +61,15 @@ let lastReady = null;
 const readyDeadline = Date.now() + 60000; // 按**墙钟**限时：evaluate 自身 30s 超时后不能 240 次叠加成小时级。
 while (!appReady && Date.now() < readyDeadline) {
   try {
-    lastReady = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')) })`));
-    // 261225：CI 截图报「app shell 未就绪(60s)」。.activity-rail 已渲染就够；再要求 readyState==='complete'
-    // 会被某个未完成 load 的本地资源卡住（v2.1.5 的原脚本只 wait 1.2s 就继续、能过）。
+    lastReady = JSON.parse(await evaluate(`JSON.stringify({ state: document.readyState, rail: Boolean(document.querySelector('.activity-rail')), href: location.href })`));
+    // 261225：.activity-rail 已渲染就够，不再要求 readyState==='complete'（本地资源可能延迟）。
+    // 261227：v2.1.13 的 lastReady={state:"complete",rail:false} 实为选中了 boot splash 页面；
+    // 主页面 target 的选择见文件顶部 isAppPage。
     if (lastReady.rail) { appReady = true; break; }
   } catch { /* runtime context may be mid-navigation */ }
   await wait(250);
 }
-if (!appReady) throw new Error("app shell 未就绪（等待 60s；lastReady=" + JSON.stringify(lastReady) + "）");
+if (!appReady) throw new Error("app shell 未就绪（等待 60s；target=" + page.url + "；lastReady=" + JSON.stringify(lastReady) + "）");
 await wait(200);
 // 每次从一个普通文本文档开始，避免上一轮 Drawnix smoke 的临时文档
 // 留在同一个 renderer 后污染“普通启动不加载 Drawnix JS”的资源断言。

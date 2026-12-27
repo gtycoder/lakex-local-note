@@ -87,10 +87,22 @@ jobs:
           code=$?
           cat "$RUNNER_TEMP/packaged-smoke.log"
           if [ $code -ne 0 ]; then
-            # 261225：actions 日志未登录读不到——把最后 80 行打成 ::error 注解，API annotations 可读。
-            tail -80 "$RUNNER_TEMP/packaged-smoke.log" | while IFS= read -r line; do echo "::error::$line"; done
+            # 261227：GitHub 每个 step 只保留前 10 条 error annotation，逐行输出会把真正的 Error 行截掉
+            # （v2.1.13 现场）。合并为一条注解：带 Error/堆栈的尾段 + 目标页 URL（见 smoke 脚本）。
+            msg=$(tail -40 "$RUNNER_TEMP/packaged-smoke.log" | tr '\n' '|' | cut -c1-6000)
+            echo "::error title=Packaged smoke failed::${msg}"
             exit $code
           fi
+      # 失败时上传脚本日志与主进程日志（userData/logs），避免只能靠登录后看 job 日志。
+      - name: Upload packaged smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-smoke-diagnostics
+          path: |
+            ${{ runner.temp }}/packaged-smoke.log
+            /tmp/lakex-local-notes-packaged-smoke-data/logs/**
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos
