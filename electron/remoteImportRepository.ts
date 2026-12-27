@@ -31,13 +31,16 @@ interface FilePlacement {
   placed: boolean;
 }
 
-function placeFile(source: string, destination: string, backupDir: string | null): FilePlacement {
+function placeFile(source: string, destination: string, backupDir: string | null, placements: FilePlacement[]): void {
   const backupPath = fs.existsSync(destination)
     ? backupDir
       ? path.join(backupDir, path.basename(destination))
       : `${destination}.previous-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
     : null;
   const placement: FilePlacement = { destination, backupPath, placed: false };
+  // 先登记再改位：旧文件一旦移到备份路径，后续 source→destination 的 rename 失败也必须能回滚它
+  // （261227 failpoint 回归：旧实现只在整段成功后 push，rename 中途失败会丢原文件且泄漏备份）。
+  placements.push(placement);
 
   if (backupPath) {
     fs.mkdirSync(path.dirname(backupPath), { recursive: true });
@@ -45,7 +48,6 @@ function placeFile(source: string, destination: string, backupDir: string | null
   }
   fs.renameSync(source, destination);
   placement.placed = true;
-  return placement;
 }
 
 function rollbackPlacements(placements: FilePlacement[]): string[] {
@@ -98,13 +100,13 @@ export class RemoteImportRepository {
       }
 
       fs.mkdirSync(path.dirname(lakePath), { recursive: true });
-      placements.push(placeFile(lakeTmp, lakePath, null));
+      placeFile(lakeTmp, lakePath, null, placements);
 
       if (assetTmpDir && assetDir) {
         fs.mkdirSync(assetDir, { recursive: true });
         for (const asset of assets) {
           const destination = path.join(assetDir, asset.filename);
-          placements.push(placeFile(path.join(assetTmpDir, asset.filename), destination, assetBackupDir));
+          placeFile(path.join(assetTmpDir, asset.filename), destination, assetBackupDir, placements);
         }
         try { fs.rmdirSync(assetTmpDir); } catch { /* staging cleanup is best effort */ }
       }
