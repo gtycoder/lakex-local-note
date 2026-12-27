@@ -25,6 +25,7 @@
     "check:bundle": "node scripts/check-bundle-budget.mjs && node scripts/css-audit/audit-vendor-css.mjs && node scripts/check-arch.mjs",
     "css:layers": "node scripts/css-audit/layer-baseline.mjs",
     "css:layers:json": "node scripts/css-audit/layer-baseline.mjs --json",
+    "css:coverage": "node scripts/css-audit/css-coverage.mjs",
     "check:cssbaseline": "node scripts/css-audit/layer-baseline.mjs --check",
     "theme:contrast": "node scripts/css-audit/theme-contrast.mjs",
     "check:themecontrast": "node scripts/css-audit/theme-contrast.mjs --check",

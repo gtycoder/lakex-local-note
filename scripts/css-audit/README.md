@@ -25,10 +25,49 @@ npm run css:layers:json       # 同上，机器可读 JSON（--json）
 npm run check:cssbaseline     # CI 口径：超基线 / 漏登记 / 缺基线 / 缺文件 / 空壳 → exit 1
 npm run theme:contrast        # 7 套内置主题（桌面 7 + 移动 6）AA 对比度报告（纯 Node）
 npm run check:themecontrast   # CI 口径：AA 合同面未通过 → exit 1
+npm run css:coverage          # 只读页面 CSS 覆盖率（连接已运行桌面应用的 CDP；不进 CI）
 ```
 
-- 基线助手 `layer-baseline.mjs` **只读**：扫描器与 `src/styles/cssLayers.test.ts` / `src/mobile/mobileLayers.test.ts` 共用 `src/lib/cssDeclScan.ts`，FILES/BASELINE 通过 TypeScript AST 直接从测试源码解析；输出建议计数与 diff，**绝不写回测试文件**（不 auto-bless，基线调整仍须评审后手动提交）。`--target desktop|mobile` 可只扫一端。
-- 主题对比度 `theme-contrast.mjs` 解析主题源 CSS（含 `public/skins` 按需皮肤，按根选择器取令牌、支持 `var()`/`color-mix`/alpha 合成），按 `docs/DESIGN.md` 与 `docs/MOBILE-DESIGN.md` 的 AA 合同断言 text-1/2/3 + accent-text 对关键表面 ≥4.5:1、移动 text-4 ≥3:1；桌面 text-4 与反白主按钮差距作为 advisory 如实报告。不会改主题色。
+- 基线助手 `layer-baseline.mjs` **只读**：扫描器与 `src/styles/cssLayers.test.ts` / `src/mobile/mobileLayers.test.ts` 共用 `src/lib/cssDeclScan.ts`，FILES/BASELINE 通过 TypeScript AST 直接从测试源码解析；输出建议计数与 diff，**绝不写回测试文件**（不 auto-bless，基线调整仍须评审后手动提交）。`--target desktop|mobile` 可只扫一端。261227 第二轮 CSS 质量收尾已按实测把两端 13 项基线收紧（桌面 10 / 移动 3，见测试文件内说明；只降不宽）。
+- 主题对比度 `theme-contrast.mjs` 解析主题源 CSS（含 `public/skins` 按需皮肤，按根选择器取令牌、支持 `var()`/`color-mix`/alpha 合成），按 `docs/DESIGN.md` 与 `docs/MOBILE-DESIGN.md` 的 AA 合同断言 text-1/2/3 + accent-text 对关键表面 ≥4.5:1、移动 text-4 ≥3:1。不会改主题色。
+  - **advisory 分两类**（都不阻断 `--check`，但报告与 JSON 分开计数：`summary.advisoryIntentional` / `summary.advisoryFixable`）：
+    - **intentional**：桌面 `text-4` 对六个表面（当前 16 条）——AGENTS §3#14 明文规定 `--lake-text-4` 是有意的 3:1 档，**不得为了清零提亮**；保留并标成 `advisoryClass: "intentional"`。
+    - **fixable**：`text-on-accent / accent-ink`（白字实心主按钮）——主题令牌可调。261227 已把移动 `light` / `dark` 的 `--lake-accent-ink` 从 `#3575f0`（白字 4.24:1）同色相微调到 `#3270ea`（4.53:1）；`chat` 继承 `:root` 的同名令牌一并达标，可修 advisory 清零。若以后它再次出现，报告会单列在「可修 advisory — fixable」段并带 `advisoryClass: "fixable"`。
+
+### 页面 CSS 覆盖率报告（只读；261227）
+
+`scripts/css-audit/css-coverage.mjs`（`npm run css:coverage`）连接**已经运行**的桌面应用 CDP，采集一次观察窗口内的 CSS rule usage：
+
+```bash
+# 先让桌面实例带 CDP 端口运行（本工具不会自己启动 Electron）
+#   开发：用 dev 启动方式加 --remote-debugging-port=9222，或给 electron 传该参数
+npm run css:coverage -- --port 9222 --wait-ms 1500
+npm run css:coverage -- --port 9222 --wait-ms 2000 --eval "document.querySelector('[data-x]')?.click()" --out .css-audit/css-coverage.json
+node scripts/css-audit/css-coverage.mjs --help
+```
+
+- 参数：`--port <n>`（默认 9222）、`--wait-ms <n>`（默认 1000，开始追踪后的观察窗口）、可选 `--eval <js>`（在 `CSS.startRuleUsageTracking` 之后、观察窗口之前执行一次 `Runtime.evaluate`，可 await）、可选 `--out <json>`（写完整 JSON，目录自动创建；stdout 仍打印人工摘要）、`--json`（把完整 JSON 打印到 stdout，替代人工摘要）、`--top <n>`（人工摘要列出的未使用规则条数，默认 25）。
+- 流程：`DOM.enable` / `Runtime.enable` / `CSS.enable`（收 `CSS.styleSheetAdded`）→ `CSS.startRuleUsageTracking` → 可选 `--eval` → 等待 `--wait-ms` → `CSS.stopRuleUsageTracking` → `CSS.getStyleSheetText` 取文本 → `DOM.describeNode`（仅内联样式标签的 owner，用于 Vite `data-vite-dev-id` 文件标签）→ 纯逻辑把 `ruleUsage` 区间映射到解析出的选择器。
+- 输出：stdout 默认是**人工可读摘要**（目标、观察窗口、规则/字符覆盖率、按未使用规则数排序的文件维度、前 N 条未使用规则 + 口径提醒）；`--out` 写出的以及 `--json` 打印的是完整 **JSON**：`summary`（规则数/命中数/未命中数/覆盖率/字符覆盖/未映射等）、`files`（文件维度聚合）、`sheets`（styleSheetId/sourceURL/file/parsedRules 等）、`unusedRules`（文件、选择器、条件 at-rule 上下文、行号、偏移、字符数）、`unmatchedUsages`、`missingTextSheets`、`window`、`target`、`notes`。
+- 口径与边界：
+  - `used` 只表示**观察窗口内匹配过**；`unused` **不是死 CSS 判据**——`:hover`/`:active`、`@media print`、懒加载、当前主题/视口没走到的状态都可能未命中。清死 CSS 仍只认 `audit-dead-css.mjs` + 层序/声明围栏 + 人工复核。
+  - `origin` 为 `user-agent` / `inspector` 的样式表会跳过并在 `summary.ignoredSheets` 计数；无法解析成规则区间的 usage 进 `unmatchedUsages`，不混进文件覆盖率。
+  - 找不到 CDP / 端口没有 page target 时报错退出（exit 2），**不会**自动启动 Electron，也不会改设备/用户数据；`--eval` 是使用者显式传入的页面表达式，可能触发页面交互，勿在表达式里执行保存/同步/写数据动作。若 `--eval` 抛错，报告仍照常输出并带 `window.evalError`，退出码 1。
+  - 依赖只有 Node 24 全局 `fetch` / `WebSocket`，无新增依赖。**不进入 CI**（`package.json` 只有独立 `css:coverage` 脚本，不挂到 check/check:bundle）。
+  - 单元测试：`scripts/css-audit/css-coverage.test.ts`（解析器、区间映射、文件标签、聚合、CLI 参数与只读提示，全部纯逻辑/子进程，不连接真实实例）。Vite dev 的内联 `<style>` 若没有 `data-vite-dev-id` 且无 sourceURL 注释，会退回 `inline#<styleSheetId>` 标签（仍按 styleSheetId / 选择器映射，不丢数据）；打包版的单文件 CSS 直接按 sourceURL 归到 `app/assets/index-*.css`（自定义 scheme 保留 host）。
+
+### 内联 style 基线审查（261227：86 → 74）
+
+`scripts/ui-metrics.mjs` 的 M-04 计数棘轮已收紧到 **74**，静态视觉属性仍为 0。审查口径与清理项：
+
+- 口径修正（不计入）−11：改用 TypeScript AST 只统计真实组件源码 JSX 里的 `style={{ … }}` 对象字面量（含 `as CSSProperties` / 括号包裹），天然跳过 `*.test.ts(x)` 的断言字符串（6 处误计）与注释里的示例（5 处误计，例如 `Overlay.tsx` 的用法示例、SVG 图标文件头说明与 `EditorTab.tsx` 的注释）。
+- 安全清理 −1：`src/mobile/editor/EditorDockHost.tsx` 隐藏 `<input type="file">` 的 `style={{ display: "none" }}` 改为原生 `hidden` 属性（与 `MobileSkinPackSheet` 的既有写法一致）。
+- 剩余 **74 处**全部是必须保留的运行时值/主题桥接（不为清零引入动态 CSS 类，也不新增声明让层基线回涨），分类与理由：
+  - **SVG shadow-tree / 渐变主题变量 18 处**：`noteRefIcon.tsx` 11 + `lockedTextIcon.tsx` 5 + `AiTagIcon.tsx` 2。图标以 `<symbol>` 进 `<use>` 的 shadow 树，选择器打不到、颜色只能靠继承；`var()` 不能写进 presentation attribute，所以必须走 `style={{ fill/stroke: var(--lake-…) }}`；渐变 `<stop>` 同理。换成静态类会丢掉随主题切换的能力。
+  - **动态几何 / 虚拟列表坐标 38 处**：Bitable 列宽/列数/虚拟占位（`BitableEditor` 6、`BitableRelationPicker` 2、`BitableVirtualBody` 2、`bitableCells` 2、`BitableRecordDrawer` 1）、手写板选区/文字框/页宽/圆点尺寸（`InkFooterMobile` 2、`InkImageSelection` 2、`InkPageStrip` 2、`InkPageTextEditor` 1、`InkPagesPanel` 1、`InkTextSelectionControls` 2、`InkToolbarDesktop` 1）、虚拟列表（`DocListVirtualList` 2、`QuickNotesVirtualList` 2、`NotebookTreeList` 2、`TreeRowViewport` 1）、浮层/菜单/选区锚点（`Sidebar` 1、`ImageLightbox` 1、`SelectionToolbar` 1、`OutlineList` 1、`EditorDock` 1）、Bitable 百分比宽（`MobileBitableValue` 1）、字段最小宽（`MobileBitableViewer` 1）。值来自实测坐标/数据列宽/行高，静态类无法表达；虚拟列表里同对象的静态 `position/top` 与动态 `translateY` 写在一起，拆到 CSS 只会新增声明并抬高层基线，故保持一处。
+  - **数据驱动颜色/色板 13 处**：`ColorPalette` 2、`FieldEditorModal` 2、`InkFooterMobile` 2、`InkToolbarDesktop` 1、`MobileBitableFieldEditorSheet` 2、`DockPanels` 2、`SheetDockPanel` 1、`SheetMenuBody` 1。颜色来自用户可选的调色板/字段选项（`optionColorHex`、色板 token、`fill.value`），不能在 CSS 里写死（也避免在组件里写颜色字面量）。
+  - **向 CSS 传值的自定义属性 5 处**：`MobileBitableViewer` 1（`--mbt-row-h`）、`EditorDock` 1（`--kb-offset`）、`SettingsDrawer` 1 + `settingsPrimitives` 2（`--c` 色调）。静态部分已全在样式文件，内联只负责把运行时/数据值送进 CSS 变量。
+- 验证：`node scripts/ui-metrics.mjs` 输出 `内联 style（M-04） 74 / 基线 74`、`静态视觉属性 0`；新增 `style={{}}` 仍会触发棘轮或静态视觉即报。
 
 ## 「同一交互多套实现」审计（260930）
 
