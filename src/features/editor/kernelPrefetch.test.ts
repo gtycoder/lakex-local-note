@@ -17,10 +17,7 @@ async function loadFresh(): Promise<typeof import("./kernelPrefetch")> {
 
 /** 立即预取路径不用 fake timers（动态 import 在假定时器下不 settle）：真实计时 + 轮询。 */
 async function waitForImport(count: number): Promise<void> {
-  const started = Date.now();
-  while (importState.count < count && Date.now() - started < 5000) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
-  }
+  await vi.waitFor(() => expect(importState.count).toBeGreaterThanOrEqual(count), { timeout: 5000, interval: 10 });
 }
 
 function stubDom(): { idleQueue: Array<() => void> } {
@@ -60,8 +57,10 @@ describe("prefetchEditorKernel（P12 内核预取；261111 冷启动预热重做
     await waitForImport(before + 1);
     expect(importState.count).toBe(before + 1);
     // 已经预取过：再调空闲兜底既不再定时，也不会重复 import
+    vi.useFakeTimers();
     prefetchEditorKernel();
-    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
     expect(idleQueue.length).toBe(0);
     expect(importState.count).toBe(before + 1);
   });
@@ -92,8 +91,9 @@ describe("prefetchEditorKernel（P12 内核预取；261111 冷启动预热重做
     prefetchEditorKernel();
     await vi.advanceTimersByTimeAsync(200);
     prefetchEditorKernelNow();
-    vi.useRealTimers();
-    await new Promise<void>((resolve) => setTimeout(resolve, 800));
+    await vi.advanceTimersByTimeAsync(1000);
     expect(idleQueue.length).toBe(0);
+    vi.useRealTimers();
+    await vi.dynamicImportSettled();
   });
 });

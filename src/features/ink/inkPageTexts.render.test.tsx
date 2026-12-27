@@ -54,10 +54,12 @@ describe("手写板页内文字块", () => {
     const textNode = view.container.querySelector("text[data-page-text]") as SVGTextElement;
     expect(textNode).not.toBeNull();
     expect(textNode.textContent).toBe("重点段落");
-    // 防抖后落盘：正文 texts[0].text
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
-    expect(body.pages[0].texts?.[0]?.text).toBe("重点段落");
+    // 防抖后落盘：正文 texts[0].text（等待实际落盘条件，不押墙钟 sleep）
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+      const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
+      expect(body.pages[0].texts?.[0]?.text).toBe("重点段落");
+    }, { timeout: 2000, interval: 20 });
     await view.unmount();
   });
 
@@ -127,10 +129,12 @@ describe("手写板页内文字块", () => {
     });
     await act(async () => { window.dispatchEvent(new MouseEvent("pointermove", { clientX: 600, clientY: 200 }) as PointerEvent); });
     await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", {}) as PointerEvent); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
-    expect(body.pages[0].texts![0].width).toBeCloseTo(500, 0);
-    expect(body.pages[0].texts![0].fontSize).toBe(18);
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+      const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
+      expect(body.pages[0].texts![0].width).toBeCloseTo(500, 0);
+      expect(body.pages[0].texts![0].fontSize).toBe(18);
+    }, { timeout: 2000, interval: 20 });
     // 点空白（失去焦点）⇒ 控制条与边框一起消失
     await act(async () => {
       const down = new MouseEvent("pointerdown", { bubbles: true, clientX: 600, clientY: 900 });

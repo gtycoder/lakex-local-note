@@ -43,9 +43,16 @@ adb shell pm clear com.lakexlocalnote.electron.android && adb shell am start -n 
 bash scripts/emu-cdp.sh 9336
 node scripts/cdp-eval.mjs 9336 @scripts/mobile-audit/gate-fixture.mjs
 
-# 4) 跑门禁（--port 9336）
+# 4) 只读 preflight（设备身份 + 夹具指纹/关键条数；不通过 exit 2，不会清库/改数据）
+node scripts/mobile-audit/gate-preflight.mjs --port 9336
+
+# 5) 跑门禁（--port 9336）
 node scripts/mobile-audit/check-mobile-snap.mjs --port 9336
 ```
+
+**只读 preflight（261227）**：`node scripts/mobile-audit/gate-preflight.mjs [--port 9336] [--avd lake_gate] [--serial <serial>] [--json]`（或 `npm run preflight:mobilesnap`）检查：① 在线设备的 AVD 身份 = `lake_gate`（`lake_mobile` 等会拒绝）；② App 已运行；③ 通过 CDP 只读调用 `getHomeSnapshot` / `getQuickNotePage`，核对固定夹具 = 5 篇夹具文档 + 4 条夹具小记、无欢迎小记/额外数据、文档挂在同一默认笔记本，并比对规范化夹具指纹（只由夹具相关标题/条数决定，重建 id 不变、多/少一条即变）。adb 只发 `devices` / `emu avd name` / `shell getprop` / `shell pidof`，**不会** `pm clear`、`am start`、`install` 或写设备数据；不匹配时不会自动重灌夹具或重烤基线。
+
+`check-mobile-snap.mjs` 现场采样前自动执行同一 preflight（所以 `--from` 离线比对会跳过，不会要求设备在线）；`--write-baseline --from` 仍按既有配方离线写基线。平板专用实例可单独跑 `node scripts/mobile-audit/gate-preflight.mjs --port 9340 --avd lake_tab`。
 
 **261112 起 10 态**：新增 `home-create-sheet`（首页「＋」→ 新建面板，覆盖 `.mb-sheet` 浮层原语）——此前 9 态**无一态打开底部 Sheet**，浮层几何从未进过快照。基线 `mobile-snap.json` 已重烤（新态 1971 els）并连跑两轮 0 差异。
 

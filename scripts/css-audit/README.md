@@ -17,6 +17,19 @@
 
 `check-stylesnap.mjs --from <snap.json>` 是单份离线快照比对，不会现场复采第二份；失败时明确报「单份快照比对」并打印实际快照路径。省略 `--from` 才会在首次差异后自动复采，失败时报告「现场复采比对」。
 
+## CSS 层基线只读助手 / 内置主题对比度护栏（261227）
+
+```bash
+npm run css:layers            # 人类可读：当前计数 vs 测试文件 BASELINE，给建议计数/diff（exit 0）
+npm run css:layers:json       # 同上，机器可读 JSON（--json）
+npm run check:cssbaseline     # CI 口径：超基线 / 漏登记 / 缺基线 / 缺文件 / 空壳 → exit 1
+npm run theme:contrast        # 7 套内置主题（桌面 7 + 移动 6）AA 对比度报告（纯 Node）
+npm run check:themecontrast   # CI 口径：AA 合同面未通过 → exit 1
+```
+
+- 基线助手 `layer-baseline.mjs` **只读**：扫描器与 `src/styles/cssLayers.test.ts` / `src/mobile/mobileLayers.test.ts` 共用 `src/lib/cssDeclScan.ts`，FILES/BASELINE 通过 TypeScript AST 直接从测试源码解析；输出建议计数与 diff，**绝不写回测试文件**（不 auto-bless，基线调整仍须评审后手动提交）。`--target desktop|mobile` 可只扫一端。
+- 主题对比度 `theme-contrast.mjs` 解析主题源 CSS（含 `public/skins` 按需皮肤，按根选择器取令牌、支持 `var()`/`color-mix`/alpha 合成），按 `docs/DESIGN.md` 与 `docs/MOBILE-DESIGN.md` 的 AA 合同断言 text-1/2/3 + accent-text 对关键表面 ≥4.5:1、移动 text-4 ≥3:1；桌面 text-4 与反白主按钮差距作为 advisory 如实报告。不会改主题色。
+
 ## 「同一交互多套实现」审计（260930）
 
 上面那套是查**冗余声明**的；这两条是查**散落重复的操作模式**（用户 260930 要求把相同操作模式做成正式原语）：

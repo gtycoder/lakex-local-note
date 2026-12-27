@@ -45,8 +45,8 @@ describe("OutlineList 虚拟窗口（261224）", () => {
     await act(async () => {
       body.scrollTop = 1_000_000;
       body.dispatchEvent(new Event("scroll"));
-      await new Promise((r) => setTimeout(r, 90));
     });
+    await vi.waitFor(() => expect(rendered()).toContain("499"), { timeout: 1500, interval: 20 });
     expect(rendered()).toContain("499");
     expect(rendered()).not.toContain("0");
 
@@ -58,8 +58,8 @@ describe("OutlineList 虚拟窗口（261224）", () => {
     await act(async () => {
       body.scrollTop = 1_000_000;
       body.dispatchEvent(new Event("scroll"));
-      await new Promise((r) => setTimeout(r, 90));
     });
+    await vi.waitFor(() => expect(rendered()).toContain("499"), { timeout: 1500, interval: 20 });
     expect(rendered()).toContain("499");
     expect(rendered()).not.toContain("0");
   });

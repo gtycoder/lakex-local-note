@@ -6,8 +6,8 @@ name: PR gate（静态检查 + 双端构建 + 预算）
 #   · 不跑任何设备/视觉快照门禁（需要 AVD/GPU，留在发版前人工按 AGENTS §3#21 跑）。
 #   · 不引用任何 secrets（纯只读）。
 #   · 两个 build 必须先于 check:bundle（预算脚本读 dist / dist-mobile 产物）。
-#   · vitest 的 isolate:false 由 vitest.config.ts 统一开启（P8-4），这里不重复传参，
-#     避免「配置改回隔离、CI 仍强制 false」的双源。
+#   · vitest 分层由仓库配置决定（vitest.config.ts = 主单测；vitest.perf.config.ts = 性能/基准），
+#     这里用明确的 npm run test:unit，不重复传 worker/过滤参数，避免双源。
 on:
   pull_request:
   workflow_dispatch:
@@ -44,7 +44,7 @@ jobs:
       - name: Release config gate (SEC-03)
         run: node scripts/check-android-release-config.mjs
       - name: Unit tests
-        run: npx vitest run
+        run: npm run test:unit
       - name: Build desktop
         run: npx vite build
       - name: Build mobile
@@ -53,6 +53,10 @@ jobs:
         run: npm run check:core
       - name: UI hard metrics
         run: node scripts/ui-metrics.mjs
+      - name: CSS layer baseline check（只读扫描/建议计数，不改测试）
+        run: npm run check:cssbaseline
+      - name: Built-in theme contrast guard（纯 Node，7 主题）
+        run: npm run check:themecontrast
       - name: Bundle & vendor CSS audit（含脚本自检）
         run: npm run check:bundle
       - name: Arch gate（首屏资源图预算 + import 方向；check:bundle 已含，单独一步让日志可见）

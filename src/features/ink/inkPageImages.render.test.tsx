@@ -72,10 +72,11 @@ describe("手写板页内贴图", () => {
     expect(remove).not.toBeNull();
     await act(async () => { remove.click(); });
     expect(view.container.querySelector("image[data-page-image]")).toBeNull();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    expect(onChange).toHaveBeenCalled();
-    const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
-    expect(body.pages[0].images).toBeUndefined();
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+      const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
+      expect(body.pages[0].images).toBeUndefined();
+    }, { timeout: 2000, interval: 20 });
     await view.unmount();
   });
 
@@ -127,10 +128,11 @@ describe("手写板页内贴图", () => {
     await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", {}) as PointerEvent); });
     const resized = view.container.querySelector("image[data-page-image]") as SVGImageElement;
     expect(Number(resized.getAttribute("width"))).toBeCloseTo(400, 0);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    expect(onChange).toHaveBeenCalled();
-    const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
-    expect(body.pages[0].images![0].width).toBeCloseTo(400, 0);
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+      const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]) as InkDoc;
+      expect(body.pages[0].images![0].width).toBeCloseTo(400, 0);
+    }, { timeout: 2000, interval: 20 });
     await view.unmount();
   });
 

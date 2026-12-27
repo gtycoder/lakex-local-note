@@ -5,7 +5,7 @@
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createInkDoc, type InkPage } from "../../core/inkDoc";
 import {
   InkPagesPanel, INK_PAGES_PANEL_WIDTH_DEFAULT, INK_PAGES_PANEL_WIDTH_KEY, INK_PAGES_PANEL_WIDTH_MAX, INK_PAGES_PANEL_WIDTH_MIN,
@@ -55,6 +55,7 @@ const click = async (el: Element | null) => { await act(async () => { (el as HTM
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("手写板「页面」面板", () => {
   it("缩略图视图 = 纯预览 + 页编辑：每页一格、当前页高亮、页签角标、只留删除（无前移/后移/筛选/摘要/页签编辑）", async () => {
@@ -144,17 +145,20 @@ describe("手写板「页面」面板", () => {
     const onReorder = vi.fn();
     const view = await mount({ onReorder });
     const cell = view.container.querySelector('.ink-pages-panel__cell[data-page-id="p1"]') as HTMLElement;
+    vi.useFakeTimers();
     await act(async () => {
       const down = new MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 160 });
       Object.defineProperty(down, "pointerId", { value: 11 });
       cell.dispatchEvent(down);
     });
     expect(view.container.querySelector(".ink-pages-panel__cell.is-dragging")).toBeNull();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 340)); });
+    await act(async () => { vi.advanceTimersByTime(340); });
     expect(view.container.querySelector(".ink-pages-panel__cell.is-dragging")).not.toBeNull();
     await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
+    await act(async () => { vi.advanceTimersByTime(1); });
     expect(onReorder).not.toHaveBeenCalled();
     expect(view.container.querySelector(".ink-pages-panel__cell.is-dragging")).toBeNull();
+    vi.useRealTimers();
     await view.unmount();
   });
 
@@ -162,10 +166,11 @@ describe("手写板「页面」面板", () => {
     const onJump = vi.fn();
     const view = await mount({ onJump });
     const cell = view.container.querySelector('.ink-pages-panel__cell[data-page-id="p1"]') as HTMLElement;
+    vi.useFakeTimers();
     await act(async () => {
       cell.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 160 }));
     });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 340)); });
+    await act(async () => { vi.advanceTimersByTime(340); });
     expect(view.container.querySelector(".ink-pages-panel__cell.is-dragging")).not.toBeNull();
     // 长按触发后浏览器仍会派发一次 click（手指抬起）⇒ 必须被吞掉，不能跳页
     await act(async () => {
@@ -173,6 +178,8 @@ describe("手写板「页面」面板", () => {
     });
     expect(onJump).not.toHaveBeenCalled();
     await act(async () => { window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
+    await act(async () => { vi.advanceTimersByTime(1); });
+    vi.useRealTimers();
     await view.unmount();
   });
 
@@ -180,18 +187,20 @@ describe("手写板「页面」面板", () => {
     const onJump = vi.fn();
     const view = await mount({ onJump });
     const cell = view.container.querySelector('.ink-pages-panel__cell[data-page-id="p2"]') as HTMLElement;
+    vi.useFakeTimers();
     await act(async () => {
       cell.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 120, clientY: 160 }));
     });
     await act(async () => {
       window.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 150, clientY: 160 }));
     });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 340)); });
+    await act(async () => { vi.advanceTimersByTime(340); });
     expect(view.container.querySelector(".ink-pages-panel__cell.is-dragging")).toBeNull();
     await act(async () => {
       view.container.querySelector('[aria-label="打开第 2 页"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     });
     expect(onJump).toHaveBeenCalledWith("p2");
+    vi.useRealTimers();
     await view.unmount();
   });
 
