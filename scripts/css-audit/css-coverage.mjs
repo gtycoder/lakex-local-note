@@ -89,10 +89,11 @@ export function lineNumberAt(lineStarts, offset) {
  * context 是外层条件 at-rule 的原文（如 @media (...) @supports (...)），顶层为空串。
  * 限制：原生 CSS nesting 写在 style rule 内部的子规则不单独登记（本仓未使用该语法）。
  */
-export function parseCssRules(text) {
+export function parseCssRuleSet(text) {
   const source = typeof text === "string" ? text : "";
   const lineStarts = buildLineStarts(source);
   const rules = [];
+  const atRules = [];
   const walk = (start, end, contexts) => {
     let i = start;
     while (i < end) {
@@ -125,6 +126,9 @@ export function parseCssRules(text) {
       const prelude = normalizeCssText(source.slice(preludeStart, j));
       if (prelude.startsWith("@")) {
         const atName = (/^@([\w-]+)/.exec(prelude)?.[1] ?? "").toLowerCase();
+        // 记录全部 at-rule 的完整区间：CDP 的 ruleUsage 也会返回 @layer/@media 等容器记录，
+        // 用它们与 style rule 区间区分（否则会把容器记录误报成无法映射）。
+        atRules.push({ name: atName, startOffset: preludeStart, endOffset: blockEnd + 1 });
         if (CONDITIONAL_AT_RULES.has(atName)) walk(j + 1, blockEnd, [...contexts, prelude]);
       } else if (prelude) {
         rules.push({
@@ -139,7 +143,11 @@ export function parseCssRules(text) {
     }
   };
   walk(0, source.length, []);
-  return rules;
+  return { rules, atRules };
+}
+
+export function parseCssRules(text) {
+  return parseCssRuleSet(text).rules;
 }
 
 /** 有些工具（如构建器）把源文件 URL 写进样式表末尾的 sourceURL 注释。 */
@@ -232,14 +240,16 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
     sheetList.push({ styleSheetId: usage.styleSheetId, sourceURL: "", origin: "unknown", isInline: false, title: "" });
   }
   const rulesBySheet = new Map();
+  const atRulesBySheet = new Map();
   const sheetInfo = new Map();
   for (const sheet of sheetList) {
     const text = textsMap.get(sheet.styleSheetId) ?? "";
-    const parsed = parseCssRules(text);
-    rulesBySheet.set(sheet.styleSheetId, parsed);
+    const parsed = parseCssRuleSet(text);
+    rulesBySheet.set(sheet.styleSheetId, parsed.rules);
+    atRulesBySheet.set(sheet.styleSheetId, parsed.atRules);
     sheetInfo.set(sheet.styleSheetId, {
       file: fileLabelForSheet(sheet, text, owners?.[sheet.styleSheetId], { cwd: meta.cwd }),
-      parsedRules: parsed.length,
+      parsedRules: parsed.rules.length,
     });
   }
   const usageByKey = new Map();
@@ -249,6 +259,12 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
     const previous = usageByKey.get(key);
     if (!previous) usageByKey.set(key, { styleSheetId: usage.styleSheetId, startOffset: usage.startOffset, endOffset: usage.endOffset, used: usage.used === true });
     else if (usage.used === true) previous.used = true;
+  }
+  const usagesBySheet = new Map();
+  for (const usage of usageByKey.values()) {
+    const list = usagesBySheet.get(usage.styleSheetId) ?? [];
+    list.push(usage);
+    usagesBySheet.set(usage.styleSheetId, list);
   }
   const sheetStats = new Map();
   for (const sheet of sheetList) {
@@ -265,6 +281,7 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
       parsedRules: info.parsedRules,
       rules: 0, usedRules: 0, unusedRules: 0,
       characters: 0, usedCharacters: 0, unusedCharacters: 0,
+      atRuleUsages: 0,
     });
   }
   const unusedRules = [];
@@ -273,35 +290,55 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
   let totalRuleCount = 0;
   let usedCharacterCount = 0;
   let totalCharacterCount = 0;
-  for (const usage of usageByKey.values()) {
-    const stat = sheetStats.get(usage.styleSheetId);
-    const rules = rulesBySheet.get(usage.styleSheetId) ?? [];
-    const mapped = findRuleForUsage(rules, usage.startOffset, usage.endOffset);
-    const characters = Math.max(0, Number(usage.endOffset) - Number(usage.startOffset));
-    if (!mapped) {
-      const text = textsMap.get(usage.styleSheetId) ?? "";
+  let atRuleUsageCount = 0;
+  for (const sheet of sheetList) {
+    const id = sheet.styleSheetId;
+    const stat = sheetStats.get(id);
+    const rules = rulesBySheet.get(id) ?? [];
+    const atRules = atRulesBySheet.get(id) ?? [];
+    const text = textsMap.get(id) ?? "";
+    const ruleByRange = new Map(rules.map((rule) => [rule.startOffset + ":" + rule.endOffset, rule]));
+    const usedRuleRanges = new Set();
+    for (const usage of usagesBySheet.get(id) ?? []) {
+      const rangeKey = usage.startOffset + ":" + usage.endOffset;
+      if (ruleByRange.has(rangeKey)) {
+        if (usage.used) usedRuleRanges.add(rangeKey);
+        continue;
+      }
+      // CDP 的 CSS.stopRuleUsageTracking 同时返回 @layer / @media 等容器级命中记录
+      // （@layer 是整个块、@media 只覆盖条件 prelude）。它们不是 style rule：
+      // 落在任一 at-rule 区间内即归类为容器记录，不参与规则覆盖率也不报“无法映射”。
+      if (atRules.some((at) => usage.startOffset >= at.startOffset && usage.endOffset <= at.endOffset)) {
+        atRuleUsageCount += 1;
+        if (stat) stat.atRuleUsages += 1;
+        continue;
+      }
       unmatchedUsages.push({
-        styleSheetId: usage.styleSheetId,
+        styleSheetId: id,
         startOffset: usage.startOffset,
         endOffset: usage.endOffset,
         used: usage.used,
         snippet: normalizeCssText(text.slice(usage.startOffset, usage.endOffset)).slice(0, 180),
       });
-      continue;
     }
-    totalRuleCount += 1;
-    totalCharacterCount += characters;
-    if (usage.used) { usedRuleCount += 1; usedCharacterCount += characters; }
-    if (!stat) continue;
-    stat.rules += 1;
-    stat.characters += characters;
-    if (usage.used) { stat.usedRules += 1; stat.usedCharacters += characters; }
-    else {
-      stat.unusedRules += 1; stat.unusedCharacters += characters;
-      unusedRules.push({
-        styleSheetId: usage.styleSheetId, file: stat.file, selector: mapped.selector, context: mapped.context,
-        startOffset: usage.startOffset, endOffset: usage.endOffset, line: mapped.line, characters,
-      });
+    // CDP 只返回“命中过”的规则（全部 used=true；未命中不会出现）。
+    // 因而未使用规则 = 解析出的全部 style rule - 精确命中的 style rule。
+    for (const rule of rules) {
+      const rangeKey = rule.startOffset + ":" + rule.endOffset;
+      const characters = Math.max(0, Number(rule.endOffset) - Number(rule.startOffset));
+      totalRuleCount += 1;
+      totalCharacterCount += characters;
+      if (stat) { stat.rules += 1; stat.characters += characters; }
+      if (usedRuleRanges.has(rangeKey)) {
+        usedRuleCount += 1; usedCharacterCount += characters;
+        if (stat) { stat.usedRules += 1; stat.usedCharacters += characters; }
+      } else {
+        if (stat) { stat.unusedRules += 1; stat.unusedCharacters += characters; }
+        unusedRules.push({
+          styleSheetId: id, file: stat?.file ?? "", selector: rule.selector, context: rule.context,
+          startOffset: rule.startOffset, endOffset: rule.endOffset, line: rule.line, characters,
+        });
+      }
     }
   }
   const fileStats = new Map();
@@ -336,7 +373,8 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
     unusedCharacters: totalCharacterCount - usedCharacterCount,
     charCoverage: ratioOrNull(usedCharacterCount, totalCharacterCount),
     parsedRules: sheetsOut.reduce((sum, sheet) => sum + sheet.parsedRules, 0),
-    sheetsWithoutUsage: sheetsOut.filter((sheet) => sheet.rules === 0).length,
+    sheetsWithoutUsage: sheetsOut.filter((sheet) => sheet.usedRules === 0).length,
+    atRuleUsages: atRuleUsageCount,
     unmatchedUsages: unmatchedUsages.length,
     missingTextSheets: missingTextSheets.length,
     ignoredSheets: meta.ignoredSheets ?? 0,
@@ -353,6 +391,7 @@ export function buildCoverageReport({ sheets = [], texts = {}, usages = [], owne
     missingTextSheets,
     notes: [
       "used = 观察窗口内匹配过的规则；unused 不等于可删除（:hover、@media print、懒加载、未触达状态都可能未命中）。",
+      "CDP stopRuleUsageTracking 只返回命中过的规则；unused 由全部解析 style rule 减去命中规则得出，@layer/@media 容器记录单独计入 summary.atRuleUsages。",
       "只读报告：仅调用 CDP 的 DOM/CSS/Runtime 查询与覆盖率接口；--eval 表达式由使用者自行负责，勿执行写入或同步动作。",
     ],
   };
@@ -374,6 +413,7 @@ export function formatHumanCoverageReport(report, { top = DEFAULT_TOP } = {}) {
     "  样式表 " + s.styleSheets + " 张 / 文件 " + s.files + " 个；规则 " + s.usedRules + "/" + s.rules + " 命中（" + formatPercent(s.ruleCoverage) + "）；未使用规则 " + s.unusedRules + " 条；字符 " + s.usedCharacters + "/" + s.characters + "（" + formatPercent(s.charCoverage) + "）",
   );
   if (s.unmatchedUsages) lines.push("  注意：有 " + s.unmatchedUsages + " 条 ruleUsage 无法映射到规则区间（见 JSON unmatchedUsages）。");
+  if (s.atRuleUsages) lines.push("  另有 " + s.atRuleUsages + " 条 @layer / @media 等容器级 usage 记录（不计入 style rule 覆盖率，见 summary.atRuleUsages）。");
   if (s.missingTextSheets) lines.push("  注意：有 " + s.missingTextSheets + " 张样式表取不到文本（见 JSON missingTextSheets）。");
   lines.push("", "文件维度（按未使用规则数降序）：");
   const files = [...(report.files ?? [])].sort((a, b) => b.unusedRules - a.unusedRules || b.rules - a.rules || a.file.localeCompare(b.file));

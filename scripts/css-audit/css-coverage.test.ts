@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PORT, DEFAULT_WAIT_MS, buildCoverageReport, extractSourceUrlFromText, fetchPageTargets, fileLabelForSheet,
   findRuleForUsage, formatHumanCoverageReport, formatPercent, lineNumberAt, normalizeCssText, normalizeFileUrl, parseCliArgs,
-  parseCssRules, pickPageTarget,
+  parseCssRuleSet, parseCssRules, pickPageTarget,
 } from "./css-coverage.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +56,15 @@ describe("CSS 规则区间解析（纯逻辑）", () => {
     expect(lineNumberAt([0, 4, 9], 20)).toBe(3);
     expect(parseCssRules("")).toEqual([]);
   });
+
+  it("parseCssRuleSet 同时记录 at-rule 完整区间，供容器级 usage 归类", () => {
+    const source = "@media (max-width: 600px) { .m { color: red; } }\n@layer kit { .k { color: blue; } }";
+    const set = parseCssRuleSet(source);
+    expect(set.rules.map((rule) => rule.selector)).toEqual([".m", ".k"]);
+    expect(set.atRules.map((rule) => rule.name)).toEqual(["media", "layer"]);
+    expect(source.slice(set.atRules[0].startOffset, set.atRules[0].endOffset)).toBe("@media (max-width: 600px) { .m { color: red; } }");
+    expect(source.slice(set.atRules[1].startOffset, set.atRules[1].endOffset)).toBe("@layer kit { .k { color: blue; } }");
+  });
 });
 
 describe("样式表文件标签与 ruleUsage 映射", () => {
@@ -103,6 +112,8 @@ describe("覆盖率报告聚合（纯逻辑）", () => {
     usage("a", rulesA[2], false),
     usage("b", rulesB[0], false),
     usage("b", rulesB[1], true),
+    // Chrome 对 @media 容器也会返回一条只覆盖条件 prelude 的命中记录；不应算成样式规则或无法映射。
+    { styleSheetId: "b", startOffset: 7, endOffset: 7 + "(max-width: 600px)".length, used: true },
   ];
   const report = buildCoverageReport({
     sheets: [
@@ -126,6 +137,8 @@ describe("覆盖率报告聚合（纯逻辑）", () => {
     expect(report.summary.ruleCoverage).toBeCloseTo(0.4, 8);
     expect(report.summary.unmatchedUsages).toBe(1);
     expect(report.summary.parsedRules).toBe(5);
+    expect(report.summary.atRuleUsages).toBe(1);
+    expect(report.summary.sheetsWithoutUsage).toBe(0);
     expect(report.summary.ignoredSheets).toBe(2);
     expect(report.summary.ignoredUsageEntries).toBe(1);
     const usedChars = (rulesA[0].endOffset - rulesA[0].startOffset) + (rulesB[1].endOffset - rulesB[1].startOffset);
@@ -148,19 +161,23 @@ describe("覆盖率报告聚合（纯逻辑）", () => {
     expect(report.sheets.find((sheet: { styleSheetId: string }) => sheet.styleSheetId === "b")?.file).toBe("src/styles/b.css");
   });
 
-  it("无 usage 的样式表覆盖率是 null 而不是 100%；空报告不抛错", () => {
+  it("CDP 只返回命中规则：没有 usage 的样式表按全部规则算未使用，覆盖率是 0% 而不是 100%；空报告不抛错", () => {
     const empty = buildCoverageReport({
       sheets: [{ styleSheetId: "s", sourceURL: "http://127.0.0.1:1421/src/lazy.css" }],
       texts: { s: ".x { color: red; }" },
       usages: [],
     });
-    expect(empty.summary.rules).toBe(0);
+    expect(empty.summary.rules).toBe(1);
+    expect(empty.summary.usedRules).toBe(0);
+    expect(empty.summary.unusedRules).toBe(1);
     expect(empty.summary.sheetsWithoutUsage).toBe(1);
-    expect(empty.summary.ruleCoverage).toBeNull();
-    expect(empty.sheets[0].ruleCoverage).toBeNull();
+    expect(empty.summary.ruleCoverage).toBe(0);
+    expect(empty.sheets[0].ruleCoverage).toBe(0);
     expect(empty.sheets[0].parsedRules).toBe(1);
+    expect(empty.unusedRules[0].selector).toBe(".x");
     const blank = buildCoverageReport();
     expect(blank.summary.rules).toBe(0);
+    expect(blank.summary.ruleCoverage).toBeNull();
     expect(blank.files).toEqual([]);
   });
 
@@ -180,6 +197,7 @@ describe("覆盖率报告聚合（纯逻辑）", () => {
     expect(human).not.toContain("  .m");
     expect(human).toContain("unused ≠ 可删除");
     expect(human).toContain("1 条 ruleUsage 无法映射");
+    expect(human).toContain("容器级 usage 记录");
     expect(formatPercent(null)).toBe("—");
     expect(formatPercent(0.4)).toBe("40.0%");
   });

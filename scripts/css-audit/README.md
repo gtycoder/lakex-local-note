@@ -47,11 +47,11 @@ node scripts/css-audit/css-coverage.mjs --help
 ```
 
 - 参数：`--port <n>`（默认 9222）、`--wait-ms <n>`（默认 1000，开始追踪后的观察窗口）、可选 `--eval <js>`（在 `CSS.startRuleUsageTracking` 之后、观察窗口之前执行一次 `Runtime.evaluate`，可 await）、可选 `--out <json>`（写完整 JSON，目录自动创建；stdout 仍打印人工摘要）、`--json`（把完整 JSON 打印到 stdout，替代人工摘要）、`--top <n>`（人工摘要列出的未使用规则条数，默认 25）。
-- 流程：`DOM.enable` / `Runtime.enable` / `CSS.enable`（收 `CSS.styleSheetAdded`）→ `CSS.startRuleUsageTracking` → 可选 `--eval` → 等待 `--wait-ms` → `CSS.stopRuleUsageTracking` → `CSS.getStyleSheetText` 取文本 → `DOM.describeNode`（仅内联样式标签的 owner，用于 Vite `data-vite-dev-id` 文件标签）→ 纯逻辑把 `ruleUsage` 区间映射到解析出的选择器。
+- 流程：`DOM.enable` / `Runtime.enable` / `CSS.enable`（收 `CSS.styleSheetAdded`）→ `CSS.startRuleUsageTracking` → 可选 `--eval` → 等待 `--wait-ms` → `CSS.stopRuleUsageTracking` → `CSS.getStyleSheetText` 取文本 → `DOM.describeNode`（仅内联样式标签的 owner，用于 Vite `data-vite-dev-id` 文件标签）→ 纯逻辑把 `ruleUsage` 区间映射到解析出的选择器。**CDP 的 `ruleUsage` 只返回命中过的规则（全部 `used=true`），所以未使用规则 = 全部解析出的 style rule − 精确命中的 style rule**；不能只统计 usage 条数（会把覆盖率算成虚高的 100%）。
 - 输出：stdout 默认是**人工可读摘要**（目标、观察窗口、规则/字符覆盖率、按未使用规则数排序的文件维度、前 N 条未使用规则 + 口径提醒）；`--out` 写出的以及 `--json` 打印的是完整 **JSON**：`summary`（规则数/命中数/未命中数/覆盖率/字符覆盖/未映射等）、`files`（文件维度聚合）、`sheets`（styleSheetId/sourceURL/file/parsedRules 等）、`unusedRules`（文件、选择器、条件 at-rule 上下文、行号、偏移、字符数）、`unmatchedUsages`、`missingTextSheets`、`window`、`target`、`notes`。
 - 口径与边界：
   - `used` 只表示**观察窗口内匹配过**；`unused` **不是死 CSS 判据**——`:hover`/`:active`、`@media print`、懒加载、当前主题/视口没走到的状态都可能未命中。清死 CSS 仍只认 `audit-dead-css.mjs` + 层序/声明围栏 + 人工复核。
-  - `origin` 为 `user-agent` / `inspector` 的样式表会跳过并在 `summary.ignoredSheets` 计数；无法解析成规则区间的 usage 进 `unmatchedUsages`，不混进文件覆盖率。
+  - `origin` 为 `user-agent` / `inspector` 的样式表会跳过并在 `summary.ignoredSheets` 计数；`@layer` / `@media` 等容器级 usage 记录单独计入 `summary.atRuleUsages`（不是 style rule，不参与覆盖率）；其余无法解析成规则区间的 usage 进 `unmatchedUsages`，不混进文件覆盖率。`summary.sheetsWithoutUsage` = 观察窗口内 0 条命中规则的非空样式表数（未命中的规则仍全部计入未使用）。
   - 找不到 CDP / 端口没有 page target 时报错退出（exit 2），**不会**自动启动 Electron，也不会改设备/用户数据；`--eval` 是使用者显式传入的页面表达式，可能触发页面交互，勿在表达式里执行保存/同步/写数据动作。若 `--eval` 抛错，报告仍照常输出并带 `window.evalError`，退出码 1。
   - 依赖只有 Node 24 全局 `fetch` / `WebSocket`，无新增依赖。**不进入 CI**（`package.json` 只有独立 `css:coverage` 脚本，不挂到 check/check:bundle）。
   - 单元测试：`scripts/css-audit/css-coverage.test.ts`（解析器、区间映射、文件标签、聚合、CLI 参数与只读提示，全部纯逻辑/子进程，不连接真实实例）。Vite dev 的内联 `<style>` 若没有 `data-vite-dev-id` 且无 sourceURL 注释，会退回 `inline#<styleSheetId>` 标签（仍按 styleSheetId / 选择器映射，不丢数据）；打包版的单文件 CSS 直接按 sourceURL 归到 `app/assets/index-*.css`（自定义 scheme 保留 host）。
