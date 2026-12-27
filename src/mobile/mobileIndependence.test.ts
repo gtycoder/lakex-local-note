@@ -121,11 +121,14 @@ function importSpecifiers(src: string): string[] {
 
 const isVendorStyle = (spec: string): boolean => VENDOR_STYLE_PREFIXES.some((p) => spec.startsWith(p));
 
-/** CSS 说明符是否指向 src/mobile 之外的「我们的」样式（含桌面 feature CSS）。 */
-function isForeignOwnCss(spec: string): boolean {
+/** CSS 说明符是否指向 src/mobile 之外的「我们的」样式（含桌面 feature CSS）。相对路径按来源文件解析。 */
+function isForeignOwnCss(spec: string, rel: string): boolean {
   if (!spec.endsWith(".css")) return false;
-  if (spec.startsWith("./") || spec.startsWith("../mobile/")) return false;
   if (isVendorStyle(spec)) return false;
+  if (spec.startsWith("./") || spec.startsWith("../")) {
+    const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+    return !resolved.startsWith("mobile/");
+  }
   return true;
 }
 
@@ -136,7 +139,7 @@ describe("移动端 UI 独立性围栏（P0）", () => {
     for (const abs of listFiles(MOBILE, /\.(tsx|ts)$/)) {
       const rel = relOf(abs);
       for (const spec of importSpecifiers(read(abs))) {
-        if (!isForeignOwnCss(spec)) continue;
+        if (!isForeignOwnCss(spec, rel)) continue;
         seen.add(rel + " :: " + spec);
         const allowed = ALLOWED_DESKTOP_STYLE_IMPORTS[rel] ?? [];
         if (!allowed.includes(spec)) surprises.push(rel + " -> " + spec);
