@@ -31,7 +31,7 @@ export function AppearanceSection({ c }: { c: SettingsPanelContext }) {
   return (
     <>
       <Group title="外观" icon={<Monitor size={16} />}>
-        <Item itemId="appearance-theme" name="皮肤">
+        <Item itemId="appearance-theme">
           <AdaptiveSelect
             label="皮肤"
             value={settings.theme}
@@ -39,7 +39,7 @@ export function AppearanceSection({ c }: { c: SettingsPanelContext }) {
             onChange={(value) => onChange({ theme: isThemeSelectableId(value) ? value : DEFAULT_THEME_ID })}
           />
         </Item>
-        <Item itemId="appearance-skin-packs" name="皮肤管理" desc="导入、设计或卸载自定义皮肤包；7 套内置皮肤不可卸载。">
+        <Item itemId="appearance-skin-packs">
           <button type="button" className="ln-btn ln-btn--outlined" onClick={() => setManagerOpen(true)}>管理皮肤…</button>
         </Item>
       </Group>

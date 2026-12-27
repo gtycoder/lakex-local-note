@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SPACE, DEFAULT_SPACE_KEY, DEFAULT_SPACE_OPTIONS, isDefaultSpace, loadDefaultSpace, saveDefaultSpace } from "./defaultSpace";
 import { SETTING_ITEMS } from "./settingsSearch";
+import { requireSetting } from "./settingsCatalog";
 
 /**
  * 桌面「默认空间」（261110 用户点单）护栏：
@@ -68,7 +69,13 @@ describe("默认空间（设备本地偏好）", () => {
 
   it("接线①：设置页常规页用既有 Field/Select 原语渲染这一行", () => {
     expect(PANEL).toContain('itemId="editor-default-space"');
-    expect(PANEL).toContain('name="默认空间"');
+    // 261227 单源化：标题/说明在 settingsCatalog，页面按 itemId 自动读取，不再手抄 name/desc。
+    expect(PANEL).not.toContain('name="默认空间"');
+    expect(requireSetting("editor-default-space")).toMatchObject({
+      category: "general",
+      label: "默认空间",
+      desc: "打开应用时默认进入的空间，仅在本机生效。",
+    });
     // 261114：空间可关闭（仅日记/AI）⇒ 下拉只列可见空间（不再直接铺全量选项）。
     expect(PANEL).toContain("options={visibleDefaultOptions}");
     expect(PANEL).toContain("saveDefaultSpace(v)");

@@ -1,8 +1,8 @@
 /**
  * 「云端与同步」设置分节（M-05 从 SettingsDrawer.tsx 拆出，纯搬移/零行为变化；与既有分节同形）：
  * 第三方说明 → 配置迁移 → S3 连接表单（保存/测试）→ 同步策略（启用闸门）→ 同步诊断（上次同步 / 诊断 / 被覆盖清单 / 警告清单）→ 导出迁移码。
- * 契约：`data-set-id`（Field/Item/Block 的 itemId）逐个不变 —— settingsSearch.ts SETTING_ITEMS / MOBILE_ONLY_SETTING_IDS
- * 注册表与 settingsInputRows.render.test 的锚点断言都认这些 id，新增/改名必须先改注册表。
+ * 契约：`data-set-id`（Field/Item/Block 的 itemId）逐个不变 —— settingsMobileCatalog 声明这些移动端专属条目，
+ * MOBILE_ONLY_SETTING_IDS 由主目录按 platforms 派生；settingsInputRows.render.test 的锚点断言也认这些 id。
  * 状态面：表单 = useS3SettingsForm（水合在抽屉层，open && view === "s3" 页面级一次，261123 E2E）；
  * 同步策略/闸门/首次相遇 = useSyncSettingsForm + core/cloudSyncGate（261114 用户裁决：没配置/没测试通过不能开启）。
  */
@@ -19,6 +19,7 @@ import { SyncConflictsEntry } from "./SyncConflictsSheet";
 import { S3ConfigImportSheet } from "./S3ConfigImportSheet";
 import type { useS3SettingsForm } from "./useS3SettingsForm";
 import type { useSyncSettingsForm } from "./useSyncSettingsForm";
+import { mobileSettingCopy } from "../../components/model/settingsMobileCatalog";
 
 type S3FormState = ReturnType<typeof useS3SettingsForm>;
 type SyncFormState = ReturnType<typeof useSyncSettingsForm>;
@@ -105,26 +106,27 @@ export function S3SettingsSection({
                   {/* 261102 用户点单 3b：S3 连接信息是内容输入类 ⇒ 一律 Field（标签在上、输入框占满下一行），
                       与桌面设置页同一形态；此前是裸 .mb-set-item + <input class="mb-input">（第二套输入外观，
                       且窄屏上输入框被标签挤到只剩几十像素，Endpoint/AK/SK 长值看不全）。
-                      锚点 s3-endpoint…s3-prefix 登记在 settingsSearch 的 MOBILE_ONLY_SETTING_IDS（261116：桌面已把
-                      这六个字段收进「同步服务配置」弹窗，注册表只剩 s3-config；两端 UI 独立，锚点不必强行同名）。
+                      锚点 s3-endpoint…s3-prefix 声明在 settingsMobileCatalog（platforms: ["mobile"]），
+                      MOBILE_ONLY_SETTING_IDS 由目录派生（261116：桌面已把这六个字段收进「同步服务配置」弹窗，
+                      搜索目录只剩 s3-config；两端 UI 独立，锚点不必强行同名；标题/说明也读同一份元数据）。
                       261113 用户点单：字段顺序对齐桌面 SyncSection —— Endpoint → Access Key → Secret Key
                       → Bucket → Region → 对象前缀（凭据紧跟 Endpoint，不再垫在最后）。 */}
-                  <Field itemId="s3-endpoint" name="Endpoint">
+                  <Field itemId="s3-endpoint" {...mobileSettingCopy("s3-endpoint")}>
                     <TextField label="Endpoint" value={s3Form.endpoint} onSave={(v) => updateS3Form({ endpoint: v })} />
                   </Field>
-                  <Field itemId="s3-access-key" name="Access Key">
+                  <Field itemId="s3-access-key" {...mobileSettingCopy("s3-access-key")}>
                     <TextField label="Access Key" value={s3Form.accessKeyId} onSave={(v) => updateS3Form({ accessKeyId: v })} />
                   </Field>
-                  <Field itemId="s3-secret-key" name="Secret Key" desc="仅保存在本机；不改动即可沿用已保存密钥。">
+                  <Field itemId="s3-secret-key" {...mobileSettingCopy("s3-secret-key")}>
                     <TextField label="Secret Key" type="password" value={s3Form.secretAccessKey} onSave={(v) => updateS3Form({ secretAccessKey: v })} />
                   </Field>
-                  <Field itemId="s3-bucket" name="Bucket">
+                  <Field itemId="s3-bucket" {...mobileSettingCopy("s3-bucket")}>
                     <TextField label="Bucket" value={s3Form.bucket} onSave={(v) => updateS3Form({ bucket: v })} />
                   </Field>
-                  <Field itemId="s3-region" name="Region">
+                  <Field itemId="s3-region" {...mobileSettingCopy("s3-region")}>
                     <TextField label="Region" value={s3Form.region} onSave={(v) => updateS3Form({ region: v })} />
                   </Field>
-                  <Field itemId="s3-prefix" name="Object prefix">
+                  <Field itemId="s3-prefix" {...mobileSettingCopy("s3-prefix")}>
                     <TextField label="Object prefix" value={s3Form.prefix} onSave={(v) => updateS3Form({ prefix: v })} />
                   </Field>
                   {/* 桌面「连接」块在 S3 对象存储分组内（保存 / 测试连接）；同步入口统一在右上角云图标。 */}

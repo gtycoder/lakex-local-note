@@ -6,6 +6,7 @@ import { formatDateTime } from "../../../../core/dateFormat";
 import { RebuildDataBlock } from "../../RebuildDataBlock";
 import { native } from "../../../../lib/native";
 import { isImeConfirming } from "../../../../core/ime";
+import { settingText } from "../../../model/settingsCatalog";
 
 export function MaintenanceSection({ c }: { c: SettingsPanelContext }) {
   const { confirm, gcCfg, health, healthCheck, logKeyword, logLoad, logRows, logText, rebuildSearchIndex, runHealth, runLogLoad, saveGcCfg, saveScanInterval, scanIntervalHours, searchIndex, searchText, setLogKeyword } = c;
@@ -14,9 +15,7 @@ export function MaintenanceSection({ c }: { c: SettingsPanelContext }) {
               <>
               <Group title="回收站" icon={<Trash size={16} />}>
                 {gcCfg && (
-                  <Item itemId="trash-auto-purge-days" name="回收站自动过期（天）" desc={gcCfg.trashRetention?.pending ? "等待下一次同步确认。0 天关闭自动过期。"
-                    : gcCfg.trashRetention?.shared ? "文档和日记在同步时按共享保留天数清理。0 天关闭。"
-                    : "文档和日记到期后自动清理本机副本。0 天关闭。"}>
+                  <Item itemId="trash-auto-purge-days" desc={settingText.trashAutoPurgeDesc({ pending: gcCfg.trashRetention?.pending, shared: gcCfg.trashRetention?.shared })}>
                     <NumField label="回收站自动过期（天）" min={0} max={3650} value={gcCfg.trashAutoPurgeDays} onSave={(v) => saveGcCfg({ trashAutoPurgeDays: v })}  floor={0} fallback={0} />
                   </Item>
                 )}
@@ -24,14 +23,14 @@ export function MaintenanceSection({ c }: { c: SettingsPanelContext }) {
               </Group>
 
               <Group title="全文搜索" icon={<Search size={16} />}>
-                <Item itemId="search-rebuild" name="重建全文搜索索引" desc="重建标题与正文的搜索索引；平时自动维护，搜索异常时可手动重建。">
+                <Item itemId="search-rebuild">
                   {searchText && <span className="ln-label__text">{searchText}</span>}
                   <button className="ln-btn ln-btn--outlined" disabled={searchIndex.busy} onClick={() => void rebuildSearchIndex()}>{searchIndex.busy ? "重建中…" : "重建"}</button>
                 </Item>
               </Group>
 
                 <Group title="数据体检（只读诊断）" icon={<Info size={16} />}>
-                  <Block itemId="history-data-health" name="一致性检查" desc="检查正文、历史、附件与目录是否一致；不会自动修复。">
+                  <Block itemId="history-data-health">
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void runHealth()} disabled={healthCheck.busy}><Search size={14} /> {healthCheck.busy ? "检查中…" : "运行检查"}</button>
                       {health && !healthCheck.busy && (
@@ -60,16 +59,16 @@ export function MaintenanceSection({ c }: { c: SettingsPanelContext }) {
                         <div className="checks__row">生成于 {formatDateTime(new Date(health.checkedAt))}。</div>
                       </div>
                     )}
-                    <Item itemId="data-scan-interval" name="后台扫描间隔（小时）" desc="后台定期检查文件与记录是否对应，只报告、不改动；0 = 关闭，仍可手动扫描。"><NumField label="后台扫描间隔（小时）" min={0} max={720} value={scanIntervalHours ?? health?.fileScanIntervalHours ?? 24} onSave={(v) => saveScanInterval(v)} floor={0} fallback={24} /></Item>
+                    <Item itemId="data-scan-interval"><NumField label="后台扫描间隔（小时）" min={0} max={720} value={scanIntervalHours ?? health?.fileScanIntervalHours ?? 24} onSave={(v) => saveScanInterval(v)} floor={0} fallback={24} /></Item>
                   </Block>
                 </Group>
                 <Group title="数据恢复（手动）" icon={<Archive size={16} />}>
-                  <Block itemId="data-rebuild" name="重建数据" desc="正文仍在但笔记记录丢失时，可根据正文恢复；不会修改正文文件。">
+                  <Block itemId="data-rebuild">
                     <RebuildDataBlock scan={() => native.scanRebuildCandidates()} rebuild={(ids) => native.rebuildOrphanNotes(ids)} confirm={confirm} />
                   </Block>
                 </Group>
               <Group title="应用日志（只读）" icon={<Terminal size={16} />}>
-                <Block itemId="logs-main" name="运行日志" desc="同步、回收站与历史清理的运行日志，可按关键字筛选。">
+                <Block itemId="logs-main">
                   <div className="config-block__actions">
                     <input
                       className="ln-text-field logs__filter"

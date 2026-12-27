@@ -18,22 +18,10 @@ import { UPDATE_CHECK_INTERVAL_OPTIONS, type UpdateSettingsPatch, type UpdateSta
 import { formatDateTime } from "../../core/dateFormat";
 import { MarkdownView } from "../ui/markdown/MarkdownView";
 import { loadReleaseNotesText } from "../../lib/releaseNotesText";
+import { settingText } from "../model/settingsCatalog";
 
 /** 261116 用户点单：只留 24 小时 / 每周 / 每月（关闭由上方「自动检查」开关承担；0 只做历史兼容读取）。 */
 const INTERVAL_LABELS: Record<number, string> = { 24: "24 小时", 168: "每周", 720: "每月" };
-
-function statusText(state: UpdateState | null): string {
-  if (!state) return "读取中…";
-  switch (state.status) {
-    case "checking": return "正在检查更新…";
-    case "up-to-date": return "已是最新版本";
-    case "available": return state.ignored ? "发现新版本（已忽略，下版本恢复提示）" : "发现新版本";
-    case "downloading": return "正在下载安装包…";
-    case "downloaded": return "安装包已下载，可以打开安装";
-    case "error": return state.lastError ?? "检查更新失败";
-    default: return "尚未检查（可点「检查更新」）";
-  }
-}
 
 export function UpdateCenterSection() {
   const [state, setState] = useState<UpdateState | null>(null);
@@ -109,22 +97,21 @@ export function UpdateCenterSection() {
       <Section title="版本与检查">
         <Item
           itemId="update-check"
-          name="当前版本"
-          desc={"v" + (state?.currentVersion ?? "—") + "；上次检查：" + (state?.lastCheckAt ? formatDateTime(new Date(state.lastCheckAt)) : "从未")}
+          desc={settingText.updateCheckDesc({ version: state?.currentVersion ?? null, lastCheckAtText: state?.lastCheckAt ? formatDateTime(new Date(state.lastCheckAt)) : null })}
         >
           <button type="button" className="ln-btn ln-btn--outlined" disabled={busy || checking} onClick={check}>
             {checking ? "检查中…" : "检查更新"}
           </button>
         </Item>
-        <Item itemId="update-status" name="状态" desc={statusText(state)} />
+        <Item itemId="update-status" desc={settingText.updateStatusDesc(state)} />
       </Section>
 
       {manifest && asset && (
         <Section title="可用更新">
           <Item
             itemId="update-available"
-            name={"新版本 v" + manifest.version}
-            desc={"发布于 " + publishedText + "；安装包 " + formatBytes(asset.size) + (ignored ? "；已忽略此版本" : "")}
+            name={settingText.updateAvailableTitle(manifest.version)}
+            desc={settingText.updateAvailableDesc({ publishedText, sizeText: formatBytes(asset.size), ignored })}
           >
             <span className="config-item__ctl">
               {downloaded ? (
@@ -150,7 +137,7 @@ export function UpdateCenterSection() {
               <MarkdownView source={manifest.notes} />
             </Block>
           )}
-          <Item itemId="update-actions" name="其它操作" desc="前往发布页手动下载；或忽略此版本，下次更新时恢复提示。">
+          <Item itemId="update-actions">
             <span className="config-item__ctl">
               <button type="button" className="ln-btn ln-btn--outlined" disabled={busy} onClick={openReleasePage}>前往发布页</button>
               {!ignored && (
@@ -164,13 +151,11 @@ export function UpdateCenterSection() {
       <Section title="自动更新">
         <Switch
           itemId="update-auto-check"
-          name="自动检查"
-          desc="启动时检查一次，之后按下方频率检查。"
           checked={settings?.autoCheck ?? true}
           disabled={!settings || busy}
           onChange={(checked) => saveSettings({ autoCheck: checked })}
         />
-        <Item itemId="update-check-interval" name="检查频率" desc="按此频率自动检查；关闭后仍可手动检查。">
+        <Item itemId="update-check-interval">
           {/* 261116 用户点单：3 档（24 小时 / 每周 / 每月）；逐档只改本机更新策略，disabled 由 AdaptiveSelect 原样透传。
               历史库里可能存着 0（旧「关闭」）或已下线的 6/12 ⇒ 归一后不在档位里时显示默认 24（不会留空）。 */}
           <AdaptiveSelect
@@ -183,8 +168,6 @@ export function UpdateCenterSection() {
         </Item>
         <Switch
           itemId="update-auto-download"
-          name="自动下载"
-          desc="发现新版本后在后台下载；不会自动安装，手动检查不会下载。"
           checked={settings?.autoDownload ?? true}
           disabled={!settings || busy}
           onChange={(checked) => saveSettings({ autoDownload: checked })}
@@ -192,7 +175,7 @@ export function UpdateCenterSection() {
       </Section>
 
       <Section title="更新日志">
-        <Item itemId="update-release-notes" name="更新日志（当前版本及历史）" desc="当前版本与历史版本的更新内容。">
+        <Item itemId="update-release-notes">
           <button type="button" className="ln-btn ln-btn--outlined" onClick={() => setNotesOpen((value) => !value)}>
             {notesOpen ? "收起" : "查看更新日志"}
           </button>

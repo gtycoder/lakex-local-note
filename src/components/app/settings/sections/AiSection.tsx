@@ -8,6 +8,7 @@ import { AI_PROVIDERS, AI_REASONING_EFFORTS, AI_THINKING_MODES, type AiReasoning
 import { confirmClearAiWritingHistory, transferAiWritingHistory, type AiWritingHistoryAction } from "../../../../features/aiWriting/aiWritingHistoryTransfer";
 import { getNativeErrorMessage } from "../../../../lib/nativeErrors";
 import { saveAiEnabled } from "../../../../lib/aiEnabled";
+import { settingLabel } from "../../../model/settingsCatalog";
 
 export function AiSection({ c }: { c: SettingsPanelContext }) {
   const { activeAi, activeDef, confirm, aiDraft, aiEnableAlert, aiEnabled, aiErr, aiForceSave, aiKeyVisible, aiManualModel, aiModels, aiModelsRun, aiMsg, aiPending, aiProviderId, aiRun, fetchAiModels, forceSaveAi, saveAi, setAiDraft, setAiEnableAlert, setAiEnabled, setAiKeyVisible, setAiManualModel, switchAiProvider, testAi, testAndSaveAi } = c;
@@ -30,11 +31,11 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
               <>
                 <Group title="AI 助手" icon={<Sparkles size={16} />}>
                   <Section title="服务">
-                    <Field itemId="ai-provider" name="供应商" desc="选择 AI 服务商；切换后会恢复该服务商的默认接口与模型。">
+                    <Field itemId="ai-provider">
                       {/* 261116 用户裁决「做吧，都做」：闭态方向键会逐档触发写盘，属该设置项既有语义（切换供应商会重置默认值）。 */}
                       <AdaptiveSelect label="AI 供应商" value={aiProviderId} onChange={(v) => void switchAiProvider(v)} options={AI_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))} />
                     </Field>
-                    <Field itemId="ai-base-url" name="Base URL" desc="留空使用服务商默认地址；也可填写兼容接口地址。" error={aiErr.baseUrl}>
+                    <Field itemId="ai-base-url" error={aiErr.baseUrl}>
                       <span className="ln-input settings-input"><input className="ln-input__field" value={aiPending.baseUrl} placeholder={activeDef.defaultBaseUrl} spellCheck={false} onChange={(e) => setAiDraft((d) => ({ ...d, baseUrl: e.target.value }))} aria-label="Base URL" /></span>
                       <button className="ln-btn ln-btn--outlined" onClick={() => setAiDraft((d) => ({ ...d, baseUrl: activeDef.defaultBaseUrl }))}>恢复默认</button>
                     </Field>
@@ -43,8 +44,7 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                   <Section title="凭据">
                     <Field
                       itemId="ai-api-key"
-                      name={<>API Key <span className={"badge " + (activeAi?.hasApiKey ? "badge--accent" : "badge--muted")}>{activeAi?.hasApiKey ? "已保存" : "未配置"}</span></>}
-                      desc="仅保存在本机，不参与同步；留空沿用已保存密钥。"
+                      name={<>{settingLabel("ai-api-key")} <span className={"badge " + (activeAi?.hasApiKey ? "badge--accent" : "badge--muted")}>{activeAi?.hasApiKey ? "已保存" : "未配置"}</span></>}
                       error={aiErr.apiKey}
                     >
                       <span className="ln-input settings-input">
@@ -74,7 +74,7 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                   </Section>
 
                   <Section title="模型与参数">
-                    <Field itemId="ai-model" name="模型" desc="可手动填写，也可从服务商获取（需先填写 API Key）。" error={aiErr.model}>
+                    <Field itemId="ai-model" error={aiErr.model}>
                       {/* 动态候选 + `__manual__` 哨兵原样保留：选到「手填…」必须切手动输入，不写草稿模型。 */}
                       {aiModels && aiModels.length > 0 && !aiManualModel ? (
                         <AdaptiveSelect label="AI 模型" value={aiPending.model} onChange={(v) => { if (v === "__manual__") { setAiManualModel(true); return; } setAiDraft((d) => ({ ...d, model: v })); }} options={[
@@ -91,24 +91,24 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                       <button className="ln-btn ln-btn--outlined" disabled={aiModelsRun.busy} onClick={() => void fetchAiModels()}>{aiModelsRun.busy ? "拉取中…" : "获取模型列表"}</button>
                     </Field>
                     {activeDef.supportsReasoning && (
-                      <Item itemId="ai-reasoning" name="思考强度" desc="越高思考越深入，耗时越长。">
+                      <Item itemId="ai-reasoning">
                         <AdaptiveSelect label="思考强度" className="ln-w-200" value={aiPending.reasoningEffort ?? activeDef.defaultReasoningEffort ?? "high"} onChange={(v) => setAiDraft((d) => ({ ...d, reasoningEffort: v as AiReasoningEffort }))} options={AI_REASONING_EFFORTS.map((v) => ({ value: v, label: v }))} />
                       </Item>
                     )}
                     {activeDef.supportsThinking && (
-                      <Item itemId="ai-thinking" name="思考模式" desc="开启后温度不生效；关闭可减少等待与用量。">
+                      <Item itemId="ai-thinking">
                         <AdaptiveSelect label="思考模式" className="ln-w-200" value={aiPending.thinking ?? "enabled"} onChange={(v) => setAiDraft((d) => ({ ...d, thinking: v as AiThinkingMode }))} options={AI_THINKING_MODES.map((v) => ({ value: v, label: v === "enabled" ? "开启" : "关闭" }))} />
                       </Item>
                     )}
                     {(!activeDef.supportsThinking || aiPending.thinking === "disabled") && (
-                      <Item itemId="ai-temperature" name="温度" desc="越低越稳定，越高越发散。">
+                      <Item itemId="ai-temperature">
                         <NumField label="温度" step="any" min={0} max={2} floor={0} fallback={0.7} value={aiPending.temperature} onSave={(n) => setAiDraft((d) => ({ ...d, temperature: n }))} />
                       </Item>
                     )}
                   </Section>
 
                   <Section title="连通性">
-                    <Block itemId="ai-test" name="测试并保存" desc="保存前会验证连接；密钥或模型错误会阻止保存，网络异常时可选择仍要保存。">
+                    <Block itemId="ai-test">
                       <div className="config-block__actions">
                         <button className="ln-btn ln-btn--outlined" disabled={aiRun.busy} onClick={() => void testAndSaveAi()}>{aiRun.busy ? "测试中…" : "测试并保存"}</button>
                         <button className="ln-btn ln-btn--outlined" disabled={aiRun.busy} onClick={() => void testAi()}>仅测试</button>
@@ -119,8 +119,6 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                     </Block>
                     <Switch
                       itemId="ai-enabled"
-                      name="AI 助手"
-                      desc="关闭后不联网；配置与 API Key 保留。"
                       alert={aiEnableAlert}
                       checked={aiEnabled}
                       onChange={(checked) => {
@@ -136,7 +134,7 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                     />
                   </Section>
                   <Section title="对话历史">
-                    <Block itemId="ai-history" name="管理对话历史" desc="支持导入 DeepSeek 导出的会话。使用 V3 ZIP 在设备之间迁移对话历史。">
+                    <Block itemId="ai-history">
                       <div className="config-block__actions">
                         <button type="button" className="ln-btn ln-btn--secondary" disabled={historyBusy}
                           onClick={() => void transferHistory("import")}>导入对话历史</button>
