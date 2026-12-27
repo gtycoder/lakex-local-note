@@ -68,6 +68,7 @@ import {
   markConversionTargetCreated,
   markQuickNoteTrashCloudDeleted,
   markTargetNotesSynced,
+  pendingConversion,
   purgeOrphanQuickNote,
   purgeQuickNote,
   readTrashQuickNote,
@@ -426,6 +427,7 @@ export class QuickNotesStore {
   }
   markConversionTargetCreated(sourceQuickNoteId: string): void { markConversionTargetCreated(this.trashDeps, sourceQuickNoteId); }
   finalizeConversion(sourceQuickNoteId: string): void { finalizeConversion(this.trashDeps, sourceQuickNoteId); }
+  pendingConversion(sourceQuickNoteId: string): ReturnType<typeof pendingConversion> { return pendingConversion(this.trashDeps, sourceQuickNoteId); }
   recoverConversions(noteExists: (noteId: string) => boolean, cleanupUntrackedTarget: (noteId: string) => void): void {
     recoverConversions(this.trashDeps, noteExists, cleanupUntrackedTarget);
   }

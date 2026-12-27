@@ -283,6 +283,25 @@ export function beginConversion(deps: QuickNoteTrashDeps, sourceQuickNoteId: str
   return source;
 }
 
+export interface PendingQuickNoteConversion {
+  targetNoteId: string;
+  targetNotebookId: string;
+  state: "prepared" | "target_created";
+}
+
+/** 同会话重试幂等（261227）：读取该小记尚未完成的转换（prepared / target_created）；无则 null。 */
+export function pendingConversion(deps: QuickNoteTrashDeps, sourceQuickNoteId: string): PendingQuickNoteConversion | null {
+  const row = deps.db.prepare("SELECT target_note_id,target_notebook_id,state FROM quick_note_conversions WHERE source_quick_note_id=? AND state IN ('prepared','target_created')").get(sourceQuickNoteId) as
+    | { target_note_id: string; target_notebook_id: string; state: string }
+    | undefined;
+  if (!row) return null;
+  return {
+    targetNoteId: row.target_note_id,
+    targetNotebookId: row.target_notebook_id,
+    state: row.state === "target_created" ? "target_created" : "prepared",
+  };
+}
+
 export function markConversionTargetCreated(deps: QuickNoteTrashDeps, sourceQuickNoteId: string): void {
   const changed = deps.db.prepare("UPDATE quick_note_conversions SET state='target_created',updated_at=? WHERE source_quick_note_id=? AND state='prepared'")
     .run(nowIso(), sourceQuickNoteId).changes;
@@ -294,8 +313,19 @@ export function finalizeConversion(deps: QuickNoteTrashDeps, sourceQuickNoteId: 
   if (!conversion) throw new AppError("NotFound", "小记转换记录不存在");
   if (conversion.state === "complete" || conversion.state === "source_deleted_waiting_sync") return;
   if (conversion.state !== "target_created") throw new AppError("Internal", "转换目标尚未验证");
-  const source = deps.queries.readRow(sourceQuickNoteId);
-  deleteSourceAndRemember(deps, source, conversion.target_note_id, false, false);
+  let source: QuickNoteRow | null = null;
+  try { source = deps.queries.readRow(sourceQuickNoteId); }
+  catch (error) { if (!(error instanceof AppError && error.kind === "NotFound")) throw error; }
+  if (source) {
+    deleteSourceAndRemember(deps, source, conversion.target_note_id, false, false);
+  } else {
+    // 261227：源小记已删但 journal 状态推进失败（同会话重试 / 启动恢复）——只有转换墓碑确实指向
+    // 本次目标时才允许推进，避免把无关丢失当成功。
+    const tomb = deps.db.prepare("SELECT conversion_target_note_id FROM quick_note_deleted WHERE id=?").get(sourceQuickNoteId) as
+      | { conversion_target_note_id: string | null }
+      | undefined;
+    if (!tomb || tomb.conversion_target_note_id !== conversion.target_note_id) throw new AppError("NotFound", "小记不存在");
+  }
   deps.db.prepare("UPDATE quick_note_conversions SET state='source_deleted_waiting_sync',updated_at=? WHERE source_quick_note_id=?")
     .run(nowIso(), sourceQuickNoteId);
 }

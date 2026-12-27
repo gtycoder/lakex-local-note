@@ -33,6 +33,7 @@ function makeRepository(root: string): RemoteImportRepository {
     bodyPathFor: (noteId, kind) => (kind === "usheet" ? path.join(root, "usheets", `${noteId}.usheet.json`) : path.join(root, "notes", `${noteId}.lake`)),
     assetDirFor: (noteId) => path.join(root, "note-assets", noteId),
     isSafeSegment: () => true,
+    reviveTombstone: () => undefined,
     detectOrphans: () => undefined,
     ensureNoteCaches: () => true,
     logImport: () => undefined,
