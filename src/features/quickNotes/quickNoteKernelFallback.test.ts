@@ -66,7 +66,10 @@ describe("小记预览：快路径 + 内核只读兜底", () => {
 
   it("切换渲染器只用解析器自己的判据（不另立卡片白名单）", () => {
     expect(PREVIEW_SRC).toMatch(/const kernelFallback = useMemo\(\(\) => hasUnsupportedNodes\(nodes\), \[nodes\]\)/);
-    expect(PREVIEW_SRC).toMatch(/kernelFallback && noteId/);
+    expect(PREVIEW_SRC).toMatch(/const kernelWillRender = kernelFallback && !!noteId && !kernelFailed/);
+    // viewer 创建/注入失败 → onError 回快路径；懒加载/渲染抛错 → ErrorBoundary 兜底（261227）
+    expect(PREVIEW_SRC).toContain("class QuickNoteKernelErrorBoundary");
+    expect(PREVIEW_SRC).toMatch(/onError=\{\(\) => setKernelFailed\(true\)\}/);
     // 兜底渲染必须带小记 id（内核解析卡片资源要用）
     expect(PREVIEW_SRC).toMatch(/noteId\?: string/);
   });

@@ -146,7 +146,7 @@ describe("小记卡片工具条（261014：用户指定 7 项）", () => {
   it("预览不再靠白名单：还原不了的块整条交给内核只读视图", () => {
     const preview = read("QuickNotePreview.tsx");
     expect(preview).toMatch(/hasUnsupportedNodes\(nodes\)/);
-    expect(preview).toMatch(/<QuickNoteKernelPreview body=\{body\} noteId=\{noteId\} \/>/);
+    expect(preview).toMatch(/<QuickNoteKernelPreview body=\{body\} noteId=\{noteId\} onError=/);
   });
 
   it("footer 不再写死工具条清单（条目一变就是假话）", () => {

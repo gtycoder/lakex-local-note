@@ -35,9 +35,11 @@ interface QuickNoteKernelPreviewProps {
   body: string;
   /** 小记 id：内核解析正文里的资源/卡片时要用（与编辑态同一个 id）。 */
   noteId: string;
+  /** 内核实例创建/正文注入抛错 → 宿主退回快路径，不能留空。 */
+  onError?: (message: string) => void;
 }
 
-export function QuickNoteKernelPreview({ body, noteId }: QuickNoteKernelPreviewProps) {
+export function QuickNoteKernelPreview({ body, noteId, onError }: QuickNoteKernelPreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   useReadOnlyKernelViewer({
     hostRef,
@@ -55,6 +57,7 @@ export function QuickNoteKernelPreview({ body, noteId }: QuickNoteKernelPreviewP
       // prefs.fontSize 会写进挂载点内联 font-size，内核正文/标题随之缩放（默认 18 ⇒ 卡片里明显偏大）。
       fontSize: 14,
     },
+    onError,
   });
   return <div className="quick-note-kernel-preview" ref={hostRef} data-note-id={noteId} />;
 }

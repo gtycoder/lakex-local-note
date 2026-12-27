@@ -128,6 +128,10 @@
 
 隔离 Electron 逐一阻断回收站、历史面板、表格编辑器分包。解除拦截后点重试，每处均观测到新请求和成功打开。故障期间另一个文档的未保存编辑正常写入磁盘。独立 Android 模拟器从 APK 启动，阻断设置分包后触摸点重试，观测到 WebView 重新请求并打开设置。
 
+## 3.9 小记内核只读兜底失败（261227）
+
+小记快路径遇到 `unsupported` 节点时整条卡片改挂懒加载内核只读 viewer。`QuickNotePreview` → `QuickNoteKernelPreview` 透传 `onError`，`useReadOnlyKernelViewer` 创建/注入抛错时退回快路径（经典模式保留原占位片，槽位模式保留占位文本）；懒加载分包加载失败或渲染期抛错由 `QuickNoteKernelErrorBoundary` 接住并同样退回。失败不写回正文、不修改用户数据，仅 `console.warn` 留证；`body`/`noteId` 变化重置失败状态。被 React 缓存的懒加载 chunk reject 需刷新页面重新请求。回归：`src/features/quickNotes/quickNoteKernelFallbackError.render.test.tsx`（onError 回调、渲染期抛错两例）。
+
 ## 4. 已知缺口（261105 收口后的真待办）
 
 **已修（261105 Batch 2）**

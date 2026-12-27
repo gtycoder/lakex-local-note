@@ -9,7 +9,7 @@
  * 自研解析器不可能穷举 ⇒ 只要出现一个还原不了的块，整条卡片改由内核自己渲染
  * （`QuickNoteKernelPreview`）。**格式覆盖度由内核保证，我们不再维护卡片白名单。**
  */
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, Paperclip } from "lucide-react";
 import { isQuickNoteImageMime } from "../../core/quickNoteModel";
 import type { QuickNoteImage } from "../../lib/types";
@@ -24,6 +24,29 @@ import { hasUnsupportedNodes, parseQuickNotePreview, type PreviewRun, type Quick
  * 而这条兜底只在"快路径还原不了的块"出现时才用得上 ⇒ 没理由让所有人替它付冷启动成本。
  */
 const QuickNoteKernelPreview = lazy(() => import("./QuickNoteKernelPreview").then((m) => ({ default: m.QuickNoteKernelPreview })));
+
+/**
+ * 内核兜底的**加载失败（lazy chunk reject / 渲染期抛错）**出口。
+ * useReadOnlyKernelViewer 自己 catch create/setDocument 错误（经 onError），但那只能覆盖 effect 里的错误；
+ * 懒加载 chunk 失败/渲染期错误还是 React 错误边界的事。没有它就会把整条 React 子树炸掉或留空。
+ * 失败就退回快路径的 chips（经典） / 占位文本（slot）。body/noteId 变化清掉 failed 后重新进入内核渲染分支；
+ * create/setDocument 错误可借此重试，懒加载 chunk reject 会被 React 缓存到刷新页面。
+ */
+class QuickNoteKernelErrorBoundary extends Component<{ fallback: ReactNode; resetKey: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.warn("[quick-notes] 小记内核预览失败，退回快路径", error, info.componentStack);
+  }
+  componentDidUpdate(prevProps: { resetKey: string }): void {
+    if (this.state.failed && prevProps.resetKey !== this.props.resetKey) this.setState({ failed: false });
+  }
+  render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 type Asset = QuickNoteImage & { url?: string };
 
@@ -219,6 +242,10 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
   );
   /** 快路径还原不了 ⇒ 整条卡片交给内核（判据 = 解析器自己的 unsupported 节点，不另立清单）。 */
   const kernelFallback = useMemo(() => hasUnsupportedNodes(nodes), [nodes]);
+  /** 内核 viewer 创建/注入抛错后由 onError 置 true：退回快路径；body/noteId 变化重置。 */
+  const [kernelFailed, setKernelFailed] = useState(false);
+  useEffect(() => { setKernelFailed(false); }, [body, noteId]);
+  const kernelWillRender = kernelFallback && !!noteId && !kernelFailed;
   const hostRef = useRef<HTMLDivElement>(null);
   /** 槽位模式的内容盒：外框被槽钉住后宿主不再变高 ⇒ 异步内容（正文/内核/图片）长高由它上报（标签详情卡先例）。 */
   const contentRef = useRef<HTMLDivElement>(null);
@@ -344,7 +371,7 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
   const clampStyle: React.CSSProperties | undefined = slotFrame && !expanded && !animating
     ? slotFrame === "media"
       ? { height: COLLAPSED_MAX_PX }
-      : { maxHeight: kernelFallback && noteId ? COLLAPSED_MAX_PX : SLOT_TEXT_MAX }
+      : { maxHeight: kernelWillRender ? COLLAPSED_MAX_PX : SLOT_TEXT_MAX }
     : undefined;
   const style = animating
     ? { maxHeight: "none" }
@@ -360,14 +387,17 @@ export function QuickNotePreview({ body, noteId, assets, onImageClick, fallbackT
   const remeasure = () => measureRef.current();
   const fastPath = <Nodes nodes={visibleNodes} assets={assets} onImageClick={onImageClick} onToggleTask={onToggleTask} ellipsisClassName={ellipsisClassName} hiddenMediaNames={hiddenMediaNames} onMediaLoad={remeasure} />;
   const chips = <Nodes nodes={nodes} assets={assets} onImageClick={onImageClick} onToggleTask={onToggleTask} ellipsisClassName={ellipsisClassName} hiddenMediaNames={hiddenMediaNames} onMediaLoad={remeasure} />;
-  const content = kernelFallback && noteId
+  const kernelFallbackUi = slotFrame ? (placeholder ?? chips) : chips;
+  const content = kernelWillRender
     ? (
       // F-C：槽位模式下 fallback 保留**占位文本**（与外框同构），内核到达不改外框；
       // 经典模式保持原「unsupported 标签片」fallback。
-      <Suspense fallback={slotFrame ? (placeholder ?? chips) : chips}>
-        {/* 内核只读兜底无法摘掉首图（它按正文自己渲染）⇒ 这条路径仍可能与封面重复；只在快路径里去重。 */}
-        <QuickNoteKernelPreview body={body} noteId={noteId} />
-      </Suspense>
+      <QuickNoteKernelErrorBoundary resetKey={noteId + "\u0000" + body} fallback={kernelFallbackUi}>
+        <Suspense fallback={kernelFallbackUi}>
+          {/* 内核只读兜底无法摘掉首图（它按正文自己渲染）⇒ 这条路径仍可能与封面重复；只在快路径里去重。 */}
+          <QuickNoteKernelPreview body={body} noteId={noteId} onError={() => setKernelFailed(true)} />
+        </Suspense>
+      </QuickNoteKernelErrorBoundary>
     )
     : visibleNodes.length > 0
       ? fastPath
