@@ -5,7 +5,7 @@
  * re-export 保持既有 import 路径不变；core 生产文件不再 import 本文件（依赖方向 = lib → core）。
  * 渲染层/外壳专属类型（NoteSummary、SyncResult、SyncProgress、S3 设置、诊断报告…）仍定义在本文件。
  */
-import type { S3v3DiagnosticReport } from "../core/s3v3Report";
+import type { S3v3DiagnosticReport, S3v3RoundSummary } from "../core/s3v3Report";
 import type { NoteKind } from "../core/noteKind";
 import type { QuickNoteSummary, SyncWarning } from "../core/sharedTypes";
 
@@ -283,6 +283,8 @@ export interface SyncResult {
   autoMerged?: number;
   /** V5 §5.5：远端对象/资源缺失（B 方案——跳过受影响条目、不覆盖本地、其余继续；manifest 损坏仍中止）。 */
   warnings?: SyncWarning[];
+  /** 261227：结构化轮次摘要（阶段耗时/请求数/上传下载字节/重试/冲突/跳过原因；无正文/标题/密钥）。 */
+  roundSummary?: S3v3RoundSummary;
 }
 
 /** 261105 Batch4-E：自动备份设置（本机 settings；不进 git/同步）。 */

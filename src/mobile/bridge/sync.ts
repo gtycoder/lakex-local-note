@@ -34,7 +34,7 @@ import { invalidatePendingUploads, refreshPendingUploadConfiguration } from "../
 import { beginSyncProgress, endSyncProgress, pushSyncProgress } from "../sync/syncProgressStore";
 import { clearSyncInterrupted, markSyncInterrupted } from "../sync/syncResumeMarker";
 import { appendSyncDiagnostic, readSyncDiagnostics } from "../sync/syncDiagnosticsStore";
-import { buildS3v3DiagnosticReport, createS3v3PhaseCollector, type S3v3DiagnosticReport } from "../../core/s3v3Report";
+import { buildS3v3DiagnosticReport, buildS3v3RoundSummary, createS3v3PhaseCollector, type S3v3DiagnosticReport, type S3v3RoundSummary } from "../../core/s3v3Report";
 
 export interface MobileSyncResult {
   message: string;
@@ -47,6 +47,8 @@ export interface MobileSyncResult {
   supersededNotes?: Array<{ id: string; title: string }>;
   /** 阶段耗时（load-state、read-index、downloads、uploads、publish、pending、total），供设置页诊断展示。 */
   progress?: Array<{ phase: string; ms: number }>;
+  /** 261227：结构化轮次摘要（与桌面 SyncResult.roundSummary 同源；无正文/标题/密钥）。 */
+  roundSummary?: S3v3RoundSummary;
 }
 
 /** 云端状态 + 已读出的设置（一次读：secret 可能走 Keystore/IndexedDB，重复读在快路径上不便宜）。 */
@@ -471,7 +473,7 @@ export const syncDomain = {
     const diag = createS3v3PhaseCollector();
     const progress: Array<{ phase: string; ms: number }> = [];
     // 用引用包一层：赋值发生在 runMaintenance 回调里，TS 控制流看不到 ⇒ 直接 let 会被收窄成 null。
-    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; autoMerged?: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number; uploadedTagLinks: number; downloadedTagLinks: number; supersededNotes: NonNullable<MobileSyncResult["supersededNotes"]> } | null } = { current: null };
+    const summaryRef: { current: { uploaded: number; downloaded: number; deleted: number; autoMerged?: number; warnings: NonNullable<MobileSyncResult["warnings"]>; conflicts: number; generation: number | null; published: boolean; uploadedDocuments: number; downloadedDocuments: number; uploadedQuickNotes: number; downloadedQuickNotes: number; uploadedFolders: number; downloadedFolders: number; uploadedBytes: number; downloadedBytes: number; uploadedTags: number; downloadedTags: number; uploadedTagLinks: number; downloadedTagLinks: number; supersededNotes: NonNullable<MobileSyncResult["supersededNotes"]>; roundSummary: S3v3RoundSummary } | null } = { current: null };
     try {
       beginSyncProgress();
       // 断点续传：成功才清标记；失败/被杀保留 ⇒ 下次进入自动续上（261026）。
@@ -517,6 +519,16 @@ export const syncDomain = {
           uploadedTagLinks: v3.uploadedTagLinks ?? 0,
           downloadedTagLinks: v3.downloadedTagLinks ?? 0,
           supersededNotes: v3.supersededNotes,
+          roundSummary: buildS3v3RoundSummary({
+            durationMs: Date.now() - startedAt,
+            phases: diag.snapshot(),
+            uploadedBytes: v3.uploadedBytes ?? 0,
+            downloadedBytes: v3.downloadedBytes ?? 0,
+            conflicts: v3.supersededNotes.length,
+            ...(v3.requests ? { requests: v3.requests } : {}),
+            ...(v3.retries ? { retries: v3.retries } : {}),
+            warnings: v3.warningDetails,
+          }),
         };
         // task-67：跳过项的「N 项被跳过（需处理/可重试）」统一由调用方用 core/syncWarningText 摘要，
         // 状态行只留计数（避免同一句话在 toast 里出现两遍）。
@@ -524,6 +536,7 @@ export const syncDomain = {
           + (v3.autoMerged ? `，已自动合并 ${v3.autoMerged} 条` : "");
         return {
           message, quickNotes: null,
+          roundSummary: summaryRef.current.roundSummary,
           ...(v3.warningDetails.length > 0 ? { warnings: v3.warningDetails } : {}),
           ...(v3.supersededNotes.length > 0 ? { supersededNotes: v3.supersededNotes } : {}),
           progress,
@@ -560,6 +573,10 @@ export const syncDomain = {
             uploaded: s.uploaded, downloaded: s.downloaded,
             deleted: s.deleted, conflicts: s.conflicts,
             warnings: s.warnings, phases: diag.snapshot(),
+            uploadedBytes: s.roundSummary.uploadedBytes,
+            downloadedBytes: s.roundSummary.downloadedBytes,
+            ...(s.roundSummary.requests ? { requests: s.roundSummary.requests } : {}),
+            ...(s.roundSummary.retries ? { retries: s.roundSummary.retries } : {}),
           }));
         }
       } catch { /* 同步诊断落盘失败：不阻断本轮同步结果 */ }

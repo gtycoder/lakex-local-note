@@ -9,6 +9,7 @@
  * 引擎会误判「支持原生流式」而改变行为。
  */
 import type { RemoteObjectInfo, S3v3Remote } from "../s3v3Ports.js";
+import type { S3v3RoundRequests } from "../s3v3Report.js";
 
 export interface RemoteOpStats {
   /** 按 key 分类的 GET 次数（key 列表按"段"合并：只保留前两级，避免每次同步攒全量 key 字符串）。 */
@@ -54,6 +55,35 @@ export function countRemoteOps(remote: S3v3Remote): CountingRemote {
     wrapped.putFromFile = async (key, local, opts) => { stats.putFromFiles += 1; stats.total += 1; return await remote.putFromFile!(key, local, opts); };
   }
   return { remote: wrapped, stats };
+}
+
+/** 清零计数（保留数组引用）：整轮同步开始前调用，失败重试也累计在同一轮里。 */
+export function resetRemoteOpStats(stats: RemoteOpStats): void {
+  stats.gets = 0;
+  stats.puts = 0;
+  stats.lists = 0;
+  stats.deleteMans = 0;
+  stats.deleteByPrefixes = 0;
+  stats.getRanges = 0;
+  stats.getToFiles = 0;
+  stats.putFromFiles = 0;
+  stats.getKeys.length = 0;
+  stats.putKeys.length = 0;
+  stats.total = 0;
+}
+
+/** 诊断摘要用的分类计数（不含 key 明细；delete 合并计数）。 */
+export function roundRequestCounts(stats: RemoteOpStats): S3v3RoundRequests {
+  return {
+    total: stats.total,
+    get: stats.gets,
+    put: stats.puts,
+    list: stats.lists,
+    del: stats.deleteMans + stats.deleteByPrefixes,
+    ...(stats.getRanges ? { getRange: stats.getRanges } : {}),
+    ...(stats.getToFiles ? { getToFile: stats.getToFiles } : {}),
+    ...(stats.putFromFiles ? { putFromFile: stats.putFromFiles } : {}),
+  };
 }
 
 /** 一行请求摘要（日志用；不含 key 明细，避免长行）。 */
