@@ -336,7 +336,9 @@ button.mb-set-item__main {
    位移 6px→0、终态与未动画时完全一致；reduced-motion 在 mobile.css 的既有登记名单里关闭。
    默认不动：只有 4 个一级空间空态显式传 enter（EmptyState 的 enter 属性），避免 49 处空态一起动。 */
 @keyframes mb-empty-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.mb-empty--enter { animation: mb-empty-in var(--mobile-duration-panel) var(--mobile-ease-out) both; }
+/* 不加 fill-mode：动画立即开始、终态=常态，无需保留动画层；261227 Android 实机发现 `both` 会把
+   WebView 合成层钉在动画末尾，空态文字被水平裁掉一半（去掉后完整显示）。 */
+.mb-empty--enter { animation: mb-empty-in var(--mobile-duration-panel) var(--mobile-ease-out); }
 /* reduced-motion 关闭必须写在**原语自有文件**里（primitives.test：跨所有权覆盖基线 = 0；外壳层改 .mb-* 会被判红）。 */
 @media (prefers-reduced-motion: reduce) {
   .mb-empty--enter { animation: none; }
