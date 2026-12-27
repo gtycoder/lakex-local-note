@@ -3,7 +3,8 @@
  * + JSON 文件/粘贴导入 + 表单设计器。只复用 MobileSheet / Field / PickerSheet / mb-* 原语；
  * 校验器（skinPackSchema）经 store 动态加载，保证不进入 mobile entry 静态图。
  */
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+import { ClipboardPaste } from "lucide-react";
 import { MobileSheet } from "../ui/MobileSheet";
 import { PickerSheet } from "../ui/PickerSheet";
 import { Field } from "../ui/settingsPrimitives";
@@ -11,12 +12,18 @@ import { showToast } from "../ui/toastBus";
 import { themesForPlatform, themeById, themeShortLabel } from "../../lib/themes";
 import type { ThemeMode } from "../../lib/settings";
 import {
-  exportInstalledSkinPackJson, installSkinPackFromJson, installSkinPackObject, listInstalledSkinPacks,
+  exportAllSkinPacksJson, exportInstalledSkinPackJson, installSkinPackBundleFromJson, installSkinPackFromJson,
+  installSkinPackObject, listInstalledSkinPacks,
   subscribeSkinPacks, uninstallSkinPack, type InstalledSkinPack,
 } from "../../lib/skinPackStore";
 import {
-  SKIN_PACK_MAX_BYTES, SKIN_PACK_MAX_NAME, skinPackFromDesign, type SkinPackPreview,
+  SKIN_PACK_BUNDLE_FORMAT, SKIN_PACK_BUNDLE_MAX_BYTES, SKIN_PACK_MAX_NAME, parseSkinPackBundleJson,
+  parseSkinPackJson, readableInk, skinPackFromDesign, type SkinPackPreview,
 } from "../../lib/skinPackSchema";
+import {
+  evaluateSkinPackContrast, evaluateSkinPackObjectContrast, formatContrastSummary, formatContrastWarning,
+} from "../../lib/skinPackContrast";
+import { readClipboardText } from "../native/clipboardText";
 import "./skinPackUi.css";
 
 type SheetTab = "list" | "import" | "design";
@@ -74,6 +81,7 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
   const [jsonText, setJsonText] = useState("");
   const [design, setDesign] = useState<DesignState>(initialDesign);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const themes = themesForPlatform("mobile");
 
   useEffect(() => subscribeSkinPacks(() => setPacks(listInstalledSkinPacks())), []);
@@ -99,8 +107,8 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > SKIN_PACK_MAX_BYTES) {
-      setErrors([`文件过大（${file.size} 字节，上限 ${SKIN_PACK_MAX_BYTES} 字节）`]);
+    if (file.size > SKIN_PACK_BUNDLE_MAX_BYTES) {
+      setErrors([`文件过大（${file.size} 字节，上限 ${SKIN_PACK_BUNDLE_MAX_BYTES} 字节）`]);
       return;
     }
     try {
@@ -111,7 +119,48 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
     }
   };
 
+  const pasteJson = async () => {
+    setErrors([]); setNotice("");
+    const text = await readClipboardText();
+    if (!text.trim()) {
+      setNotice("剪贴板里没有文本；也可长按输入框手动粘贴");
+      textareaRef.current?.focus();
+      return;
+    }
+    setJsonText(text);
+    setNotice("已从剪贴板粘贴");
+  };
+
+  const copyAllJson = async () => {
+    setErrors([]); setNotice("");
+    const text = await exportAllSkinPacksJson();
+    if (!text) { setNotice("还没有可导出的自定义皮肤包"); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`已复制全部 ${packs.length} 套皮肤包的 JSON 备份`);
+    } catch {
+      setErrors(["复制失败，请检查剪贴板权限"]);
+    }
+  };
+
+  const runBundleImport = async () => {
+    setBusy(true); setErrors([]); setNotice("");
+    const result = await installSkinPackBundleFromJson(jsonText);
+    setBusy(false);
+    if (!result.ok) { setErrors(result.errors); return; }
+    setJsonText(""); setTab("list"); setPendingId(null);
+    showToast(`已批量导入 ${result.packs.length} 套皮肤包（新增 ${result.added}，覆盖 ${result.updated}）`);
+    if (result.packs.some((pack) => pack.id === currentTheme)) onSelect(currentTheme as ThemeMode, currentOled);
+  };
+
   const runImport = async () => {
+    try {
+      const parsed: unknown = JSON.parse(jsonText);
+      if (parsed && typeof parsed === "object" && (parsed as { format?: unknown }).format === SKIN_PACK_BUNDLE_FORMAT) {
+        await runBundleImport();
+        return;
+      }
+    } catch { /* 非法 JSON 交给单包校验给出统一报错 */ }
     setBusy(true); setErrors([]); setNotice("");
     const result = await installSkinPackFromJson(jsonText);
     setBusy(false);
@@ -172,6 +221,21 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
     { key: "accent", label: "主色" }, { key: "canvas", label: "画布色" },
     { key: "surface", label: "表面色" }, { key: "text", label: "文字色" },
   ];
+  const designContrast = evaluateSkinPackContrast(
+    { bg: design.canvas, panel: design.surface, accent: design.accent, text: design.text },
+    { textOnAccent: readableInk(design.accent) },
+  );
+  const importContrast = useMemo(() => {
+    if (!jsonText.trim()) return [];
+    const single = parseSkinPackJson(jsonText);
+    if (single.ok) return [{ pack: single.pack, report: evaluateSkinPackObjectContrast(single.pack) }];
+    const bundle = parseSkinPackBundleJson(jsonText);
+    if (!bundle.ok) return [];
+    return bundle.packs.map((pack) => ({ pack, report: evaluateSkinPackObjectContrast(pack) }));
+  }, [jsonText]);
+  const importContrastEntries = importContrast.length > 1
+    ? importContrast.filter((entry) => entry.report.warnings.length > 0)
+    : importContrast;
 
   return (
     <MobileSheet open={open} title="皮肤管理" onClose={onClose}>
@@ -245,28 +309,52 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
                 </div>
               </div>
             ))}
+            {packs.length > 0 && (
+              <div className="mb-skinpacks-actions">
+                <button type="button" className="mb-btn mb-btn--secondary" disabled={busy}
+                  onClick={() => void copyAllJson()}>导出全部</button>
+              </div>
+            )}
           </div>
         </div>
       )}
       {tab === "import" && (
         <div className="mb-skinpacks-pane">
           <div className="mb-form__desc">
-            选择 .lakex-skin.json 文件或粘贴 JSON。仅接受声明式 v1 皮肤包：不执行脚本、不联网；
-            可选 css 仅限颜色、表面、边线颜色、圆角、阴影与焦点等视觉属性，并自动限定在皮肤作用域内。
+            选择 .lakex-skin.json / .lakex-skin-bundle.json 文件或粘贴 JSON。仅接受声明式 v1 皮肤包或合集（最多 24 套，同 id 覆盖）；
+            不执行脚本、不联网；可选 css 仅限颜色、表面、边线颜色、圆角、阴影与焦点等视觉属性，并自动限定在皮肤作用域内。
           </div>
-          <input ref={fileRef} type="file" accept=".json,.lakex-skin.json,application/json" hidden
+          <input ref={fileRef} type="file" accept=".json,.lakex-skin.json,.lakex-skin-bundle.json,application/json" hidden
             aria-label="选择皮肤包 JSON 文件" onChange={(event) => void onFile(event)} />
           <div className="mb-skinpacks-actions">
             <button type="button" className="mb-btn mb-btn--secondary" onClick={() => fileRef.current?.click()}>选择 JSON 文件</button>
+            <button type="button" className="mb-btn mb-btn--secondary" disabled={busy}
+              onClick={() => void pasteJson()}><ClipboardPaste size={16} aria-hidden="true" /> 粘贴</button>
           </div>
           <div className="mb-input mb-input--multiline mb-input--code">
-            <textarea rows={9} spellCheck={false} aria-label="皮肤包 JSON 内容" value={jsonText}
+            <textarea ref={textareaRef} rows={9} spellCheck={false} aria-label="皮肤包 JSON 内容" value={jsonText}
               placeholder='{"format":"lakex-skin","version":1,"id":"amber-dusk",...}'
               onChange={(event) => setJsonText(event.target.value)} />
           </div>
+          {importContrastEntries.length > 0 && (
+            <div aria-live="polite">
+              {importContrastEntries.map(({ pack, report }) => {
+                const warning = formatContrastWarning(report);
+                return (
+                  <div key={pack.id} className={"mb-set-item__desc" + (warning ? " mb-set-item__desc--warn" : "")}>
+                    <strong>{importContrast.length > 1 ? `${pack.name}：` : ""}</strong>
+                    {formatContrastSummary(report)}
+                    {warning ? `。${warning}` : ""}
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="mb-skinpacks-actions">
             <button type="button" className="mb-btn mb-btn--ghost" disabled={!jsonText || busy}
               onClick={() => { setJsonText(""); setErrors([]); }}>清空</button>
+            <button type="button" className="mb-btn mb-btn--secondary" disabled={!jsonText.trim() || busy}
+              onClick={() => void runBundleImport()}>批量导入</button>
             <button type="button" className="mb-btn mb-btn--primary" disabled={!jsonText.trim() || busy}
               onClick={() => void runImport()}>{busy ? "导入中…" : "导入并安装"}</button>
           </div>
@@ -315,6 +403,10 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
                 <span className="mb-skinpacks-preview__input">输入框</span>
               </div>
             </div>
+            <div className="mb-set-item__desc">{formatContrastSummary(designContrast)}</div>
+            {designContrast.warnings.length > 0 && (
+              <div className="mb-set-item__desc mb-set-item__desc--warn" role="status">{formatContrastWarning(designContrast)}</div>
+            )}
           </div>
           <div className="mb-skinpacks-actions">
             <button type="button" className="mb-btn mb-btn--primary" disabled={busy}

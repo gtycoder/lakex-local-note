@@ -20,6 +20,12 @@ export const SKIN_PACK_MAX_TOKENS = 64;
 export const SKIN_PACK_MAX_CSS_CHARS = 12 * 1024;
 /** 本机最多同时安装的自定义皮肤包数量上限。 */
 export const SKIN_PACK_MAX_INSTALLED = 24;
+/** 批量备份/迁移的皮肤包合集格式（version 1；packs 内仍是原有单包 v1，格式完全兼容）。 */
+export const SKIN_PACK_BUNDLE_FORMAT = "lakex-skin-bundle";
+export const SKIN_PACK_BUNDLE_VERSION = 1;
+export const SKIN_PACK_BUNDLE_MAX_PACKS = SKIN_PACK_MAX_INSTALLED;
+/** 合集 UTF-8 字节上限：24 套单包上限 + JSON 封装余量。 */
+export const SKIN_PACK_BUNDLE_MAX_BYTES = 640 * 1024;
 
 export type SkinPackTokenKind = "color" | "radius" | "shadow";
 export interface SkinPackPreview { bg: string; panel: string; accent: string; text: string; }
@@ -34,7 +40,13 @@ export interface SkinPackV1 {
   /** 可选受限 CSS：局部选择器，只允许视觉属性（安装时自动加皮肤作用域）。 */
   css?: string;
 }
+export interface SkinPackBundleV1 {
+  format: typeof SKIN_PACK_BUNDLE_FORMAT;
+  version: typeof SKIN_PACK_BUNDLE_VERSION;
+  packs: SkinPackV1[];
+}
 export type SkinPackValidationResult = { ok: true; pack: SkinPackV1 } | { ok: false; errors: string[] };
+export type SkinPackBundleValidationResult = { ok: true; packs: SkinPackV1[] } | { ok: false; errors: string[] };
 
 /** 允许皮肤包覆盖的 CSS 自定义属性（颜色 / 圆角 / 阴影；两端共用，含移动端几何令牌）。 */
 export const ALLOWED_SKIN_TOKENS: Readonly<Record<string, SkinPackTokenKind>> = Object.freeze({
@@ -463,6 +475,62 @@ export function parseSkinPackJson(text: string): SkinPackValidationResult {
   return validateSkinPack(parsed);
 }
 
+/**
+ * 校验皮肤包合集（批量导入）。先校验全部单包，任意一包失败则整体失败、不返回任何可安装项。
+ * 重复 id 与单包安装语义一致：后出现的覆盖先出现的（并移到安装顺序末尾）；不阻止与已安装包同 id 的覆盖。
+ */
+export function validateSkinPackBundle(input: unknown): SkinPackBundleValidationResult {
+  const errors: string[] = [];
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, errors: ["皮肤包合集必须是一个 JSON 对象"] };
+  }
+  const obj = input as Record<string, unknown>;
+  const allowedTop = new Set(["format", "version", "packs"]);
+  for (const key of Object.keys(obj)) if (!allowedTop.has(key)) errors.push(`合集未知字段：${key}`);
+  if (obj.format !== SKIN_PACK_BUNDLE_FORMAT) errors.push(`format 必须是 "${SKIN_PACK_BUNDLE_FORMAT}"`);
+  if (obj.version !== SKIN_PACK_BUNDLE_VERSION) errors.push(`version 只支持 ${SKIN_PACK_BUNDLE_VERSION}（当前 ${String(obj.version)}）`);
+
+  let packs: SkinPackV1[] = [];
+  if (!Array.isArray(obj.packs)) {
+    errors.push("packs 必须是皮肤包数组");
+  } else if (obj.packs.length === 0) {
+    errors.push("packs 至少包含 1 套皮肤包");
+  } else if (obj.packs.length > SKIN_PACK_BUNDLE_MAX_PACKS) {
+    errors.push(`packs 最多包含 ${SKIN_PACK_BUNDLE_MAX_PACKS} 套皮肤包（当前 ${obj.packs.length} 套）`);
+  } else {
+    const byId = new Map<string, SkinPackV1>();
+    obj.packs.forEach((item, index) => {
+      const result = validateSkinPack(item);
+      if (!result.ok) {
+        errors.push(...result.errors.map((error) => `第 ${index + 1} 套：${error}`));
+        return;
+      }
+      if (byId.has(result.pack.id)) byId.delete(result.pack.id);
+      byId.set(result.pack.id, result.pack);
+    });
+    if (errors.length === 0) packs = [...byId.values()];
+  }
+  if (errors.length > 0) return { ok: false, errors: [...new Set(errors)] };
+  return { ok: true, packs };
+}
+
+/** 解析并校验皮肤包合集 JSON 文本（按合集大小上限先行拒绝）。 */
+export function parseSkinPackBundleJson(text: string): SkinPackBundleValidationResult {
+  if (typeof text !== "string") return { ok: false, errors: ["皮肤包合集内容必须是 JSON 文本"] };
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > SKIN_PACK_BUNDLE_MAX_BYTES) return { ok: false, errors: [`皮肤包合集文件过大（${bytes} 字节，上限 ${SKIN_PACK_BUNDLE_MAX_BYTES} 字节）`] };
+  if (!text.trim()) return { ok: false, errors: ["皮肤包合集内容为空"] };
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return { ok: false, errors: ["皮肤包合集不是合法的 JSON"] }; }
+  return validateSkinPackBundle(parsed);
+}
+
+/** 将单包 v1 列表序列化为合集 JSON（仅导出本机已安装的单包原样内容）。 */
+export function serializeSkinPackBundle(packs: readonly SkinPackV1[]): string {
+  const bundle: SkinPackBundleV1 = { format: SKIN_PACK_BUNDLE_FORMAT, version: SKIN_PACK_BUNDLE_VERSION, packs: [...packs] };
+  return JSON.stringify(bundle, null, 2) + "\n";
+}
+
 /** 将已校验的皮肤包编译为作用域 CSS（未包 @layer；桌面端由 skinStyles 包 @layer skins，移动端直接注入）。 */
 export function compileSkinPackCss(pack: SkinPackV1): string {
   const scope = `html[data-custom-skin="${pack.id}"][data-theme]`;
@@ -482,7 +550,8 @@ export function compileSkinPackCss(pack: SkinPackV1): string {
   return blocks.join("\n") + "\n";
 }
 
-function readableInk(color: string): string {
+/** 主色上的可读文字色（设计器保存到 --lake-text-on-accent，也用于对比度评估）。 */
+export function readableInk(color: string): string {
   const match = /^#(?:([0-9a-f]{3})|([0-9a-f]{6}))$/i.exec(color.trim());
   if (!match) return "#ffffff";
   const raw = match[1] ? [...match[1]].map((c) => c + c).join("") : match[2];

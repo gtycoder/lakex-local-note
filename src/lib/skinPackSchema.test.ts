@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALLOWED_SKIN_TOKENS, SKIN_PACK_MAX_BYTES, compileSkinPackCss, isValidSkinColor, parseSkinPackJson, skinPackFromDesign, validateSkinPack, type SkinPackV1 } from "./skinPackSchema";
+import {
+  ALLOWED_SKIN_TOKENS, SKIN_PACK_BUNDLE_FORMAT, SKIN_PACK_BUNDLE_MAX_BYTES, SKIN_PACK_BUNDLE_MAX_PACKS,
+  SKIN_PACK_BUNDLE_VERSION, SKIN_PACK_MAX_BYTES, compileSkinPackCss, isValidSkinColor, parseSkinPackBundleJson,
+  parseSkinPackJson, serializeSkinPackBundle, skinPackFromDesign, validateSkinPack, validateSkinPackBundle, type SkinPackV1,
+} from "./skinPackSchema";
 import { LAKE_THEMES, isSkinPackId, isThemeSelectableId } from "./themes";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -214,5 +218,77 @@ describe("编译与表单设计器", () => {
     expect(lightBtn.ok && lightBtn.pack.tokens["--lake-text-on-accent"]).toBe("#ffffff");
     const bad = validateSkinPack(skinPackFromDesign({ ...base, id: "light", accent: "url(x)" }));
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe("皮肤包合集 v1（批量备份/迁移）", () => {
+  const second = (): Record<string, any> => ({ ...example(), id: "paper-mint", name: "纸白薄荷", base: "paper" });
+
+  it("serialize/parse 合集：保留单包原样格式、顺序与全部字段", () => {
+    const result = validateSkinPackBundle({ format: SKIN_PACK_BUNDLE_FORMAT, version: SKIN_PACK_BUNDLE_VERSION, packs: [example(), second()] });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.packs.map((pack) => pack.id)).toEqual(["amber-dusk", "paper-mint"]);
+    const text = serializeSkinPackBundle(result.packs);
+    const parsed = parseSkinPackBundleJson(text);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.packs).toEqual(result.packs);
+    const raw = JSON.parse(text);
+    expect(raw.format).toBe("lakex-skin-bundle");
+    expect(raw.version).toBe(1);
+    expect(raw.packs[0]).toEqual(example());
+  });
+
+  it("重复 id 同单包语义：后者覆盖前者并移到末尾", () => {
+    const updated = { ...example(), name: "琥珀暮色 改" };
+    const bundle = { format: SKIN_PACK_BUNDLE_FORMAT, version: 1, packs: [updated, second(), example()] };
+    const result = validateSkinPackBundle(bundle);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.packs.map((pack) => pack.id)).toEqual(["paper-mint", "amber-dusk"]);
+    expect(result.packs[1].name).toBe("琥珀暮色");
+  });
+
+  it("拒绝错误格式/版本/未知字段/空 packs/超量/非数组", () => {
+    const good = { format: SKIN_PACK_BUNDLE_FORMAT, version: 1, packs: [example()] };
+    const errorsOfBundle = (bundle: unknown): string => {
+      const result = validateSkinPackBundle(bundle);
+      return result.ok ? "" : result.errors.join("\n");
+    };
+    expect(errorsOfBundle({ ...good, format: "lakex-skin" })).toContain("format");
+    expect(errorsOfBundle({ ...good, version: 2 })).toContain("version");
+    expect(errorsOfBundle({ ...good, extra: true })).toContain("合集未知字段：extra");
+    expect(errorsOfBundle({ ...good, packs: [] })).toContain("至少包含 1 套");
+    expect(errorsOfBundle({ ...good, packs: "nope" })).toContain("packs 必须是");
+    expect(errorsOfBundle([])).toContain("必须是一个 JSON 对象");
+    const tooMany = Array.from({ length: SKIN_PACK_BUNDLE_MAX_PACKS + 1 }, () => example());
+    expect(errorsOfBundle({ ...good, packs: tooMany })).toContain(`最多包含 ${SKIN_PACK_BUNDLE_MAX_PACKS} 套`);
+  });
+
+  it("任意一包非法则整体失败并带序号；单包格式仍保持独立", () => {
+    const bundle = { format: SKIN_PACK_BUNDLE_FORMAT, version: 1, packs: [example(), { ...second(), id: "light" }] };
+    const result = validateSkinPackBundle(bundle);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.join("\n")).toContain("第 2 套");
+      expect(result.errors.join("\n")).toContain("id 必须是");
+    }
+    expect(parseSkinPackJson(serializeSkinPackBundle([example() as SkinPackV1])).ok).toBe(false);
+    expect(parseSkinPackBundleJson(EXAMPLE_TEXT).ok).toBe(false);
+  });
+
+  it("parse 合集按字节上限拒绝；非法 JSON 与空内容有明确报错", () => {
+    expect(parseSkinPackBundleJson("").ok).toBe(false);
+    expect(parseSkinPackBundleJson("{").ok).toBe(false);
+    const huge = JSON.stringify({ format: SKIN_PACK_BUNDLE_FORMAT, version: 1, packs: [example()], pad: "x".repeat(SKIN_PACK_BUNDLE_MAX_BYTES) });
+    const result = parseSkinPackBundleJson(huge);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join("")).toContain("过大");
+  });
+
+  it("低对比度只是提示，不进入 schema 校验错误", () => {
+    const lowContrast = example();
+    lowContrast.preview = { bg: "#ffffff", panel: "#ffffff", accent: "#ffff00", text: "#dddddd" };
+    expect(validateSkinPack(lowContrast).ok).toBe(true);
   });
 });
