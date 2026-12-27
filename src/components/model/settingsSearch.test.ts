@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { filterSettingsNav, MOBILE_ONLY_SETTING_IDS, SETTING_ITEMS, searchSettingItems } from "./settingsSearch";
 import { isDesktopSetting, isMobileOnlySetting, requireSetting, SETTINGS_CATALOG, settingText } from "./settingsCatalog";
 import { DISPLAY_ONLY_SHORTCUTS, SHELL_COMMANDS } from "../../lib/shortcuts/registry";
-import { MOBILE_ONLY_SETTING_ENTRIES, mobileSettingCopy } from "./settingsMobileCatalog";
+import { MOBILE_ONLY_SETTING_ENTRIES, mobileSettingCopy } from "../../lib/settingsMobileCatalog";
 
 /**
  * 设置目录防漂移（261227 单源化）：

@@ -1,2 +1,2 @@
 // 261227：图片/附件预览外观单点入口（./ 开头的移动端样式路径；跟随预览懒 chunk 加载）。
-import "./features.css";
+import "../features.css";

@@ -13,7 +13,7 @@
 import { SYNC_OPEN_CLOSE_NOTE } from "../../core/syncModes";
 import type { UpdateState } from "../../core/update/updateTypes";
 import { DISPLAY_ONLY_SHORTCUTS, SHELL_COMMANDS } from "../../lib/shortcuts/registry";
-import { MOBILE_ONLY_SETTING_ENTRIES } from "./settingsMobileCatalog";
+import { MOBILE_ONLY_SETTING_ENTRIES } from "../../lib/settingsMobileCatalog";
 
 export type SettingsCategory = "general" | "sync" | "backup" | "maintenance" | "ai" | "browser" | "about";
 export type SettingPlatform = "desktop" | "mobile";

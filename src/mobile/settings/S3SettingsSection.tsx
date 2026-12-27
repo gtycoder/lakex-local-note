@@ -19,7 +19,7 @@ import { SyncConflictsEntry } from "./SyncConflictsSheet";
 import { S3ConfigImportSheet } from "./S3ConfigImportSheet";
 import type { useS3SettingsForm } from "./useS3SettingsForm";
 import type { useSyncSettingsForm } from "./useSyncSettingsForm";
-import { mobileSettingCopy } from "../../components/model/settingsMobileCatalog";
+import { mobileSettingCopy } from "../../lib/settingsMobileCatalog";
 
 type S3FormState = ReturnType<typeof useS3SettingsForm>;
 type SyncFormState = ReturnType<typeof useSyncSettingsForm>;
