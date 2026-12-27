@@ -313,7 +313,12 @@ describe("桌面顶栏左上组（工作区菜单 + 云同步状态）", () => {
     expect(app.match(/<DesktopTopBarLeading\b/g)?.length ?? 0).toBe(1);
     expect(app.match(/<DesktopWorkspaceSlotProvider\b/g)?.length ?? 0).toBe(1);
     expect(app.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(3);
-    expect(app.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(4);
+    // 261227：日记标签条抽到 DesktopDiaryTabStrip，diary 的两个槽位改为 props 传入。
+    expect(app).toContain('leading={topBarLeadingFor("diary")}');
+    expect(app).toContain('trailing={topBarTrailingFor("diary")}');
+    expect(app.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(3);
+    expect(read("./DesktopDiaryTabStrip.tsx")).toContain('<div className="tabbar-leading">{leading}</div>');
+    expect(read("./DesktopDiaryTabStrip.tsx")).toContain('<div className="tabbar-trailing">{trailing}</div>');
     expect(app).toContain("onOpenSettings={() => { setSettingsCategory(\"general\"); setSettingsOpen(true); }}");
     expect(app).toContain("onOpenSyncSettings={() => { setSettingsCategory(\"sync\"); setSettingsOpen(true); }}");
     expect(read("./DesktopLibrary.tsx")).not.toContain("DesktopWorkspaceSlotProvider");

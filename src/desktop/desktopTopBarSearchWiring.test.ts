@@ -10,6 +10,8 @@ const APP = read("../App.tsx");
 const QUICK = read("./DesktopQuickNotes.tsx");
 const AIW = read("../features/aiWriting/AiWritingWorkspace.tsx");
 const TOPBAR = read("./DesktopTopBar.tsx");
+// 261227：日记顶栏槽位在独立组件里渲染（leading/trailing 由 App 传入）。
+const DIARY_TABS = read("./DesktopDiaryTabStrip.tsx");
 const SLOTS = ["library", "quick-notes", "ai-writing", "diary", "tags", "trash", "resources"];
 
 describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
@@ -24,7 +26,9 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
     const wires = [...APP.matchAll(/topBarLeadingFor\("([a-z-]+)"\)/g)].map((match) => match[1]).sort();
     expect(wires).toEqual([...SLOTS].sort());
     expect(APP.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(3);
-    expect(APP.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(4);
+    expect(APP.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(3);
+    expect(APP).toContain('leading={topBarLeadingFor("diary")}');
+    expect(DIARY_TABS).toContain('<div className="tabbar-leading">{leading}</div>');
 
     // 槽位 provider 只在 lead 组模板里出现；trailing 不再包 provider / 云按钮。
     expect(APP.match(/const topBarTrailingFor = \(_workspace: DesktopWorkspace\) => topBarSearch;/g)?.length ?? 0).toBe(1);
@@ -36,10 +40,12 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
       expect(APP).toContain("topbarLeading={topBarLeadingFor(\"" + slot + "\")}");
       expect(APP).toContain("topbarTrailing={topBarTrailingFor(\"" + slot + "\")}");
     }
-    for (const slot of ["trash", "resources", "tags", "diary"]) {
+    for (const slot of ["trash", "resources", "tags"]) {
       expect(APP).toContain('<div className="tabbar-leading">{topBarLeadingFor("' + slot + '")}</div>');
       expect(APP).toContain('<div className="tabbar-trailing">{topBarTrailingFor("' + slot + '")}</div>');
     }
+    expect(APP).toContain('trailing={topBarTrailingFor("diary")}');
+    expect(DIARY_TABS).toContain('<div className="tabbar-trailing">{trailing}</div>');
     expect(APP).toContain('topbarLeading={topBarLeadingFor("library")}');
     expect(APP).toContain("topbarTrailing={topBarTrailing}");
 

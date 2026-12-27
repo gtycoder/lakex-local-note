@@ -28,6 +28,8 @@ const APP = read("../../App.tsx");
 const TOPBAR = read("../../desktop/DesktopTopBar.tsx");
 const STATE = read("../../hooks/useWorkspaceState.ts");
 const TABORDER = read("./tabOrder.ts");
+// 261227：分屏状态机从 App.tsx 抽到 hooks/useSplitTabs.ts（纯搬家）⇒ 源码断言按新家聚合。
+const SPLIT_HOOK = read("../../hooks/useSplitTabs.ts");
 
 describe("文档分屏（左右两栏、不同文档、临时）", () => {
   it("只有两栏：splitPair 结构固定为 { left, right }，没有多栏/嵌套", () => {
@@ -39,8 +41,8 @@ describe("文档分屏（左右两栏、不同文档、临时）", () => {
 
   it("不同文档：入口排除当前标签，且同一对左右不能相同（同文档仍只能开一次）", () => {
     expect(TOPBAR).toContain("openTabs.filter((t) => t.noteId !== activeNoteId)");
-    expect(APP).toMatch(/if \(!activeNoteId \|\| noteId === activeNoteId\) return;/);
-    expect(APP).toContain("splitPair.left === splitPair.right");
+    expect(SPLIT_HOOK).toMatch(/if \(!activeNoteId \|\| noteId === activeNoteId\) return;/);
+    expect(SPLIT_HOOK).toContain("splitPair.left === splitPair.right");
   });
 
   it("临时不持久化：分屏状态不写 localStorage / 不进 settings", () => {
@@ -99,7 +101,7 @@ describe("文档分屏（左右两栏、不同文档、临时）", () => {
     expect(APP).not.toContain("替换焦点那一栏并保留分屏");
     expect(APP).toContain("onTabChange={handleTabChangeBase}");
     // 合并标签的 × = 取消分屏（两个标签都保留，不连带关闭）
-    expect(APP).toContain("const closeSplit = useCallback(() => setSplitPair(null)");
+    expect(SPLIT_HOOK).toContain("const closeSplit = useCallback(() => setSplitPair(null)");
     // 合并标签视觉的单一来源在 shell 层 chrome.css
     expect(CHROMECSS).toContain(".tab-split-tab .tab-split-tab__divider");
   });

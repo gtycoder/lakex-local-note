@@ -12,6 +12,9 @@ import { describe, expect, it } from "vitest";
  */
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
 const APP = read("../../App.tsx");
+// 261227：日记标签条从 App 抽到 desktop/DesktopDiaryTabStrip（纯搬家）⇒ 源码断言按两处聚合。
+const DIARY_TABS = read("../../desktop/DesktopDiaryTabStrip.tsx");
+const APP_AND_DIARY_TABS = APP + "\n" + DIARY_TABS;
 // 261125 D-05：8 个 handleDiary* 搬到 hooks/useDiarySpaceHandlers（纯搬家）⇒ 「移动 + 改名」注入面
 // 与执行序引用的断言跟着搬到新家（护栏不因搬家变假红）。
 const DIARY_HANDLERS = read("../../hooks/useDiarySpaceHandlers.ts");
@@ -63,11 +66,11 @@ describe("日记空间接线", () => {
     expect(LIFECYCLE).toContain("existing.space !== space");
   });
   it("②h 日记标签右键复用 TabContextMenu（钉住/关闭族），钉住项排在最前且不参与批量关闭", () => {
-    expect(APP).toContain("TabContextMenu");
-    expect(APP).toContain("diaryTabsOrdered");
-    expect(APP).toContain("pinnedNoteIds.has(tab.noteId)");
-    expect(APP).toContain("onCloseLeft");
-    expect(APP).toContain("onCloseRight");
+    expect(APP_AND_DIARY_TABS).toContain("TabContextMenu");
+    expect(APP_AND_DIARY_TABS).toContain("diaryTabsOrdered");
+    expect(DIARY_TABS).toContain("pinnedNoteIds.has(tab.noteId)");
+    expect(DIARY_TABS).toContain("onCloseLeft");
+    expect(DIARY_TABS).toContain("onCloseRight");
   });
 
   it("②i 两个空间的分栏最小宽：日记 / AI 写作 都是 200", () => {
@@ -107,7 +110,7 @@ describe("日记空间接线", () => {
     expect(APP).toContain("diaryNoteIds.has(tab.noteId)");
     expect(APP).toContain("tabInfos.filter((tab) => !ownsDiary(tab))");
     expect(APP).toContain("tabInfos.filter((tab) => ownsDiary(tab))");
-    expect(APP).toContain('aria-label="打开的日记"');
+    expect(DIARY_TABS).toContain('aria-label="打开的日记"');
     expect(APP).toContain('openNote(noteId, "", false, "diary")');
     const TREE_ACTIONS = read("../../hooks/useTreeActions.ts");
     expect(TREE_ACTIONS).toContain("isDiaryEntryNode");

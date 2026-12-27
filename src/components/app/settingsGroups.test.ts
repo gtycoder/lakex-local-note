@@ -15,7 +15,7 @@ const SECTION_FILES: Record<string, string[]> = {
   maintenance: ["MaintenanceSection.tsx"],
   browser: ["BrowserSection.tsx"],
   ai: ["AiSection.tsx"],
-  about: ["AboutSection.tsx"],
+  about: ["AboutSection.tsx", "../../UpdateCenter.tsx"],
 };
 const blockOf = (category: string): string =>
   SECTION_FILES[category].map((file) => readFileSync(new URL("./settings/sections/" + file, import.meta.url), "utf8")).join("\n");
