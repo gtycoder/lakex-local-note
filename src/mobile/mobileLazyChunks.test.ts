@@ -38,6 +38,17 @@ describe("移动端入口不静态引入 Lake 内核", () => {
     expect(settings).not.toMatch(/import\s+\{[^}]*LakeEditor[^}]*\}\s+from/);
   });
 
+  it("首页点开才出现的浮层不进入口静态图（261227 入口瘦身）", () => {
+    const home = read("./home/HomePage.tsx");
+    for (const name of ["NameSheet", "CreateSheet", "BatchTagPickerSheet", "MobileQuickNoteTagSheet"]) {
+      expect(staticImport(home, name), name + " 必须经 lazy 边界按需加载").toBe(false);
+    }
+    expect(home).toContain('import("../ui/NameSheet")');
+    expect(home).toContain('import("../ui/CreateSheet")');
+    expect(home).toContain('import("../ui/BatchTagPickerSheet")');
+    expect(home).toContain('import("./MobileQuickNoteTagSheet")');
+  });
+
   it("静态快捷方式用 intent 的 android:data 属性携带深链（嵌套 data 元素会被 ShortcutParser 忽略）", () => {
     const xml = read("../../android/app/src/main/res/xml/shortcuts.xml");
     const code = xml.replace(/<!--[\s\S]*?-->/g, ""); // 去掉注释，避免注释文字误伤断言

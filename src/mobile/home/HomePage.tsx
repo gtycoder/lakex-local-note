@@ -31,8 +31,11 @@ import {
 } from "../data/collapsedNotebooks";
 import { canCollapseNotebook, pruneCollapsedNotebookIds, splitCollapsedNotebooks } from "../../core/notebookCollapse";
 import { MobileSheet } from "../ui/MobileSheet";
-import { NameSheet } from "../ui/NameSheet";
-import { CreateSheet, type CreateActionId } from "../ui/CreateSheet";
+// 261227 移动首屏瘦身：以下四个浮层都是「点开才出现」的交互，静态引入会把约 10KB raw
+// 留在入口 chunk；改成按需分包（开启前不挂载，故打开前不会触发加载）。
+const NameSheet = lazy(() => import("../ui/NameSheet").then((m) => ({ default: m.NameSheet })));
+const CreateSheet = lazy(() => import("../ui/CreateSheet").then((m) => ({ default: m.CreateSheet })));
+import type { CreateActionId } from "../ui/CreateSheet";
 import { CREATE_LONG_PRESS_MS, blockPressRelease, createPressArmed, createPressRevealed } from "../ui/createPress";
 import { pickLocalFile } from "../ui/pickFile";
 import { longPressFeedback } from "../ui/haptics";
@@ -61,11 +64,11 @@ import { pushBackHandler } from "../ui/backStack";
 import { useSelectionMode } from "../ui/useSelectionMode";
 import { SelectionActionBar, type SelectionAction } from "../ui/SelectionActionBar";
 import { SelectionTopBar } from "../ui/SelectionTopBar";
-import { BatchTagPickerSheet } from "../ui/BatchTagPickerSheet";
+const BatchTagPickerSheet = lazy(() => import("../ui/BatchTagPickerSheet").then((m) => ({ default: m.BatchTagPickerSheet })));
 import { summarizeBatchResult } from "../ui/batchNotesResult";
 import { readFavoriteIds, readFavoritesOpen, subscribeFavorites, writeFavoritesOpen } from "../data/favorites";
 import { QuickNoteComposerLazy } from "./quickNoteComposerLazy";
-import { MobileQuickNoteTagSheet } from "./MobileQuickNoteTagSheet";
+const MobileQuickNoteTagSheet = lazy(() => import("./MobileQuickNoteTagSheet").then((m) => ({ default: m.MobileQuickNoteTagSheet })));
 import { useCardMorph } from "./cardMorph";
 const TagsHomeTab = lazy(() => import("../tags/TagsHomeTab").then((m) => ({ default: m.TagsHomeTab })));
 // 日记页按需加载（261109）：它把 core/diary + 自己的列表/搜索接线带进分包，
@@ -272,10 +275,17 @@ export function HomePage(props: HomePageProps) {
   const aiPaneRef = useRef<HTMLElement | null>(null);
   /** AI 页首次进入才挂载（懒 chunk，不进首页首屏）；切走后保留 DOM（会话/流在 store 里不丢）。 */
   const [aiMounted, setAiMounted] = useState(false);
+  /** 261227 生命周期：标签/日记也改为首次进入才挂载（不占冷启动 DOM/列表计算）；访问后保留，滚动与展开状态不丢。 */
+  const [tagsMounted, setTagsMounted] = useState(() => tab === "tags");
+  const [diaryMounted, setDiaryMounted] = useState(() => tab === "diary");
   /** 261217 修复：懒 chunk 加载完成、actionsRef 就绪后才允许消费「新会话/打开会话」待办。 */
   const [aiReady, setAiReady] = useState(false);
   const handleAiReady = useCallback(() => setAiReady(true), []);
-  useEffect(() => { if (tab === "ai") setAiMounted(true); }, [tab]);
+  useEffect(() => {
+    if (tab === "ai") setAiMounted(true);
+    if (tab === "tags") setTagsMounted(true);
+    if (tab === "diary") setDiaryMounted(true);
+  }, [tab]);
   // 261217：搜索命中 AI 对话 → 等 AI 页挂载后调其命令式 openConversation（切 tab 是异步一次渲染）。
   useEffect(() => {
     if (!pendingAiConversationId || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
@@ -972,17 +982,19 @@ export function HomePage(props: HomePageProps) {
         </section>
         {/* 一级「标签」页（261106）：标签即入口 → 点进去看文档/小记 → 管理动作收在「管理」里。 */}
         <section ref={tagsPaneRef} className="mobile-tab-pane">
-          <Suspense fallback={null}>
-          <TagsHomeTab
-            tags={tagDirectory}
-            notes={notes}
-            quickNotes={quickNotes}
-            active={active && tab === "tags"}
-            onOpenNote={onOpenNote}
-            onOpenQuickNote={onOpenQuickNote ?? (() => showToast("小记入口暂不可用", { type: "error" }))}
-            onChanged={applyTagsTabChanged}
-          />
-          </Suspense>
+          {tagsMounted || tab === "tags" ? (
+            <Suspense fallback={null}>
+              <TagsHomeTab
+                tags={tagDirectory}
+                notes={notes}
+                quickNotes={quickNotes}
+                active={active && tab === "tags"}
+                onOpenNote={onOpenNote}
+                onOpenQuickNote={onOpenQuickNote ?? (() => showToast("小记入口暂不可用", { type: "error" }))}
+                onChanged={applyTagsTabChanged}
+              />
+            </Suspense>
+          ) : null}
         </section>
         {/* 一级「AI」页（261110 底部 Dock 第四格）：内嵌嵌入式 AI 页；懒挂载，切走保留 DOM。 */}
         <section ref={aiPaneRef} className="mobile-tab-pane mobile-tab-pane--ai" hidden={!visibleTabs.includes("ai")}>
@@ -996,14 +1008,15 @@ export function HomePage(props: HomePageProps) {
         </section>
         {/* 一级「日记」页（261109 v1）：列表 + 写今天 + 搜索入口；正文编辑仍进现有工作区（不新造输入面）。 */}
         <section ref={diaryPaneRef} className="mobile-tab-pane" hidden={!visibleTabs.includes("diary")}>
-          {/* 分包未就绪时不画空白：给一个同构骨架（面在惰性 tab 里，用户切过来时通常已加载完）。 */}
-          <Suspense fallback={<div className="mb-diary-skeleton" aria-hidden="true" />}>
-            <DiaryPage
-              nodes={diaryNodes ?? EMPTY_DIARY_NODES}
-              onOpenEntry={(input) => { onOpenDiaryEntry?.(input); }}
-              onChanged={onTreeChanged}
-            />
-          </Suspense>
+          {diaryMounted || tab === "diary" ? (
+            <Suspense fallback={<div className="mb-diary-skeleton" aria-hidden="true" />}>
+              <DiaryPage
+                nodes={diaryNodes ?? EMPTY_DIARY_NODES}
+                onOpenEntry={(input) => { onOpenDiaryEntry?.(input); }}
+                onChanged={onTreeChanged}
+              />
+            </Suspense>
+          ) : null}
         </section>
 
       </div>
@@ -1134,19 +1147,21 @@ export function HomePage(props: HomePageProps) {
       {(() => {
         const note = tagSheetFor ? quickNotes.find((item) => item.id === tagSheetFor) : null;
         return note ? (
-          <MobileQuickNoteTagSheet
-            open
-            options={quickNoteTagOptions}
-            selected={note.tagIds}
-            onSave={(tagIds) => applyQuickNoteTags(note.id, tagIds)}
-            onCreate={async (name) => {
-              const created = await bridge.createQuickNoteTag(name);
-              // 标签是独立子系统：建标签只刷新标签目录，不回读小记列表。
-              await onQuickNoteTagsChanged();
-              return created.id;
-            }}
-            onClose={() => setTagSheetFor(null)}
-          />
+          <Suspense fallback={null}>
+            <MobileQuickNoteTagSheet
+              open
+              options={quickNoteTagOptions}
+              selected={note.tagIds}
+              onSave={(tagIds) => applyQuickNoteTags(note.id, tagIds)}
+              onCreate={async (name) => {
+                const created = await bridge.createQuickNoteTag(name);
+                // 标签是独立子系统：建标签只刷新标签目录，不回读小记列表。
+                await onQuickNoteTagsChanged();
+                return created.id;
+              }}
+              onClose={() => setTagSheetFor(null)}
+            />
+          </Suspense>
         ) : null;
       })()}
 
@@ -1197,7 +1212,9 @@ export function HomePage(props: HomePageProps) {
       />
 
       {/* 新建面板（「＋」短按）：新建小记 / 文档与知识库（**无模板、无 OCR**） */}
-      <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} onAction={(id) => void runCreateAction(id)} />
+      <Suspense fallback={null}>
+        {createOpen && <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} onAction={(id) => void runCreateAction(id)} />}
+      </Suspense>
 
       {/* 「空白文档」选笔记本：只列已有笔记本（用户 261014 定） */}
       <MobileSheetMenu
@@ -1208,26 +1225,32 @@ export function HomePage(props: HomePageProps) {
       />
 
       {batchTagOpen && (
-        <BatchTagPickerSheet
-          open={batchTagOpen}
-          options={quickNoteTagOptions}
-          count={selection.count}
-          busy={batchBusy}
-          error={batchError}
-          onClose={() => setBatchTagOpen(false)}
-          onConfirm={(tagIds) => { void applyQuickBatch({ action: "tag-add", tagIds: [...tagIds] }); }}
-        />
+        <Suspense fallback={null}>
+          <BatchTagPickerSheet
+            open={batchTagOpen}
+            options={quickNoteTagOptions}
+            count={selection.count}
+            busy={batchBusy}
+            error={batchError}
+            onClose={() => setBatchTagOpen(false)}
+            onConfirm={(tagIds) => { void applyQuickBatch({ action: "tag-add", tagIds: [...tagIds] }); }}
+          />
+        </Suspense>
       )}
 
       {/* v2（261107）：知识库重命名走弹窗（不再在书卡/列表行内出现 input）。 */}
-      <NameSheet
-        open={!!renamingNb}
-        title="重命名知识库"
-        initialValue={renamingNb?.value ?? ""}
-        placeholder="知识库名称"
-        onSubmit={(value) => { void renameNotebook(value); }}
-        onClose={() => setRenamingNb(null)}
-      />
+      {renamingNb && (
+        <Suspense fallback={null}>
+          <NameSheet
+            open
+            title="重命名知识库"
+            initialValue={renamingNb.value}
+            placeholder="知识库名称"
+            onSubmit={(value) => { void renameNotebook(value); }}
+            onClose={() => setRenamingNb(null)}
+          />
+        </Suspense>
+      )}
 
       {/* 多选模式的底部操作条（小记：打标签 / 移入回收站；不做批量彻底删除）。 */}
       {selection.active && tab === "quick" && (
