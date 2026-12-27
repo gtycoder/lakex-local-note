@@ -39,6 +39,8 @@ export interface PreviewRun {
   /** 字号（px）：内核写成 `class="lake-fontsize-N"`。 */
   fontSize?: number;
   color?: string;
+  /** 渐变文字的第二色。内核把渐变序列化成 `color: c1,c2`；`color` 存首色（也是降级色）。 */
+  gradientEnd?: string;
   background?: string;
   /** 行内叶卡（日期/表情/状态标签）：有值时 text 为空，由渲染器直接画该卡。 */
   card?: PreviewInlineCard;
@@ -183,15 +185,32 @@ export function readBlockStyle(attrs: string): { align?: TextAlign; lineHeight?:
   return { ...(align ? { align } : {}), ...(lineHeight ? { lineHeight } : {}) };
 }
 
+/**
+ * 内核文字颜色里的渐变 = `color: c1,c2`（逗号分隔的两个颜色；不是 CSS 渐变函数）。
+ * 拆分规则与内核 `E6` 对齐：先按逗号拆，>2 段时再按 `),` 拆，避免把 rgb()/rgba() 内的逗号当颜色分隔。
+ */
+function splitInlineColor(raw: string): { color: string; gradientEnd?: string } {
+  const value = raw.trim();
+  if (!value || value.startsWith("var")) return { color: value };
+  const comma = value.split(",");
+  const parts = comma.length <= 2 ? comma : (() => {
+    const pairs = value.split(/\)\s*?,/);
+    return pairs.length < 2 ? pairs : [`${pairs[0]})`, pairs[1]];
+  })();
+  const color = (parts[0] ?? "").trim();
+  const gradientEnd = parts[1]?.trim();
+  return color && gradientEnd ? { color, gradientEnd } : { color };
+}
+
 /** 行内样式：`<span class="lake-fontsize-N">` / `style="color: …;background-color: …"`。 */
-function readSpanStyle(attrs: string): { fontSize?: number; color?: string; background?: string } {
+function readSpanStyle(attrs: string): { fontSize?: number; color?: string; gradientEnd?: string; background?: string } {
   const style = attr(attrs, "style") ?? "";
   const cls = attr(attrs, "class") ?? "";
-  const out: { fontSize?: number; color?: string; background?: string } = {};
+  const out: { fontSize?: number; color?: string; gradientEnd?: string; background?: string } = {};
   const sizeMatch = /lake-fontsize-(\d+)/.exec(cls);
   if (sizeMatch) out.fontSize = Number(sizeMatch[1]);
   const colorMatch = /(?:^|;)\s*color\s*:\s*([^;]+)/i.exec(style);
-  if (colorMatch) out.color = colorMatch[1].trim();
+  if (colorMatch) Object.assign(out, splitInlineColor(colorMatch[1]));
   const bgMatch = /background-color\s*:\s*([^;]+)/i.exec(style);
   if (bgMatch) out.background = bgMatch[1].trim();
   return out;
@@ -202,7 +221,7 @@ export function parsePreviewRuns(html: string): PreviewRun[] {
   const runs: PreviewRun[] = [];
   const state = { bold: 0, italic: 0, underline: 0, code: 0, strike: 0, link: null as string | null };
   /** `<span>` 承载字号/颜色/背景（可嵌套：字号里套颜色）；合并时后者覆盖前者。 */
-  const spanStack: Array<{ fontSize?: number; color?: string; background?: string }> = [];
+  const spanStack: Array<{ fontSize?: number; color?: string; gradientEnd?: string; background?: string }> = [];
   let text = "";
   const flush = () => {
     if (!text) return;
@@ -215,7 +234,12 @@ export function parsePreviewRuns(html: string): PreviewRun[] {
     if (state.link) run.link = state.link;
     for (const span of spanStack) {
       if (span.fontSize) run.fontSize = span.fontSize;
-      if (span.color) run.color = span.color;
+      if (span.color) {
+        run.color = span.color;
+        // 内层普通颜色覆盖外层渐变时必须清掉渐变的第二色，否则会串成外层渐变。
+        if (span.gradientEnd) run.gradientEnd = span.gradientEnd;
+        else delete run.gradientEnd;
+      }
       if (span.background) run.background = span.background;
     }
     runs.push(run);

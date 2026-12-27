@@ -87,6 +87,14 @@ function Runs({ runs }: { runs: PreviewRun[] }) {
     if (run.fontSize) style.fontSize = `${run.fontSize}px`;
     if (run.color) style.color = run.color;
     if (run.background) style.backgroundColor = run.background;
+    // 内核文字渐变 = `color: c1,c2`；CSS 只在无背景色/下划线/删除线时启用（ne-text-gradient:not(...)）。
+    // 有色底时内核显示首色而非渐变；这里同条件降级，避免把逗号色值交给浏览器变成继承色。
+    if (run.color && run.gradientEnd && !run.background && !run.underline && !run.strike) {
+      style.backgroundImage = `linear-gradient(90deg, ${run.color} 0%, ${run.gradientEnd} 100%)`;
+      style.backgroundClip = "text";
+      style.WebkitBackgroundClip = "text";
+      style.WebkitTextFillColor = "transparent";
+    }
     if (run.code) node = <code key={`c${index}`}>{node}</code>;
     if (run.underline) node = <u>{node}</u>;
     if (run.strike) node = <del>{node}</del>;

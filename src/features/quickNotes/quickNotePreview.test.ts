@@ -164,6 +164,21 @@ describe("小记预览解析（白名单块）", () => {
     expect(parsePreviewRuns(`<span class="lake-fontsize-22"><span style="color: #1890FF">两样</span></span>`)).toEqual([
       { text: "两样", fontSize: 22, color: "#1890FF" },
     ]);
+    // 261227 文字渐变：内核序列化成 `color: c1,c2`（不是 CSS 渐变函数）；首色作降级，第二色单独存。
+    expect(parsePreviewRuns(`<span style="color: rgb(255, 111, 4),rgb(243, 48, 171)">渐变</span>`)).toEqual([
+      { text: "渐变", color: "rgb(255, 111, 4)", gradientEnd: "rgb(243, 48, 171)" },
+    ]);
+    expect(parsePreviewRuns(`<span style="color: rgba(255, 111, 4, 0.5),rgba(243, 48, 171, 0.5)">透明渐变</span>`)).toEqual([
+      { text: "透明渐变", color: "rgba(255, 111, 4, 0.5)", gradientEnd: "rgba(243, 48, 171, 0.5)" },
+    ]);
+    // 渐变 + 背景色也是真实形状；背景/下划线/删除线时按内核 CSS 只显示首色（渲染层验证）。
+    expect(parsePreviewRuns(`<span style="color: rgb(255, 111, 4),rgb(243, 48, 171); background-color: #73D13D">渐变底色</span>`)).toEqual([
+      { text: "渐变底色", color: "rgb(255, 111, 4)", gradientEnd: "rgb(243, 48, 171)", background: "#73D13D" },
+    ]);
+    // 内层普通颜色覆盖外层渐变时，不残留外层第二色。
+    expect(parsePreviewRuns(`<span style="color: #111111,#222222"><span style="color: #333333">内层</span></span>`)).toEqual([
+      { text: "内层", color: "#333333" },
+    ]);
     // 段级：对齐 + 行高
     expect(parseQuickNotePreview(`<p data-lake-id="e" id="e" class="lake-lineheight-2" style="text-align: center"><span>行高</span></p>`)).toEqual([
       { kind: "paragraph", runs: [{ text: "行高" }], align: "center", lineHeight: 2 },
