@@ -1,12 +1,18 @@
 import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import electron from "vite-plugin-electron";
+import electron, { type ElectronOptions } from "vite-plugin-electron";
 import { lakexAlipayLocal, lakexGwUrlLocalPostcss } from "./scripts/lakexLocalize";
 import { vendorCssLayerPlugin } from "./scripts/vendorCssLayer";
 // 构建产物布局契约（入口/输出目录/external 判据）的**唯一来源**：与 electron/main.ts 和
 // electron/buildContract.test.ts 共用，避免三处各写一份字面量（见 docs/arch/ELECTRON-LAYERING-AUDIT.md §5-A）。
-import { ELECTRON_MAIN_ENTRY, ELECTRON_OUT_DIR, isMainProcessExternal } from "./electron/buildTarget";
+import {
+  ELECTRON_CPU_TASK_WORKER_ENTRY,
+  ELECTRON_CPU_TASK_WORKER_FILE_NAME,
+  ELECTRON_MAIN_ENTRY,
+  ELECTRON_OUT_DIR,
+  isMainProcessExternal,
+} from "./electron/buildTarget";
 
 /** V5 §5.6 全本地化：lakex 编辑器 CSS/JS 内 gw.alipayobjects.com 资源（字体/图标 SVG/动态加载脚本）
  * 已本地镜像：public/vendor/lakex/alipay/（字体/图标）+ vendor/cdn/（katex/CodeMirror，复用现有本地）。
@@ -38,6 +44,12 @@ const mainPkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.ur
 const mainRuntimeDeps = Object.keys(mainPkg.dependencies ?? {});
 const externalForMainProcess = (id: string): boolean => isMainProcessExternal(id, mainRuntimeDeps);
 
+/** 开发模式启动 Electron（两个入口共用：vite-plugin-electron 只在最后一个入口 closeBundle 时触发 onstart）。
+ *  CDP 调试：LAKE_CDP_PORT 覆盖端口（默认 9222；开发调试保留，packaged 产物不带此参数）。 */
+const electronOnstart: NonNullable<ElectronOptions["onstart"]> = async ({ startup }) => {
+  await startup([".", `--remote-debugging-port=${process.env.LAKE_CDP_PORT ?? "9222"}`]);
+};
+
 export default defineConfig({
   plugins: [
     lakexAlipayLocal({ csp: (mode) => (mode === "development" ? DEV_CSP : PROD_CSP), name: "lakex-alipay-local" }),
@@ -48,8 +60,27 @@ export default defineConfig({
       {
         entry: ELECTRON_MAIN_ENTRY,
         vite: { build: { outDir: ELECTRON_OUT_DIR, rollupOptions: { external: externalForMainProcess } } },
-        // CDP 调试：LAKE_CDP_PORT 覆盖端口（默认 9222；开发调试保留，packaged 产物不带此参数）
-        onstart: async ({ startup }) => { await startup([".", `--remote-debugging-port=${process.env.LAKE_CDP_PORT ?? "9222"}`]); },
+        onstart: electronOnstart,
+      },
+      {
+        // 主进程 CPU 重任务 worker（PDF 文本抽取 / docx / xlsx 导入解析）：独立入口 → dist-electron/cpuTaskRunner.cjs。
+        // 顶层不传 entry：vite-plugin-electron 的默认 lib.formats=["es"] 会与自定义 lib.formats 合并成 ["es","cjs"]，两种格式
+        // 写同一个文件名。这里只用 vite.build.lib 显式声明单一 CJS 格式（utilityProcess.fork 只加载 CJS；lib 模式不会套
+        // 浏览器端 preload helper），与主入口共用 external 判据与 outDir（emptyOutDir=false，不会清掉 main.js）；
+        // package.json build.files 的 dist-electron/**/* 自然收进包。
+        vite: {
+          build: {
+            outDir: ELECTRON_OUT_DIR,
+            emptyOutDir: false,
+            lib: {
+              entry: ELECTRON_CPU_TASK_WORKER_ENTRY,
+              formats: ["cjs"],
+              fileName: () => ELECTRON_CPU_TASK_WORKER_FILE_NAME,
+            },
+            rollupOptions: { external: externalForMainProcess },
+          },
+        },
+        onstart: electronOnstart,
       },
     ]),
   ],

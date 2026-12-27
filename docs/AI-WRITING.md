@@ -206,9 +206,12 @@ ai_writing_messages(id TEXT PK, conversation_id TEXT, role TEXT, content TEXT,
 
 **范围**：两种模式均允许从本机附加图片、PDF、文本和代码。PDF 在本机提取文本。
 
-- **解析链（主进程，唯一）**：`electron/ai/pdfText.ts`（unpdf）——源文件 ≤32MiB、结果 ≤6 万字符、单文档 10s；
+- **解析链（主进程，唯一入口）**：`electron/ai/pdfText.ts`（unpdf）——源文件 ≤32MiB、结果 ≤6 万字符、单文档 10s；
   抽不到文字（扫描件）明确报错；**PDF 在「选择文件」时解析一次**并把结果缓存在 token 注册表（ref 只带
   `pages` 回渲染层做 chips 提示），发送时复用缓存，**不当 image_url、字节不进渲染层**。
+  实际解析走 `electron/cpuTaskClient.ts`：Electron 下懒启动 utilityProcess（`dist-electron/cpuTaskRunner.cjs`，每次任务
+  结构化克隆一份字节，单 worker 串行复用、10s 超时回收 worker，崩溃在新 worker 上重试一次）；非 Electron / worker
+  启动失败时回退主进程内实现并只警告一次（`[cpu-task]`），对外 API、错误文案与缓存语义不变。
 - **预算**：单次附件 ≤10 个；PDF 单文件沿用 32MiB/6 万字符/10s；**本地附件合计注入文本 ≤6 万字符**
   （文本/代码文件与 PDF 共享），超出部分截断并写「…（已截断）」；PDF 自身超 6 万字符标「原文过长已截断」；
   文本/代码文件单文件 ≤200KB。**截断一律标注，不静默丢**。

@@ -4,19 +4,22 @@
  * - Markdown / CSV：读文本；CSV 立即转成 usheet 工作簿。
  * - Word(.docx)：mammoth → HTML（图片转 data URL，由渲染层物化为文档资产后再交给内核）。
  * - Excel(.xlsx)：read-excel-file → 所有工作表的值 → usheet 工作簿（不导入样式/公式/图表）。
+ * - docx/xlsx 的重解析经 CPU 任务宿主执行（Electron 下是 utilityProcess，见 cpuTaskClient.ts）；
+ *   本模块仍只做发现/轻量解码/结果整形，模块对外函数签名不变。
  *
  * 只做“描述 + 解析”，不建笔记/不落盘；建笔记和类型落盘在 renderer 的导入管线。
  * 不支持的文件也返回（supported:false），用户全选时不能静默消失。
  */
 import fs from "node:fs";
 import path from "node:path";
-import mammoth from "mammoth";
-import readXlsxFile from "read-excel-file/node";
-import { workbookFromCsv, workbookFromSheets, type ImportedSheet } from "../src/core/sheetImport.js";
+import { workbookFromCsv } from "../src/core/sheetImport.js";
 import type { ImportPickedFileShape } from "../src/lib/types.js";
+import { runCpuTask } from "./cpuTaskClient.js";
 
 export const MAX_DOCUMENT_IMPORT_BYTES = 20 * 1024 * 1024;
 export const IMPORT_EXTENSIONS = [".md", ".markdown", ".docx", ".xlsx", ".csv"] as const;
+/** docx/xlsx 单文件解析超时（worker 内解析，超时回收 worker；进程内回退只拒绝调用方）。 */
+export const DOCUMENT_IMPORT_PARSE_TIMEOUT_MS = 60_000;
 
 export type ImportFileKind = "markdown" | "docx" | "xlsx" | "csv" | "other";
 
@@ -46,33 +49,19 @@ export function decodeImportText(buffer: Buffer): { text: string; encoding: "utf
 }
 
 async function describeDocx(absPath: string): Promise<Pick<ImportPickedFile, "html" | "warnings">> {
-  const result = await mammoth.convertToHtml({ path: absPath }, {
-    convertImage: mammoth.images.imgElement(async (image) => {
-      const data = await image.read("base64");
-      return { src: "data:" + image.contentType + ";base64," + data };
-    }),
+  // mammoth 解析属于 CPU 重任务：只传路径，读取与转换在 CPU worker（Electron: utilityProcess）里做；
+  // worker 不可用时由宿主回退进程内实现（模块 API 与错误语义不变）。
+  return runCpuTask("docxDescribe", { absPath }, {
+    timeoutMs: DOCUMENT_IMPORT_PARSE_TIMEOUT_MS,
+    timeoutMessage: "解析 Word 文档超时",
   });
-  const warnings = result.messages
-    .map((message) => message.message)
-    .filter((message) => Boolean(message))
-    .slice(0, 20);
-  return { html: result.value, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 async function describeXlsx(absPath: string): Promise<Pick<ImportPickedFile, "workbook" | "warnings">> {
-  const sheets = await readXlsxFile(absPath);
-  const data: ImportedSheet[] = sheets.map((sheet) => ({
-    name: sheet.sheet,
-    rows: sheet.data as unknown[][],
-  }));
-  const result = workbookFromSheets(data, path.basename(absPath, path.extname(absPath)));
-  return {
-    workbook: result.workbook,
-    warnings: [
-      "Excel 只导入单元格值；公式、样式、图表、图片、透视/条件格式未导入",
-      ...result.warnings,
-    ],
-  };
+  return runCpuTask("xlsxDescribe", { absPath }, {
+    timeoutMs: DOCUMENT_IMPORT_PARSE_TIMEOUT_MS,
+    timeoutMessage: "解析 Excel 工作簿超时",
+  });
 }
 
 /**

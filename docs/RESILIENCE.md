@@ -132,6 +132,32 @@
 
 小记快路径遇到 `unsupported` 节点时整条卡片改挂懒加载内核只读 viewer。`QuickNotePreview` → `QuickNoteKernelPreview` 透传 `onError`，`useReadOnlyKernelViewer` 创建/注入抛错时退回快路径（经典模式保留原占位片，槽位模式保留占位文本）；懒加载分包加载失败或渲染期抛错由 `QuickNoteKernelErrorBoundary` 接住并同样退回。失败不写回正文、不修改用户数据，仅 `console.warn` 留证；`body`/`noteId` 变化重置失败状态。被 React 缓存的懒加载 chunk reject 需刷新页面重新请求。回归：`src/features/quickNotes/quickNoteKernelFallbackError.render.test.tsx`（onError 回调、渲染期抛错两例）。
 
+## 3.10 主进程 CPU 重任务隔离（261227）
+
+PDF 文本抽取（unpdf）与 Word/Excel 导入解析（mammoth / read-excel-file）从主事件循环拆到 Electron `utilityProcess`：
+入口 `electron/cpuTaskClient.ts` → `electron/cpuTaskHost.ts`（可注入 spawner/fallback）→ `electron/cpuTaskRunner.ts`
+（独立 CJS 构建产物 `dist-electron/cpuTaskRunner.cjs`，懒启动、单 worker 复用、待处理队列上限 32）。
+
+失败面与降级：
+
+- **非 Electron / 无 utilityProcess**：`spawnWorker` 返回 null ⇒ 进程内回退，整个进程只 `console.warn` 一次（`[cpu-task]`，
+  主进程 console bridge 会落盘）；不丢任务。
+- **启动失败**（fork 抛错 / 5s 未 ready 握手 / 未就绪即退出）：当前排队任务全部回退进程内并只警告一次；冷却 60s 后
+  再尝试 worker。
+- **超时**：PDF 10s（文案保持「读取 PDF 超时」）、docx/xlsx 单文件 60s；worker 超时直接 kill（CPU 无法抢占），
+  以 CpuTaskTimeoutError / 既有中文文案拒绝该任务，排队任务由新 worker 继续；进程内回退无法抢占，只拒绝调用方
+  （与迁移前 `withTimeout` 同语义）。
+- **崩溃**：已就绪 worker 异常退出 ⇒ 当前任务换新 worker 重试一次，再失败则 `CpuTaskWorkerCrashError` 显式拒绝
+  （`describeImportFile` 仍把原因写进该文件条目的 `error`，不整批失败）；排队任务继续。
+- **取消**：宿主支持 `AbortSignal`（取消排队移出队列 / 取消运行中任务 kill worker），PDF 与导入公开函数签名不变、
+  当前不向调用方暴露 signal。
+- **不静默丢**：所有失败要么回退执行、要么在重试后以明确错误返回该文件/该次请求；待处理队列超过 32 个时后续任务回退进程内执行并只警告一次（不拒绝、不扩大 worker 队列）。
+
+护栏：`electron/cpuTaskHost.test.ts`（成功/复用、启动失败回退与冷却、启动超时、任务超时、崩溃重试/耗尽、取消、队列上限）、
+`electron/cpuTaskWorker.test.ts`（worker 握手/响应/错误序列化）、`electron/documentImportScan.test.ts`（docx/xlsx 夹具回退链）、
+`electron/buildContract.test.ts`（worker 独立入口 → dist-electron 打包契约）。真实 Electron utilityProcess / 打包 asar 路径需
+lead 按验收步骤实机复核（本工作流不操作真实 App 会话）。
+
 ## 4. 已知缺口（261105 收口后的真待办）
 
 **已修（261105 Batch 2）**

@@ -9,6 +9,9 @@ import {
   ASAR_UNPACKED_DIR,
   BOOT_SPLASH_ASSETS,
   BOOT_SPLASH_FILE,
+  ELECTRON_CPU_TASK_WORKER_ENTRY,
+  ELECTRON_CPU_TASK_WORKER_FILE,
+  ELECTRON_CPU_TASK_WORKER_FILE_NAME,
   ELECTRON_ASAR_UNPACK,
   ELECTRON_MAIN_ENTRY,
   ELECTRON_MAIN_FILE,
@@ -65,6 +68,15 @@ describe("产物布局契约：electron/buildTarget.ts 内部自洽", () => {
     for (const rel of [PRELOAD_SOURCE_FILE, BOOT_SPLASH_FILE, ...BOOT_SPLASH_ASSETS]) {
       expect(fs.existsSync(path.join(ROOT, rel)), rel + " 不存在").toBe(true);
     }
+  });
+
+  it("CPU 重任务 worker 是 dist-electron 下的独立 CJS 入口（utilityProcess.fork 只加载 CJS）", () => {
+    expect(ELECTRON_CPU_TASK_WORKER_ENTRY).toBe("electron/cpuTaskRunner.ts");
+    expect(ELECTRON_CPU_TASK_WORKER_FILE_NAME.endsWith(".cjs")).toBe(true);
+    expect(ELECTRON_CPU_TASK_WORKER_FILE).toBe(ELECTRON_OUT_DIR + "/" + ELECTRON_CPU_TASK_WORKER_FILE_NAME);
+    expect(fs.existsSync(path.join(ROOT, ELECTRON_CPU_TASK_WORKER_ENTRY))).toBe(true);
+    // 产物目录已被 build.files 整体收进包（无需再为 worker 单列源树条目）。
+    expect([...ELECTRON_PACKAGE_FILES]).toContain(ELECTRON_OUT_DIR + "/**/*");
   });
 });
 
@@ -184,5 +196,26 @@ describe("构建配置与运行期入口都引用契约，而不是复制字面�
         expect(src.includes(literal), `${name} 里又出现硬编码路径 ${literal}`).toBe(false);
       }
     }
+  });
+
+  it("vite.config.ts 用契约常量配置 CPU worker 的独立 CJS 构建入口（不覆盖 main.js）", () => {
+    const viteConfig = readCode("vite.config.ts");
+    expect(viteConfig).toContain("entry: ELECTRON_CPU_TASK_WORKER_ENTRY");
+    expect(viteConfig).toContain("formats: [\"cjs\"]");
+    expect(viteConfig).toContain("fileName: () => ELECTRON_CPU_TASK_WORKER_FILE_NAME");
+    expect(viteConfig).toContain("emptyOutDir: false");
+    // 不给 worker 传顶层 entry：避免插件的默认 lib.formats(es) 与自定义格式合并成双格式写同一文件名。
+    expect(viteConfig).not.toMatch(/^\s*entry: ELECTRON_CPU_TASK_WORKER_ENTRY,\n\s*vite:/m);
+  });
+
+  it("CPU worker 运行期路径 = app.getAppPath() + 契约产物路径；懒 fork，不在模块加载期启动", () => {
+    const client = readCode("electron/cpuTaskClient.ts");
+    expect(client).toContain("app.getAppPath()");
+    expect(client).toContain("ELECTRON_CPU_TASK_WORKER_FILE");
+    expect(client).toContain("utilityProcess.fork");
+    // fork 必须发生在 spawner 回调里（首个任务调用），而不是模块顶层。
+    const forkIndex = client.indexOf("utilityProcess.fork");
+    expect(forkIndex).toBeGreaterThan(client.indexOf("function spawnElectronCpuTaskWorker"));
+    expect(client.indexOf("process.versions.electron")).toBeGreaterThan(-1);
   });
 });

@@ -33,6 +33,13 @@ export const ELECTRON_MAIN_ENTRY = "electron/main.ts";
 /** electron 运行期入口文件（= `package.json main`）。 */
 export const ELECTRON_MAIN_FILE = `${ELECTRON_OUT_DIR}/main.js`;
 
+/** CPU 重任务 worker 入口（相对仓库根）：与主入口同源树、独立构建成 CJS（utilityProcess.fork 只认 CJS）。 */
+export const ELECTRON_CPU_TASK_WORKER_ENTRY = "electron/cpuTaskRunner.ts";
+
+/** CPU 重任务 worker 产物（相对应用根）：`cpuTaskClient` 用 app.getAppPath() 拼它；已被 build.files 的 dist-electron 产物 glob 覆盖。 */
+export const ELECTRON_CPU_TASK_WORKER_FILE_NAME = "cpuTaskRunner.cjs";
+export const ELECTRON_CPU_TASK_WORKER_FILE = `${ELECTRON_OUT_DIR}/${ELECTRON_CPU_TASK_WORKER_FILE_NAME}`;
+
 /** 原生 CJS preload：**不进 Vite 构建**，由 files/asarUnpack 直接收进包（见 ipcChannelParity.test.ts 头注释）。 */
 export const PRELOAD_SOURCE_FILE = "electron/preload.cjs";
 
