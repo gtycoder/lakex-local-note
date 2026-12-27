@@ -82,7 +82,10 @@ describe("首页新建流（261014）", () => {
     expect(header).toContain("MobileCloudSyncButton");
     // 云同步是顶栏最后一个按钮（用户 261110：必须始终可见，不收起）
     const cloud = header.indexOf("<MobileCloudSyncButton");
-    expect(header.slice(cloud, header.indexOf("</header>"))).not.toContain("toolbar__button");
+    expect(header.slice(cloud, header.indexOf("</header>"))).not.toContain("<button");
+    expect(header).toContain('className="mb-iconbtn"');
+    expect(header).not.toContain("toolbar__button");
+    expect(header).not.toContain("mobile-settings-close");
     expect(header).toContain("setFilterOpen");
     expect(header).toContain("toggleView");
   });

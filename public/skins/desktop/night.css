@@ -1101,16 +1101,6 @@
     color: var(--night-ink-4);
   }
 
-  html[data-skin="night"][data-theme] .create-nb-input {
-    background-color: var(--night-input-bg);
-    border-color: var(--night-line);
-    color: var(--night-ink-1);
-  }
-
-  html[data-skin="night"][data-theme] .create-nb-input:focus {
-    border-color: var(--night-purple);
-  }
-
   html[data-skin="night"][data-theme] .mobile-dropdown {
     background-color: var(--night-bg-2);
     box-shadow: 0 0 0 0.5px var(--night-line), 0 16px 36px -16px rgba(0, 0, 0, 0.7);

@@ -155,7 +155,7 @@ export default async ({ page, args }) => {
 
     // ---------- 5. 资源管理清单与判据（缺正文 / 缺小记两个 sheet） ----------
     await reload(page, null);
-    await tapHit(".toolbar__button", "设置", 1300);
+  await tapHit(".mobile-topbar .mb-iconbtn", "设置", 1300);
     if (!(await tapHit(".mobile-settings-row, .mobile-settings-list button, .mobile-settings-list .mb-list-item", "资源管理", 1300))) throw new Error("设置里找不到「资源管理」");
     await page.sleep(800);
     // 「缺正文」block 的「查看（N）」：block 作用域定位（同页还有其它「查看」按钮）

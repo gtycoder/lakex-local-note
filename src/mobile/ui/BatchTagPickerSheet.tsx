@@ -10,6 +10,7 @@ import { toggleBatchTagSelection } from "../../core/batchTagging";
 import { MobileSheet } from "./MobileSheet";
 import { SheetFooter } from "./SheetFooter";
 import { TagChoiceChips } from "./TagChoiceChips";
+import { EmptyState } from "./EmptyState";
 
 export interface BatchTagPickerSheetProps {
   open: boolean;
@@ -60,7 +61,7 @@ export function BatchTagPickerSheet({ open, options, count, busy, error, onConfi
       <div className="qn-tag-sheet__section"><span>选择标签（已选 {picked.length}）</span></div>
       {error && <div className="qn-tag-sheet__error" role="alert">{error}</div>}
       {options.length === 0 ? (
-        <div className="qn-tag-sheet__empty">还没有标签：先到「标签」页新建</div>
+        <EmptyState inset>还没有标签：先到「标签」页新建</EmptyState>
       ) : (
         <TagChoiceChips options={options} selected={picked} query={query} disabled={busy} onToggle={toggle} />
       )}

@@ -259,7 +259,7 @@ export default function MobileSkinPackSheet({ open, currentTheme, currentOled, o
           <div className="mb-skinpacks-actions">
             <button type="button" className="mb-btn mb-btn--secondary" onClick={() => fileRef.current?.click()}>选择 JSON 文件</button>
           </div>
-          <div className="mb-input mb-input--multiline">
+          <div className="mb-input mb-input--multiline mb-input--code">
             <textarea rows={9} spellCheck={false} aria-label="皮肤包 JSON 内容" value={jsonText}
               placeholder='{"format":"lakex-skin","version":1,"id":"amber-dusk",...}'
               onChange={(event) => setJsonText(event.target.value)} />

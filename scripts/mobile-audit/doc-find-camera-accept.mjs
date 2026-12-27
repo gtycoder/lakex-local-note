@@ -64,7 +64,7 @@ export default async ({ page }) => {
     out.findVerdict = { noShift: out.bodyTopBefore === out.bodyTopAfter, before: out.bodyTopBefore, after: out.bodyTopAfter };
     await tapHit(page, 'button[aria-label="关闭查找"]', null, 500);
     // 进编辑态 → 插入 → 拍照
-    await tapHit(page, 'button[aria-label="编辑"], .toolbar__button', "编辑", 1200);
+    await tapHit(page, 'button[aria-label="编辑"], .mobile-topbar .mb-iconbtn', "编辑", 1200);
     out.editing = await page.evaluate("!!document.querySelector('[data-mb-edit-host]')");
     if (!(await tapHit(page, 'button[aria-label="插入"]', null, 900))) throw new Error("找不到插入按钮");
     out.cameraTap = await tapHit(page, "button", "拍照", 300);

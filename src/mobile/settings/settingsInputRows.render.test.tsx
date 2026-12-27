@@ -122,3 +122,11 @@ describe("SettingsDrawer 的内容输入行（源码护栏）", () => {
     for (const id of mobileOnly) expect(shared.has(id), `移动端锚点不应进共用注册表：${id}`).toBe(false);
   });
 });
+
+describe("创建知识库输入", () => {
+  it("知识库名称复用 .mb-input 外壳，不再保留 .create-nb-input 外观", () => {
+    const src = readFileSync(path.resolve(process.cwd(), "src/mobile/settings/CreateNotebookSheet.tsx"), "utf8");
+    expect(src).toContain('<span className="mb-input mb-flex1">');
+    expect(src).not.toContain("create-nb-input");
+  });
+});

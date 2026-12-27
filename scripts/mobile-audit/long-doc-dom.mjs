@@ -664,7 +664,7 @@ const pageTreeRowPoint = (title) => [
 const PAGE_EDIT_STATE = [
   "(function () {",
   "  var EDIT = String.fromCharCode(0x7f16, 0x8f91);",
-  "  var buttons = [].slice.call(document.querySelectorAll('.mobile-topbar .toolbar__button'));",
+  "  var buttons = [].slice.call(document.querySelectorAll('.mobile-topbar .mb-iconbtn'));",
   "  for (var i = 0; i < buttons.length; i += 1) {",
   "    if (buttons[i].getAttribute('aria-label') !== EDIT) continue;",
   "    var r = buttons[i].getBoundingClientRect();",
@@ -848,7 +848,7 @@ async function main(opts) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const inWorkspace = await exists(".mobile-workspace");
     if (!inWorkspace && (await exists(".mb-home-dock__item"))) break;
-    if (!(await clickSelector('.toolbar__button[aria-label="返回"]', 900))) {
+    if (!(await clickSelector('.mobile-topbar .mb-iconbtn[aria-label="返回"]', 900))) {
       throw new Error("回不到首页：没有返回按钮也没有 .mb-home-dock__item（--no-reload 时请先手动回首页）");
     }
   }
@@ -1005,7 +1005,7 @@ async function main(opts) {
   log("只读态节点 " + viewer.nodes + "（正文 " + viewer.bodyNodes + "）/ 段落 " + viewer.paragraphs + " / 卡片 " + viewer.cards + " / 资产请求 " + viewer.assetRequests);
 
   const editState = await evalJson(PAGE_EDIT_STATE, 15000);
-  if (!editState.found || !editState.point) throw new Error("找不到顶栏「编辑」按钮（.mobile-topbar .toolbar__button[aria-label=编辑]）");
+  if (!editState.found || !editState.point) throw new Error("找不到顶栏「编辑」按钮（.mobile-topbar .mb-iconbtn[aria-label=编辑]）");
   if (editState.disabled) throw new Error("顶栏「编辑」按钮仍是禁用态（文档未 loaded？等它可用后重跑）");
   await evaluate(pageStartPhase("edit"), 15000);
   await clickPoint(editState.point, 300);

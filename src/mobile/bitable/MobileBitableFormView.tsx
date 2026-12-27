@@ -32,6 +32,7 @@ import {
 import { MobileBitableAttachmentEditor } from "./MobileBitableAttachmentEditor";
 import { MobileBitableDateField } from "./MobileBitableDateField";
 import { dismissKeyboard } from "../ui/dismissKeyboard";
+import { EmptyState } from "../ui/EmptyState";
 import { onBitablePointerDown } from "./bitablePointerFocus";
 import { submitStateText } from "./mobileBitableFormat";
 import { bridge } from "../bridge";
@@ -173,15 +174,19 @@ export function MobileBitableFormView({ noteId, table, view, ctx, onSubmit, edit
     }
     if (field.type === "number") {
       return (
-        <input className="mbt-form-input" inputMode="decimal" value={textInputValue(value)} aria-label={field.name}
-          onChange={(event) => setValue(field.id, event.target.value.replace(/[^0-9.\-]/g, ""))} />
+        <span className="mb-input">
+          <input inputMode="decimal" value={textInputValue(value)} aria-label={field.name}
+            onChange={(event) => setValue(field.id, event.target.value.replace(/[^0-9.\-]/g, ""))} />
+        </span>
       );
     }
     if (field.type === "link") {
       return (
-        <input className="mbt-form-input" inputMode="url" autoComplete="off" placeholder="https://"
-          value={textInputValue(value)} aria-label={field.name}
-          onChange={(event) => setValue(field.id, event.target.value)} />
+        <span className="mb-input">
+          <input inputMode="url" autoComplete="off" placeholder="https://"
+            value={textInputValue(value)} aria-label={field.name}
+            onChange={(event) => setValue(field.id, event.target.value)} />
+        </span>
       );
     }
     if (field.type === "rating") {
@@ -217,8 +222,10 @@ export function MobileBitableFormView({ noteId, table, view, ctx, onSubmit, edit
     }
     // text / markdown 等：一律多行输入（触屏上长文本单行不好用）
     return (
-      <textarea className="mbt-form-textarea" rows={3} value={textInputValue(value)} aria-label={field.name}
-        placeholder="填写内容" onChange={(event) => setValue(field.id, event.target.value)} />
+      <span className="mb-input mb-input--multiline">
+        <textarea rows={3} value={textInputValue(value)} aria-label={field.name}
+          placeholder="填写内容" onChange={(event) => setValue(field.id, event.target.value)} />
+      </span>
     );
   };
 
@@ -277,7 +284,7 @@ export function MobileBitableFormView({ noteId, table, view, ctx, onSubmit, edit
                 </div>
               );
             })}
-            {fields.length === 0 && <div className="mbt-form-empty">这个表单还没有可填写的字段。</div>}
+            {fields.length === 0 && <EmptyState inset>这个表单还没有可填写的字段。</EmptyState>}
           </div>
           {error && <div className="mbt-form-error" role="alert">{error}</div>}
         </>

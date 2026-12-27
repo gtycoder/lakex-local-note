@@ -9,6 +9,7 @@
  */
 import { X } from "lucide-react";
 import { MobileSheet } from "../ui/MobileSheet";
+import { EmptyState } from "../ui/EmptyState";
 import {
   applySortMode,
   BITABLE_DATE_FILTER_MODE_LABEL,
@@ -232,11 +233,11 @@ export function MobileBitableViewConfigSheet({ open, table, view, layout, prefs,
             <p className="mbt-vcfg-hint">筛选写视图配置（随正文同步）；嵌套筛选分组请在桌面编辑。</p>
           </div>
         ) : (
-          <div className="mbt-vcfg-empty">
+          <EmptyState inset>
             <p>{filterSummary(view)}</p>
             <p className="mbt-vcfg-hint">只读状态下不能修改筛选；请点右上角「编辑」或到桌面修改。</p>
             <button type="button" className="mb-btn mb-btn--secondary mb-btn--block" disabled>+ 筛选条件</button>
-          </div>
+          </EmptyState>
         )
       )}
 
@@ -277,11 +278,11 @@ export function MobileBitableViewConfigSheet({ open, table, view, layout, prefs,
             <p className="mbt-vcfg-hint">排序写视图配置（随正文同步）；只读状态不可改。</p>
           </div>
         ) : (
-          <div className="mbt-vcfg-empty">
+          <EmptyState inset>
             <p>{sortSummary(view)}</p>
             <p className="mbt-vcfg-hint">只读状态下不能修改排序；请点右上角「编辑」或到桌面修改。</p>
             <button type="button" className="mb-btn mb-btn--secondary mb-btn--block" disabled>+ 添加排序</button>
-          </div>
+          </EmptyState>
         )
       )}
 
@@ -309,10 +310,10 @@ export function MobileBitableViewConfigSheet({ open, table, view, layout, prefs,
             <p className="mbt-vcfg-hint">分组写视图配置（随正文同步）；只读状态不可改。</p>
           </div>
         ) : (
-          <div className="mbt-vcfg-empty">
+          <EmptyState inset>
             <p>{(view.groups?.length ?? 0) === 0 ? "暂无分组" : "已按「" + (table.fields.find((item) => item.id === view.groups?.[0]?.fieldId)?.name ?? "未知字段") + "」分组"}</p>
             <p className="mbt-vcfg-hint">只读状态下不能修改分组；请点右上角「编辑」或到桌面修改。</p>
-          </div>
+          </EmptyState>
         )
       )}
 

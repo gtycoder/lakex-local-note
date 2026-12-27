@@ -80,7 +80,7 @@ const state = async (page) => page.evaluate(`(function () {
     ih: innerHeight,
     active: ae ? (ae.tagName + (ae.className ? "." + String(ae.className).split(" ")[0] : "")) : null,
     header: (function () { var h = document.querySelector(".mbt-header"); if (!h) return null; var r = h.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; })(),
-    formOpen: !!document.querySelector(".mbt-form-input, .mbt-form-textarea"),
+    formOpen: !!document.querySelector(".mbt-form .mb-input input, .mbt-form .mb-input textarea"),
   };
 })()`);
 export default async ({ page }) => {
@@ -109,7 +109,7 @@ export default async ({ page }) => {
     out.s1 = await state(page);
     if (!out.s1.formOpen) { await tapHit(page, "button, [role=button]", "表单", 1200); out.s1 = await state(page); }
     // 焦点测试：点文本输入
-    if (!(await tapHit(page, ".mbt-form-input, .mbt-form-textarea", null, 900))) throw new Error("找不到表单文本输入");
+    if (!(await tapHit(page, ".mbt-form .mb-input input, .mbt-form .mb-input textarea", null, 900))) throw new Error("找不到表单文本输入");
     out.afterTextTap = await state(page);
     // 点进度滑杆（键盘开着时滑杆可能在视口外 ⇒ 先滚进视口，滚动不得夺焦）
     await page.evaluate("(document.querySelector('input[type=\"range\"]') || {}).scrollIntoView ? document.querySelector('input[type=\"range\"]').scrollIntoView({ block: 'center' }) : null");

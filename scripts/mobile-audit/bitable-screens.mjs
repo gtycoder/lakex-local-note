@@ -155,7 +155,7 @@ const waitFor = async (page, expr, ms, what) => {
 
 const enterEdit = async (page) => {
   if (await page.evaluate("!!document.querySelector('.mobile-bitable.is-editing')")) return;
-  if (!(await tapHit(page, ".toolbar__button", "编辑", 800))) throw new Error("bitable-screens: 顶栏找不到「编辑」");
+  if (!(await tapHit(page, ".mobile-topbar .mb-iconbtn", "编辑", 800))) throw new Error("bitable-screens: 顶栏找不到「编辑」");
   await waitFor(page, "!!document.querySelector('.mobile-bitable.is-editing')", 6000, "多维表编辑态");
 };
 
@@ -170,7 +170,7 @@ const SCREENS = [
   { name: "bitable-form", label: "表单填写", nav: async (page) => {
     await openFixture(page); // 默认视图规则 = 有表单视图就落表单（MobileBitableViewer）
     await expectOn(page, "!!document.querySelector('.mbt-form')", "多维表 · 表单填写");
-    return [[".mbt-form", null, "表单容器"], [".mbt-form-input, .mbt-form-textarea, .mbt-form .mb-switch", null, "表单可填控件"]];
+    return [[".mbt-form", null, "表单容器"], [".mbt-form .mb-input input, .mbt-form .mb-input textarea, .mbt-form .mb-switch", null, "表单可填控件"]];
   } },
   { name: "bitable-grid", label: "网格", nav: async (page) => {
     await openFixture(page);
@@ -208,7 +208,7 @@ const SCREENS = [
     // 「必填」在面板底部：不滚进视口就会被命中测试判不可见（rect>0 但在视口外 ≠ 可见）。
     await page.evaluate("(function(){var els=[].slice.call(document.querySelectorAll('button'));var e=els.find(function(x){return (x.getAttribute('aria-label')||'')==='必填';});if(e)e.scrollIntoView({block:'center'});return !!e;})()");
     await page.sleep(400);
-    return [[".mb-sheet__title", "修改字段", "面板标题"], [".mbt-form-input", null, "字段标题输入"], ["button", "必填", "必填开关"]];
+    return [[".mb-sheet__title", "修改字段", "面板标题"], [".mbt-feditor .mb-input input", null, "字段标题输入"], ["button", "必填", "必填开关"]];
   } },
   { name: "bitable-view-config", label: "视图配置", nav: async (page) => {
     await openFixture(page);

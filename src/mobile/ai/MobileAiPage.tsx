@@ -330,10 +330,10 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
     <div className={"mobile-ai-page" + (embedded ? " mobile-ai-page--embedded" : "")} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="AI 助手">
       {!embedded && (
         <header className="toolbar toolbar--border mobile-topbar" data-mb-topbar data-edge="overlay" data-size="regular">
-          <button type="button" className="toolbar__button" onClick={onClose} aria-label="返回"><ArrowLeft size={20} /></button>
-          <button type="button" className="toolbar__button" onClick={() => setHistoryOpen(true)} aria-label="历史对话"><Clock size={20} /></button>
+          <button type="button" className="mb-iconbtn" onClick={onClose} aria-label="返回"><ArrowLeft size={20} /></button>
+          <button type="button" className="mb-iconbtn" onClick={() => setHistoryOpen(true)} aria-label="历史对话"><Clock size={20} /></button>
           <span className="mobile-topbar-title">AI 写作</span>
-          <button type="button" className="toolbar__button" onClick={() => void startConversation("chat")} aria-label="新对话"><Plus size={20} /></button>
+          <button type="button" className="mb-iconbtn" onClick={() => void startConversation("chat")} aria-label="新对话"><Plus size={20} /></button>
         </header>
       )}
 

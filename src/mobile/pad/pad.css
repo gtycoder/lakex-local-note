@@ -211,7 +211,7 @@ html[data-form-factor="expanded"] .nb-shelf {
 
 /* 261103 六批 A4：页签内小 × 已删除 —— 26/28 低于 44 Rule，而 .pad-tabs 是 overflow-x:auto
  * （另一轴自动变 auto ⇒ 溢出裁剪），伪元素扩命中盒无效、抬高条高又会改十四批外壳几何。
- * 关闭动作统一收在顶栏右侧那枚 toolbar__button（44×44，关闭当前页签）。不要加回页签内 ×。 */
+ * 关闭动作统一收在顶栏右侧那枚 mb-iconbtn（44×44，关闭当前页签）。不要加回页签内 ×。 */
 
 .pad-tab-add {
   display: inline-flex;

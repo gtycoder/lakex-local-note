@@ -268,14 +268,14 @@ export function SettingsDrawer(props: SettingsDrawerProps) {
       <div ref={pageRef} className={`mobile-settings-page${isSub ? " mobile-settings-page--full" : ""}`}>
       <header className="mobile-settings-head" data-mb-topbar data-edge="overlay">
         {isSub ? (
-          <button className="mobile-settings-close" onClick={() => { setView("menu"); setPreviewNoteId(null); }} aria-label="返回"><ArrowLeft size={22} /></button>
+          <button className="mb-iconbtn" onClick={() => { setView("menu"); setPreviewNoteId(null); }} aria-label="返回"><ArrowLeft size={22} /></button>
         ) : (
           <div className="mobile-settings-spacer" />
         )}
         <h1 className="mobile-settings-title">{isSub ? MENU_LABEL(view) : "设置"}</h1>
         {/* 右槽与左槽等宽（40）⇒ 标题落在页中线上。根页右槽 = 可见「关闭」（261029 FIX-M2）；子页保留空槽。 */}
         {isSub ? <div className="mobile-settings-spacer" /> : (
-          <button className="mobile-settings-close" onClick={onClose} aria-label="关闭设置"><X size={22} /></button>
+          <button className="mb-iconbtn" onClick={onClose} aria-label="关闭设置"><X size={22} /></button>
         )}
       </header>
 

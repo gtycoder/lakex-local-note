@@ -14,6 +14,7 @@ import { bridge } from "../bridge";
 import { MobileSheet } from "../ui/MobileSheet";
 import { SheetFooter } from "../ui/SheetFooter";
 import { TagChoiceChips } from "../ui/TagChoiceChips";
+import { EmptyState } from "../ui/EmptyState";
 import { showToast } from "../ui/toastBus";
 import type { NotebookTreeItem } from "./useNotebookTreeData";
 
@@ -131,7 +132,7 @@ export function NoteTagsSheet({ open, note, onClose }: NoteTagsSheetProps) {
         </button>
       </div>
       <div className="qn-tag-sheet__section"><span>选择标签（已选 {selected.length}）</span></div>
-      {options === null && !error && <div className="qn-tag-sheet__empty">读取中…</div>}
+      {options === null && !error && <EmptyState inset role="status">读取中…</EmptyState>}
       {options && <TagChoiceChips options={options} selected={selected} query={query} disabled={busy} onToggle={toggle} />}
     </MobileSheet>
   );

@@ -111,7 +111,7 @@ async function goHome() {
       ' if (sheet && sheet.getBoundingClientRect().width > 0 && hit(sheet)) { var sr = sheet.getBoundingClientRect(); return { kind: "sheet-mask", pt: [Math.round(innerWidth / 2), Math.round(sr.top + 24)] }; }' +
       ' var scrim = document.querySelector(".mobile-menu__scrim.is-open, .mobile-menu__scrim, .mb-scrim.is-open");' +
       ' if (scrim) { var sr = scrim.getBoundingClientRect(); if (sr.width > 0 && sr.height > 0) return { kind: "menu-scrim", pt: [Math.round(innerWidth / 2), 40] }; }' +
-      ' var c = document.querySelector(".mobile-settings-close"); if (c && hit(c)) return { kind: "settings-back", pt: center(c) };' +
+      ' var c = document.querySelector(".mobile-settings-head .mb-iconbtn"); if (c && hit(c)) return { kind: "settings-back", pt: center(c) };' +
       ' var pg = document.querySelector(".mobile-settings-page"); var m = document.querySelector(".mobile-settings-mask");' +
       ' if (m && m.getBoundingClientRect().width > 0) { var right = pg ? pg.getBoundingClientRect().right + 20 : innerWidth - 16; if (right > innerWidth - 4) right = innerWidth - 8; return { kind: "settings-mask", pt: [Math.round(right), Math.round(innerHeight / 2)] }; }' +
       ' return null; })()');
@@ -154,14 +154,14 @@ async function openTreeMenu(n) {
 async function sheetItem(t) { await tapExpr(centerByText('.mb-menusheet__item, .mobile-menu__item, .mobile-menu [role=menuitem], .mb-sheet .mb-row, .mb-sheet button, .mobile-sheet .ln-row, .mobile-sheet button', t, 0), "menu item: " + t, 1500); }
 async function openSettings() {
   await goHome();
-  await tapExpr(centerByText(".toolbar__button", "设置", 0), "设置按钮", 1300);
+  await tapExpr(centerByText(".mobile-topbar .mb-iconbtn", "设置", 0), "设置按钮", 1300);
 }
 async function settingsPage(label) {
-  // 261103 六批 A3 修装置：菜单页的「关闭设置」和子页的「返回」都用 .mobile-settings-close，
+  // 261103 六批 A3 修装置：菜单页的「关闭设置」和子页的「返回」都在设置头里用 .mb-iconbtn，
   // 旧写法在菜单页会误点「关闭设置」把设置整个关掉 ⇒ 之后的 settings 屏全部 not found。
   // 只认 aria-label=返回 的那一枚（子页才有）。
-  const back = await pageRef.evaluate('Boolean(document.querySelector(".mobile-settings-close[aria-label=\\"返回\\"]"))');
-  if (back) { await tapExpr(center('.mobile-settings-close[aria-label="返回"]'), "settings back", 900); }
+  const back = await pageRef.evaluate('Boolean(document.querySelector(".mobile-settings-head .mb-iconbtn[aria-label=\\"返回\\"]"))');
+  if (back) { await tapExpr(center('.mobile-settings-head .mb-iconbtn[aria-label="返回"]'), "settings back", 900); }
   await tapExpr(centerByText('.mobile-settings-list button, .mobile-settings-list .mb-list-item, .mobile-settings-list .ln-row, .mobile-settings-list .mb-row, .mobile-settings-row', label, 0), "settings row: " + label, 1300);
 }
 
@@ -177,7 +177,7 @@ export default async function run(ctx) {
   add("home-library-shelf", async () => {
     await goHome();
     await tapExpr(centerByText(".mb-home-dock__item", "知识库"), "知识库 tab", 1200);
-    const t = await pageRef.evaluate('(function () { var els = [].slice.call(document.querySelectorAll(".toolbar__button")).filter(function (e) { var a = (e.getAttribute("aria-label") || "") + e.title; return /书架|列表/.test(a) && e.getBoundingClientRect().width > 0; }); if (!els.length) throw new Error("no view toggle"); var r = els[0].getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
+    const t = await pageRef.evaluate('(function () { var els = [].slice.call(document.querySelectorAll(".mobile-topbar .mb-iconbtn")).filter(function (e) { var a = (e.getAttribute("aria-label") || "") + e.title; return /书架|列表/.test(a) && e.getBoundingClientRect().width > 0; }); if (!els.length) throw new Error("no view toggle"); var r = els[0].getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
     await pageRef.click(t[0], t[1]); await sleep(1400);
   });
   add("notebook-workspace", async () => { await goHome(); await openNotebook(); });

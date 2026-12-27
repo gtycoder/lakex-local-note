@@ -7,6 +7,7 @@ import { LAKE_EMOJIS } from "../../lib/lakeEmojis";
 import { LAKE_EMOJI_GROUPS } from "../../lib/lakeEmojiGroups";
 import { pushEmojiRecent, readEmojiRecents } from "../../lib/emojiRecents";
 import { MobileNodeIconGlyph } from "./NodeIconGlyph";
+import { EmptyState } from "./EmptyState";
 
 /** 目录/知识库自有选择器（261020 精简：容器（笔记本/分组）→ 语雀彩色插画；所有文档类型 → 表情）。
  *
@@ -81,7 +82,7 @@ export function MobileNodeIconPicker({ nodeType, value, onPick }: {
                   aria-label={names.get(char) ?? char} onClick={() => pickEmoji(char)}>{char}</button>
               ))}
             </div>
-            {emojis.length === 0 && <div className="mb-node-picker__empty">用过的表情会出现在这里</div>}
+            {emojis.length === 0 && <EmptyState inset>用过的表情会出现在这里</EmptyState>}
           </div>
         </div>
       )}

@@ -112,18 +112,18 @@ export function AiHistoryPage({ open, generating, onClose, onList, onDetail, onC
   return (
     <div className="mobile-ai-page ai-history-page" role="dialog" aria-modal="true" aria-label="历史对话" aria-busy={archiveBusy}>
       <header className="toolbar toolbar--border mobile-topbar" data-mb-topbar data-edge="overlay" data-size="regular">
-        <button type="button" className="toolbar__button" disabled={archiveBusy} onClick={() => { if (detail) setDetail(null); else onClose(); }} aria-label="返回"><ArrowLeft size={20} /></button>
+        <button type="button" className="mb-iconbtn" disabled={archiveBusy} onClick={() => { if (detail) setDetail(null); else onClose(); }} aria-label="返回"><ArrowLeft size={20} /></button>
         <span className="mobile-topbar-title">{detail ? detail.title : "历史对话"}</span>
         {detail ? (
-          <button type="button" className="toolbar__button" onClick={() => {
+          <button type="button" className="mb-iconbtn" onClick={() => {
             void confirmMobile({ title: "删除这条对话？", body: "只删除本机保存的这条 AI 对话，不影响笔记与同步。", confirmText: "删除", danger: true })
               .then((ok) => { if (!ok) return; void onDelete(detail.id).then(() => { setDetail(null); void loadList(""); }); });
           }} aria-label="删除对话"><Trash2 size={20} /></button>
         ) : (
           <>
-            <button type="button" className="toolbar__button" aria-label="导入对话历史" disabled={archiveBusy || generating}
+            <button type="button" className="mb-iconbtn" aria-label="导入对话历史" disabled={archiveBusy || generating}
               onClick={() => void transferHistory("import")}><Upload size={20} /></button>
-            <button type="button" className="toolbar__button" aria-label="导出对话历史" disabled={archiveBusy || generating}
+            <button type="button" className="mb-iconbtn" aria-label="导出对话历史" disabled={archiveBusy || generating}
               onClick={() => void transferHistory("export")}><Download size={20} /></button>
           </>
         )}

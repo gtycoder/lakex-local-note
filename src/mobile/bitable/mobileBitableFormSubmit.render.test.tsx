@@ -31,7 +31,7 @@ const fillAndSubmit = async (onPersistNow: (content: string) => Promise<void>) =
   act(() => {
     const chip = [...host.querySelectorAll<HTMLButtonElement>(".mbt-select__options .mb-chip")].find((b) => b.textContent === "复盘");
     chip?.click();
-    const area = host.querySelector<HTMLTextAreaElement>(".mbt-form-textarea")!;
+    const area = host.querySelector<HTMLTextAreaElement>(".mbt-form .mb-input--multiline > textarea")!;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     setter.call(area, "一条内容");
     area.dispatchEvent(new Event("input", { bubbles: true }));

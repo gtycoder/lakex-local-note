@@ -22,4 +22,3 @@
 .mb-node-picker__emojis { flex: 1; min-height: 0; overflow-y: auto; border-radius: var(--mb-radius); padding: var(--lake-space-xs); background: var(--lake-bg-block); }
 .mb-node-picker__emoji { display: flex; align-items: center; justify-content: center; height: var(--mb-tap-min); border: 0; padding: 0; background: transparent; font-size: var(--mb-node-picker-emoji-size); line-height: 1; }
 .mb-node-picker__emoji:active { background: var(--lake-bg-hover); }
-.mb-node-picker__empty { padding: var(--lake-space-xxxl) var(--lake-space-xl); text-align: center; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }

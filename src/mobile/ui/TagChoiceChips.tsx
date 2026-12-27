@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { filterBatchTagOptions } from "../../core/batchTagging";
+import { EmptyState } from "./EmptyState";
 
 interface TagChoiceChipsProps {
   options: readonly { id: string; name: string }[];
@@ -38,7 +39,7 @@ export function TagChoiceChips({ options, selected, query, disabled, onToggle }:
         </div>
       )}
       {candidates.length === 0 && (!chosen.length || needle) && (
-        <div className="qn-tag-sheet__empty">{needle ? "没有匹配的可选标签" : "暂无可选标签"}</div>
+        <EmptyState inset>{needle ? "没有匹配的可选标签" : "暂无可选标签"}</EmptyState>
       )}
     </>
   );

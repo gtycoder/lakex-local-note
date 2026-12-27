@@ -81,12 +81,19 @@ function typeInto(el: HTMLTextAreaElement | HTMLInputElement, value: string) {
   });
 }
 
-const textarea = () => host.querySelector<HTMLTextAreaElement>(".mbt-form-textarea")!;
+const textarea = () => host.querySelector<HTMLTextAreaElement>(".mbt-form .mb-input--multiline > textarea")!;
 const numberInput = () => host.querySelector<HTMLInputElement>('input[aria-label="数量"]')!;
 const submitButton = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "提交")!;
 const storedDraft = (key = DRAFT_KEY) => JSON.parse(localStorage.getItem(key) ?? "null") as { signature: string; values: Record<string, unknown> } | null;
 
 describe("表单填写草稿：设备本地存储（mobileBitableFormDraft）", () => {
+  it("单行/多行字段都复用 .mb-input 外壳，多行带 --multiline", () => {
+    const { table, view } = formFixture();
+    renderForm({ table, view });
+    expect(textarea().closest(".mb-input")!.classList.contains("mb-input--multiline")).toBe(true);
+    expect(numberInput().parentElement!.classList.contains("mb-input")).toBe(true);
+  });
+
   it("写入：用户输入即落 localStorage（key = noteId + viewId，带题目指纹）", () => {
     const { table, view } = formFixture();
     renderForm({ table, view });

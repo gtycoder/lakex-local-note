@@ -552,20 +552,6 @@
   font-size: var(--lake-font-size-small);
 }
 .mbt-file-add:disabled { opacity: var(--lake-disabled-opacity); }
-.mbt-form-input,
-.mbt-form-textarea {
-  width: 100%;
-  border: .5px solid var(--lake-border-strong);
-  border-radius: var(--mb-radius-sm);
-  background: var(--lake-bg-panel);
-  color: var(--lake-text-1);
-  font-family: inherit;
-  font-size: var(--lake-font-size-body);
-}
-.mbt-form-input { height: var(--mb-ctl-h-lg); padding: 0 var(--lake-space-lg); }
-.mbt-form-textarea { padding: var(--lake-space-md) var(--lake-space-lg); line-height: 1.6; resize: vertical; }
-.mbt-form-input:focus,
-.mbt-form-textarea:focus { border-color: var(--lake-accent); outline: none; }
 .mbt-form-stars { display: inline-flex; gap: var(--lake-space-xs); }
 .mbt-form-progress { display: flex; align-items: center; gap: var(--lake-space-md); }
 .mbt-form-progress input { flex: 1; accent-color: var(--lake-accent); }
@@ -579,7 +565,6 @@
   font-size: var(--lake-font-size-tiny);
   line-height: 1.6;
 }
-.mbt-form-empty { padding: var(--lake-space-xl) 0; color: var(--lake-text-3); font-size: var(--lake-font-size-small); text-align: center; }
 .mbt-form-submit {
   flex: 0 0 auto;
   /* 让位工作区底部胶囊（fixed，56 + 间隔 + 安全区）：否则「提交」被胶囊压住（261030 设备验收实测）。 */
@@ -655,7 +640,6 @@
   border-radius: 2px;
   background: var(--lake-accent);
 }
-.mbt-vcfg-empty { padding: var(--lake-space-giant) 0; text-align: center; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
 .mbt-vcfg-hint { margin-top: var(--lake-space-md); color: var(--lake-text-4); font-size: var(--lake-font-size-micro); line-height: 1.6; }
 .mbt-vcfg-sections { display: flex; flex-direction: column; gap: var(--lake-space-xxl); }
 .mbt-vcfg-sect__title { margin-bottom: var(--lake-space-md); color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
@@ -968,7 +952,7 @@
 
 
 /* 「修改字段」面板（261030 用户点单）：骨架/行/胶囊/输入/开关/底栏全部接 kit 原语
- * （.mb-set-section / .mb-set-item / .mb-chip / .mbt-form-input / .mb-switch / .mb-sheet__foot），
+ * （.mb-set-section / .mb-set-item / .mb-chip / .mb-input / .mb-switch / .mb-sheet__foot），
  * 这里只留面板自己的布局与色板（颜色 swatch 是数据驱动的例外）。 */
 .mbt-feditor { display: flex; flex-direction: column; gap: var(--lake-space-lg); }
 /* 行内堆叠槽（控件组竖向排列；宽度撑满 --field 行的 ctl）。 */
@@ -976,7 +960,6 @@
 .mbt-feditor__options { display: flex; flex-direction: column; gap: var(--lake-space-sm); flex: 1 1 100%; min-width: 0; }
 .mbt-feditor__optwrap { display: flex; flex-direction: column; gap: var(--lake-space-sm); }
 .mbt-feditor__option { display: flex; align-items: center; gap: var(--lake-space-sm); }
-.mbt-feditor__option .mbt-form-input { flex: 1; min-width: 0; }
 /* 261119（用户点单）：选项色点 = 可点按钮（点开同款 .mbt-feditor__colors 色板改 option.color）；
    数据驱动色值的例外同进度条颜色行。 */
 .mbt-feditor__swatch { flex: 0 0 auto; width: 14px; height: 14px; padding: 0; border: 0; border-radius: var(--lake-radius-pill); background: var(--lake-bg-sunken); cursor: pointer; }

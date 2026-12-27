@@ -278,7 +278,7 @@ curl -s http://127.0.0.1:9335/json/list         # 校验 type==page
 - `#root` → `div.mobile-app`（已过 booting）；`window.lakeNative` 存在
 - 首页：`.mobile-home` / `.mb-home-dock` + `.mb-home-dock__item`（五格：小记 · 知识库 · 日记 · AI · 标签，选中 `is-active`）/ `.mb-home-fab`（中央悬浮＋）/ `.home-section` /
   `.doc-card`（最近文档）/ `.nb-shelf` / `.nb-shelf-card`（笔记本书架）/ `.mobile-bottom-bar__item` /
-  `.toolbar__button`（设置 / 切换列表）
+`.mobile-topbar .mb-iconbtn`（设置 / 切换列表）
 - ⚠️ 模拟器沙盒里有**历史数据**（多笔记本/笔记）⇒ 快照状态必须**先钉死到确定入口**，不能依赖现场数据。
 
 ## 261012 重烤与装置修复（移动端 UI 独立化 P0 前置）

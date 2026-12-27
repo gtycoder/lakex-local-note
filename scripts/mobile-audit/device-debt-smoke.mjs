@@ -105,7 +105,7 @@ export default async ({ page, args }) => {
       catch (e) { return { ok: false, code: "throw", detail: String(e && e.message || e).slice(0, 200) }; }
     })()`);
     // UI：设置 → 更新中心 → 检查更新（tapAfterScroll 定义在本节外层，C 节共用）
-    await tapHit(".toolbar__button", "设置", 1300);
+  await tapHit(".mobile-topbar .mb-iconbtn", "设置", 1300);
     if (await tapSettingsRow("更新中心")) {
       // 按钮文案是「立即检查」（「检查更新」是区块名）—— 点错等于没检查（261117 实测）。
       if (!(await tapAfterScroll("button", "立即检查", 3500))) steps.errors.push("update-ui: 没有「立即检查」按钮");
@@ -179,7 +179,7 @@ export default async ({ page, args }) => {
   // ---------- C. 便携包导出（设置 → 关于 → 导出便携包到文件） ----------
   try {
     await reload(page, null);
-    await tapHit(".toolbar__button", "设置", 1300);
+  await tapHit(".mobile-topbar .mb-iconbtn", "设置", 1300);
     if (!(await tapSettingsRow("关于"))) {
       throw new Error("设置里找不到「关于」");
     }
