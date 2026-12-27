@@ -97,6 +97,14 @@ components:
 - 新皮肤资产在 `public/skins/mobile/<id>.css`，按需挂载；全部规则限定 `html[data-skin="<id>"][data-theme]`，只含视觉属性。移动端保持未分层，与现有 `src/mobile/theme/*` 一致。
 - 新皮肤用 `data-theme` 基础色阶（纸白/校样 = light，墨夜 = dark）叠加 `data-skin`；不改移动端的主题判据与内核暗色桥。
 
+#### 自定义皮肤包（v1，261227）
+
+- **入口**：移动端「通用 → 外观 → 皮肤」保留原有 6 项内置 chip（浅色/深色/清爽/纸白/墨夜/校样）+「纯黑（OLED）」档；紧随其后新增「皮肤管理」行，打开懒加载的 `MobileSkinPackSheet`（已安装 / 导入 / 设计三个页签）。内置 6 套逐项标注「内置（不可卸载）」；已安装自定义皮肤可「使用 / 复制 JSON / 卸载（二次确认）」。设计器支持名称、slug、base（移动端 6 套）、主色/画布/表面/文字色、控件圆角与卡片圆角，并带实时预览。
+- **懒加载边界**：`BasicSettingsSections.tsx` 只用 `lazy(() => import("./MobileSkinPackSheet"))` 引入管理 Sheet；校验器（`src/lib/skinPackSchema.ts`）与安装/卸载写操作（`skinPackStore.ts`）不进入 mobile entry 静态图，移动入口只增加 id 形状校验与 `applyTheme` 的自定义包动态 import 分支；自定义解析运行时（`skinPackRuntime.ts`）与实际挂载逻辑在按需 chunk（`skinPackCustomTheme.ts`），且自定义皮肤落定后会同步移动端系统栏的暗色判据。专用样式 `src/mobile/settings/skinPackUi.css` 只随该懒 chunk 加载，不进入口 CSS；颜色/字号只用 `--lake-*` 令牌（护栏见 `src/mobile/settings/skinPacksLazy.test.ts`、`mobileLayers.test.ts` 与 ui-metrics）。
+- **应用与回退**：与桌面共用 v1 schema/安全边界（见 [docs/DESIGN.md](./DESIGN.md)「自定义皮肤包」）：base 先走内置契约（纸白/校样 = light，墨夜 = dark，并挂 `/skins/mobile/<base>.css`），再设 `data-custom-skin=<id>` 并注入未分层 `<style id="lakex-skin-custom">`（始终在 base `<link>` 之后）。移动端 `systemBars`/OLED 只认 `applyTheme` 解析后的 `data-theme`，不再拿原始 `settings.theme` 比较 `"dark"`。base=warm 的导入包在移动端按 light 色阶呈现（移动端无 warm 表），设计器不提供 warm。未知/损坏记录回退 light；卸载当前激活包写回 base（或 light）并同步 `settings.theme`。
+- **存储与首帧**：与桌面同一 `localStorage` 键 `lakex-local-notes-v1.skin-packs`（本机偏好，不参与同步/便携包；纯数据不含脚本）。移动首帧内联脚本（`mobile.html`）读取已编译记录后直接写 `data-theme/data-skin/data-custom-skin` 并注入未分层样式；脚本 hash 与 `MOBILE_CSP` 同步（`mobileCspSingleSource.test.ts`）。嵌套 `<link>` 与 `<style>` 顺序保证自定义覆盖在 base 之上。
+- **测试**：`skinPacksLazy.test.ts`（懒加载/样式约束/内置 6+OLED 口径）、`mobileCspSingleSource.test.ts`（CSP hash）、`skinPackFirstFrame.test.ts`（首帧脚本）、`skinPackSchema/Store`（schema/存储/回退共用逻辑）。设备截图仍由 lead 验证。
+
 ## v2 视觉基线 ·「柔光纸面」（261107 用户定稿，落地中）
 
 > 本节是**移动端视觉的当前基线**，优先级高于本文其余章节里关于「表面/圆角/阴影/顶栏/动效」的旧口径；**信息架构、44 Rule、hit-area 注册表、浮层结构契约、键盘与状态机、平板口径全部不变**。
@@ -440,77 +448,3 @@ node scripts/css-audit/drive.mjs 9335 scripts/css-audit/mobile-walkthrough.mjs  
 桌面/共享组件 import 白名单（同文件：1 条 `components/model/treeDrag`）·
 桌面类名 token（**0**，不允许回涨）· 反向耦合（**0**）· 各样式文件声明数/重复组（`mobileLayers.test.ts` 的 `BASELINE`）·
 `!important`（现状 **19**，新增须写明理由；都是压「内核行内样式 / 未分层内核 CSS」的必需项 ——
-未分层的普通声明会压过我们 @layer 里的普通声明，只有「分层里的 !important」才强于「未分层的 !important」，
-即 CSS Cascade 5 的 important 层序反转；261013 的 +2 来自压内核桌面引擎几何 `min-height:1024` 与 90px 底内距）·
-移动端 **字号字面量为0**（261105：47处迁入现有字号档，ui-metrics基线归零）；
-**移动端 CSS 不得再出现桌面类名选择器**（`ln-`/`b3-`/`fn__`/`config-`，`mobileLayers.test.ts` 恒为 0；
-261013 立：P5 之后还留着一批挂在 `.ln-row` 上的规则永不命中 —— 拖拽落点线就是这么静默丢的）。
-
-## Do's and Don'ts
-
-### Do
-- **Do** 用 `mb-*` 原语；新语义先在本文件登记为原语，再在业务里用。
-- **Do** 颜色/几何/字号/动效只走令牌；取值改 `src/mobile/theme/**`。
-- **Do** 迁完一屏就删掉对应的桌面 import（护栏会因 stale 条目失败，逼你同步）。
-- **Do** 每次改动跑 `check:mobileui` + 设备走查；IA 冻结清单逐条核对。
-
-### Don't
-- **Don't** 在移动端 JSX 里用 `ln-*` / `config-*` / `b3-*` / `fn__*`（护栏恒为 0）。
-- **Don't** import 桌面 `styles/**`（除字体资源）或桌面 UI 组件件。
-- **Don't** 让桌面样式为移动端开分支（`:is(.app-shell, .mobile-app)` 已清零，不许回涨）。
-- **Don't** 造第二个「居中对话框」「第二套 toast」「第二套 sheet」——浮层只有 `floating.css` 那四件。
-- **Don't** 写内联样式表达静态视觉；`!important` 只用于压内核（且要写理由）。
-
-## UI 交互机制收口（261105）
-
-- 数字字段失焦/Enter提交，0合法；草稿变化时用data-escape-reset让Pad Esc先撤回，再关闭浮层，组字时不触发快捷键。名称、说明和错误与输入/选择器/开关关联。
-- 设置/搜索由DeferredPanel首次打开才加载，关闭时隐藏加载壳，访问后保留表单状态；AI页保持按打开条件挂载。
-- PickerSheet保留原来只有标题的头部；与MobileSheet共用焦点/页面锁控制器，补方向键和焦点归还，不增加Tab陷阱。
-- 图片/附件预览、普通移动Sheet和桌面Dialog共用lib/pageScrollLock的计数控制。预览优先关闭；Pad Esc先消费返回栈，再处理页面。
-- 页面安全区只引用mobile-*-safe-area，env与原生WindowInsets的组合只在theme/tokens.css定义（安全区数值的唯一喂值通道；iOS/WKWebView 的 env() 自身正确，必要时注入同名 --mobile-native-*-safe —— 换喂值后端不改任何消费方）。
-- 顶部 chrome 几何走契约（261117，方案 B · docs/MOBILE-TOP-CHROME-REFACTOR.md）：每个顶部表面声明 data-mb-topbar + data-edge（viewport/overlay = 贴屏幕顶、消费顶部安全区一次；nested = 在其它顶栏之下；sheet = 底部 Sheet/局部面板）+ data-size（内容高 compact 44 / regular 52）；业务 CSS 不直接写 --mobile-top-safe-area / 44px / 52px（护栏 src/mobile/topChromeContract.test.ts 的允许清单只收喂值通道与屏底容器/浮层定位）。
-- AI表单状态/动作归useAiSettingsForm，分类关闭使读取失效，重开刷新已保存元信息并保留未保存草稿；原生测试异常给出失败/重试提示并撤销验证。AI与基础设置视图归分类组件，SettingsDrawer保留导航与既有数据所有者。
-
-## UI 原语与架构审计（261107）
-
-> 本文档的「原语」= 移动端壳层内**一个交互语义只有一套实现**的 React 组件/纯函数/CSS 类。
-> 新代码必须优先复用下表；新增第二套（近似几何、另一套文案组装）先合并再写。
-
-### 分层事实（不要臆造）
-
-- **CSS 分层现状 = 未分层**：`theme/index.css` 只有 `@layer mtokens, mkit, mshell, mfeature, moverlay, ma11y;` 声明，
-  base/tokens/light/dark 是裸 `@import`，其余 20 个 CSS 由 JS import ⇒ **规则全部未分层，顺序靠 import 顺序**。
-  给单个文件加 `@layer{}` 会被未分层规则全量压过（观感回归）；全端 @layer 迁移是独立项目，**不要分批做**。
-- **预算 = `src/mobile/mobileLayers.test.ts` 逐文件声明数 + dupGroups 棘轮**（只许降）。**数字唯一账本 = 该文件 `BASELINE`**；261112 核对现值：kit **626**、quick-notes **269**、mobile **1678**（dupGroups 7）、floating **314**、bitable **893**。新增规则前先在同一文件删等量，或说明为什么不删。
-- **颜色/literals 只在 theme/**；pad 几何只在 `pad/pad.css`；`ink/inkPad.shared.css` 是桌面副本（契约，不是重复）。
-
-### TS 原语台账（本轮新增）
-
-| 原语 | 位置 | 用途 | 规则 |
-| --- | --- | --- | --- |
-| `SheetFooter` | `src/mobile/ui/SheetFooter.tsx` | 底部 Sheet 的取消/主操作条（`.mb-sheet__foot` + `.mb-btn`），支持 busy/busyLabel/danger/grow/compact | 标准两键/单键一律用它；三键/自定义布局传 `children`（签名板、表格表单、日期选择、资源清理保持原样） |
-| `runDocBatch / moveTargetsFromSnapshot / moveParentFromSnapshot / tagOptionsFromTags / confirmTrashDocs` | `src/mobile/ui/docBatch.ts` | 两处文档多选（目录树 `useTreeSelection`、文档列表 `DocListSheet`）的 bridge.batchNotes 汇总、移动目标/当前位置计算、标签目录 options、回收站确认 | 批量动作只走这里；不统一两处动作条文案（树=置顶+短文案，列表=长文案）是**入口语义差异**，不是重复 |
-| `formatUpdatedAt / formatRelativeTime / formatDateOnly` | `src/mobile/lib/listTime.ts` | 列表时间统一包装（core/dateFormat + 坏值兜底=空串） | 不要在业务组件里再写 try/catch 包装；需要新措辞先改 core/dateFormat |
-
-既有原语不要重造：`MobileSheet`、`MobileSheetMenu`、`ConfirmDialog`、`toastBus`、`useLongPress`、`useSelectionMode`、`SelectionTopBar/SelectionActionBar/SelectionCheckbox`、`settingsPrimitives`（Item/Switch）、`pushBackHandler/useBackHandler`、`useSwipeToClose`、`haptics`、`dismissKeyboard`、`PanelLoading/DeferredPanel`、`MobileErrorBoundary`。
-
-### CSS 审计结论（本轮已删死规则）
-
-- 全端 23 个样式文件（261112 现为 25 个）/ 1519 条规则 / 6394 条声明；**完全相同声明块 142 组**，但绝大多数是「同一视觉语义的不同状态选择器」（disabled/selected/active），属有意重复，**不做跨语义大合并**。
-- 本轮删除**已验证 0 引用**的死规则 21 条 / 90 声明：quick-notes 的 `.quick-note-emoji-panel*`（已被 ui/EmojiPanel 取代）与 4 个 `qn-tag-manager__*` 死件、mobile 的 `.mbt-tables/.mbt-table-tab*` 与 `.mobile-qn-textarea/images/add`、kit 的 `.mb-spacer/.mb-btn--lg/.mb-row__actions/.mb-tag--ok/error`；同时把 `.mbt-table-tab` 从命中区注册表移除。
-- **不做的合并**：两种卡面材质（`.mb-card` vs `.mbt-card` 细边白面）、行首图标槽 4 套、med-* dock vs mb-usheet-* dock、nodeIcon 表情页 vs 输入态 `.mb-emoji-*`、pad.css 几何回流、两套 z 阶梯/时长族/圆角族（词表保留）、动态拼接类名、第三方 `.ne-*/.univer-*/.draw-*`。
-
-### 后续 backlog（按收益/风险，未做）
-
-1. **P1 `toastActionError` 已完成（261107，两轮）**：`src/mobile/lib/actionError.ts`；第一轮收口 22 处 `getNativeErrorMessage` 入口，第二轮再收 12 处 `(e as Error).message` / `instanceof 三目` 入口（累计 34 处 / 12 文件），文案逐字不变。剩余 3 处是「已保存到本机，同步失败…」类自定义前缀 / 带 fallback 文案（「请重试」），保留原生写法。
-2. **P1 `EmptyState` 已完成（261107）**：`ui/EmptyState.tsx`，收口 43 处简单空态（25 文件，裸/inset/p/role 四类变体）；带自定义按钮/复杂布局的 6 处保留原生结构。
-3. **P1 TopBarIconButton 已完成（261107）**：`ui/TopBarIconButton.tsx` 把 4 处 `<span role=button>` 换成真 `<button>`（WorkspaceDrawers ×2 / WorkspaceOverlayHost / OutlineSheet），`.toolbar__icon` 补 appearance/border/background 重置。**PageHeader 经复核不做**：简单页已是真 button + `.mobile-topbar-title`，HomePage/WorkspaceTopBar 结构差异大，抽层只增耦合。
-4. **P2 `.mb-row` 吸收 `.mb-list-item` 已完成（261107）**：kit 588→575（含 glass +4）；list-item 仅保留 `gap:10px` 覆盖，active/meta 合并。
-5. **P2 `.mb-glass` / `.mb-surface` 已完成（261107）**：glass = kit +4 条声明替换 5 条稳定玻璃规则的重复 blur（mobile 1609→1603、floating −2、dock −2；顶栏滚动态因瞬态类保留）；surface = bitable 10 组细边白面的 border/radius/background 并成选择器组（bitable 957→**939**）。**`.mb-empty--compact` / `.mb-iconbtn--xs` 复核后不做**：bitable 空态有 3 套内距/对比度语义（text-3/text-4、xxl/giant），28px 方钮有 4 套几何（toast 关闭/树行动作/文件×/色板），强行归一会改变观感且收益仅为数字，按「一个语义一套」原则保留各自实现。
-5a. **知识库书架卡规格（261120 用户两轮定稿）**：手机**一行 3 个**（4 列曾被判太小 ⇒ 回退）；封面 `aspect-ratio: 3/3.1`（原 3/3.8 竖向空白过多 ⇒ 压扁）、图标徽章 40×40（内线 21）；卡片名 2 行截断、计数小字。整卡 ≈120×187（原 ≈120×218）。平板仍走 §expanded 的 `repeat(auto-fill, minmax(96px,1fr))`，不受这条影响。落点 `src/mobile/mobile.css` 的 `.nb-shelf*`；移动快照 `home-library`/`home-library-list` 两态已随本批重烤。
-5b. **P2 a11y 行激活部分完成（261107）**：`ui/rowActivation.ts` 接入首页小记卡 + 知识库书架/列表卡；目录行内 ⋯/＋ 在行 button 内（嵌套 button 非法），保留由行语义承载。
-6. **P2 大文件拆分（两处完成 261107）**：SettingsDrawer 785→**755**（菜单模型 → `settings/settingsMenu.ts`；261112 实测 **774**）；TagsHomeTab 608→**546**（长按拖拽排序 → `tags/useTagDragSort.ts`，行为/判据不变）。剩余（后续独立批次，261112 `wc -l` 实测）：SettingsDrawer 子页渲染、HomePage **1312**、MobileApp **1076**、EditorDock **844**、MobileUsheetViewer **999**。
-
-> 第 4、5 条里的声明数为**当时实测**；当前基线以 `mobileLayers.test.ts` 的 `BASELINE` 为准（261112 核对值见 §Gates 与「分层事实」）。
-7. **P2 a11y 已完成（261107）**：`rowActivation` 接入首页小记卡 + 知识库书架/列表；`TopBarIconButton` 把 4 处非嵌套 `span role=button` 改真 button；目录行内 ⋯/＋ 因嵌套 button 非法保持行语义（已记录）。
-8. **P2 `mobile.css` 域归位（未做，261112 登记）**：移动端 `mobile.css` 仍混入 **bitable / board / editor** 三域规则（约 300 行级）。**261112 规模结论（原 04-mobile 审计实测，已删 git 可查）**：`mobile.css` 共 1,390 行 / 411 个选择器 / 15 个「=====」段；域外段 = `:839-874` 画板（`.mobile-board-viewer`/`.draw-toolbar`/`.lakex-drawnix-core`）、`:1049-1304` 多维表编辑态 `.mbt-*`（约 250 行）、`:1256` 编辑 dock 的 `:active` 规则（`.med-*`）；同名类在 ≥2 个 CSS 文件出现实测 **69 个**（跨 feature 的 `.mbt-grid*`/`.mbt-attachment`、`.mobile-board-viewer`/`.draw-toolbar`/`.lakex-drawnix-core`/`.is-editing`、`.med-btn`/`.med-ins-item`/`.med-f-btn`/`.med-outline-item`/`.med-doc-item`、`.attachment-preview`）；且 `mobile.css` 由 `MobileApp.tsx` 引入（不在 `main.tsx` 的 CSS 清单里）⇒ 级联顺序由 MobileApp 的 JS 模块图决定，重复声明最终谁生效无法从任何清单读出（改 import 顺序观感会静默变化）。它不是「外壳」职责：应按 `mobileLayers.test.ts` 的逐文件账本迁到 `src/mobile/bitable/mobileBitable.css` / `src/mobile/board/board.css` / `src/mobile/editor/**` 对应文件，迁一域跑一次 `check:mobileui` + 设备 10 态；**不要一次性全搬**（观感回归面大，且与 v2 视觉基线同文件叠改）。

@@ -202,6 +202,25 @@ components:
 - **属性契约**：新皮肤以基础色阶 `data-theme`（`light` 或 `dark`；`night` 用 `dark` 兼容既有内核/画板暗色判据）叠加 `data-skin="<id>"`。所有选择器必须限定在 `html[data-skin="<id>"][data-theme]` 下；桌面样式放 `@layer skins`，移动沿用现有未分层主题加载方式。
 - **后续皮肤包**：自定义皮肤包必须遵循同一属性契约（仅声明式视觉令牌/受限 CSS、不执行 JS、不允许改动几何）；内置七套保留为不可卸载的 `classic` / `modern` 组。
 
+#### 自定义皮肤包（v1，261227）
+
+- **入口**：桌面「偏好设置 → 通用 → 外观」里，皮肤下拉框同时列出 7 套内置与已安装自定义包；下一行「皮肤管理」打开懒加载弹窗（`SkinPackDialog`，皮肤 / 导入 / 设计三个页签）。内置皮肤逐项标注「内置」且没有卸载按钮；自定义皮肤可「使用 / 复制 JSON / 卸载」，卸载需二次确认。
+- **格式**：纯声明式 JSON（建议扩展名 `.lakex-skin.json`），示例见 [docs/skins/amber-dusk.lakex-skin.json](./skins/amber-dusk.lakex-skin.json)。v1 字段：
+  - `format: "lakex-skin"`、`version: 1`（只接受 v1；未来版本另立规范，不改变 v1 语义）；
+  - `id`：3–32 位小写 slug（`[a-z][a-z0-9]*(?:-[a-z0-9]+)*`），不得与 7 套内置 id 冲突；也是写入 `settings.theme` 的值；
+  - `name`：1–40 字符纯文本（不含控制字符）；
+  - `base`：7 套内置皮肤 id 之一（`light/dark/warm/chat/paper/night/proof`）；自定义外观始终叠加在 base 之上；
+  - `preview`：`{ bg, panel, accent, text }` 四个不透明颜色（hex / rgb() / rgba() / hsl() / hsla()）；
+  - `tokens`：允许的 CSS 自定义属性 → 值。当前白名单只含三类：颜色令牌（表面/文字/边线/主色/焦点/状态，如 `--lake-bg-canvas`、`--lake-bg-panel`、`--lake-text-1`、`--lake-accent`、`--lake-accent-text`、`--lake-border-1`、`--lake-focus-halo`）、圆角令牌（`--lake-radius-*`、`--lake-ctl-rad*`、移动端 `--mb-radius*`）、阴影令牌（`--lake-shadow-*`）；值按类型严格校验；
+  - `css`（可选）：最多 12 KB 的受限 CSS。选择器只写页面局部选择器（如 `.ln-btn` / `.mb-btn` / `.ln-text-field` / `.mb-input` / `.ln-menu__item` / `.ln-chip` / `.config-section` / `.ln-empty` / `.mb-empty`），安装编译时统一加上 `html[data-custom-skin="<id>"][data-theme]` 作用域；
+  - 至少要有 1 条 `tokens` 或有效 `css` 规则；单文件 UTF-8 字节上限 24 KiB。未列出的顶层/preview 字段直接报错。
+- **安全边界**：不执行 JS、不联网，没有脚本字段。校验器（`src/lib/skinPackSchema.ts`）拒绝所有 `@` 规则（`@import/@media/…`）、`url()` / `image-set()` / `expression()` / `javascript:` / 反斜杠转义 / `behavior` / `-moz-binding` / 引号与标签注入 / `!important` / 自定义属性声明，以及任何会改版式的属性（`display/position/inset/width/height/margin/padding/gap/font-size/font-family/line-height/letter-spacing/z-index/transform/transition/animation/overflow/pointer-events/content/cursor` 等）。CSS 属性白名单 = 颜色、`background*`（仅颜色或安全 gradient）、`box-shadow/text-shadow`、`border-*-radius`、`outline*`（0–8px + 颜色）、`color-scheme`、`scrollbar-color`、`fill/stroke` 等视觉属性；token 与 CSS 值都禁止 `url()`、函数回退、转义与超长值。
+- **应用契约**：选择自定义包时，`applyTheme` 先按 `base` 走内置皮肤契约——经典 base：`data-theme=<base>`；按需 base：`data-theme=light|dark`（night = dark）且 `data-skin=<base>`，并挂载 `/skins/{desktop,mobile}/<base>.css`；随后设置 `data-custom-skin=<id>` 并挂载 `<style id="lakex-skin-custom">`（桌面包在 `@layer skins` 内，移动端未分层；始终排在 base `<link>` 之后）。夜间/暗色判据仍读 `data-theme` 与 `data-skin`，不需要为自定义包改写。移动端没有 warm 按需表，base=warm 的自定义包在移动端按 light 色阶呈现，管理端设计器也不提供 warm base。
+- **首帧**：`index.html` / `mobile.html` 的内联脚本读取 `settings.theme`；若它不是内置 id，则从皮肤包存储里找到**安装期已编译**的记录，提前写入 `data-theme/data-skin/data-custom-skin`、挂 base `<link>` 与自定义 `<style>`（桌面包 `@layer skins`），避免冷启动先以 light 绘制丢样式。内联脚本变更必须同步 `vite.config.ts`（PROD_CSP）与 `vite.mobile.config.ts`（MOBILE_CSP）的 sha256 hash；`src/lib/skinPackFirstFrame.test.ts` 与 `src/mobile/mobileCspSingleSource.test.ts` 卡住漂移。
+- **存储**：自定义包只存本机 `localStorage` 键 `lakex-local-notes-v1.skin-packs`（`{ version: 1, packs: { [id]: { pack, css, base, name, installedAt } } }`；`css` 为安装期编译结果，`base/name` 为运行时冗余），不参与同步、不进正文/附件/便携包。选中状态仍写 `settings.theme`（`ThemeMode = 内置 id | SkinPackId`）。最多同时安装 24 套；同 id 重新导入视为覆盖更新，若正在使用会立即重挂新编译 CSS。
+- **回退**：包记录缺失/损坏/未知 id 时 `applyTheme` 回退 `light`（首帧脚本不设置自定义属性，随后由 `main.tsx` 修正）；卸载当前激活包时写回它的 `base` 内置皮肤（无法取得 base 时为 `light`），并移除 `data-custom-skin` 与自定义 `<style>`。已安装包列表与选中状态都用形状合法且已存储的记录双保险。
+- **懒加载与可测性**：schema 校验/编译（`skinPackSchema.ts`）与存储写操作（`skinPackStore.ts`）只在导入/设计保存时按需加载；运行时（`skinPackRuntime.ts`）只读已编译记录。测试见 `src/lib/skinPackSchema.test.ts`、`skinPackStore.test.ts`、`skinPackTheme.test.ts`、`skinPackFirstFrame.test.ts`。
+
 ## Typography
 
 **Display Font:** 与正文同族（MiSans 人文黑体，系统栈回退）
@@ -458,22 +477,3 @@ components:
 
 ### Don't:
 - **Don't** 在组件里写内联 `style={{…}}` 表达静态视觉（动态几何例外：实测坐标、数据驱动颜色）。
-- **Don't** 新增 `!important`（全仓上限 9，每条都要写明理由）。
-- **Don't** 用单侧 >1px 色条、渐变文字、**大面积玻璃拟态或内容面透明**（固定功能层的轻材质除外，见 Colors）、为装饰而加的动效。
-- **Don't** 用 emoji 或系统字形充当图标；除**五空间图标族**（`src/lib/spaceGlyphPaths.ts`，两端共享图形数据，见 Navigation）外，界面图标仍只有 lucide 一族、描边 1.75。自绘图标的处置与边界见 `docs/icon-migration/C-PATH-PLAN.md` §3。
-- **Don't** 重新排列外壳区域——布局是冻结的（唯一登记例外：Navigation 的一级空间活动轨）。
-
-### UI 交互机制
-
-- 数字设置保留编辑草稿，失焦/Enter统一校验提交；草稿变化时标记data-escape-reset，Esc先撤回，再次Esc关闭浮层。输入法组字不触发提交或关闭。合法0不回退默认，整数步进默认1，AI温度允许小数。
-- 设置使用Overlay管理焦点、Esc和滚动锁；尺寸与拖动/缩放由useFloatingDialog负责，默认1000×660，无CSS强制宽度。
-- 子菜单触发器用原生按钮；方向键/Home/End导航，Tab/Esc回到触发器。字段名称、说明和错误与输入关联。
-- 桌面小记超过24条按视口挂载；完整模型用于筛选/选择。隐藏时暂停测量并保留已挂载条目，24条阈值两侧使用相同DOM父层与条目key，编辑实例不因切页/阈值切换卸载。媒体/输入控件保留自身按键；编辑、菜单、焦点与定位目标保留，条目用绝对top，不形成transform包含块。
-- 页面滚动锁只由lib/pageScrollLock计数管理；图片/附件预览优先接收Esc，父弹窗不跟着关闭。
-
-## 图片加载口径（261116）
-
-- **正文 = 原图**：Lake 内核/编辑器正文、只读正文 viewer（`NoteDocPreview`，回收站/历史/属性内联预览）保持原图，不加 `?w=`。
-- **其他展示用小图 = 资源服务缩略档**：属性附件网格、资源页预览、回收站孤儿图片预览、AI 选图器、小记卡片/标签详情、多维表卡片等，统一走 `localAssetHttpUrl` + `withAssetWidth` + `withAssetAccessToken`，档位由 `assetThumbWidthForCss(容器 CSS 宽)` 从 128/256/512/1024 中选；缩略失败只回落原图一次，再失败显示明确占位（不无限重试）。
-- **大图预览 = 原图**：图片 Lightbox 保持原图（或既有「先档位、后原图」两段式）。
-- **属性弹窗附件/历史版本默认收起**：收起态不渲染网格/列表、不构造缩略 URL、不发 IPC；标题摘要常显。

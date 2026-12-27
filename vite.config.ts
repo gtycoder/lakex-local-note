@@ -26,7 +26,7 @@ const DEV_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' http://12
 // ① PDF/音视频内联预览、画板 data URL fetch 等功能需要（git 1ce3d3c2 / 4c2d2b49 为修预览放开的）；
 // ② 属于此前「去掉冗余/过度防御」的既有决定，不要再收窄成固定端口（会破坏自定义 LAKE_ASSET_PORT
 //    与内联预览，且不是新的可利用面）。
-const PROD_CSP = "default-src 'self'; script-src 'self' 'sha256-E9oYRcZi/N4LEWGt80yjSyfbvGZhGIQophvwEAr7cHo='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:*; font-src 'self' data: http://127.0.0.1:*; connect-src 'self' data: http://127.0.0.1:*; media-src 'self' data: blob: http://127.0.0.1:*; worker-src 'self' blob:; object-src http://127.0.0.1:*; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'";
+const PROD_CSP = "default-src 'self'; script-src 'self' 'sha256-lm0Outz2WVIO9DtNEqXU1FZrpGiGH/uSQo8fwyQXkLY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:*; font-src 'self' data: http://127.0.0.1:*; connect-src 'self' data: http://127.0.0.1:*; media-src 'self' data: blob: http://127.0.0.1:*; worker-src 'self' blob:; object-src http://127.0.0.1:*; frame-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'";
 
 /** 移动端/桌面共用的本地化实现见 scripts/lakexLocalize.ts（见该文件头注释与「未结项」登记）。 */
 

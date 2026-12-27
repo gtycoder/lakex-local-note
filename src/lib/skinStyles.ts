@@ -10,6 +10,8 @@
 import { themeById } from "./themes";
 
 export const SKIN_STYLESHEET_ID = "lake-skin-stylesheet";
+/** 自定义皮肤包的运行时 <style>（编译 CSS 存于 skin-packs localStorage；不产生外部请求）。 */
+export const SKIN_CUSTOM_STYLE_ID = "lakex-skin-custom";
 export type SkinStylesheetPlatform = "desktop" | "mobile";
 
 function currentPlatform(): SkinStylesheetPlatform {
@@ -40,4 +42,22 @@ export function syncSkinStylesheet(id: string): void {
     document.head.appendChild(link);
   }
   if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+}
+/** 挂载/更新/移除自定义皮肤包的已编译 CSS。桌面端放进 @layer skins（与内置按需皮肤同层，后挂载者胜），移动端保持未分层。 */
+export function syncCustomSkinStyle(css: string | null): void {
+  if (typeof document === "undefined") return;
+  let style = document.getElementById(SKIN_CUSTOM_STYLE_ID) as HTMLStyleElement | null;
+  if (!css) {
+    style?.remove();
+    return;
+  }
+  if (!style) {
+    style = document.createElement("style");
+    style.id = SKIN_CUSTOM_STYLE_ID;
+    style.dataset.lakeSkin = "custom";
+  }
+  const text = currentPlatform() === "desktop" ? `@layer skins {\n${css}\n}` : css;
+  if (style.textContent !== text) style.textContent = text;
+  // 必须在 base 的内置按需 <link> 之后（同层/同特异性时后者才是最终样式）。
+  if (style.parentNode !== document.head || document.head.lastElementChild !== style) document.head.appendChild(style);
 }

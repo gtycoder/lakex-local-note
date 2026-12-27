@@ -18,6 +18,7 @@ let baseSelectEnabled = false;
 
 beforeEach(() => {
   baseSelectEnabled = false;
+  localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // jsdom 没有 base-select：用桩精确控制能力探测（NativeSelect 的唯一判据）。
   vi.stubGlobal("CSS", { supports: () => baseSelectEnabled });
@@ -97,6 +98,31 @@ describe("外观 · 主题（261116：分段按钮 → 下拉）", () => {
       const select = host.querySelector<HTMLSelectElement>('select[aria-label="皮肤"]')!;
       expect(select.options.length).toBe(LAKE_THEMES.length);
       expect(LAKE_THEMES.length).toBeGreaterThanOrEqual(4);
+    } finally { unmount(host, root); }
+  });
+});
+describe("皮肤管理（261227）", () => {
+  it("已安装自定义皮肤出现在下拉选项并可选中；皮肤管理入口与懒加载弹窗存在", async () => {
+    baseSelectEnabled = true;
+    const store = await import("../../../../lib/skinPackStore");
+    const installed = await store.installSkinPackFromJson(JSON.stringify({
+      format: "lakex-skin", version: 1, id: "amber-dusk", name: "琥珀暮色", base: "night",
+      preview: { bg: "#1b1714", panel: "#26201b", accent: "#d99a4e", text: "#f3e9dc" },
+      tokens: { "--lake-accent": "#d99a4e" },
+    }));
+    expect(installed.ok).toBe(true);
+    const { ctx, onChange } = makeCtx("light");
+    const { host, root } = mount(ctx);
+    try {
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="皮肤"]')!;
+      expect([...select.options].map((option) => option.value)).toEqual([
+        ...LAKE_THEMES.map((theme) => theme.id), "amber-dusk",
+      ]);
+      expect([...select.options].map((option) => option.textContent)).toContain("琥珀暮色");
+      setSelectValue(select, "amber-dusk");
+      expect(onChange).toHaveBeenCalledWith({ theme: "amber-dusk" });
+      expect(host.textContent).toContain("皮肤管理");
+      expect(host.querySelector('[data-set-id="appearance-skin-packs"] button')?.textContent).toContain("管理皮肤");
     } finally { unmount(host, root); }
   });
 });

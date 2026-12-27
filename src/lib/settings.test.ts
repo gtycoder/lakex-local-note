@@ -99,3 +99,33 @@ describe("新建文档位置（261117 用户点单）", () => {
     expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!).newNotePosition).toBe("bottom");
   });
 });
+describe("theme 接受自定义皮肤包 id（261227）", () => {
+  it("loadSettings 保留形状合法的自定义 id、内置 id 与默认 light；非法值回落 light", async () => {
+    localStorage.clear();
+    vi.resetModules();
+    const fresh = await import("./settings");
+    expect(fresh.DEFAULT_SETTINGS.theme).toBe("light");
+    expect(fresh.loadSettings().theme).toBe("light");
+
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: "amber-dusk" }));
+    vi.resetModules();
+    const custom = await import("./settings");
+    expect(custom.loadSettings().theme).toBe("amber-dusk");
+
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: "paper" }));
+    vi.resetModules();
+    const paper = await import("./settings");
+    expect(paper.loadSettings().theme).toBe("paper");
+
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme: "Not A Valid Id" }));
+    vi.resetModules();
+    const invalid = await import("./settings");
+    expect(invalid.loadSettings().theme).toBe("light");
+
+    // 保存时同样归一：非法 theme 不落盘，合法自定义 id 保留。
+    const next = invalid.saveSettings({ theme: "bad theme" as never });
+    expect(next.theme).toBe("light");
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!).theme).toBe("light");
+    expect(invalid.saveSettings({ theme: "amber-dusk" as never }).theme).toBe("amber-dusk");
+  });
+});

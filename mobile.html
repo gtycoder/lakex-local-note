@@ -23,7 +23,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>window.KITCHEN_URL = "./vendor/lakex-doc/kitchen-iconfont.js";(function(){try{var theme=JSON.parse(localStorage.getItem("lakex-local-notes-v1.settings")||"{}").theme;if(theme==="paper"||theme==="night"||theme==="proof"){var link=document.createElement("link");link.id="lake-skin-stylesheet";link.rel="stylesheet";link.dataset.lakeSkin="true";link.href="/skins/mobile/"+theme+".css";document.head.appendChild(link);}}catch(e){}})();</script>
+    <script>window.KITCHEN_URL = "./vendor/lakex-doc/kitchen-iconfont.js";(function(){try{var T=JSON.parse(localStorage.getItem("lakex-local-notes-v1.settings")||"{}").theme,B={light:1,dark:1,warm:1,chat:1,paper:1,night:1,proof:1},b=T,c="",d=document.documentElement;if(!B[T]){var P=JSON.parse(localStorage.getItem("lakex-local-notes-v1.skin-packs")||"{}");var r=P&&P.version===1&&P.packs?P.packs[T]:null;if(!r||typeof r.css!=="string"||!r.css||!B[r.base])return;b=r.base;c=r.css;d.dataset.customSkin=T;}if(b==="paper"||b==="night"||b==="proof"){var l=document.createElement("link");l.id="lake-skin-stylesheet";l.rel="stylesheet";l.dataset.lakeSkin="true";l.href="/skins/mobile/"+b+".css";document.head.appendChild(l);}if(c){d.dataset.theme=b==="night"?"dark":(b==="paper"||b==="proof")?"light":b;if(b==="paper"||b==="night"||b==="proof")d.dataset.skin=b;d.style.colorScheme=b==="night"||b==="dark"?"dark":"light";var s=document.createElement("style");s.id="lakex-skin-custom";s.dataset.lakeSkin="custom";s.textContent=c;document.head.appendChild(s);}}catch(e){}})();</script>
     <script type="module" src="/src/mobile/main.tsx"></script>
   </body>
 </html>

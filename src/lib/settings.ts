@@ -4,11 +4,11 @@
  */
 import { DEFAULT_MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB_OPTIONS } from "../core/storeLimits.js";
 import { normalizeNoteInsertPosition, type NoteInsertPosition } from "../core/treeRules.js";
-import { DEFAULT_THEME_ID, isLakeThemeId, type LakeThemeId } from "./themes";
+import { DEFAULT_THEME_ID, isThemeSelectableId, type SkinThemeId } from "./themes";
 import { writeLocalStorage } from "./localStorageSafe";
 
-/** 主题 id（主题即数据：见 src/lib/themes.ts；本轮 浅/深/暖色纸质 三套） */
-export type ThemeMode = LakeThemeId;
+/** 主题 id（内置皮肤或自定义皮肤包 id；主题即数据，见 src/lib/themes.ts / skinPackSchema.ts） */
+export type ThemeMode = SkinThemeId;
 
 export interface AppSettings {
   /** 正文默认字号（内核支持 12/13/14/15/16/19/22/24） */
@@ -17,7 +17,7 @@ export interface AppSettings {
   outlineEnhance: boolean;
   /** 纯黑（OLED）档（261107 移动端 v2）：仅在 theme=dark 时生效；桌面主题选择器不暴露该开关。 */
   oled: boolean;
-  /** 主题：见 src/lib/themes.ts 的 LAKE_THEMES（light/dark/warm），只本机、不跨端 */
+  /** 主题：内置皮肤 id（LAKE_THEMES）或已安装的自定义皮肤包 id；只本机、不跨端、不参与同步 */
   theme: ThemeMode;
   /** 最大同时打开标签数（0=不限；超限自动关闭最旧标签，当前标签与钉住标签除外）。 */
   maxOpenTabs: number;
@@ -118,7 +118,7 @@ export function loadSettings(): AppSettings {
         fontSize: FONT_SIZES.includes(parsed.fontSize ?? -1) ? (parsed.fontSize as number) : DEFAULT_SETTINGS.fontSize,
         outlineEnhance: parsed.outlineEnhance === true,
         oled: parsed.oled === true,
-        theme: isLakeThemeId(parsed.theme) ? parsed.theme : DEFAULT_THEME_ID,
+        theme: isThemeSelectableId(parsed.theme) ? parsed.theme : DEFAULT_THEME_ID,
         maxOpenTabs: normalizeMaxOpenTabs(parsed.maxOpenTabs),
         maxAttachmentBytes: (MAX_ATTACHMENT_MB_OPTIONS as readonly number[]).includes(parsedMb)
           ? parsedMb * 1024 * 1024
@@ -143,6 +143,8 @@ export function saveSettings(patch: Partial<AppSettings>): AppSettings {
   next.maxOpenTabs = normalizeMaxOpenTabs(next.maxOpenTabs);
   // 261117：任何入口写入都归一（手改 localStorage / 旧调用点传非法值都回"bottom"）。
   next.newNotePosition = normalizeNoteInsertPosition(next.newNotePosition);
+  // 自定义皮肤 theme 只接受合法 slug/内置 id；包是否仍安装由 applyTheme/uninstallSkinPack 安全回退。
+  next.theme = isThemeSelectableId(next.theme) ? next.theme : DEFAULT_THEME_ID;
   cached = next;
   try { storage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* 忽略 */ }
   notifySettingsChanged(next);

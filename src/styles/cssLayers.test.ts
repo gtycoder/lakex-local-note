@@ -69,6 +69,7 @@ const FILES = [
   "styles/chrome.css",    // P5 起：应用外壳（活动栏/目录栏头部/状态栏 …）
   "styles/overlay.css",   // P5-c 起：浮层（对话框 / 菜单 / 气泡）
   "styles/kernel-theme.css",   // 260926：内核 lakex 主题变量集中映射（**未分层**，故意不进 @layer）
+  "styles/app/skinPacks.css",   // 261227：皮肤管理弹窗（随 SkinPackDialog 懒加载）
   // 基础层（260916 第二档 S3：原 styles.css 拆成入口 + 10 个域文件；入口只剩 @import 编排，不再计声明）
   "styles/app/base.css", "styles/app/dialogs.css", "styles/app/editor.css",
   "styles/app/misc.css", "styles/app/panels.css", "styles/app/quick-notes.css", "styles/app/settings.css",
@@ -79,6 +80,7 @@ const FILES = [
  * 把规则从一个文件搬到另一个文件会合法地抬高接收方的计数：此时同步抬高该文件基线，
  * 并在同一批把来源文件的基线调小（搬走多少、留下多少要对得上，让总量保持可见）。 */
 const BASELINE: Record<string, { decls: number; dupGroups: number }> = {
+  "styles/app/skinPacks.css": { decls: 189, dupGroups: 1 },   // 261227：皮肤管理弹窗版面（全新文件）；重复组 1 = @media(max-width:700px) 的 .skin-pack-design 折单列（响应式覆盖）
   // 261006（UI 刷新 Phase 1.2）：chrome.css 470→473、app/shell.css 424→427 ——
   //   chrome.css +3 = 同步提示条去掉「单侧 3px 色条」改用图标色（.sync-toast-icon--ok/--error/--unavailable）；
   //   shell.css +3 = 大纲筛选行高度动画改 grid-template-rows（.dock-filter-row 的 display/grid-template-rows/min-width
