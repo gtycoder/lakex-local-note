@@ -7,7 +7,8 @@
  *    ⇧] 在美式键盘上 key 是 "}"，按 key 匹配必失配；code 不受 shift/键盘布局影响。
  *  · `Mod` = macOS 的 ⌘ / 其它平台的 Ctrl；显示文案按平台格式化（formatChord）。
  *  · 暂**不支持自定义**（P2）。地基先留好：RESERVED_CHORDS（系统/内核保留键）+ 纯函数匹配，
- *    将来加"存储 + 录制 UI"即可，无需重构。改动默认键必须同步本文件 + SETTING_ITEMS + guide/13。
+ *    将来加"存储 + 录制 UI"即可，无需重构。改动默认键必须同步本文件 + guide/13（设置页与搜索条目由
+ *    settingsCatalog 从本文件派生，不再另抄一份标题/搜索词）。
  *
  * 平台差异：手机无键盘（不接壳层快捷键）；平板外接键盘另有一套 `mobile/pad/usePadShortcuts`（不并入）。
  */
@@ -29,9 +30,11 @@ export type ShellCommandId =
 
 export interface ShellCommandDef {
   id: ShellCommandId;
-  /** 设置页 / 条目搜索用的稳定 id（settingsSearch.ts 的 SETTING_ITEMS 必须同名登记，否则门禁红）。 */
+  /** 设置页 / 条目搜索用的稳定 id（settingsCatalog.ts 由本文件派生为设置条目，页面据此渲染）。 */
   settingId: string;
   label: string;
+  /** 搜索同义词/旧叫法（界面不显示；设置搜索从 settingsCatalog 读取）。 */
+  keywords: string;
   /** 规范键位；第 1 个 = 主键位（设置页展示），其余为别名（不重复登记设置行）。 */
   chords: readonly string[];
 }
@@ -42,35 +45,37 @@ export interface ShellCommandDef {
  * 我们保留自己的：⌘K（搜索别名）、⌘⇧Enter（专注）、⌘]（侧栏，Feishu 口径）、⌘1–5（一级空间，不采用思源的标签数字键）。
  */
 export const SHELL_COMMANDS: readonly ShellCommandDef[] = [
-  { id: "global-search", settingId: "shortcut-search", label: "打开全局搜索（标题和正文）", chords: ["Mod+KeyP", "Mod+KeyK"] },
-  { id: "new-document", settingId: "shortcut-new-document", label: "新建文档（知识库=弹窗新建，日记=今天新建）", chords: ["Mod+KeyN"] },
-  { id: "close-tab", settingId: "shortcut-close-tab", label: "关闭当前标签", chords: ["Mod+KeyW"] },
+  { id: "global-search", settingId: "shortcut-search", label: "打开全局搜索（标题和正文）", keywords: "搜索 快捷键 ⌘P ⌘K", chords: ["Mod+KeyP", "Mod+KeyK"] },
+  { id: "new-document", settingId: "shortcut-new-document", label: "新建文档（知识库=弹窗新建，日记=今天新建）", keywords: "新建 文档 日记 今天 ⌘N 快捷键", chords: ["Mod+KeyN"] },
+  { id: "close-tab", settingId: "shortcut-close-tab", label: "关闭当前标签", keywords: "关闭 标签 页签 ⌘W 快捷键", chords: ["Mod+KeyW"] },
   // 标签切换两条通道并存：⇧⌘[ / ⇧⌘]（思源 goToTabPrev/Next）+ ⌃⇥ / ⌃⇧⇥（思源 goToEditTabNext/Prev）。
-  { id: "prev-tab", settingId: "shortcut-prev-tab", label: "上一个标签", chords: ["Mod+Shift+BracketLeft", "Ctrl+Shift+Tab"] },
-  { id: "next-tab", settingId: "shortcut-next-tab", label: "下一个标签", chords: ["Mod+Shift+BracketRight", "Ctrl+Tab"] },
-  { id: "sync", settingId: "shortcut-sync", label: "立即同步（未配置/已关闭会给理由）", chords: ["F9"] },
+  { id: "prev-tab", settingId: "shortcut-prev-tab", label: "上一个标签", keywords: "上一个 标签 切换 ⇧⌘[ 快捷键", chords: ["Mod+Shift+BracketLeft", "Ctrl+Shift+Tab"] },
+  { id: "next-tab", settingId: "shortcut-next-tab", label: "下一个标签", keywords: "下一个 标签 切换 ⇧⌘] 快捷键", chords: ["Mod+Shift+BracketRight", "Ctrl+Tab"] },
+  { id: "sync", settingId: "shortcut-sync", label: "立即同步（未配置/已关闭会给理由）", keywords: "同步 立即 F9 快捷键 手动同步", chords: ["F9"] },
   // ⇧⌘G = 思源「编辑/只读切换」的对应物（我们只有编辑锁/只读）。若未来实测内核占用 ⌘G/⇧⌘G（查找下一个/上一个），
   // 再换 ⌥⌘L；改键位只需改这里（注册表单一来源）。
-  { id: "lock-doc", settingId: "shortcut-lock-doc", label: "锁定 / 解锁当前文档（只读）", chords: ["Mod+Shift+KeyG"] },
-  { id: "history", settingId: "shortcut-history", label: "打开当前文档的历史版本", chords: ["Alt+KeyH"] },
-  { id: "focus-mode", settingId: "shortcut-focus", label: "进入或退出专注模式", chords: ["Mod+Shift+Enter"] },
-  { id: "toggle-sidebar", settingId: "shortcut-sidebar", label: "收起或固定目录栏", chords: ["Mod+BracketRight"] },
+  { id: "lock-doc", settingId: "shortcut-lock-doc", label: "锁定 / 解锁当前文档（只读）", keywords: "锁定 解锁 只读 编辑锁 ⇧⌘G 快捷键", chords: ["Mod+Shift+KeyG"] },
+  { id: "history", settingId: "shortcut-history", label: "打开当前文档的历史版本", keywords: "历史 版本 快照 ⌥H 快捷键", chords: ["Alt+KeyH"] },
+  { id: "focus-mode", settingId: "shortcut-focus", label: "进入或退出专注模式", keywords: "专注模式 全屏写作", chords: ["Mod+Shift+Enter"] },
+  { id: "toggle-sidebar", settingId: "shortcut-sidebar", label: "收起或固定目录栏", keywords: "目录 面板 侧栏 收起 固定 ⌘] 快捷键", chords: ["Mod+BracketRight"] },
 ];
 
 /** 展示型条目（不是壳层命令）：搜索结果导航 / Esc / 设置（设置走 macOS 菜单 accelerator）。 */
 export interface ShortcutDisplayDef {
   settingId: string;
   label: string;
+  /** 搜索同义词/旧叫法（设置搜索从 settingsCatalog 读取）。 */
+  keywords: string;
   mac: string;
   other: string;
 }
 
 export const DISPLAY_ONLY_SHORTCUTS: readonly ShortcutDisplayDef[] = [
-  { settingId: "shortcut-move", label: "在搜索结果中移动", mac: "↑ / ↓", other: "↑ / ↓" },
-  { settingId: "shortcut-open", label: "打开搜索结果并定位命中", mac: "Enter", other: "Enter" },
-  { settingId: "shortcut-open-tab", label: "在新标签打开并定位命中", mac: "⌘Enter", other: "Ctrl+Enter" },
-  { settingId: "shortcut-esc", label: "关闭当前菜单或浮层", mac: "Esc", other: "Esc" },
-  { settingId: "shortcut-settings", label: "打开偏好设置", mac: "⌘,", other: "Ctrl+," },
+  { settingId: "shortcut-move", label: "在搜索结果中移动", keywords: "上下 选择", mac: "↑ / ↓", other: "↑ / ↓" },
+  { settingId: "shortcut-open", label: "打开搜索结果并定位命中", keywords: "打开 定位 命中", mac: "Enter", other: "Enter" },
+  { settingId: "shortcut-open-tab", label: "在新标签打开并定位命中", keywords: "新标签 打开", mac: "⌘Enter", other: "Ctrl+Enter" },
+  { settingId: "shortcut-esc", label: "关闭当前菜单或浮层", keywords: "关闭 浮层 菜单 Esc", mac: "Esc", other: "Esc" },
+  { settingId: "shortcut-settings", label: "打开偏好设置", keywords: "设置 偏好 打开 ⌘, Ctrl+, 快捷键", mac: "⌘,", other: "Ctrl+," },
 ];
 
 /**

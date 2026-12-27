@@ -15,7 +15,6 @@ export function ShortcutsSection({ c: _c }: { c: SettingsPanelContext }) {
                   <Shortcut
                     key={command.id}
                     itemId={command.settingId}
-                    name={command.label}
                     keys={formatCommandKeys(command, platform)}
                   />
                 ))}
@@ -23,7 +22,6 @@ export function ShortcutsSection({ c: _c }: { c: SettingsPanelContext }) {
                   <Shortcut
                     key={row.settingId}
                     itemId={row.settingId}
-                    name={row.label}
                     keys={platform === "mac" ? row.mac : row.other}
                   />
                 ))}

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { requireSetting } from "../components/model/settingsCatalog";
 
 const DESKTOP = readFileSync(new URL("../desktop/useDesktopShell.ts", import.meta.url), "utf8");
 const MOBILE = readFileSync(new URL("../mobile/MobileApp.tsx", import.meta.url), "utf8");
@@ -20,9 +21,11 @@ describe("附件超限提示接线", () => {
   });
 
   it("两端设置说明明确覆盖图片、视频、PDF 和附件", () => {
-    for (const source of [DESKTOP_SETTINGS, MOBILE_SETTINGS]) {
-      expect(source).toContain("图片、视频、PDF");
-      expect(source).toContain("附件大小上限");
-    }
+    // 261227 单源化：桌面标题/说明在 settingsCatalog，页面只保留 itemId + 控件接线。
+    expect(DESKTOP_SETTINGS).toContain('itemId="editor-max-attachment"');
+    expect(requireSetting("editor-max-attachment").label).toBe("附件大小上限");
+    expect(requireSetting("editor-max-attachment").desc).toContain("图片、视频、PDF");
+    expect(MOBILE_SETTINGS).toContain("图片、视频、PDF");
+    expect(MOBILE_SETTINGS).toContain("附件大小上限");
   });
 });

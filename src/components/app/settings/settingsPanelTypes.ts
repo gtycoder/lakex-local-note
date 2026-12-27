@@ -1,6 +1,7 @@
 // 261112 R2-S7：从 SettingsPanel.tsx 原样搬出的公共类型/常量（纯搬移，零行为变化）。
 import type { AppSettings } from "../../../lib/settings";
 import type { S3Settings, SyncConflictRow, SyncSettings } from "../../../lib/types";
+import type { SettingsCategory } from "../../model/settingsCatalog";
 
 /** 把归类后的中文错误贴到对应字段：Key 类 → apiKey；端点/模型类 → baseUrl+model；其余整条。 */
 export function fieldErrorFor(message: string, retryable?: boolean): Record<string, string> {
@@ -25,12 +26,8 @@ export function depVersion(deps: Record<string, string> | undefined, name: strin
 }
 // DT-13：异步动作的 busy/提示统一走共用原语（不再逐组手写 setBusy/setMsg/try/catch/finally）
 
-/**
- * 设置分类（261217 彻底重组）：通用 / 同步与云端 / 备份与恢复 / 清理与维护 / AI 助手 / 浏览器端 / 关于与更新。
- * 通用 = 外观 + 编辑器 + 标签页/附件/空间 + 快捷键；备份与恢复 = 备份 + 恢复 + 历史快照 + 迁入迁出；
- * 清理与维护 = 回收站 + 全文搜索 + 数据体检/重建 + 应用日志。
- */
-export type SettingsCategory = "general" | "sync" | "backup" | "maintenance" | "ai" | "browser" | "about";
+/** 设置分类单一来源在 settingsCatalog（元数据目录声明每条设置的分类）；这里继续转出以兼容既有 import。 */
+export type { SettingsCategory };
 
 export interface SettingsPanelProps {
   open: boolean;

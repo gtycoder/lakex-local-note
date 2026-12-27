@@ -15,11 +15,12 @@ import { Cloud, TriangleAlert, Trash, Terminal, X } from "lucide-react";
 import { isQiniuEndpoint } from "../../../../lib/s3FormState";
 import { CLOUD_PRIVACY_NOTICE, cloudStateHint } from "../../../../core/cloudState";
 import { cloudSyncEnableGate } from "../../../../core/cloudSyncGate";
-import { SYNC_OPEN_CLOSE_NOTE, SYNC_AUTO_MODE_OPTIONS } from "../../../../core/syncModes";
+import { SYNC_AUTO_MODE_OPTIONS } from "../../../../core/syncModes";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import type { SyncSettings } from "../../../../lib/types";
 import { SyncConflictsPanel } from "../../SyncConflictsPanel";
 import { useSyncConflicts } from "../../useSyncConflicts";
+import { settingText } from "../../../model/settingsCatalog";
 
 export function SyncSection({ c }: { c: SettingsPanelContext }) {
   const { cancelGcAction, cloudConfigured, cloudOffline, cloudState, copySyncDiagnostics, exportS3ConfigFile, gcCancelRequested, gcCfg, gcLog, gcProgressText, gcRun, importS3ConfigFile, runGcAction, s3, s3Verified, saveGcCfg, saveS3, saveSyncCfg, setS3Field, setS3ImportOpen, setSyncGateAlert, setSyncMsg, syncCfg, syncMsg, syncDiagMsg, syncDiagText, syncGateAlert, testS3 } = c;
@@ -58,15 +59,11 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
       }
     } catch { /* 探测失败不影响保存 */ }
   };
-  /** 行内说明：已配置时显示当前 Endpoint · Bucket（这是用户最常确认的两项）；未配置时给指路文案。 */
-  const s3Summary = cloudConfigured
-    ? [s3.endpoint, s3.bucket].filter(Boolean).join(" · ") || "已保存 S3 配置"
-    : "未配置。点「设置」填写连接信息。";
   return (
     <>
               <>
                 <Group title="S3 对象存储" icon={<Cloud size={16} />}>
-                  <Item itemId="s3-config" name="同步服务配置" desc={probeHint || s3Summary}>
+                  <Item itemId="s3-config" desc={settingText.s3ConfigDesc({ probeHint, configured: cloudConfigured, endpoint: s3.endpoint, bucket: s3.bucket })}>
                     {/* 261116 用户定稿：本仓设置行的操作一律**横排**（与全站一致），不再竖排。 */}
                     <button type="button" className="ln-btn ln-btn--outlined" onClick={() => setS3Open(true)}>设置</button>
                     <button type="button" className="ln-btn ln-btn--outlined" onClick={() => void importS3ConfigFile()}>导入</button>
@@ -119,8 +116,6 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                     <>
                       <Switch
                         itemId="sync-enabled"
-                        name="启用云同步"
-                        desc="关闭后只使用本地数据；开启后自动同步并补齐云端内容。配置仅保存在本机。"
                         note={<><span className="ln-tag ln-tag--pending">{CLOUD_PRIVACY_NOTICE.badge}</span>{" "}{CLOUD_PRIVACY_NOTICE.text}</>}
                         // 261114 用户点单：闸门提醒用**红字**（错误色单一来源 .config-item__error），且只出现一处（不再与 desc 重复）。
                         alert={syncGateAlert
@@ -140,12 +135,12 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                       />
                       {syncCfg.enabled && (
                         <>
-                          <Field itemId="sync-auto-mode" name="自动同步模式" desc={SYNC_OPEN_CLOSE_NOTE}>
+                          <Field itemId="sync-auto-mode">
                             {/* 261116 推广：3 档、逐档只写同步策略（定时器按最终值重建），写盘无害。 */}
                             <AdaptiveSelect label="自动同步模式" value={syncCfg.autoMode} onChange={(v) => void saveSyncCfg({ autoMode: v as SyncSettings["autoMode"] })} options={SYNC_AUTO_MODE_OPTIONS} />
                           </Field>
                           {syncCfg.autoMode === "interval" && (
-                            <Item itemId="sync-auto-interval" name="自动同步间隔（分钟）" desc="按设定间隔自动同步；应用未运行时不会后台执行，下次启动时补一次。"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
+                            <Item itemId="sync-auto-interval"><NumField label="自动同步间隔（分钟）" min={1} max={1440} value={syncCfg.autoIntervalMinutes} onSave={(v) => void saveSyncCfg({ autoIntervalMinutes: v })}  floor={1} fallback={15} /></Item>
                           )}
                         </>
                       )}
@@ -156,7 +151,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                   {cloudOffline && (
                     <Block desc={cloudStateHint(cloudState) ?? "云同步未启用，当前仅使用本地数据。"} />
                   )}
-                  <Block itemId="gc-status" name="回收状态" desc="清理云端不再使用的文件；受保护的内容不会被删除。">
+                  <Block itemId="gc-status">
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void runGcAction(true)} disabled={gcRun.busy || cloudOffline}>深度清理预览</button>
                       <button className="ln-btn ln-btn--outlined ln-btn--danger-text" onClick={() => void runGcAction(false)} disabled={gcRun.busy || cloudOffline}>执行深度清理</button>
@@ -168,12 +163,12 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                   </Block>
                   {gcCfg && (
                     <>
-                      <Item itemId="gc-retention-days" name="回收窗口（天）" desc="文件被替换或移除后的保留天数；0 = 立即清理。"><NumField label="回收窗口（天）" min={0} max={90} value={gcCfg.gcRetentionDays} onSave={(v) => saveGcCfg({ gcRetentionDays: v })}  floor={0} fallback={7} /></Item>
-                      <Item itemId="gc-interval-hours" name="自动对账周期（小时）" desc="自动清理周期；0 = 仅手动。"><NumField label="自动对账周期（小时）" min={0} max={720} value={gcCfg.gcIntervalHours} onSave={(v) => saveGcCfg({ gcIntervalHours: v })}  floor={0} fallback={24} /></Item>
+                      <Item itemId="gc-retention-days"><NumField label="回收窗口（天）" min={0} max={90} value={gcCfg.gcRetentionDays} onSave={(v) => saveGcCfg({ gcRetentionDays: v })}  floor={0} fallback={7} /></Item>
+                      <Item itemId="gc-interval-hours"><NumField label="自动对账周期（小时）" min={0} max={720} value={gcCfg.gcIntervalHours} onSave={(v) => saveGcCfg({ gcIntervalHours: v })}  floor={0} fallback={24} /></Item>
                     </>
                   )}
-                  <Block itemId="gc-mirror" name="云端只是镜像" desc="清理云端冗余不会影响本地数据；「彻底删除」和「清空回收站」除外。" />
-                  <Block itemId="gc-log" name={`删除记录（最近 ${gcLog.length > 0 ? Math.min(gcLog.length, 30) : 0} 条，只读）`}>
+                  <Block itemId="gc-mirror" />
+                  <Block itemId="gc-log" name={settingText.deleteLogTitle(gcLog.length)}>
                     {gcLog.length > 0 ? (
                       <div className="config-readonly">
                         {gcLog.slice(0, 30).map((l) => <div key={l.id}>{l.ts.slice(0, 19)}&nbsp;[{l.action}，{l.reason}] {l.key}</div>)}
@@ -184,7 +179,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                   </Block>
                 </Group>
                 <Group title="同步诊断" icon={<Terminal size={16} />}>
-                  <Block itemId="sync-diagnostics" name="最近 3 轮同步" desc="最近 3 次同步的结果与耗时，仅保存在本机；反馈问题时可复制。">
+                  <Block itemId="sync-diagnostics">
                     {syncDiagText ? (
                       <div className="config-readonly">
                         {syncDiagText.split("\n").map((line, i) => <div key={i}>{line.trim() ? line : "\u00a0"}</div>)}
