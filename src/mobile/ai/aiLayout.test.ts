@@ -13,7 +13,9 @@ it("embedded AI routes history and new chat through the existing home top bar", 
   // 261217：顶部搜索入口移除（搜索在设置根页第一位），云同步仍恒在最右。
   expect(header).not.toContain('aria-label="搜索"');
   expect(header).toContain("MobileCloudSyncButton");
-  expect(HOME).toContain("<MobileAiPage open embedded ref={aiActions}");
+  // 261227 生命周期：AI 页按「当前可见」开关，隐藏且安全后空闲休眠（草稿/滚动由 aiPageSession 恢复）。
+  expect(HOME).toContain("<MobileAiPage open={active && tab === \"ai\"} embedded ref={aiActions}");
+  expect(HOME).toContain("onSleep={handleAiSleep}");
 });
 
 it("keeps the mode switch above the scroll area in both empty and active conversations", () => {

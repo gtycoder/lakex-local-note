@@ -50,6 +50,11 @@ export interface TagsHomeTabProps {
   quickNotes: readonly MobileQuickNote[];
   /** 当前是否在这一页（不活动时不读关系，避免冷启动多一次桥往返）。 */
   active: boolean;
+  /** 261227 生命周期：选中标签提升到宿主（隐藏休眠卸载后仍能恢复详情页）。 */
+  tagId?: string | null;
+  onTagIdChange?: (id: string | null) => void;
+  /** 261227 生命周期：列表/详情滚动位置记忆由宿主持有，卸载重挂载后恢复。 */
+  scroll?: { list: number; detail: number };
   onOpenNote(id: string): void;
   /** 打开小记：回首页小记 tab 并定位（与全局搜索同一条通路）。 */
   onOpenQuickNote(id: string): void;
@@ -62,17 +67,23 @@ const fmtTime = (iso: string): string => formatRelativeTime(iso);
 /** 行内计数文案（列表 / 详情同一口径）。 */
 const countText = (docs: number, quickNotes: number): string => docs + " 篇文档、" + quickNotes + " 条小记";
 
-export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpenQuickNote, onChanged }: TagsHomeTabProps) {
+export function TagsHomeTab({ tags, notes, quickNotes, active, tagId: selectedTagIdProp, onTagIdChange, scroll: scrollMemory, onOpenNote, onOpenQuickNote, onChanged }: TagsHomeTabProps) {
   const [links, setLinks] = useState<NoteTagLinks | null>(null);
   const [loadingLinks, setLoadingLinks] = useState(false);
   const [linksError, setLinksError] = useState<string | null>(null);
-  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [internalSelectedTagId, setInternalSelectedTagId] = useState<string | null>(null);
+  const selectedTagId = selectedTagIdProp !== undefined ? selectedTagIdProp : internalSelectedTagId;
+  const setSelectedTagId = useCallback((next: string | null) => {
+    if (onTagIdChange) onTagIdChange(next);
+    if (selectedTagIdProp === undefined) setInternalSelectedTagId(next);
+  }, [onTagIdChange, selectedTagIdProp]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const tagListScrollTop = useRef(0);
+  const localScrollMemory = useRef({ list: 0, detail: 0 });
+  const scroll = scrollMemory ?? localScrollMemory.current;
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (scroller) scroller.scrollTop = selectedTagId ? 0 : tagListScrollTop.current;
-  }, [selectedTagId]);
+    if (scroller) scroller.scrollTop = selectedTagId ? scroll.detail : scroll.list;
+  }, [selectedTagId, scroll]);
   const [busy, setBusy] = useState(false);
   // 页头「＋新建」
   const [createOpen, setCreateOpen] = useState(false);
@@ -318,7 +329,8 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
 
   const openDetail = (tag: QuickNoteTag): void => {
     if (consumeDragClick()) return;
-    tagListScrollTop.current = scrollRef.current?.scrollTop ?? 0;
+    scroll.list = scrollRef.current?.scrollTop ?? 0;
+    scroll.detail = 0;
     setSelectedTagId(tag.id);
   };
 
@@ -357,7 +369,15 @@ export function TagsHomeTab({ tags, notes, quickNotes, active, onOpenNote, onOpe
   );
 
   return (
-    <div ref={scrollRef} className="mobile-scroll">
+    <div
+      ref={scrollRef}
+      className="mobile-scroll"
+      onScroll={(event) => {
+        const top = event.currentTarget.scrollTop;
+        if (selectedTagId) scroll.detail = top;
+        else scroll.list = top;
+      }}
+    >
       {selectedTag ? (
         <>
           {/* 详情 = 独立页头：左返回、中标题、右 ⋯（重命名 / 合并到… / 删除）；副标题给计数。 */}

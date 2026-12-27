@@ -21,7 +21,7 @@
  * 版式（261110 v2）：页头 = 玻璃条（.mobile-page-head + .mb-glass，与「标签」页同形）；今日卡与年段 =
  * 白卡分组（.mb-set-section / .mb-item 原语）；行 = 名称 + 时刻 + 行尾 ⋯。**零新增视觉语言**，不新写页面骨架。
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Feather, FileText, MoreVertical, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   diaryConvertTargets,
@@ -59,6 +59,8 @@ export interface DiaryPageProps {
   onOpenSearch?(): void;
   /** 目录变了（新建了本/年/月/文档）后刷新首页快照。 */
   onChanged(): Promise<void>;
+  /** 261227 生命周期：滚动位置记忆由宿主持有，隐藏休眠卸载/重挂载后恢复。 */
+  scroll?: { top: number };
 }
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -96,7 +98,14 @@ function entryClock(entry: DiaryEntry): string {
   return Number.isNaN(at.getTime()) ? "" : formatHm(at);
 }
 
-export function DiaryPage({ nodes, onOpenEntry, onChanged }: DiaryPageProps) {
+export function DiaryPage({ nodes, onOpenEntry, onChanged, scroll: scrollProp }: DiaryPageProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const localScrollMemory = useRef({ top: 0 });
+  const memory = scrollProp ?? localScrollMemory.current;
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (node) node.scrollTop = memory.top;
+  }, [memory]);
   /** 在途守卫：＋/日历/写今天三条路共用（连点只发一次写请求；数据层另有单事务兜底）。 */
   const openingRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -244,7 +253,11 @@ export function DiaryPage({ nodes, onOpenEntry, onChanged }: DiaryPageProps) {
   }, [convertTargets, nodes, onChanged]);
 
   return (
-    <div className="mobile-scroll">
+    <div
+      ref={scrollRef}
+      className="mobile-scroll"
+      onScroll={(event) => { memory.top = event.currentTarget.scrollTop; }}
+    >
       {/* 页头 = 玻璃条（与「标签」页同一形态）：左标题 + 计数，右三个入口「搜索 / 日历 / ＋」。 */}
       <header className="mobile-settings-head mobile-page-head mb-glass mb-glass--bar" data-mb-topbar data-edge="nested">
         <div className="mobile-settings-title mb-flex1">

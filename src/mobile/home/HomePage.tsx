@@ -7,7 +7,7 @@
  * - 空态不做「创建」提示（默认空白即可）；
  * - 底部胶囊栏 = [筛选 | 新建 | 云同步]（新建按 tab 记性：小记=写小记、知识库=新建笔记本）。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { writeLocalStorage } from "../../lib/localStorageSafe";
 // 261120 首屏瘦身：虚拟行窗口拆成懒组件（@tanstack ≈8.2KB gzip 不再进入口 chunk）。
 const QuickNotesVirtualList = lazy(() => import("./QuickNotesVirtualList").then((m) => ({ default: m.QuickNotesVirtualList })));
@@ -85,6 +85,20 @@ import { useQuickNoteListModel } from "./useQuickNoteListModel";
 import { buildQuickNoteTagOptions, type QuickNoteTag } from "../../core/quickNoteTags";
 import { toastActionError } from "../lib/actionError";
 import { EmptyState } from "../ui/EmptyState";
+
+/** 隐藏 pane 空闲多久后释放其重型子内容（毫秒）。 */
+export const HOME_PANE_SLEEP_IDLE_MS = 10_000;
+
+/** 隐藏休眠释放 DOM 后恢复滚动位置；布局 effect cleanup 在卸载前把最终位置写回 ref。 */
+function useRestorePaneScroll(ready: boolean, ref: { current: HTMLDivElement | null }, memory: { current: number }, key?: unknown): void {
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const node = ref.current;
+    if (!node) return;
+    if (memory.current > 0) node.scrollTop = memory.current;
+    return () => { memory.current = node.scrollTop || memory.current; };
+  }, [ready, ref, memory, key]);
+}
 
 // 完整小记编辑器（内含 Lake 内核）：**按需加载**，加载壳见 ./quickNoteComposerLazy（预取过则同步渲染、零 fallback）。
 
@@ -270,35 +284,55 @@ export function HomePage(props: HomePageProps) {
   const quickScrollRef = useRef<HTMLDivElement | null>(null);
   const quickCardsRef = useRef<HTMLDivElement | null>(null);
   const libraryPaneRef = useRef<HTMLElement | null>(null);
+  const libraryScrollRef = useRef<HTMLDivElement | null>(null);
   const tagsPaneRef = useRef<HTMLElement | null>(null);
   const diaryPaneRef = useRef<HTMLElement | null>(null);
   const aiPaneRef = useRef<HTMLElement | null>(null);
   /** AI 页首次进入才挂载（懒 chunk，不进首页首屏）；切走后保留 DOM（会话/流在 store 里不丢）。 */
   const [aiMounted, setAiMounted] = useState(false);
-  /** 261227 生命周期：标签/日记也改为首次进入才挂载（不占冷启动 DOM/列表计算）；访问后保留，滚动与展开状态不丢。 */
-  const [tagsMounted, setTagsMounted] = useState(() => tab === "tags");
-  const [diaryMounted, setDiaryMounted] = useState(() => tab === "diary");
+  /**
+   * 261227 生命周期：标签/日记首次访问才挂载；首页被工作区覆盖空闲后释放全部列表内容
+   * （状态由 HomePage/scrollMemory 持有，返回可恢复）。
+   */
+  const [paneSleeping, setPaneSleeping] = useState(false);
+  const [tagsVisited, setTagsVisited] = useState(() => tab === "tags");
+  const [diaryVisited, setDiaryVisited] = useState(() => tab === "diary");
+  const [tagsSelectedTagId, setTagsSelectedTagId] = useState<string | null>(null);
+  const quickScrollMemory = useRef(0);
+  const libraryScrollMemory = useRef(0);
+  const tagsScrollMemory = useRef({ list: 0, detail: 0 });
+  const diaryScrollMemory = useRef({ top: 0 });
   /** 261217 修复：懒 chunk 加载完成、actionsRef 就绪后才允许消费「新会话/打开会话」待办。 */
   const [aiReady, setAiReady] = useState(false);
   const handleAiReady = useCallback(() => setAiReady(true), []);
+  const handleAiSleep = useCallback(() => { setAiReady(false); setAiMounted(false); }, []);
   useEffect(() => {
-    if (tab === "ai") setAiMounted(true);
-    if (tab === "tags") setTagsMounted(true);
-    if (tab === "diary") setDiaryMounted(true);
+    if (active && tab === "ai") setAiMounted(true);
+  }, [tab, active]);
+  useEffect(() => {
+    if (tab === "tags") setTagsVisited(true);
+    if (tab === "diary") setDiaryVisited(true);
   }, [tab]);
+  // 首页被工作区覆盖且空闲到阈值后释放 pane 内容；写作卡里是未保存草稿，保持挂载。
+  useEffect(() => {
+    if (active) { if (paneSleeping) setPaneSleeping(false); return; }
+    if (paneSleeping) return;
+    const timer = window.setTimeout(() => setPaneSleeping(true), HOME_PANE_SLEEP_IDLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [active, paneSleeping]);
   // 261217：搜索命中 AI 对话 → 等 AI 页挂载后调其命令式 openConversation（切 tab 是异步一次渲染）。
   useEffect(() => {
-    if (!pendingAiConversationId || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
+    if (!active || !pendingAiConversationId || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
     aiActions.current.openConversation(pendingAiConversationId);
     onPendingAiConversationConsumed?.();
-  }, [pendingAiConversationId, tab, aiMounted, aiReady, onPendingAiConversationConsumed]);
+  }, [active, pendingAiConversationId, tab, aiMounted, aiReady, onPendingAiConversationConsumed]);
   // 261217：AI 快捷入口 → 新建对话。必须等懒 chunk 真正挂载、actionsRef 可用后再消费待办；
   // 旧实现只有 aiMounted（lazy 仍 pending 时就把 pending 信号清掉）⇒ 快捷入口打开后停在旧会话。
   useEffect(() => {
-    if (!pendingAiNewChat || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
+    if (!active || !pendingAiNewChat || tab !== "ai" || !aiMounted || !aiReady || !aiActions.current) return;
     aiActions.current.newChat();
     onPendingAiNewChatConsumed?.();
-  }, [pendingAiNewChat, tab, aiMounted, aiReady, onPendingAiNewChatConsumed]);
+  }, [active, pendingAiNewChat, tab, aiMounted, aiReady, onPendingAiNewChatConsumed]);
 
   // ③ 非活动页 inert：各页都在 DOM 里，不能让读屏/焦点摸到屏幕外那页。
   useEffect(() => {
@@ -481,6 +515,14 @@ export function HomePage(props: HomePageProps) {
     quickScrollRef.current = node;
     setQuickScrollElement(node);
   }, []);
+  /** 首页在前台时保持内容；被工作区覆盖空闲后释放，返回立即按状态恢复。 */
+  const showContent = active || !paneSleeping;
+  const quickMounted = composer !== null || showContent;
+  const libraryMounted = showContent;
+  const tagsMounted = showContent && tagsVisited;
+  const diaryMounted = showContent && diaryVisited;
+  useRestorePaneScroll(quickMounted && composer === null && quickScrollElement !== null, quickScrollRef, quickScrollMemory, quickScrollElement);
+  useRestorePaneScroll(libraryMounted, libraryScrollRef, libraryScrollMemory);
 
   /** v2（261107）：共享元素转场 —— 卡片 → 目标容器（FLIP 克隆）。
    *  M-01（261227）：克隆只做 transform/opacity（令牌过渡），可取消；真实目标视图随后挂载/切换。 */
@@ -828,9 +870,9 @@ export function HomePage(props: HomePageProps) {
         className={"mobile-tab-stage" + (composer !== null ? " mobile-tab-stage--locked" : "")}
         aria-label="首页内容"
       >
-        {/* 两页**常驻**：手指拖动时两页同时可见（语雀 pager 同形态）；非活动页由 effect 挂 inert。 */}
+        {/* 页面可见即挂载；隐藏后按空闲阈值释放内容；非活动页由 effect 挂 inert。 */}
         <section ref={quickPaneRef} className="mobile-tab-pane">
-        {composer !== null ? (
+        {quickMounted ? (composer !== null ? (
           /* 写作 = 全屏编辑会话（261111）：与 capture 入口共用 .mobile-qn-screen；底栏/＋已让位。 */
           <div className="mobile-qn-screen">
             <QuickNoteComposerLazy
@@ -893,10 +935,11 @@ export function HomePage(props: HomePageProps) {
               </div>
             )}
           </div>
-        )}
+        )) : null}
         </section>
         <section ref={libraryPaneRef} className="mobile-tab-pane">
-        <div className="mobile-scroll mobile-library">
+        {libraryMounted && (
+        <div ref={libraryScrollRef} className="mobile-scroll mobile-library">
           {/* 「置顶」分组（261019 用户点单，261107 原「常用」改名）：固定在最上方，三角可收起/展开；卡片样式与首页文档卡一致，
               多个置顶项靠**横向滑动**浏览。内容只来自设备本地入口（工作区目录菜单「置顶」）。 */}
           {libraryView === "shelf" && favoriteNotes.length > 0 && (
@@ -979,16 +1022,20 @@ export function HomePage(props: HomePageProps) {
             </section>
           )}
         </div>
+        )}
         </section>
         {/* 一级「标签」页（261106）：标签即入口 → 点进去看文档/小记 → 管理动作收在「管理」里。 */}
         <section ref={tagsPaneRef} className="mobile-tab-pane">
-          {tagsMounted || tab === "tags" ? (
+          {tagsMounted ? (
             <Suspense fallback={null}>
               <TagsHomeTab
                 tags={tagDirectory}
                 notes={notes}
                 quickNotes={quickNotes}
                 active={active && tab === "tags"}
+                tagId={tagsSelectedTagId}
+                onTagIdChange={setTagsSelectedTagId}
+                scroll={tagsScrollMemory.current}
                 onOpenNote={onOpenNote}
                 onOpenQuickNote={onOpenQuickNote ?? (() => showToast("小记入口暂不可用", { type: "error" }))}
                 onChanged={applyTagsTabChanged}
@@ -996,22 +1043,23 @@ export function HomePage(props: HomePageProps) {
             </Suspense>
           ) : null}
         </section>
-        {/* 一级「AI」页（261110 底部 Dock 第四格）：内嵌嵌入式 AI 页；懒挂载，切走保留 DOM。 */}
+        {/* 一级「AI」页（261110 底部 Dock 第四格）：内嵌嵌入式 AI 页；懒挂载，隐藏且安全后空闲休眠。 */}
         <section ref={aiPaneRef} className="mobile-tab-pane mobile-tab-pane--ai" hidden={!visibleTabs.includes("ai")}>
           {aiMounted ? (
             <Suspense fallback={<div className="mb-ai-pane-skeleton" aria-hidden="true" />}>
               <MobileErrorBoundary scope="ai" title="AI 面板加载失败">
-                <MobileAiPage open embedded ref={aiActions} onReady={handleAiReady} onClose={() => switchTab("quick")} onChanged={onAiChanged} />
+                <MobileAiPage open={active && tab === "ai"} embedded ref={aiActions} onReady={handleAiReady} onSleep={handleAiSleep} onClose={() => switchTab("quick")} onChanged={onAiChanged} />
               </MobileErrorBoundary>
             </Suspense>
           ) : null}
         </section>
         {/* 一级「日记」页（261109 v1）：列表 + 写今天 + 搜索入口；正文编辑仍进现有工作区（不新造输入面）。 */}
         <section ref={diaryPaneRef} className="mobile-tab-pane" hidden={!visibleTabs.includes("diary")}>
-          {diaryMounted || tab === "diary" ? (
+          {diaryMounted ? (
             <Suspense fallback={<div className="mb-diary-skeleton" aria-hidden="true" />}>
               <DiaryPage
                 nodes={diaryNodes ?? EMPTY_DIARY_NODES}
+                scroll={diaryScrollMemory.current}
                 onOpenEntry={(input) => { onOpenDiaryEntry?.(input); }}
                 onChanged={onTreeChanged}
               />
