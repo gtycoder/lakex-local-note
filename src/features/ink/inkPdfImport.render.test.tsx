@@ -108,12 +108,14 @@ describe("PDF 导入入口", () => {
     expect(onImportPdf).toHaveBeenCalledTimes(1);
     expect(view.container.querySelector(".ink-pages span")!.textContent).toBe("第 1 / 2 页");
     // 500ms 防抖后落正文：sourcePdf（v3 只留 name/pageCount）+ pdf-page 背景图（只留页号）
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]);
-    expect(body.sourcePdf).toEqual({ name: "论文.pdf", pageCount: 3 });
-    expect(body.pages).toHaveLength(2);
-    expect(body.pages[0].backgroundImage.source).toBe("pdf-page");
-    expect(body.pages[0].backgroundImage.pdf.page).toBe(1);
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+      const body = JSON.parse(onChange.mock.calls[onChange.mock.calls.length - 1][0]);
+      expect(body.sourcePdf).toEqual({ name: "论文.pdf", pageCount: 3 });
+      expect(body.pages).toHaveLength(2);
+      expect(body.pages[0].backgroundImage?.source).toBe("pdf-page");
+      expect(body.pages[0].backgroundImage?.pdf?.page).toBe(1);
+    }, { timeout: 2000, interval: 20 });
     await view.unmount();
 
     const readonly = await mount({ content: inkToBody(createInkDoc("p1")), variant: "desktop", readOnly: true, onImportPdf });
@@ -234,18 +236,20 @@ describe("PDF 导入进度 / 取消 / 错误", () => {
     await view.unmount();
   });
   it("P7 上传阶段进度：栅格化结束后文案切到「正在写入页面」，分母始终是真实总页数", async () => {
+    let resolveImport: ((value: PdfImportOutcome) => void) | null = null;
     const onImportPdf = vi.fn(({ onProgress }: {
       onProgress: (done: number, total: number, phase?: "raster" | "upload") => void;
       signal: AbortSignal;
     }) => new Promise<PdfImportOutcome>((resolve) => {
       onProgress(2, 2, "raster"); // 栅格化完成 ...
       onProgress(1, 2, "upload"); // ... 但只写入了 1 页
-      setTimeout(() => resolve(outcome([pdfPage(1)], { pageCount: 2 })), 40);
+      resolveImport = resolve;
     }));
     const view = await mount({ content: inkToBody(createInkDoc("p1")), variant: "mobile", readOnly: false, onImportPdf });
     await importPdfFromBackgroundRow(view.container);
     expect(view.container.querySelector('[data-ink-pdf-progress]')!.textContent).toContain("正在写入页面：第 1 / 2 页");
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    expect(resolveImport).not.toBeNull();
+    await act(async () => { (resolveImport as (value: PdfImportOutcome) => void)(outcome([pdfPage(1)], { pageCount: 2 })); });
     await view.unmount();
   });
 

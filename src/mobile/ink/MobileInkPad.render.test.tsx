@@ -326,9 +326,10 @@ describe("MobileInkPad 编辑态 · 悬浮工具坞", () => {
     expect(captured).not.toBeNull();
     expect(JSON.parse(captured!).pages[0].background).toBe("lined");
 
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 620)); });
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(onChange.mock.calls[0][0]).pages[0].background).toBe("lined");
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(onChange.mock.calls[0][0]).pages[0].background).toBe("lined");
+    }, { timeout: 2000, interval: 20 });
 
     await view.unmount();
   });

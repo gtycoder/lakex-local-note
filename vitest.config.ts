@@ -1,13 +1,13 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
+import { UNIT_TEST_EXCLUDES, UNIT_TEST_INCLUDES } from "./vitest.suites.ts";
 
 // 独立 vitest 配置：不加载 vite.config.ts 里的 react/electron 插件，
-// 避免测试阶段触发 electron 构建副作用
+// 避免测试阶段触发 electron 构建副作用。主单测（unit）默认在这里；
+// 性能/基准文件（vitest.suites.ts 的 PERF_TEST_INCLUDES）由 vitest.perf.config.ts 单 worker 跑。
+// better-sqlite3 13.x 为 N-API 单二进制（Node/Electron 通用），无需双 ABI alias。
 export default defineConfig({
-  // 独立 vitest 配置：不加载 vite.config.ts 里的 react/electron 插件，
-  // 避免测试阶段触发 electron 构建副作用。
-  // better-sqlite3 13.x 为 N-API 单二进制（Node/Electron 通用），无需双 ABI alias。
   server: {
     fs: {
       // worktree 的 node_modules 通常是软链到主 clone；vite 默认拒绝软链外的文件，
@@ -16,6 +16,7 @@ export default defineConfig({
     },
   },
   test: {
+    name: "unit",
     // P9-4（261103）**再次尝试并回退** isolate:false（P8 试过一次）：
     //   · 收益确认：全量 35.7s → 19.3~21.5s（约 -40%）。
     //   · 用 vitest projects 把 src/mobile/v3/deviceConformance.mobile.test.ts 单列 isolate:true 后，
@@ -29,8 +30,13 @@ export default defineConfig({
     // - src/**/*.render.test.tsx：DT-04 桌面行为护栏试点（文件头用 @vitest-environment jsdom 逐文件切换环境，
     //   不改变全局 node 默认；扩展方式 = 复制该命名 + 只在文件内 render，不要引入 testing-library）；
     // - scripts/**/*.test.ts：只收 CSS 审计等脚本的自证用例（同样是 node 环境）。
-    include: ["electron/**/*.test.ts", "src/**/*.test.ts", "src/**/*.render.test.tsx", "scripts/**/*.test.ts"],
+    include: UNIT_TEST_INCLUDES,
+    // 性能/基准文件独立项目（见 vitest.perf.config.ts），不再与主单测互相抢占；已登记文件仍由 test:all 覆盖。
+    exclude: UNIT_TEST_EXCLUDES,
     environment: "node",
     setupFiles: ["src/mobile/testSetup.ts"],
+    // 并行负载下 primitives.test.ts 等纯扫描用例曾 5s 超时（单跑通过）；放宽超时只防假红，不重试、不改断言。
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 });

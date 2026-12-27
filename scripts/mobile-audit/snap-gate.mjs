@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { runGatePreflight } from "./gate-preflight.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -64,8 +65,9 @@ const diffStates = (base, cur, unstable) => {
  * @param {string} opts.label 日志前缀
  * @param {boolean} [opts.passStates] 是否把 --states 透传给快照脚本
  * @param {string[]} [opts.unstable] 已知不稳定态（显式点名）
+ * @param {{ expectedAvd: string }} [opts.preflight] 现场采样前的只读设备/夹具 preflight（--from 离线比对自动跳过）
  */
-export async function runSnapGate({ snapScript, baselineName, portDefault, tagDefault, label, passStates = false, unstable = [] }) {
+export async function runSnapGate({ snapScript, baselineName, portDefault, tagDefault, label, passStates = false, unstable = [], preflight = null }) {
   const BASELINE = path.join(HERE, "baseline", baselineName);
   const SNAP = path.join(HERE, snapScript);
   const argOf = (name, dflt) => {
@@ -81,6 +83,25 @@ export async function runSnapGate({ snapScript, baselineName, portDefault, tagDe
   // 可选：把 WebView 视口钉到指定 CSS 尺寸（如 1280x800）再取样 —— 平板态在手机 AVD 上也能复现。
   // 由快照脚本读 LAKE_SNAP_VIEWPORT 自己 setDeviceMetricsOverride / 结束时清掉。
   const VIEWPORT = argOf("--viewport", null);
+
+  // 261227：只读 preflight 挡住「非专用 AVD / 真实个人库 / 夹具被改」的假红（离线 --from 不碰设备，跳过）。
+  if (preflight && !FROM) {
+    const checked = await runGatePreflight({
+      port: PORT,
+      expectedAvd: preflight.expectedAvd,
+      serial: argOf("--serial", null),
+      env: process.env,
+    });
+    if (!checked.ok) {
+      console.error("[" + label + "] 只读 preflight 拒绝运行（未改动设备/夹具/快照/基线）：");
+      for (const blocker of checked.blockers) console.error("  - " + blocker.message);
+      console.error("  修复专用实例与固定夹具后重试；见 scripts/mobile-audit/README.md 的「只读 preflight」。");
+      process.exit(2);
+    }
+    const fixture = checked.fixture;
+    console.log("[" + label + "] preflight OK：AVD " + checked.device.avdName + " / serial " + checked.device.serial
+      + (fixture ? " / 夹具 " + fixture.counts.docs + " 文档 + " + fixture.counts.quickNotes + " 小记（指纹 " + fixture.fingerprint.slice(0, 12) + "）" : ""));
+  }
 
   const snapshot = (tag) => {
     const driveArgs = [DRIVE, String(PORT), SNAP, tag];

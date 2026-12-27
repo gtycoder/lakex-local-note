@@ -32,15 +32,16 @@ npm run setup:lakex       # 仅当闭源内核产物缺失时（仓库已 vendor
 
 ```bash
 npx tsc --noEmit
-npx vitest run <你改到的测试文件>   # 本地迭代；提交前跑全量 npx vitest run
+npx vitest run <你改到的测试文件>   # 本地迭代；提交前跑全量单元 npm run test:unit
+npm run test:perf                  # 性能/基准（vitest.perf.config.ts，单 worker、不重试；发布前/按需）
 git diff --check
 ```
 
-- **改样式**：额外跑 `node scripts/ui-metrics.mjs` 与 `src/styles/cssLayers.test.ts`（层序/单元格数只许降）
+- **改样式**：额外跑 `node scripts/ui-metrics.mjs` 与 `src/styles/cssLayers.test.ts`（层序/单元格数只许降）；`npm run css:layers` 只读扫描并给出建议计数（`--json` 机读，不改测试）
 - **动视觉/设备层**：只跑受影响的 1–2 个态（桌面 `npm run check:stylesnap -- --states`；移动 `npm run check:mobilesnap`）；全量矩阵（桌面 42 态、手机/平板 10 态、23 屏）只在换夹具、改装置、发版前跑 —— 口径见 AGENTS §3#21
 - **改外壳几何/构成或重灌夹具**：先按 `--from <warm>.json --write-baseline` 重烤基线，否则下次全量必红
 
-**CI（PR 门禁，不含设备）**固定跑：`tsc` + 全量 `vitest` + 双 `vite build` + `check:core` + `ui-metrics` + `check:bundle` + `check:arch`。设备/视觉门禁不进 CI（无需 AVD/GPU），由维护者在发版前人工跑。
+**CI（PR 门禁，不含设备）**固定跑：`tsc` + 主单测 `npm run test:unit` + 双 `vite build` + `check:core` + `ui-metrics` + `check:cssbaseline` + `check:themecontrast` + `check:bundle` + `check:arch`。性能/基准项目与设备/视觉门禁不进 PR CI（避免并行负载假红与 AVD/GPU 依赖），由维护者按需/发布前人工跑（`npm run test:perf` / 设备命令见 docs/MOBILE-OPS.md）。
 
 ## 提交与 PR 规则
 

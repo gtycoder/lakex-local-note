@@ -189,11 +189,12 @@ For Android (build / install / AVD / CDP / gates / tap conventions) see `docs/MO
 
 ## Tests & Gates
 
-Run at least these for every change (the full vitest run includes perf gates; heavier perf tiers use manual scripts):
+Run at least these for every change (`npx vitest run` / `npm test` runs the unit project only; performance/benchmark suites live in a separate single-worker project with no retries, run before release or on demand; heavier perf tiers use manual scripts):
 
 ```bash
 npx tsc --noEmit
 npx vitest run
+npm run test:perf      # performance/benchmarks (single worker); npm run test:all = unit + perf
 git diff --check
 ```
 
@@ -204,6 +205,8 @@ node scripts/ui-metrics.mjs
 npm run check:core
 npm run check:mobileui
 npm run check:bundle
+npm run check:cssbaseline    # read-only CSS layer baseline report/suggested counts (--json; never edits tests)
+npm run check:themecontrast  # built-in 7-theme AA contrast guard (pure Node)
 ```
 
 Visual and mobile device gates run in a targeted way depending on what changed (full conventions in `AGENTS.md` §3#21; current baselines in `docs/HANDOFF.md` §1).

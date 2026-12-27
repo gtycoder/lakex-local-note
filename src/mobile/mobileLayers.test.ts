@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scanCssDeclarations as scan } from "../lib/cssDeclScan";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "..");
@@ -116,87 +117,6 @@ function listMobileCss(dir: string, out: string[] = []): string[] {
     else if (e.name.endsWith(".css")) out.push(path.relative(SRC, p).split(path.sep).join("/"));
   }
   return out.sort();
-}
-
-/** 极简 CSS 扫描器（与桌面 cssLayers 同一口径，两端各自持有一份）。 */
-function scan(css: string): { decls: number; dupGroups: number; emptyRules: number; emptyAtRules: number } {
-  const props = new Map<string, number>();
-  let decls = 0;
-  let emptyRules = 0;
-  let emptyAtRules = 0;
-  const n = css.length;
-  const skipWs = (j: number) => {
-    while (j < n && /\s/.test(css[j])) j++;
-    return j;
-  };
-  const findBlockEnd = (braceIdx: number) => {
-    let depth = 0;
-    let j = braceIdx;
-    for (; j < n; j++) {
-      const c = css[j];
-      if (c === "/" && css[j + 1] === "*") {
-        j = css.indexOf("*/", j + 2);
-        if (j < 0) return n;
-        j++;
-        continue;
-      }
-      if (c === '"' || c === "'") {
-        const q = c;
-        j++;
-        while (j < n && css[j] !== q) {
-          if (css[j] === "\\") j++;
-          j++;
-        }
-        continue;
-      }
-      if (c === "{") depth++;
-      else if (c === "}") {
-        depth--;
-        if (depth === 0) return j;
-      }
-    }
-    return n;
-  };
-  const walk = (from: number, to: number) => {
-    let j = skipWs(from);
-    while (j < to && j < n) {
-      if (css[j] === "/" && css[j + 1] === "*") {
-        j = skipWs(css.indexOf("*/", j + 2) + 2);
-        continue;
-      }
-      const brace = css.indexOf("{", j);
-      if (brace < 0 || brace > to) break;
-      const head = css.slice(j, brace).trim();
-      const end = findBlockEnd(brace);
-      if (head.startsWith("@")) {
-        if (!/^@(keyframes|-webkit-keyframes|font-face|page|property|charset|import|namespace|layer)\b/i.test(head)) {
-          const body = css.slice(brace + 1, end);
-          if (/^@(media|supports|starting-style|container|layer)\b/i.test(head) && !body.includes("{") && !body.includes(":") && !body.includes("/*")) emptyAtRules++;
-          walk(brace + 1, end);
-        }
-      } else {
-        const body = css.slice(brace + 1, end);
-        let declarationsInRule = 0;
-        for (const raw of body.split(";")) {
-          const line = raw.trim();
-          const k = line.indexOf(":");
-          if (k <= 0 || line.startsWith("@") || line.includes("{")) continue;
-          const prop = line.slice(0, k).trim();
-          if (!prop || prop.startsWith("//")) continue;
-          decls++;
-          declarationsInRule++;
-          const key = head.replace(/\s+/g, " ") + "||" + prop;
-          props.set(key, (props.get(key) || 0) + 1);
-        }
-        if (!declarationsInRule && !body.includes("{")) emptyRules++;
-      }
-      j = skipWs(end + 1);
-    }
-  };
-  walk(0, n);
-  let dupGroups = 0;
-  for (const count of props.values()) if (count > 1) dupGroups++;
-  return { decls, dupGroups, emptyRules, emptyAtRules };
 }
 
 describe("移动端 CSS 层围栏（P0）", () => {

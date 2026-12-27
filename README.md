@@ -187,11 +187,12 @@ Android（构建 / 安装 / AVD / CDP / 门禁 / 点按口径）见 `docs/MOBILE
 
 ## 测试与门禁
 
-每次改动至少跑（全量 vitest 含 perf 门禁，大档 perf 走手动脚本）：
+每次改动至少跑（默认 `npx vitest run` / `npm test` 只跑主单测 unit；性能/基准独立单 worker 项目，不重试，发布前或按需单独跑；大档 perf 走手动脚本）：
 
 ```bash
 npx tsc --noEmit
 npx vitest run
+npm run test:perf      # 性能/基准（单 worker）；全量单元+性能用 npm run test:all
 git diff --check
 ```
 
@@ -202,6 +203,8 @@ node scripts/ui-metrics.mjs
 npm run check:core
 npm run check:mobileui
 npm run check:bundle
+npm run check:cssbaseline    # 只读扫描 CSS 层基线并给建议计数（--json 可机读；不改测试）
+npm run check:themecontrast  # 内置 7 套主题 AA 对比度护栏（纯 Node）
 ```
 
 视觉与移动端设备门禁按改动范围定点跑（完整口径见 `AGENTS.md` §3#21；当前基线见 `docs/HANDOFF.md` §1）。

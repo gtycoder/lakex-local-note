@@ -57,6 +57,7 @@ afterEach(() => {
   detach = null;
   unsubscribe = null;
   host = null;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -110,28 +111,33 @@ describe("文档图片预览：画廊列表来自正文（261112）", () => {
   });
 
   it("tap 模式（移动端）：按下后一个判定窗开预览（点击看图片；判据在 pointerdown，不等 WebView 的 click）", async () => {
+    vi.useFakeTimers();
     const h = mountHost(["https://ex.com/a.png", "https://ex.com/b.png"]);
     const all = ["https://ex.com/a.png", "https://ex.com/b.png", "https://ex.com/c.png"].map((src) => ({ src }));
     detach = attachImagePreviewClick(h, () => all, { tap: true });
     const img = h.querySelectorAll("img.ne-image")[1];
     act(() => { img.dispatchEvent(pointer("pointerdown", 10, 10)); });
     expect(state).toBeNull(); // 判定窗内先不开（等第二击）
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    act(() => { vi.advanceTimersByTime(350); });
     expect(state?.images.length).toBe(3);
     expect(state?.index).toBe(1);
+    vi.useRealTimers();
   });
 
   it("tap 模式：窗口内同一位置再按下 = 双击 ⇒ 取消预览（双击编辑，交给宿主/内核）", async () => {
+    vi.useFakeTimers();
     const h = mountHost(["https://ex.com/a.png"]);
     detach = attachImagePreviewClick(h, () => [{ src: "https://ex.com/a.png" }], { tap: true });
     const img = h.querySelector("img.ne-image")!;
     act(() => { img.dispatchEvent(pointer("pointerdown", 10, 10)); });
     act(() => { img.dispatchEvent(pointer("pointerdown", 11, 12)); });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    act(() => { vi.advanceTimersByTime(350); });
     expect(state).toBeNull();
+    vi.useRealTimers();
   });
 
   it("tap 模式：第一击后内核换掉图片元素（同位置同图）仍按双击处理（261112 设备实测：写作卡双击弹图）", async () => {
+    vi.useFakeTimers();
     const h = mountHost(["https://ex.com/a.png"]);
     detach = attachImagePreviewClick(h, () => [{ src: "https://ex.com/a.png" }], { tap: true });
     const first = h.querySelector("img.ne-image")!;
@@ -142,18 +148,21 @@ describe("文档图片预览：画廊列表来自正文（261112）", () => {
     clone.src = "https://ex.com/a.png";
     first.replaceWith(clone);
     act(() => { clone.dispatchEvent(pointer("pointerdown", 10, 11)); });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    act(() => { vi.advanceTimersByTime(350); });
     expect(state).toBeNull();
+    vi.useRealTimers();
   });
 
   it("tap 模式：按下后手指移动（滚动/拖拽）⇒ 取消单击预览", async () => {
+    vi.useFakeTimers();
     const h = mountHost(["https://ex.com/a.png"]);
     detach = attachImagePreviewClick(h, () => [{ src: "https://ex.com/a.png" }], { tap: true });
     const img = h.querySelector("img.ne-image")!;
     act(() => { img.dispatchEvent(pointer("pointerdown", 10, 10)); });
     act(() => { img.dispatchEvent(pointer("pointermove", 10, 60)); });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    act(() => { vi.advanceTimersByTime(350); });
     expect(state).toBeNull();
+    vi.useRealTimers();
   });
 
   it("不传 resolver 时仍是 DOM 收集（其它调用方保持原行为）", () => {

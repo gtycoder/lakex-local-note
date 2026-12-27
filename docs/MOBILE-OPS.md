@@ -90,6 +90,7 @@ bash scripts/mobile-preview.sh 1430     # 换端口
 | AVD | `lake_gate`（与开发用的 `lake_mobile` 分开：用户在那台上随手改数据不影响门禁） |
 | CDP | **9336**（别占 9335） |
 | 夹具 | `scripts/mobile-audit/gate-fixture.mjs`：默认笔记本下 **5 篇文档 + 4 条小记**（优先种子 `notebook-personal`，缺失回落书架第一本普通笔记本——26125 起不假设固定 id；走查要 doc-0..doc-4 五行；文档必须挂默认笔记本，否则抽屉里没有文档行） |
+| 只读 preflight | `node scripts/mobile-audit/gate-preflight.mjs --port 9336`（或 `npm run preflight:mobilesnap`）：校验专用 AVD 身份 + 夹具规范化指纹/关键条数（5 文档 / 4 小记 / 无欢迎小记与额外数据）；不匹配 exit 2 拒绝，不执行 `pm clear`/启动 App/改设备数据 |
 | 基线 | `scripts/mobile-audit/baseline/mobile-snap.json`（**入库**，几 KB：每态元素数 + 合并哈希） |
 | 中间快照 | `.css-audit/snap/<tag>.json`（**gitignore**；同名 tag 会被覆盖，别当对拍依据） |
 
@@ -101,9 +102,12 @@ adb shell pm clear com.lakexlocalnote.electron.android
 adb shell am start -n com.lakexlocalnote.electron.android/.MainActivity && sleep 8
 bash scripts/emu-cdp.sh 9336
 node scripts/cdp-eval.mjs 9336 @scripts/mobile-audit/gate-fixture.mjs
+node scripts/mobile-audit/gate-preflight.mjs --port 9336   # 只读：设备身份 + 夹具指纹/关键条数；不匹配就拒绝
 node scripts/mobile-audit/check-mobile-snap.mjs --port 9336
 ```
 
+- `check-mobile-snap.mjs` 现场采样前会自动跑同一只读 preflight（`--from` 离线快照比对直接跳过，不触碰设备）；不匹配时 exit 2 拒绝运行，**不会自动清库/重灌夹具/重烤基线**。真实个人库污染（如 78 文档 / 夹具 0）会在这里被挡住，而不是到快照差异才假红。
+- 平板快照专用实例：`node scripts/mobile-audit/gate-preflight.mjs --port 9340 --avd lake_tab`（按实际专用 AVD 改 `--avd`）。
 - 10 态（261112 起新增 `home-create-sheet`，覆盖 `.mb-sheet` 浮层原语）：`home-library` / `home-quicknotes` / `home-create-sheet` / `home-library-list` / `home-doc` / `settings` / `settings-appearance` / `settings-s3` / `settings-backup` / `settings-about`；`--states a,b` 只跑受影响态（改动只涉及一屏时优先用它）。
 - 首次比对有差异会自动重跑一遍（去抖），两轮都差异才 exit 1；CDP 不通 exit 2。
 

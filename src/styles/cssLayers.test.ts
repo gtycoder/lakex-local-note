@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scanCssDeclarations as scan } from "../lib/cssDeclScan";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "..");
@@ -213,67 +214,6 @@ const BASELINE: Record<string, { decls: number; dupGroups: number }> = {
   "styles/app/tabs.css": { decls: 170, dupGroups: 0 },   // 261123 win32 融合标题栏：167 → 170（+3）= .platform-win .tab-bar（左 10px + 右 138px 原生窗口控制按钮让位 + drag；mac 规则零变化）   // 261110：+1 = .tab-title 的 max-width: min(133px, 34vw)（用户点单：多 tab 长度取原 200px 档的 2/3；窄窗 34vw 副本从 misc.css 并入，故 misc.css 声明数不变）   // 260923 W1-L2：-9 = 被 shell 层 chrome.css 覆盖   // +1 = .tab-panels grid-template-columns:minmax(0,1fr)（根修：面板不被内容撑宽，多维表/表格才能横向滚动）   // 261112 Q1：删被上层压掉的 legacy 死声明后实测下降（审计 03 P1-1；明细见 scripts/ui-metrics.mjs 的 shadowedDecls）
   "styles/app/vendor-board.css": { decls: 7, dupGroups: 0 },   // 260916：84 条与 vendor/drawnix-react-text.css 逐字节相同的规则已删（改为直接 import vendor 文件），余下是我们自己的 board-card 包装层
 };
-
-/** 极简 CSS 扫描器：只取「叶子样式规则」的声明，跳过注释/字符串/声明型 at-rule。 */
-function scan(css: string): { decls: number; dupGroups: number; emptyRules: number; emptyAtRules: number } {
-  const props = new Map<string, number>();   // `${selector}||${prop}` → 出现次数
-  let decls = 0;
-  let emptyRules = 0;
-  let emptyAtRules = 0;
-  const n = css.length;
-  const skipWs = (j: number) => { while (j < n && /\s/.test(css[j])) j++; return j; };
-  const findBlockEnd = (braceIdx: number) => {
-    let depth = 0;
-    let j = braceIdx;
-    for (; j < n; j++) {
-      const c = css[j];
-      if (c === "/" && css[j + 1] === "*") { j = css.indexOf("*/", j + 2); if (j < 0) return n; j++; continue; }
-      if (c === '"' || c === "'") { const q = c; j++; while (j < n && css[j] !== q) { if (css[j] === "\\") j++; j++; } continue; }
-      if (c === "{") depth++;
-      else if (c === "}") { depth--; if (depth === 0) return j; }
-    }
-    return n;
-  };
-  const walk = (from: number, to: number) => {
-    let j = skipWs(from);
-    while (j < to && j < n) {
-      if (css[j] === "/" && css[j + 1] === "*") { j = skipWs(css.indexOf("*/", j + 2) + 2); continue; }
-      const brace = css.indexOf("{", j);
-      if (brace < 0 || brace > to) break;
-      const head = css.slice(j, brace).trim();
-      const end = findBlockEnd(brace);
-      if (head.startsWith("@")) {
-        if (!/^@(keyframes|-webkit-keyframes|font-face|page|property|charset|import|namespace|layer)\b/i.test(head)) {
-          // 空的 @media/@supports 块同样是"清完声明没删壳"的残骸（留了占位注释的除外）。
-          const body = css.slice(brace + 1, end);
-          if (/^@(media|supports|starting-style|container|layer)\b/i.test(head) && !body.includes("{") && !body.includes(":") && !body.includes("/*")) emptyAtRules++;
-          walk(brace + 1, end);
-        }
-      } else {
-        const body = css.slice(brace + 1, end);
-        let declarationsInRule = 0;
-        for (const raw of body.split(";")) {
-          const line = raw.trim();
-          const k = line.indexOf(":");
-          if (k <= 0 || line.startsWith("@") || line.includes("{")) continue;
-          const prop = line.slice(0, k).trim();
-          if (!prop || prop.startsWith("//")) continue;
-          decls++;
-          declarationsInRule++;
-          const key = `${head.replace(/\s+/g, " ")}||${prop}`;
-          props.set(key, (props.get(key) || 0) + 1);
-        }
-        // 空壳规则（`选择器 { }`）：清完重复声明后留下的残骸，白占解析与维护成本。
-        if (!declarationsInRule && !body.includes("{")) emptyRules++;
-      }
-      j = skipWs(end + 1);
-    }
-  };
-  walk(0, n);
-  let dupGroups = 0;
-  for (const count of props.values()) if (count > 1) dupGroups++;
-  return { decls, dupGroups, emptyRules, emptyAtRules };
-}
 
 describe("CSS 多层覆盖围栏", () => {
   it("每个样式文件的声明数与重复(选择器,属性)组数都不超过基线", () => {

@@ -9,7 +9,8 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "lake-snap-scope-")); runner = join(directory, "runner.mjs"); snapshot = join(directory, "current.json"); baseline = join(directory, "baseline.json");
   const module = pathToFileURL(resolve("scripts/mobile-audit/snap-gate.mjs")).href;
   const name = relative(resolve("scripts/mobile-audit/baseline"), baseline);
-  writeFileSync(runner, `import {runSnapGate} from ${JSON.stringify(module)}; await runSnapGate({snapScript:'mobile-snap.mjs',baselineName:${JSON.stringify(name)},portDefault:0,tagDefault:'test',label:'test',passStates:true});`);
+  // 传入 preflight 仍应被 --from 离线比对跳过（没有设备也能跑本测试）；若误触发会因无 AVD 而 exit 2。
+  writeFileSync(runner, `import {runSnapGate} from ${JSON.stringify(module)}; await runSnapGate({snapScript:'mobile-snap.mjs',baselineName:${JSON.stringify(name)},portDefault:0,tagDefault:'test',label:'test',passStates:true,preflight:{expectedAvd:'lake_gate'}});`);
 });
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 const save = (changed = false, only = false) => writeFileSync(snapshot, JSON.stringify({ states: {
