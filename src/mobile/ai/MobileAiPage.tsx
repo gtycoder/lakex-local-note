@@ -3,7 +3,7 @@
  *
  * 关键行为：离开页面不销毁会话（后台流式继续、再进来能看到完整回答）；App 进程结束才清空。
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowUp, Brain, Camera, Clock, Copy, FileStack, FileText, Image as ImageIcon, MessageCircle, Paperclip, Pencil, Plus, RotateCcw, Sparkles, Square, X } from "lucide-react";
 import { bridge } from "../bridge";
 import { pushBackHandler } from "../ui/backStack";
@@ -51,6 +51,8 @@ import { AI_WRITING_MODES, type AiWritingMode } from "../../core/aiWriting";
 import { AiReplyStatus, AiReplyTime } from "./AiReplyMeta";
 // 261227：AI 页专用外观随懒 chunk 加载（入口不再静态带入；设置抽屉/更新日志用到 .ai-* 的另一处各自引入）。
 import "./ai.css";
+import { AI_PAGE_SLEEP_IDLE_MS, canSleepAiPage } from "./aiPageLifecycle";
+import { readAiPageSession, writeAiPageDraft, writeAiPageScroll } from "./aiPageSession";
 
 export interface MobileAiPageProps {
   open: boolean;
@@ -59,6 +61,8 @@ export interface MobileAiPageProps {
   onChanged?: () => void;
   /** 261217 修复：懒加载完成、命令式 actions 可用后通知宿主（快捷入口不能只等 aiMounted）。 */
   onReady?: () => void;
+  /** 261227 生命周期：隐藏且安全、空闲到阈值后由宿主卸载本页（草稿/滚动由 aiPageSession 恢复）。 */
+  onSleep?: () => void;
   /**
    * 261110：作为首页第 5 个分页（底部 Dock 的「AI」）内嵌 —— 不是全屏页、没有返回按钮、
    * 不注册返回栈（返回语义交给首页 tab 切换），根节点也不抢 z-index/inset。
@@ -76,15 +80,17 @@ export interface MobileAiPageActions {
 }
 
 export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(function MobileAiPage(
-  { open, onClose, onChanged, onReady, embedded = false }, actionsRef,
+  { open, onClose, onChanged, onReady, onSleep, embedded = false }, actionsRef,
 ) {
   const chat = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => readAiPageSession().draft);
   const [corpusOpen, setCorpusOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [imageSheetOpen, setImageSheetOpen] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<AiPendingAttachment[]>([]);
+  /** 选择器/相机在途计数：在途时保持挂载，避免选完文件时组件已休眠导致附件丢失。 */
+  const [pendingPicks, setPendingPicks] = useState(0);
   const pendingRef = useRef<AiPendingAttachment[]>([]);
   pendingRef.current = pendingAttachments;
   const [candidates, setCandidates] = useState<CorpusCandidate[]>([]);
@@ -106,7 +112,7 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
   const [docNotebooksBusy, setDocNotebooksBusy] = useState(false);
   const [savingAnswer, setSavingAnswer] = useState(false);
   const lastMessage = chat.messages.at(-1);
-  const { scrollToBottom } = useStickToBottom({
+  const { scrollToBottom, detach } = useStickToBottom({
     scrollRef: listRef,
     contentSignal: [lastMessage?.id, lastMessage?.text.length, chat.messages.length, chat.busy].join(":"),
     enabled: open,
@@ -120,6 +126,51 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
     return pushBackHandler(() => { onClose(); return true; });
   }, [open, onClose]);
 
+  // 草稿每次变化即写模块级会话：空闲卸载后重进仍能恢复。
+  useEffect(() => { writeAiPageDraft(draft); }, [draft]);
+
+  // 阅读位置：滚动态持续记录；隐藏/卸载前（布局 effect cleanup）再落一次最终位置。
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = listRef.current;
+    return () => {
+      if (el) {
+        const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+        writeAiPageScroll(el.scrollTop, distance <= 24);
+      }
+    };
+  }, [open]);
+
+  // 重新可见/重新挂载：恢复上次阅读位置；原本在底部则交回 useStickToBottom 继续贴底。
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = listRef.current;
+    if (!el) return;
+    const saved = readAiPageSession();
+    if (!saved.atBottom) {
+      detach();
+      el.scrollTop = saved.scrollTop;
+    }
+  }, [open, detach]);
+
+  const safeToSleep = canSleepAiPage({
+    open,
+    busy: chat.busy,
+    pendingAttachmentCount: pendingAttachments.length,
+    pendingPickCount: pendingPicks,
+    overlayOpen: corpusOpen || actionsOpen || historyOpen || imageSheetOpen,
+    editingPrompt: editingPrompt !== null,
+    hasSaveDraft: saveDocDraft !== null,
+    saving: savingAnswer,
+  });
+  const onSleepRef = useRef(onSleep);
+  onSleepRef.current = onSleep;
+  useEffect(() => {
+    if (!safeToSleep) return;
+    const timer = window.setTimeout(() => onSleepRef.current?.(), AI_PAGE_SLEEP_IDLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [safeToSleep]);
+
   // MOB-11：附件 ActionSheet 也是浮层 —— 返回键先关它，不能直接退出整个 AI 页。
   useEffect(() => {
     if (!actionsOpen) return;
@@ -131,6 +182,7 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
     if (!node) return;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
     setShowJump(distance >= 24);
+    writeAiPageScroll(node.scrollTop, distance <= 24);
   }, []);
 
   const jumpToBottom = useCallback(() => {
@@ -163,7 +215,10 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
   const pickAttachments = (accept: string) => {
     const epoch = attachmentEpoch.current;
     setActionsOpen(false);
-    void pickLocalFiles(accept).then((files) => addPickedFiles(files, epoch));
+    setPendingPicks((count) => count + 1);
+    void pickLocalFiles(accept)
+      .then((files) => addPickedFiles(files, epoch))
+      .finally(() => setPendingPicks((count) => Math.max(0, count - 1)));
   };
 
   const closeCorpus = useCallback(() => {
@@ -171,6 +226,15 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
     pendingDocReads.current.clear();
     setCorpusOpen(false);
   }, []);
+
+  // 261227：切走/被工作区覆盖时收起瞬时弹层（不把菜单带到别的空间）；未发送附件与草稿保留。
+  useEffect(() => {
+    if (open) return;
+    setHistoryOpen(false);
+    setImageSheetOpen(false);
+    setActionsOpen(false);
+    closeCorpus();
+  }, [open, closeCorpus]);
 
   const openCorpus = useCallback(() => {
     const epoch = ++corpusEpoch.current;
@@ -548,8 +612,10 @@ export const MobileAiPage = forwardRef<MobileAiPageActions, MobileAiPageProps>(f
               <button type="button" className="mb-actionsheet__item" onClick={() => {
                 const epoch = attachmentEpoch.current;
                 setActionsOpen(false);
+                setPendingPicks((count) => count + 1);
                 void import("../native/cameraCapture").then((m) => m.takeCameraPhoto())
-                  .then((file) => addPickedFiles(file ? [file] : [], epoch));
+                  .then((file) => addPickedFiles(file ? [file] : [], epoch))
+                  .finally(() => setPendingPicks((count) => Math.max(0, count - 1)));
               }}>
                 <Camera size={18} />拍照
               </button>

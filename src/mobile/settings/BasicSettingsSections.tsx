@@ -8,6 +8,9 @@ import { HISTORY_SETTINGS_DEFAULTS } from "../../core/settingsDefaults";
 import { formatBytes } from "../../lib/formatBytes";
 import { formatCrashEntries, readCrashLog } from "../lib/crashLog";
 import { formatDiaryWarnings, readDiaryWarnings } from "../lib/diaryWarnLog";
+import { readSyncStatus } from "../sync/syncStatusStore";
+import { buildMobileDiagnosticsReport } from "../lib/diagnosticsReport";
+import { bridge } from "../bridge";
 import { showToast } from "../ui/toastBus";
 import { UpdateCenterSection } from "./UpdateCenterSection";
 import { themesForPlatform, themeShortLabel } from "../../lib/themes";
@@ -110,6 +113,29 @@ export function CacheCleanupSection({ cacheSummary, cacheMsg, clearCache }: { ca
 
 export function DataDiagnosticsSection({ appInfo, diag }: { appInfo: ReturnType<typeof useSettingsSectionData>["appInfo"]; diag: ReturnType<typeof useSettingsSectionData>["diagnostics"] }) {
   if (!diag) return null;
+  const copyDiagnosticReport = async (): Promise<void> => {
+    try {
+      // 最近 3 轮 v3 同步诊断（设备本地）：拉取失败仍导出其余诊断，不阻断复制。
+      const syncReports = await bridge.getSyncDiagnostics().catch(() => []);
+      const report = buildMobileDiagnosticsReport({
+        appInfo,
+        diagnostics: diag,
+        environment: typeof navigator === "undefined" ? undefined : {
+          userAgent: navigator.userAgent,
+          language: navigator.language,
+          online: navigator.onLine,
+        },
+        crashes: readCrashLog(10),
+        diaryWarnings: readDiaryWarnings(10),
+        syncStatus: readSyncStatus(),
+        syncReports,
+      });
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
+      showToast("诊断报告已复制");
+    } catch {
+      showToast("复制失败，请记录屏幕上的错误信息", { type: "error" });
+    }
+  };
   return (
             <Group title="数据诊断" icon={<Info size={16} />}>
                 <div className="mb-set-block mb-set-block--actions-first">
@@ -124,6 +150,11 @@ export function DataDiagnosticsSection({ appInfo, diag }: { appInfo: ReturnType<
                       <span><strong>库大小</strong> {formatBytes(diag.dbBytes)}</span>
                     </div>
                     <div className="mb-set-block__actions">
+                      <button
+                        type="button"
+                        className="mb-btn mb-btn--outlined"
+                        onClick={() => void copyDiagnosticReport()}
+                      >复制诊断报告</button>
                       <button
                         type="button"
                         className="mb-btn mb-btn--outlined"

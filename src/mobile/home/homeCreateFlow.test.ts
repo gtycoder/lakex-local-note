@@ -122,7 +122,7 @@ describe("首页新建流（261014）", () => {
   it("首页用底部 Dock + 悬浮＋；AI 内嵌为第 4 格分页（不再全屏路由）", () => {
     expect(HOME).toContain("mb-home-dock");
     expect(HOME).toContain("mb-home-fab");
-    expect(HOME).toContain("<MobileAiPage open embedded");
+    expect(HOME).toContain("<MobileAiPage open={active && tab === \"ai\"} embedded");
     // AI 从全屏路由下线：MobileApp 不再 import 页组件，改由首页内嵌；首页给回写刷新回调
     expect(MOBILE_APP).not.toContain("MobileAiPage");
     expect(MOBILE_APP).toContain("onAiChanged");
