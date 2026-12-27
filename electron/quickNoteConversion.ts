@@ -39,6 +39,23 @@ function titleForQuickNote(source: QuickNoteDocument): string {
  * tombstone 先保持 ready_to_sync=0；5) 正式 Lake 成功上传后才放行小记 tombstone。
  */
 export function convertQuickNoteToLake(quickNotes: QuickNotesStore, notes: Store, quickNoteId: string, notebookId: string) {
+  // 261227 同会话幂等：上一次转换可能已把目标文档落成、但 journal 状态没推进（mark/finalize 抛错）。
+  // 目标存在 ⇒ 复用同一 target id 推进 journal；目标不存在 ⇒ 清理未登记残留后重新开始，绝不另建第二篇。
+  const pending = quickNotes.pendingConversion(quickNoteId);
+  if (pending) {
+    if (notes.hasNote(pending.targetNoteId)) {
+      const target = notes.readNote(pending.targetNoteId);
+      if (pending.state === "prepared") {
+        // 标签继承在 mark 之前（与原顺序一致）；state=target_created 说明此前已继承成功，不重复写。
+        const inheritedTagIds = quickNotes.links.listFor(quickNoteId);
+        if (inheritedTagIds.length > 0) quickNotes.documentTags.setNoteTags(target.id, inheritedTagIds);
+        quickNotes.markConversionTargetCreated(quickNoteId);
+      }
+      quickNotes.finalizeConversion(quickNoteId);
+      return target;
+    }
+    notes.removeUntrackedNoteArtifacts(pending.targetNoteId);
+  }
   const targetNoteId = crypto.randomUUID();
   const source = quickNotes.beginConversion(quickNoteId, targetNoteId, notebookId);
   const assets: ImportedNoteAsset[] = source.content.images.map((image) => {

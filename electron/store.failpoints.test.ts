@@ -599,6 +599,46 @@ describe("failpoint：导入 / 新建文档（文件 + DB）", () => {
     expect(fs.readFileSync(assetPath, "utf8")).toBe("new-asset");
     expect(leftovers()).toEqual([]);
   });
+
+  it("importRemoteNote：未结算墓碑与导入同事务 —— 导入失败墓碑不丢，重试成功后退役", () => {
+    const nb = store.createNotebook("墓碑目标");
+    const id = "remote-tombstone-fail";
+    const note = remoteNote(id, nb.id, { title: "远端复活", updatedAt: "2026-09-01T00:00:00.000Z" });
+    // 模拟从云端学到的未结算墓碑（purged_at NULL；syncReconciliation.rememberDeleted 的实际写入形态）。
+    store.rememberDeleted(note, "2026-08-10T00:00:00.000Z");
+    const beforeDeleted = withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all());
+    expect(beforeDeleted).toHaveLength(1);
+    expect(store.isPurgedNoteId(id)).toBe(true);
+    // 失败点 A：DB 第二条语句（tree_nodes upsert）失败 → 导入事务回滚，墓碑退役也必须回滚。
+    withTrigger("main", "fp_import_tombstone",
+      `CREATE TRIGGER fp_import_tombstone BEFORE INSERT ON tree_nodes WHEN NEW.id='${id}' BEGIN SELECT RAISE(ABORT,'failpoint:import-tombstone'); END;`,
+      () => expect(() => store.importRemoteNote(note, Buffer.from("<p>墓碑失败回滚</p>"), [])).toThrow(/failpoint:import-tombstone/));
+    expect(store.isPurgedNoteId(id)).toBe(true);
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all())).toEqual(beforeDeleted);
+    expect(store.hasNote(id)).toBe(false);
+    expect(store.listNotesForSync().some((item) => item.id === id)).toBe(false);
+    expect(leftovers()).toEqual([]);
+    // 失败点 B：资源校验失败（还在 DB 事务之前）→ 同样不得提前退役墓碑。
+    expect(() => store.importRemoteNote(note, Buffer.from("<p>x</p>"), [{ filename: "../escape.png", bytes: Buffer.from("x") }])).toThrow(/无效的资源文件名/);
+    expect(store.isPurgedNoteId(id)).toBe(true);
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all())).toEqual(beforeDeleted);
+    // 去掉故障重试成功：墓碑随导入事务一起退役（仅 purged_at IS NULL 的行）。
+    store.importRemoteNote(note, Buffer.from("<p>墓碑失败回滚</p>"), []);
+    expect(store.hasNote(id)).toBe(true);
+    expect(store.isPurgedNoteId(id)).toBe(false);
+    expect(withMainDb((db) => db.prepare("SELECT COUNT(*) AS c FROM deleted_notes WHERE id=?").get(id))).toEqual({ c: 0 });
+    expect(store.listNotesForSync().some((item) => item.id === id)).toBe(true);
+  });
+
+  it("importRemoteNote：已结算（purged_at 非空）的墓碑不随远端 active 导入退役", () => {
+    const nb = store.createNotebook("已结算墓碑目标");
+    const id = "remote-purged-tombstone";
+    withMainDb((db) => db.prepare("INSERT INTO deleted_notes(id,title,parent_id,sort_order,updated_at,deleted_at,node_type,purged_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(id, "已彻底删除", nb.id, 0, "2026-08-01T00:00:00.000Z", "2026-08-02T00:00:00.000Z", "note", "2026-08-03T00:00:00.000Z"));
+    store.importRemoteNote(remoteNote(id, nb.id), Buffer.from("<p>远端新副本</p>"), []);
+    expect(store.hasNote(id)).toBe(true);
+    expect(withMainDb((db) => db.prepare("SELECT purged_at FROM deleted_notes WHERE id=?").get(id))).toEqual({ purged_at: "2026-08-03T00:00:00.000Z" });
+  });
 });
 
 // ===== 5) 日记与格式转换 =====
@@ -774,6 +814,62 @@ describe("failpoint：日记与格式转换", () => {
     expect(quickConversions()).toHaveLength(1);
     expect(quickConversions()[0]!.state).toBe("source_deleted_waiting_sync");
     expect(quickNotes.listDeletedForSync().map((item) => item.id)).not.toContain(source.id);
+    quickNotes.markTargetNotesSynced(new Set([targetId]));
+    expect(quickConversions()[0]!.state).toBe("complete");
+    expect(quickNotes.listDeletedForSync().map((item) => item.id)).toContain(source.id);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("convertQuickNoteToLake：目标已建但 journal 推进失败 → 同会话直接重试复用同一目标，不重复建文档", async () => {
+    const draftId = crypto.randomUUID();
+    const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "retry-idempotent.png" });
+    const source = quickNotes.createQuickNote({ text: "同会话重试不重复", draftId, stagedImageIds: [image.id] });
+    const notebookId = store.createNotebook("同会话重试目标").id;
+    withTrigger("quick", "fp_retry_mark",
+      `CREATE TRIGGER fp_retry_mark BEFORE UPDATE ON quick_note_conversions WHEN OLD.source_quick_note_id='${source.id}' AND OLD.state='prepared' BEGIN SELECT RAISE(ABORT,'failpoint:retry-mark'); END;`,
+      () => expect(() => convertQuickNoteToLake(quickNotes, store, source.id, notebookId)).toThrow(/failpoint:retry-mark/));
+    const conversionTargets = () => store.listTreeNodes().filter((node) => node.nodeType === "note" && node.title.startsWith("未命名文档（"));
+    expect(conversionTargets()).toHaveLength(1);
+    const firstTargetId = conversionTargets()[0]!.id;
+    expect(quickNotes.listQuickNotes().map((item) => item.id)).toContain(source.id);
+    expect(quickConversions()).toHaveLength(1);
+    expect(quickConversions()[0]!.state).toBe("prepared");
+    // 不跑 recoverConversions、不重启：同会话直接重试，必须复用已落成的目标而不是再建一篇。
+    const retried = convertQuickNoteToLake(quickNotes, store, source.id, notebookId);
+    expect(retried.id).toBe(firstTargetId);
+    expect(conversionTargets()).toHaveLength(1);
+    expect(store.hasNote(firstTargetId)).toBe(true);
+    expect(store.readNote(firstTargetId).content).toContain("同会话重试不重复");
+    expect(fs.existsSync(path.join(root, "note-assets", firstTargetId, image.filename))).toBe(true);
+    expect(quickNotes.listQuickNotes().map((item) => item.id)).not.toContain(source.id);
+    expect(quickConversions()).toHaveLength(1);
+    expect(quickConversions()[0]).toMatchObject({ source_quick_note_id: source.id, target_note_id: firstTargetId, state: "source_deleted_waiting_sync" });
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("convertQuickNoteToLake：源已删但 journal 收尾更新失败 → 同会话重试推进 journal，不重复建文档、转换墓碑不丢", async () => {
+    const draftId = crypto.randomUUID();
+    const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "retry-finalize.png" });
+    const source = quickNotes.createQuickNote({ text: "收尾失败重试", draftId, stagedImageIds: [image.id] });
+    const notebookId = store.createNotebook("收尾失败目标").id;
+    withTrigger("quick", "fp_retry_finalize",
+      "CREATE TRIGGER fp_retry_finalize BEFORE UPDATE ON quick_note_conversions WHEN OLD.state='target_created' AND NEW.state='source_deleted_waiting_sync' BEGIN SELECT RAISE(ABORT,'failpoint:retry-finalize'); END;",
+      () => expect(() => convertQuickNoteToLake(quickNotes, store, source.id, notebookId)).toThrow(/failpoint:retry-finalize/));
+    const conversionTargets = () => store.listTreeNodes().filter((node) => node.nodeType === "note" && node.title.startsWith("未命名文档（"));
+    expect(conversionTargets()).toHaveLength(1);
+    const targetId = conversionTargets()[0]!.id;
+    expect(store.hasNote(targetId)).toBe(true);
+    // 源小记已删并写入转换墓碑，仅 journal 状态停在上一步。
+    expect(quickNotes.listQuickNotes().map((item) => item.id)).not.toContain(source.id);
+    expect(quickConversions()[0]!.state).toBe("target_created");
+    expect(withQuickDb((db) => db.prepare("SELECT conversion_target_note_id,ready_to_sync FROM quick_note_deleted WHERE id=?").get(source.id)))
+      .toEqual({ conversion_target_note_id: targetId, ready_to_sync: 0 });
+    // 同会话重试：复用目标文档并把 journal 推进到待同步状态（不新建第二篇）。
+    const retried = convertQuickNoteToLake(quickNotes, store, source.id, notebookId);
+    expect(retried.id).toBe(targetId);
+    expect(conversionTargets()).toHaveLength(1);
+    expect(store.readNote(targetId).content).toContain("收尾失败重试");
+    expect(quickConversions()).toMatchObject([{ source_quick_note_id: source.id, target_note_id: targetId, state: "source_deleted_waiting_sync" }]);
     quickNotes.markTargetNotesSynced(new Set([targetId]));
     expect(quickConversions()[0]!.state).toBe("complete");
     expect(quickNotes.listDeletedForSync().map((item) => item.id)).toContain(source.id);

@@ -336,6 +336,7 @@ export class Store {
       bodyPathFor: (noteId, kind) => this.bodyPathFor(noteId, kind),
       assetDirFor: (noteId) => this.noteAssetsDirFor(noteId),
       isSafeSegment: isSafePathSegment,
+      reviveTombstone: (noteId) => this.syncReconciliation.reviveTombstone(noteId),
       detectOrphans: (noteId, content) => this.orphanLifecycle.detectOrphans(noteId, content),
       ensureNoteCaches: (noteId, content) => this.ensureNoteCaches(noteId, content),
       logImport: (noteId, bytes, assetCount, startedAt) => this.logScopes.store.info(`[perf] importRemoteNote ${noteId} ${Date.now() - startedAt}ms (lake=${bytes}B, assets=${assetCount})`),
@@ -1584,8 +1585,8 @@ export class Store {
 
   /** 导入远程笔记：写 .lake + note-assets 资源 + upsert DB 记录。 */
   importRemoteNote(note: SyncNote, content: Buffer, assets: Array<{ filename: string; bytes: Buffer }>): void {
-    // F-10/D4（261113）：远端 active（非回收站）= 他端显式恢复 ⇒ 本地该 id 的墓碑退役（见 reviveTombstone）。
-    if (!note.trashedAt) this.syncReconciliation.reviveTombstone(note.id);
+    // F-10/D4（261113）：远端 active（非回收站）= 他端显式恢复 ⇒ 本地该 id 的未结算墓碑退役；
+    // 退役动作在 remoteImport.importNote 的 DB 事务内执行（261227），导入失败随事务回滚保留墓碑。
     this.remoteImport.importNote(note, content, assets);
   }
 

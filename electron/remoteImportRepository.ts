@@ -20,6 +20,8 @@ interface RemoteImportDeps {
   bodyPathFor(noteId: string, kind: "doc" | "usheet" | "bitable" | "board" | "ink"): string;
   assetDirFor(noteId: string): string;
   isSafeSegment(value: string): boolean;
+  /** 远端 active（非回收站）= 他端显式恢复 ⇒ 退役本地未结算墓碑；与导入 DB 写同事务（失败回滚保留墓碑）。 */
+  reviveTombstone(noteId: string): void;
   detectOrphans(noteId: string, content: string): void;
   ensureNoteCaches(noteId: string, content: string): boolean;
   logImport(noteId: string, contentBytes: number, assetCount: number, startedAt: number): void;
@@ -113,6 +115,9 @@ export class RemoteImportRepository {
 
       const transaction = this.deps.db.transaction(() => {
         const trashed = note.parentId === this.deps.trashNotebookId;
+        // 261227：墓碑退役必须与导入写入同事务——旧实现在 Store.importRemoteNote 里先单独 DELETE，
+        // 后续导入失败（DB/文件/校验）时未结算墓碑已被删掉，删除意图丢失。
+        if (!note.trashedAt) this.deps.reviveTombstone(note.id);
         const trashedAt = trashed ? (note.trashedAt ?? null) : null;
         const deletedFrom = trashed ? (note.deletedFromParentId ?? null) : null;
         this.deps.db.prepare(
