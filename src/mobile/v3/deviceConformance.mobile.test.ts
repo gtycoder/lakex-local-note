@@ -65,7 +65,9 @@ const mobileFactory: ContractHarnessFactory = async (remote) => {
     return await fn();
   };
   return {
-    sync: (opts) => use(() => engine.sync(opts ?? {})),
+    // 与生产移动桥一致启用 progressiveApply（它是 sync opts，不是构造参数）：首拉正文分批落库，
+    // 失败时由引擎的 pendingPullAll 基线在下一轮重试。
+    sync: (opts) => use(() => engine.sync({ progressiveApply: true, ...(opts ?? {}) })),
     resetFromCloud: () => use(() => engine.resetFromCloud()),
     seedNote: (id, title, body, parentId) => use(() => createNote(db, id, title, body, parentId ?? null, new Map())),
     seedFolder: (id, title) => use(async () => {
