@@ -46,7 +46,7 @@
   cursor: pointer;
 }
 
-.bt-kanban-caret { transition: transform 0.12s ease; }
+.bt-kanban-caret { transition: transform var(--lake-motion-quick) var(--lake-ease-standard); }
 .bt-kanban-caret.is-open { transform: rotate(90deg); }
 .bt-kanban-chip { padding: 1px 8px; border-radius: var(--lake-radius-xs); font-size: var(--lake-font-size-small); background: var(--lake-bg-hover); color: var(--lake-text-2); }
 .bt-kanban-count { margin-left: auto; font-size: var(--lake-font-size-tiny); color: var(--lake-text-3); }

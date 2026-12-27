@@ -302,7 +302,7 @@
   color: var(--lake-text-3);
   cursor: pointer;
   padding: 0;
-  transition: transform 0.15s ease;
+  transition: transform var(--lake-motion-quick) var(--lake-ease-standard);
 }
 .outline-item__fold.is-collapsed { transform: rotate(0deg); }
 .outline-item__fold:not(.is-collapsed) { transform: rotate(90deg); }

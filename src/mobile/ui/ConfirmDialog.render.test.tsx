@@ -133,4 +133,29 @@ describe("ConfirmDialog 退场（M-03）", () => {
     expect(bResult).toBe(false);
     expect(sheet()).toBeNull();
   });
+
+  it("打开时焦点收进确认框、锁滚动、背景 inert；关闭后释放并归还焦点", async () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    renderHost();
+    act(() => { void confirmMobile({ title: "确认？" }); });
+    flushFrames();
+    const panel = sheet()!;
+    expect(panel.tabIndex).toBe(-1);
+    expect(panel.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(panel);
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(outside.hasAttribute("inert")).toBe(true);
+
+    act(() => { panel.querySelector<HTMLButtonElement>(".mb-actionsheet__cancel")!.click(); });
+    expect(document.activeElement).toBe(outside);
+    expect(document.body.style.overflow).toBe("");
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(outside.hasAttribute("inert")).toBe(false);
+    transitionEnd(panel, "transform");
+    await act(async () => { await Promise.resolve(); });
+    outside.remove();
+  });
 });

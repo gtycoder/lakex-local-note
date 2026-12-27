@@ -37,4 +37,34 @@ describe("MobileSheet 背景惰性化", () => {
       host.remove();
     }
   });
+
+  it("嵌套 Sheet：先关下层不撤掉上层仍需要的背景 inert，全部关闭才复原", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const outside = document.createElement("button");
+    outside.textContent = "背景按钮";
+    document.body.appendChild(outside);
+    const root = createRoot(host);
+    const tree = (first: boolean, second: boolean) => (
+      <div>
+        {first ? <MobileSheet key="a" open title="A" onClose={() => {}}>A</MobileSheet> : null}
+        {second ? <MobileSheet key="b" open title="B" onClose={() => {}}>B</MobileSheet> : null}
+      </div>
+    );
+    try {
+      await act(async () => { root.render(tree(true, false)); });
+      await act(async () => { root.render(tree(true, true)); });
+      expect(outside.hasAttribute("inert")).toBe(true);
+      await act(async () => { root.render(tree(false, true)); });
+      expect(outside.hasAttribute("inert")).toBe(true);
+      const sheetB = document.querySelector('[aria-label="B"]') as HTMLElement;
+      expect(sheetB.closest("[inert]")).toBeNull();
+      await act(async () => { root.render(tree(false, false)); });
+      expect(outside.hasAttribute("inert")).toBe(false);
+    } finally {
+      await act(async () => { root.unmount(); });
+      outside.remove();
+      host.remove();
+    }
+  });
 });

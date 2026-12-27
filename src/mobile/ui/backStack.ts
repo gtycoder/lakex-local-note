@@ -17,6 +17,11 @@ export function pushBackHandler(handler: Handler): () => void {
   };
 }
 
+/** 该处理器是否是当前栈顶（Esc 等键盘关闭只允许最上层浮层消费，避免连带关闭下层）。 */
+export function isBackStackTop(handler: Handler): boolean {
+  return stack[stack.length - 1] === handler;
+}
+
 /** 只交给栈顶浮层消费（**不做**「返回键优先收键盘」判定）；无人消费返回 false。
  *  给「键盘已经收起」的场景用（快捷 capture 退出链，见 useBackHandler）：此时没有键盘可收，
  *  但写作卡里的浮层（标签面板/确认框）仍是真正的「最上层」，必须先于退出 capture 消费。 */

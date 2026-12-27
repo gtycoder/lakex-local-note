@@ -380,7 +380,7 @@
 .bt-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 32px; border: var(--bt-panel-border); border-radius: var(--lake-radius-sm); background: var(--lake-bg-panel); padding: 0 10px; font: inherit; font-size: var(--lake-font-size-body); color: inherit; cursor: pointer; text-align: left; }
 .bt-rule-row .bt-select { flex: 1; min-width: 0; }
 .bt-rule-row .bt-select-trigger { min-height: 26px; font-size: var(--lake-font-size-small); padding: 0 6px; }
-.bt-row-menu { animation: bt-pop .13s ease-out; }
+.bt-row-menu { animation: bt-pop var(--lake-motion-quick) var(--lake-ease-standard); }
 
 
 

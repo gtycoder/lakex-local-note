@@ -472,8 +472,7 @@
     radial-gradient(120% 78% at 12% -20%, var(--lake-bg-window-glow), transparent 58%),
     radial-gradient(90% 62% at 108% -8%, var(--lake-bg-window-glow-2), transparent 62%),
     linear-gradient(180deg, var(--lake-bg-window-1) 0%, var(--lake-bg-window-2) 100%);
-  /* 保留大纲列宽的 grid 过渡（250ms）：随当前文档有无大纲平滑收起/展开，避免正文区瞬间跳变 */
-  transition: grid-template-columns var(--lake-motion-panel) var(--lake-ease-standard);
+  /* 261227 M-05：整壳列宽不做过渡（grid 插值会让含文字的正文/目录逐帧重排）；切换空间/侧栏直切。 */
 }
 
 .sidebar,
@@ -759,25 +758,17 @@ html[data-theme="dark"] .document-pane .ne-engine > ne-h6 ne-heading-content {
    （宽窄共用：窄窗抽屉同样是浮层，顶部那条 38px 拖拽带不能抢头部按钮的点击。） */
 .sidebar::before { pointer-events: none; -webkit-app-region: no-drag; }
 
-/* A docked library must settle to its full grid track immediately. Keeping the
-   grid transition active while the panel is already docked can leave Chromium
-   in a zero-width interpolated track, which makes the visible toolbar miss hit
-   testing. Collapse remains animated; re-open is deliberately deterministic. */
-@media (min-width: 761px) {
-  .app-shell.sidebar-docked { transition: none; }
-}
-
 /* Precise sortable motion: the source row is the visible dragged object and
    moves only on Y; siblings slide by exactly one row with a calm 250ms ease. */
 .tree-row {
   position: relative;
   transition: transform var(--lake-motion-panel) var(--lake-ease-standard);
-  will-change: transform;
 }
 
 .tree-row.dragging {
   z-index: 8;
   transition: none;
+  will-change: transform;
 }
 
 .tree-row.drop-before::before,

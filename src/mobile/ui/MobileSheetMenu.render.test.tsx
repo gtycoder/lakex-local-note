@@ -103,4 +103,25 @@ describe("MobileSheetMenu 退场（M-03）", () => {
     expect(sheet()!.classList.contains("is-open")).toBe(true);
     expect(scrim()!.classList.contains("is-open")).toBe(true);
   });
+
+  it("打开时焦点收进菜单、锁滚动并使背景 inert；关闭后归还焦点并复原", () => {
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    render(true);
+    flushFrames();
+    const panel = sheet()!;
+    expect(panel.tabIndex).toBe(-1);
+    expect(document.activeElement).toBe(panel);
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(outside.hasAttribute("inert")).toBe(true);
+
+    render(false);
+    expect(document.activeElement).toBe(outside);
+    expect(document.body.style.overflow).toBe("");
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(outside.hasAttribute("inert")).toBe(false);
+    outside.remove();
+  });
 });

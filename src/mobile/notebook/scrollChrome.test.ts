@@ -69,10 +69,12 @@ describe("阅读时悬浮胶囊滚动收起（261019 顶/底栏自动收起的�
     expect(CHROME).toMatch(/sidebarOpen \|\| outlineOpen \|\| tabsOpen \|\| notebookSwitchOpen\) showChrome\(\)/);
   });
 
-  it("CSS：.mobile-topbar--auto-hidden 留作子页全屏隐藏（非死规则）+ 高度过渡 + reduced-motion 关闭", () => {
+  it("CSS：.mobile-topbar--auto-hidden 留作子页全屏隐藏（非死规则）+ 瞬时收起（不做过布局属性过渡）", () => {
     expect(CSS).toMatch(/\.mobile-topbar--auto-hidden\s*\{[^}]*height:\s*0/);
-    expect(CSS).toMatch(/\.mobile-topbar\s*\{[^}]*transition:\s*height var\(--mobile-duration-panel\)/);
-    expect(CSS).toMatch(/prefers-reduced-motion[\s\S]{0,1200}\.mobile-topbar\s*\{\s*transition:\s*none/);
+    const base = CSS.match(/\.mobile-topbar\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(base).not.toMatch(/(?:^|[;\s])transition\s*:/);
+    expect(base).not.toMatch(/transition:[^;]*(?:height|margin|padding|border-bottom-width)/);
+    expect(CSS).not.toMatch(/\.mobile-topbar\s*\{[^}]*transition:\s*(?:height|margin-top|padding-top|border-bottom-width)/);
     // 261119：滚动不再收顶栏 —— 规则族只服务子页全屏，注释注明（不再留「阅读态顶栏收起」的死口径）。
     expect(CSS).toContain("滚动不再收起顶栏");
     expect(CSS).not.toContain("阅读态顶栏收起");

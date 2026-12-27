@@ -94,4 +94,49 @@ describe("NativeDialog（<dialog> + showModal）", () => {
     expect(document.querySelector(".ln-menu")!.getAttribute("popover")).toBe("manual");
     act(() => root.render(null));
   });
+
+  it("关闭后焦点归还触发元素；触发器已卸载时退到 main（复用 restoreFocus）", () => {
+    const main = document.createElement("main");
+    document.body.append(main);
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const renderDialog = (open: boolean) => act(() => root.render(open
+      ? createElement(NativeDialog, { onDismiss: () => {}, label: "确认", children: createElement("button", null, "确定") })
+      : null));
+    renderDialog(true);
+    expect(document.activeElement).not.toBe(trigger);
+    renderDialog(false);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.focus();
+    renderDialog(true);
+    trigger.remove();
+    renderDialog(false);
+    expect(document.activeElement).toBe(main);
+    main.remove();
+  });
+
+  it("嵌套栈：内层关闭只还给外层的触发点，不抢上层/外层焦点", () => {
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const outerButton = createElement("button", { key: "outer-btn", id: "outer-inner" }, "外层按钮");
+    const render = (innerOpen: boolean) => act(() => root.render(createElement(NativeDialog, {
+      onDismiss: () => {}, label: "外层", children: [
+        outerButton,
+        innerOpen ? createElement(NativeDialog, { key: "inner", onDismiss: () => {}, label: "内层", children: createElement("button", null, "内层按钮") }) : null,
+      ],
+    })));
+    render(false);
+    const innerButton = dialog().querySelector<HTMLButtonElement>("#outer-inner")!;
+    act(() => innerButton.focus());
+    render(true);
+    expect(document.activeElement?.textContent).toBe("内层按钮");
+    render(false);
+    expect(document.activeElement).toBe(innerButton);
+    act(() => root.render(null));
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });

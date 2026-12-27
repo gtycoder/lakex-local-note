@@ -97,4 +97,62 @@ describe("动效契约", () => {
     expect(settings).toMatch(/animation:\s*floating-dialog-enter\s+var\(--lake-motion-panel\)\s+var\(--lake-ease-standard\);/);
     expect(settings).not.toMatch(/animation:\s*floating-dialog-enter\s+\d+(?:\.\d+)?m?s/);
   });
+
+  it("M-05：整壳栅格不做过渡；同步进度只用 transform:scaleX（不过渡 width）", () => {
+    const shell = stripComments(read("app/shell.css"));
+    const appShell = shell.match(/\.app-shell\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(appShell).not.toMatch(/transition\s*:/);
+    expect(shell).not.toMatch(/\.app-shell[^{}]*\{[^}]*transition:\s*grid-template-columns/);
+    expect(shell).not.toMatch(/\.app-shell\.sidebar-docked\s*\{[^}]*transition/);
+
+    const chrome = stripComments(read("chrome.css"));
+    const bar = chrome.match(/\.sync-toast-bar\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(bar).toContain("transform-origin: left center");
+    expect(bar).toContain("transition: transform var(--lake-motion-panel) var(--lake-ease-standard)");
+    expect(bar).not.toMatch(/transition:[^;]*width/);
+    expect(chrome).toMatch(/\.sync-toast-bar\.indeterminate\s*\{[^}]*animation:\s*sync-indeterminate/);
+  });
+
+  it("M-05：移动顶栏子页隐藏瞬时归零（不过渡 height/margin/padding/border）", () => {
+    const mobile = stripComments(read("../mobile/mobile.css"));
+    const topbar = mobile.match(/\.mobile-topbar\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(topbar).not.toMatch(/transition\s*:/);
+    expect(mobile).toMatch(/\.mobile-topbar--auto-hidden\s*\{[^}]*height:\s*0/);
+  });
+
+  it("M-08：非循环特性动效统一到 quick 令牌 + ease-out；ImageLightbox 不再写内联 transition", () => {
+    const expected: Array<[string, RegExp]> = [
+      ["../features/outline/outline.css", /\.outline-item__fold\s*\{[^}]*transition:\s*transform var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+      ["../features/bitable/bitableKanbanView.css", /\.bt-kanban-caret\s*\{\s*transition:\s*transform var\(--lake-motion-quick\) var\(--lake-ease-standard\);\s*\}/],
+      ["../features/bitable/bitableViews.css", /\.bt-group-caret\s*\{[^}]*transition:\s*transform var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+      ["../features/bitable/bitableEditor.css", /\.bt-row-menu\s*\{\s*animation:\s*bt-pop var\(--lake-motion-quick\) var\(--lake-ease-standard\);\s*\}/],
+      ["../features/attachment/attachment-preview.css", /animation:\s*image-lightbox-fade var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+      ["../features/editor/image-lightbox.css", /animation:\s*image-lightbox-fade var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+      ["../features/editor/image-lightbox.css", /animation:\s*image-lightbox-menu-in var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+      ["../features/editor/image-lightbox.css", /transition:\s*transform var\(--lake-motion-quick\) var\(--lake-ease-standard\);/],
+    ];
+    for (const [rel, re] of expected) {
+      const css = stripComments(read(rel));
+      expect(css, rel).toMatch(re);
+      expect(css, rel + " 仍有非循环 s/cubic-bezier 字面量").not.toMatch(/(?:transition|animation)[^;}]*(?:\d+(?:\.\d+)?|\.\d+)s\b/);
+      expect(css, rel).not.toContain("cubic-bezier");
+    }
+    const lightboxTsx = read("../features/editor/ImageLightbox.tsx");
+    expect(lightboxTsx).not.toMatch(/transition:\s*["'`][^"'`]*\.\d+s/);
+    expect(lightboxTsx).not.toMatch(/style\.transition\s*=/);
+    const mobileFeatures = stripComments(read("../mobile/features.css"));
+    expect(mobileFeatures).toContain("transition: transform var(--mobile-duration-panel) var(--mobile-ease-out)");
+    expect(mobileFeatures).toMatch(/prefers-reduced-motion[\s\S]{0,200}\.image-lightbox img\s*\{\s*transition:\s*none;/);
+  });
+
+  it("O-01：常驻 will-change 收窄到活动态（目录行拖拽 / 侧栏打开或跟手）", () => {
+    const shell = stripComments(read("app/shell.css"));
+    const treeRow = shell.match(/\.tree-row\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(treeRow).not.toContain("will-change");
+    expect(shell).toMatch(/\.tree-row\.dragging\s*\{[^}]*will-change:\s*transform/);
+    const mobile = stripComments(read("../mobile/mobile.css"));
+    const sidePanel = mobile.match(/\.side-panel\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(sidePanel).not.toContain("will-change");
+    expect(mobile).toMatch(/\.side-panel\.on, \.side-panel--swiping\s*\{\s*will-change:\s*transform;/);
+  });
 });

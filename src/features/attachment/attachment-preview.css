@@ -10,7 +10,7 @@
   -webkit-backdrop-filter: blur(14px);
   display: flex;
   flex-direction: column;
-  animation: image-lightbox-fade .16s ease;
+  animation: image-lightbox-fade var(--lake-motion-quick) var(--lake-ease-standard);
 }
 .attachment-preview__toolbar {
   display: flex;

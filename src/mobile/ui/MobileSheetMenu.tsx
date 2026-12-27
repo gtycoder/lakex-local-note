@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { pushBackHandler } from "./backStack";
 import { useSwipeToClose } from "./useSwipeToClose";
+import { useSheetModalFocus } from "./MobileSheet";
 
 export interface MobileSheetItem {
   id: string;
@@ -44,6 +45,8 @@ export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }
   const [shown, setShown] = useState(false);
   const [path, setPath] = useState<MobileSheetItem[]>([]);
   const sheetRef = useRef<HTMLDivElement>(null);
+  // 261227 M-06：与 MobileSheet 共用焦点收放 / 嵌套滚动锁 / 背景 inert（保持 shown 才收焦点）。
+  useSheetModalFocus(mounted && shown, sheetRef);
 
   useEffect(() => {
     if (open) {
@@ -135,7 +138,7 @@ export function MobileSheetMenu({ open, items, onClose, onSelect, headerAction }
   return (
     <>
       <div className={"mb-scrim mb-scrim--state" + (shown ? " is-open" : "")} data-prevent-swipe onClick={close} aria-hidden="true" />
-      <div ref={sheetRef} className={"mb-menusheet" + (shown ? " is-open" : "")} role="menu" data-prevent-swipe>
+      <div ref={sheetRef} className={"mb-menusheet" + (shown ? " is-open" : "")} role="menu" tabIndex={-1} data-prevent-swipe>
         <div className={"mb-menusheet__title" + (path.length === 0 ? " mb-menusheet__title--root" : "")} onClick={() => { back(); }} data-prevent-swipe>
           {path.length > 0 && <span className="mb-menusheet__icon"><ChevronLeft size={18} /></span>}
           <span className="mb-menusheet__label">{title ?? ""}</span>

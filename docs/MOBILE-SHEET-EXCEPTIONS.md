@@ -26,5 +26,6 @@ DocListSheet · OutlineSheet（底部形态；右侧抽屉变体不套原语）�
 
 ## 备注
 
+- **261227 M-06**：确认框（#5）与下钻菜单（#8）虽仍不套 `MobileSheet` 骨架（语义/头部不同），但已复用 `useSheetModalFocus` 的焦点收放、嵌套滚动锁与背景 inert，与 `MobileSheet` 保持同一份无障碍闭环。
 - 本批（261029）只补了一处**行为**缺口：`MobileAiPage` 的附件 ActionSheet 此前没有自己的返回处理器，返回键会直接退出 AI 页；现与其它浮层一致（先关面板）。无视觉/DOM 变化，因此**未跑** `check:mobilesnap`（模拟器门禁由 Lead 用专用 AVD 跑）。
 - 例外本身没有新增第二套视觉：8 个文件全部沿用 `floating.css` 的既有四类表面（Sheet / ActionSheet / 菜单 Sheet），只是没有共用 `MobileSheet` 的骨架。

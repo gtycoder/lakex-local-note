@@ -481,14 +481,24 @@ const importantUnknown = desktopImportantSites.filter((s) => !allowKeys.has(key(
 const importantStale = IMPORTANT_ALLOWLIST.filter((s) => !foundKeys.has(key(s)));
 const mobileImportant = collectImportantAll(mobileCss);
 
-// ── 动效用法护栏（M-03，261125）：DESIGN Motion 的机器判据（桌面 + 移动端同一口径）──
+// ── 动效用法护栏（M-03，261125；261227 M-08 补强）：DESIGN Motion 的机器判据（桌面 + 移动端同一口径）──
 // ① transition/animation 声明值里出现 ms 字面量 ⇒ 报（时长/延迟一律走 --lake-motion-* / --mobile-* 令牌档）；
-// ② transition 的属性列表含 background/color/border/box-shadow ⇒ 报（装饰性过渡：hover/颜色/边框瞬时切换）。
-// 白名单：a11y.css 与 prefers-reduced-motion 契约（1ms 惯用法；「保留透明度与颜色过渡」是契约本身，历史兼容 #16）。
-// 基线只许降。261125 上闸前已清存量：editor.css 搜索命中 900ms 背景脉冲按 R-03①「直接删脉冲」、
-// outline.css 拖柄 ::after 背景过渡按 R-02「状态切换瞬时」删除（静态命中环/拖柄本体不动）。
-const MOTION_BASELINE = 2;   // 261125 M-03 上闸实测：剩 2 处均在本批 scope 外 —— mobile.css 的 0ms 延迟字面量、
-//  features/bitable/bitableEditor.css 的 .bt-input border-color/box-shadow 过渡（bitable 密集面另有 R-04 登记口径）；报 lead 后续批次清。
+// ② s 字面量 ⇒ 报，**仅循环节奏（animation 且含 infinite）可保留**（骨架/转圈/扫动不属时长令牌词汇）；
+// ③ cubic-bezier 字面量 ⇒ 报（曲线统一走 --lake-ease-* / --mobile-ease-*；主题令牌定义在自定义属性上，不在此列）；
+// ④ transition 属性列表含 background/color/border/box-shadow ⇒ 报（装饰性过渡：hover/颜色/边框瞬时切换）；
+// ⑤ transition 过渡布局属性（width/height/top/left/margin/padding/border-*-width/grid-template-*/clip-path）⇒ 报，
+//    只有 DESIGN 登记过的 3 处局部结构展开/揭示在下方白名单（逐条写明理由），新例外先改 DESIGN 再来登记。
+// 白名单：a11y.css 与 prefers-reduced-motion 契约（1ms 惯用法；「仅保留 opacity 过渡」是契约本身，历史兼容 #16）。
+// 基线只许降：261227 M-08 后实测 0。
+const MOTION_BASELINE = 0;
+const MOTION_LAYOUT_RE = /^(width|height|min-width|min-height|max-width|max-height|top|right|bottom|left|inset|inline-size|block-size|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|border(?:-[a-z]+)*-width|grid-template(?:-[a-z-]+)?|clip-path)$/;
+const MOTION_LAYOUT_ALLOWLIST = [
+  { file: 'styles/app/shell.css', sel: '.dock-filter-row', prop: 'transition', why: '261006 筛选行局部结构展开 0fr→1fr（固定单行高、不挤压文本）；a11y reduced-motion 名单关闭' },
+  { file: 'mobile/quick-notes.css', sel: '.qn-preview-slot.is-animating', prop: 'transition', why: '261119 F-H 小记列表卡恒定预览槽展开；本文件自带 prefers-reduced-motion 关闭' },
+  { file: 'features/aiWriting/aiWriting.css', sel: '.aiw-nav__list', prop: 'transition', why: '261224 DESIGN Motion 规则 1 登记窄例外：clip-path inset(round) 揭示 + 文本 opacity' },
+];
+const motionLayoutAllowKeys = new Set(MOTION_LAYOUT_ALLOWLIST.map((s) => s.file + ' || ' + s.sel + ' || ' + s.prop));
+const motionLayoutAllowedSeen = new Set();
 const motionWhitelist = (rel, ctx) => rel.endsWith('styles/a11y.css') || /prefers-reduced-motion/.test(ctx);
 const motionHits = [];
 for (const p of cssAll) {
@@ -497,13 +507,35 @@ for (const p of cssAll) {
   for (const decl of declsWithContext(src)) {
     if (!/^(-webkit-)?(transition|animation)/.test(decl.prop)) continue;
     if (motionWhitelist(rel, decl.ctx)) continue;
-    if (/\d(\.\d+)?ms\b/.test(decl.value)) {
-      motionHits.push({ file: rel, sel: decl.sel, prop: decl.prop, why: 'ms 字面量', value: decl.value.slice(0, 60) });
-    } else if (decl.prop.startsWith('transition')) {
+    const reasons = [];
+    const unprefixed = decl.prop.replace(/^-[a-z]+-/, '');
+    const isAnimation = unprefixed.startsWith('animation');
+    const isLoopRhythm = isAnimation && /\binfinite\b/.test(decl.value);
+    if (/(?:\d+(?:\.\d+)?|\.\d+)ms\b/.test(decl.value)) {
+      reasons.push('ms 字面量');
+    } else if (/(?:\d+(?:\.\d+)?|\.\d+)s\b/.test(decl.value) && !isLoopRhythm) {
+      reasons.push('s 字面量（仅循环节奏可保留）');
+    }
+    if (/cubic-bezier\(/i.test(decl.value)) reasons.push('cubic-bezier 字面量');
+    if (unprefixed.startsWith('transition')) {
       const items = decl.value.split(',').map((s) => s.trim().split(/\s+/)[0]);
       if (items.some((x) => /^(background|background-color|background-image|color|border|border-color|border-width|border-radius|box-shadow|fill|stroke)$/.test(x))) {
-        motionHits.push({ file: rel, sel: decl.sel, prop: decl.prop, why: '装饰性过渡', value: decl.value.slice(0, 60) });
+        reasons.push('装饰性过渡');
       }
+      if (unprefixed === 'transition' || unprefixed === 'transition-property') {
+        const propItems = unprefixed === 'transition'
+          ? items
+          : decl.value.split(',').map((s) => s.trim());
+        const layout = propItems.find((x) => MOTION_LAYOUT_RE.test(x));
+        if (layout) {
+          const akey = rel + ' || ' + decl.sel + ' || ' + decl.prop;
+          if (motionLayoutAllowKeys.has(akey)) motionLayoutAllowedSeen.add(akey);
+          else reasons.push('布局属性过渡（' + layout + '）');
+        }
+      }
+    }
+    if (reasons.length) {
+      motionHits.push({ file: rel, sel: decl.sel, prop: decl.prop, why: reasons.join(' / '), value: decl.value.slice(0, 60) });
     }
   }
 }
@@ -569,7 +601,15 @@ r.complianceGuard = {
   crossFileDupTop,   // M-05：全清单（不再 slice）；每项 = [key, 文件数, 文件列表, 分类]
   shadowedDecls,
   shadowedSites,
-  motionGuard: { hits: motionHits.length, sites: motionHits, baseline: MOTION_BASELINE },
+  motionGuard: {
+    hits: motionHits.length,
+    sites: motionHits,
+    baseline: MOTION_BASELINE,
+    layoutAllowlist: MOTION_LAYOUT_ALLOWLIST.map((s) => ({
+      ...s,
+      found: motionLayoutAllowedSeen.has(s.file + ' || ' + s.sel + ' || ' + s.prop),
+    })),
+  },
   inlineStyleGuard: { sites: inlineStyleSites, baseline: INLINE_STYLE_BASELINE, staticVisual: inlineStyleStaticVisual.length, staticVisualSites: inlineStyleStaticVisual },
   baseline: BASELINE,
 };
@@ -624,7 +664,7 @@ else {
   console.log('  跨文件重复(选择器,属性)', g.crossFileDupGroups, ' / 基线', g.baseline.crossFileDupGroups, '（欠账组；契约对', g.crossFileDupContract, '组已豁免；全部对', g.crossFilePairTotal + '）');
   for (const [k, n, files, cls] of g.crossFileDupTop) console.log('     [' + cls + '] ' + k + ' ×' + n + '  ' + files.join(','));
   console.log('  被上层压掉的声明  ', g.shadowedDecls, ' / 基线', g.baseline.shadowedDecls, '（只许降；新增直接失败）');
-  console.log('  动效用法（M-03）  ', g.motionGuard.hits, ' / 基线', g.motionGuard.baseline, '（ms 字面量 / 装饰性过渡；只许降）');
+  console.log('  动效用法（M-03）  ', g.motionGuard.hits, ' / 基线', g.motionGuard.baseline, '（ms/s 字面量 / 非法曲线 / 装饰性过渡 / 布局属性；只许降）');
   for (const s of g.motionGuard.sites) console.log('     ✗ ' + s.file + ' ' + s.sel + ' {' + s.prop + '} ' + s.why + '：' + s.value);
   console.log('  内联 style（M-04）', g.inlineStyleGuard.sites, ' / 基线', g.inlineStyleGuard.baseline, '（计数棘轮）；静态视觉属性', g.inlineStyleGuard.staticVisual, '（即报）');
   for (const s of g.inlineStyleGuard.staticVisualSites.slice(0, 6)) console.log('     ✗ ' + s);

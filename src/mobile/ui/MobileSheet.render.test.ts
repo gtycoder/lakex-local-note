@@ -139,4 +139,24 @@ describe("MobileSheet 原语（MOB-11）", () => {
     expect(el.lastElementChild?.textContent).toBe("脚注");
     expect(host.querySelector(".mb-scrim")?.getAttribute("data-prevent-swipe")).not.toBeNull();
   });
+
+  it("Esc 只关闭栈顶 Sheet，且忽略输入法组合态", () => {
+    const onCloseA = vi.fn();
+    const onCloseB = vi.fn();
+    render(createElement("div", null,
+      createElement(MobileSheet, { key: "a", open: true, title: "A", onClose: onCloseA, children: "A" }),
+      createElement(MobileSheet, { key: "b", open: true, title: "B", onClose: onCloseB, children: "B" }),
+    ));
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onCloseB).toHaveBeenCalledTimes(1);
+    expect(onCloseA).not.toHaveBeenCalled();
+
+    render(sheet(true, { onClose: onCloseA }));
+    const composing = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    act(() => { document.dispatchEvent(composing); });
+    expect(onCloseA).not.toHaveBeenCalled();
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onCloseA).toHaveBeenCalledTimes(1);
+  });
 });
