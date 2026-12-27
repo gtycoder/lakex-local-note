@@ -37,7 +37,6 @@ const NameSheet = lazy(() => import("../ui/NameSheet").then((m) => ({ default: m
 const CreateSheet = lazy(() => import("../ui/CreateSheet").then((m) => ({ default: m.CreateSheet })));
 import type { CreateActionId } from "../ui/CreateSheet";
 import { CREATE_LONG_PRESS_MS, blockPressRelease, createPressArmed, createPressRevealed } from "../ui/createPress";
-import { pickLocalFile } from "../ui/pickFile";
 import { longPressFeedback } from "../ui/haptics";
 // 261111 首屏瘦身：图标/表情选择器带表情数据表（≈16.6KB gz），只在长按笔记本打开面板时用 ⇒
 // 懒加载，不进首屏静态图（Suspense 兜底 null：只有长按打开面板那一刻会拉分包，基本无感）。
@@ -65,7 +64,6 @@ import { useSelectionMode } from "../ui/useSelectionMode";
 import { SelectionActionBar, type SelectionAction } from "../ui/SelectionActionBar";
 import { SelectionTopBar } from "../ui/SelectionTopBar";
 const BatchTagPickerSheet = lazy(() => import("../ui/BatchTagPickerSheet").then((m) => ({ default: m.BatchTagPickerSheet })));
-import { summarizeBatchResult } from "../ui/batchNotesResult";
 import { readFavoriteIds, readFavoritesOpen, subscribeFavorites, writeFavoritesOpen } from "../data/favorites";
 import { QuickNoteComposerLazy } from "./quickNoteComposerLazy";
 const MobileQuickNoteTagSheet = lazy(() => import("./MobileQuickNoteTagSheet").then((m) => ({ default: m.MobileQuickNoteTagSheet })));
@@ -447,6 +445,10 @@ export function HomePage(props: HomePageProps) {
    * 桥接（bridge.batchNotes）在 task-80 落地后接入，本阶段先占位提示。
    */
   const selection = useSelectionMode(sortedQuickNotes.map((note) => note.id));
+  // 261227 入口瘦身：批量结果文案模块按需加载；进入多选即预取，确认后的反馈不被加载拖慢。
+  useEffect(() => {
+    if (selection.active) void import("../ui/batchNotesResult");
+  }, [selection.active]);
   const quickSelectionActions: SelectionAction[] = [
     { id: "tag", label: "打标签", icon: Tag },
     { id: "trash", label: "移入回收站", icon: Trash },
@@ -460,6 +462,7 @@ export function HomePage(props: HomePageProps) {
     setBatchBusy(true);
     setBatchError(null);
     try {
+      const { summarizeBatchResult } = await import("../ui/batchNotesResult");
       const result = await bridge.batchNotes({ ...payload, ids: [...selection.ids], space: "quickNotes" });
       const failed = result.summary.failed;
       const summary = summarizeBatchResult(result, payload.action === "trash" ? "已移入回收站" : "已加标签");
@@ -633,6 +636,7 @@ export function HomePage(props: HomePageProps) {
         return;
       }
       case "image": {
+        const { pickLocalFile } = await import("../ui/pickFile");
         const file = await pickLocalFile("image/*");
         if (file) startNewQuickNote({ files: [file] });
         return;
