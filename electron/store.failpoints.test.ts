@@ -144,6 +144,20 @@ function remoteNote(id: string, parentId: string, over: { title?: string; update
   };
 }
 
+/** 远端目录（folder/notebook）的 SyncFolder 形态测试夹具。 */
+function folderOf(id: string, over: Partial<{ title: string; parentId: string | null; nodeType: "notebook" | "group"; updatedAt: string; trashedAt: string | null; sortOrder: number }> = {}) {
+  return {
+    id,
+    title: over.title ?? "远端目录",
+    parentId: over.parentId ?? null,
+    sortOrder: over.sortOrder ?? 0,
+    nodeType: over.nodeType ?? ("notebook" as const),
+    icon: null,
+    updatedAt: over.updatedAt ?? "2099-01-01T00:00:00.000Z",
+    trashedAt: over.trashedAt ?? null,
+    deletedFromParentId: null,
+  };
+}
 /** notebook > group > 根文档 > 子文档 > 孙文档，另有旁观文档；子/孙带唯一正文关键词供 FTS 断言。 */
 function buildNested() {
   const nb = store.createNotebook("级联根");
@@ -641,6 +655,108 @@ describe("failpoint：导入 / 新建文档（文件 + DB）", () => {
   });
 });
 
+// ===== 4b) 目录同步镜像（folder 墓碑） =====
+describe("failpoint：目录同步镜像（folder 墓碑与事务）", () => {
+  it("importRemoteFolder 新目录插入失败 → folder 墓碑保留，重试成功后退役", () => {
+    const nb = store.createNotebook("待复原目录");
+    // 真实流程构造「已结算」folder 墓碑：purge 写 purged_at，同步侧结算后清空 purged_at（永久保护）。
+    store.deleteTreeNode(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
+    store.markPurgeSynced(nb.id);
+    const beforeDeleted = withMainDb((db) => db.prepare("SELECT * FROM deleted_notes WHERE id=?").all(nb.id));
+    expect(beforeDeleted).toHaveLength(1);
+    expect((beforeDeleted[0] as { purged_at: string | null; node_type: string }).purged_at).toBeNull();
+    expect((beforeDeleted[0] as { node_type: string }).node_type).toBe("folder");
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    expect(store.hasTreeNode(nb.id)).toBe(false);
+    const restored = folderOf(nb.id, { title: "待复原目录", updatedAt: new Date(Date.now() + 60_000).toISOString() });
+    withTrigger("main", "fp_folder_insert",
+      `CREATE TRIGGER fp_folder_insert BEFORE INSERT ON tree_nodes WHEN NEW.id='${nb.id}' BEGIN SELECT RAISE(ABORT,'failpoint:folder-insert'); END;`,
+      () => expect(() => store.importRemoteFolder(restored)).toThrow(/failpoint:folder-insert/));
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes WHERE id=?").all(nb.id))).toEqual(beforeDeleted);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    expect(store.hasTreeNode(nb.id)).toBe(false);
+    expect(store.listFoldersForSync().some((item) => item.id === nb.id)).toBe(false);
+    // 去故障重试成功：目录落库 + 墓碑退役。
+    store.importRemoteFolder(restored);
+    expect(store.hasTreeNode(nb.id)).toBe(true);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(false);
+    expect(withMainDb((db) => db.prepare("SELECT COUNT(*) AS c FROM deleted_notes WHERE id=?").get(nb.id))).toEqual({ c: 0 });
+    expect(store.listFoldersForSync().some((item) => item.id === nb.id && item.title === "待复原目录")).toBe(true);
+  });
+
+  it("importRemoteFolder 已有目录更新失败 → 墓碑与旧目录行都不变，重试成功", () => {
+    const nb = store.createNotebook("已有目录");
+    withMainDb((db) => db.prepare("INSERT INTO deleted_notes(id,title,parent_id,sort_order,updated_at,deleted_at,node_type,purged_at) VALUES(?,?,?,?,?,?,?,NULL)")
+      .run(nb.id, "已有目录", null, 0, "2026-08-01T00:00:00.000Z", "2026-08-02T00:00:00.000Z", "folder"));
+    const beforeTree = mainSnapshot([nb.id]);
+    const beforeDeleted = withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all());
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    const updated = folderOf(nb.id, { title: "远端改名目录", updatedAt: "2099-01-02T00:00:00.000Z" });
+    withTrigger("main", "fp_folder_update",
+      `CREATE TRIGGER fp_folder_update BEFORE UPDATE ON tree_nodes WHEN NEW.id='${nb.id}' BEGIN SELECT RAISE(ABORT,'failpoint:folder-update'); END;`,
+      () => expect(() => store.importRemoteFolder(updated)).toThrow(/failpoint:folder-update/));
+    expect(mainSnapshot([nb.id])).toEqual(beforeTree);
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all())).toEqual(beforeDeleted);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    store.importRemoteFolder(updated);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(false);
+    expect(store.listFoldersForSync().find((item) => item.id === nb.id)?.title).toBe("远端改名目录");
+    expect(withMainDb((db) => db.prepare("SELECT COUNT(*) AS c FROM deleted_notes WHERE id=?").get(nb.id))).toEqual({ c: 0 });
+  });
+
+  it("applyRemoteFolderMeta 元数据更新失败 → 墓碑与旧元数据保留，重试成功", () => {
+    const nb = store.createNotebook("元数据目录");
+    withMainDb((db) => db.prepare("INSERT INTO deleted_notes(id,title,parent_id,sort_order,updated_at,deleted_at,node_type,purged_at) VALUES(?,?,?,?,?,?,?,NULL)")
+      .run(nb.id, "元数据目录", null, 0, "2026-08-01T00:00:00.000Z", "2026-08-02T00:00:00.000Z", "folder"));
+    const beforeTree = mainSnapshot([nb.id]);
+    const beforeDeleted = withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all());
+    const updated = folderOf(nb.id, { title: "元数据新标题", updatedAt: "2099-01-03T00:00:00.000Z" });
+    withTrigger("main", "fp_folder_meta",
+      `CREATE TRIGGER fp_folder_meta BEFORE UPDATE ON tree_nodes WHEN NEW.id='${nb.id}' BEGIN SELECT RAISE(ABORT,'failpoint:folder-meta'); END;`,
+      () => expect(() => store.applyRemoteFolderMeta(updated)).toThrow(/failpoint:folder-meta/));
+    expect(mainSnapshot([nb.id])).toEqual(beforeTree);
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes ORDER BY id").all())).toEqual(beforeDeleted);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    store.applyRemoteFolderMeta(updated);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(false);
+    const row = store.listFoldersForSync().find((item) => item.id === nb.id)!;
+    expect(row.title).toBe("元数据新标题");
+    expect(row.updatedAt).toBe("2099-01-03T00:00:00.000Z");
+    expect(withMainDb((db) => db.prepare("SELECT COUNT(*) AS c FROM deleted_notes WHERE id=?").get(nb.id))).toEqual({ c: 0 });
+  });
+
+  it("applyRemoteFolderMeta 新目录（委托 importRemoteFolder）失败也保留墓碑", () => {
+    const nb = store.createNotebook("待复原元数据目录");
+    store.deleteTreeNode(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
+    store.markPurgeSynced(nb.id);
+    const beforeDeleted = withMainDb((db) => db.prepare("SELECT * FROM deleted_notes WHERE id=?").all(nb.id));
+    const restored = folderOf(nb.id, { title: "待复原元数据目录", updatedAt: new Date(Date.now() + 60_000).toISOString() });
+    withTrigger("main", "fp_folder_meta_insert",
+      `CREATE TRIGGER fp_folder_meta_insert BEFORE INSERT ON tree_nodes WHEN NEW.id='${nb.id}' BEGIN SELECT RAISE(ABORT,'failpoint:folder-meta-insert'); END;`,
+      () => expect(() => store.applyRemoteFolderMeta(restored)).toThrow(/failpoint:folder-meta-insert/));
+    expect(withMainDb((db) => db.prepare("SELECT * FROM deleted_notes WHERE id=?").all(nb.id))).toEqual(beforeDeleted);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    expect(store.hasTreeNode(nb.id)).toBe(false);
+    store.applyRemoteFolderMeta(restored);
+    expect(store.hasTreeNode(nb.id)).toBe(true);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(false);
+  });
+
+  it("已结算（purged_at 非空）folder 墓碑不随 active 目录落库退役", () => {
+    const nb = store.createNotebook("未结算S3目录");
+    store.deleteTreeNode(nb.id);
+    store.trashLifecycle.purgeTrashItem(nb.id);
+    const beforePurged = withMainDb((db) => db.prepare("SELECT id,node_type,purged_at FROM deleted_notes WHERE id=?").get(nb.id)) as { id: string; node_type: string; purged_at: string | null };
+    expect(beforePurged.purged_at).toBeTruthy();
+    store.importRemoteFolder(folderOf(nb.id, { title: "未结算S3目录", updatedAt: new Date(Date.now() + 60_000).toISOString() }));
+    expect(store.hasTreeNode(nb.id)).toBe(true);
+    expect(withMainDb((db) => db.prepare("SELECT id,node_type,purged_at FROM deleted_notes WHERE id=?").get(nb.id))).toEqual(beforePurged);
+    expect(store.syncState.isFolderPurged(nb.id)).toBe(true);
+    expect(store.syncState.listPurgedNotesForSync().some((item) => item.id === nb.id)).toBe(true);
+  });
+});
 // ===== 5) 日记与格式转换 =====
 describe("failpoint：日记与格式转换", () => {
   it("openDiaryDate：文档写入失败 → 日记本/年组/月组/正文一起回滚；已有日记新增月份失败不残留空分组", () => {
