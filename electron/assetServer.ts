@@ -14,7 +14,7 @@ import http from "node:http";
 import { APP_ORIGIN } from "./appOrigin.js";
 import fs from "node:fs";
 import path from "node:path";
-import sharp from "sharp";
+import { loadSharp } from "./sharpModule.js";
 import { isSafePathSegment as isSafeSegment } from "../src/core/storeUtils.js";
 import { mimeTypeForFilename } from "../src/core/assetNaming.js";
 import { localAttachmentImageSource } from "./ai/localAttachments.js";
@@ -201,6 +201,7 @@ async function thumbnailBuffer(filePath: string, width: number, stat: fs.Stats):
     const again = readThumbCache(key);
     if (again) return again;
     try {
+      const sharp = await loadSharp();
       const buf = await sharp(filePath).resize({ width, withoutEnlargement: true }).toBuffer();
       writeThumbCache(key, buf);
       return buf;
@@ -445,15 +446,19 @@ export async function startAssetServer(
         // （参照 Tauri 版 uploadWithWebpConversion；sharp 基于 libvips 支持 WebP/AVIF 解码）
         if (ext === ".webp" || ext === ".avif") {
           // 审计：解码前校验像素上限，防手工替换成超大尺寸文件导致转换 OOM
-          const meta = await sharp(buf).metadata().catch(() => null);
+          let sharp: Awaited<ReturnType<typeof loadSharp>> | null = null;
+          try { sharp = await loadSharp(); } catch { /* sharp 不可用：返回原格式，不让整条请求失败 */ }
+          const meta = sharp ? await sharp(buf).metadata().catch(() => null) : null;
           if (meta?.width && meta?.height && meta.width * meta.height > 50_000_000) {
             res.writeHead(400); res.end("image too large"); return;
           }
-          try {
-            buf = await sharp(buf).png().toBuffer();
-            outMime = "image/png";
-          } catch (error) {
-            console.warn("[asset-server] webp→png 转换失败，返回原格式:", error);
+          if (sharp) {
+            try {
+              buf = await sharp(buf).png().toBuffer();
+              outMime = "image/png";
+            } catch (error) {
+              console.warn("[asset-server] webp→png 转换失败，返回原格式:", error);
+            }
           }
         }
         const b64 = buf.toString("base64");

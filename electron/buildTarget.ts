@@ -70,6 +70,25 @@ export const ELECTRON_PACKAGE_FILES = [
   "!node_modules/**/*.d.ts",
   "!node_modules/**/*.d.mts",
   "!node_modules/**/*.d.cts",
+  // ---- 打包内容审计（261227）：依赖里的文档/测试/示例/源码不进包，保留 LICENSE*/NOTICE* 与 native 运行文件 ----
+  // 覆盖安装包 94 个生产依赖实测：命中项只有 mammoth/test、write-excel-file/docs、readable-stream/doc、
+  // lop/test、duck/test、option/test 与 README/CHANGELOG/测试文件（见 electron/packagingAudit.test.ts）。
+  "!node_modules/**/README*",
+  "!node_modules/**/CHANGELOG*",
+  "!node_modules/**/HISTORY*",
+  "!node_modules/**/docs/**",
+  "!node_modules/**/doc/**",
+  "!node_modules/**/examples/**",
+  "!node_modules/**/example/**",
+  "!node_modules/**/test/**",
+  "!node_modules/**/tests/**",
+  "!node_modules/**/__tests__/**",
+  "!node_modules/**/fixtures/**",
+  "!node_modules/**/__fixtures__/**",
+  "!node_modules/**/*.test.*",
+  "!node_modules/**/*.spec.*",
+  "!node_modules/**/*.ts",
+  "!node_modules/**/*.tsx",
 ] as const;
 
 /** 只读区：`files` 里允许出现的正向条目前缀（产物目录 + 已登记的源树直接进包文件）。 */

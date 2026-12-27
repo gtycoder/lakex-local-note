@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { loadSharp } from "../sharpModule.js";
 import { AppError } from "../../src/core/storeErrors.js";
 
 /** 图片硬约束：供应商单边上限 8192px（>=15 张时 4096）；我们统一更保守。 */
@@ -27,6 +27,7 @@ export function sniffImageMime(bytes: Buffer): string | null {
  */
 export async function toImageDataUrl(bytes: Buffer, name: string): Promise<string> {
   const sniffed = sniffImageMime(bytes);
+  const sharp = await loadSharp();
   const meta = await sharp(bytes, { failOn: "none" }).metadata().catch(() => null);
   const width = meta?.width ?? 0;
   const height = meta?.height ?? 0;

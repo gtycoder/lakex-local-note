@@ -154,8 +154,25 @@
       "!node_modules/openai/src/**",
       "!node_modules/**/*.d.ts",
       "!node_modules/**/*.d.mts",
-      "!node_modules/**/*.d.cts"
+      "!node_modules/**/*.d.cts",
+      "!node_modules/**/README*",
+      "!node_modules/**/CHANGELOG*",
+      "!node_modules/**/HISTORY*",
+      "!node_modules/**/docs/**",
+      "!node_modules/**/doc/**",
+      "!node_modules/**/examples/**",
+      "!node_modules/**/example/**",
+      "!node_modules/**/test/**",
+      "!node_modules/**/tests/**",
+      "!node_modules/**/__tests__/**",
+      "!node_modules/**/fixtures/**",
+      "!node_modules/**/__fixtures__/**",
+      "!node_modules/**/*.test.*",
+      "!node_modules/**/*.spec.*",
+      "!node_modules/**/*.ts",
+      "!node_modules/**/*.tsx"
     ],
+    "asar": true,
     "mac": {
       "category": "public.app-category.productivity",
       "target": [
@@ -174,6 +191,14 @@
     "asarUnpack": [
       "electron/preload.cjs"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "icon": "build/icon.png"
   },
   "license": "AGPL-3.0-only"

@@ -245,6 +245,8 @@ export const WEB_METHODS: Record<string, string> = {
   getSafeModeState: "get_safe_mode_state",
   exitSafeMode: "exit_safe_mode",
   copySafeModeDiagnostics: "copy_safe_mode_diagnostics",
+  // 261227：本地诊断 JSON 导出（隐私安全；Web 客户端复用同一 handler）
+  exportLocalDiagnostics: "export_local_diagnostics",
 };
 
 /** 生成 window.lakeNative 的 HTTP shim（方法面 = preload.cjs）。 */

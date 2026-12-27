@@ -107,8 +107,13 @@ describe("package.json 打包清单 = 契约常量（A-8/A-9）", () => {
 
   it("测试与夹具绝不进包（思源改造前的原病：files 写整目录 electron ⇒ 34 个 *.test.js 进包）", () => {
     const files = pkg.build?.files ?? [];
-    const leaked = files.filter((entry) => /\.test\.[cm]?[jt]sx?/.test(entry) || entry.includes("fixtures"));
+    // 负向排除项（! 前缀）里出现 test/fixtures 是刻意的「排除测试/夹具」；这里只查正向条目。
+    const leaked = files
+      .filter((entry) => !entry.startsWith("!"))
+      .filter((entry) => /\.test\.[cm]?[jt]sx?/.test(entry) || entry.includes("fixtures"));
     expect(leaked, "打包清单里出现测试/夹具路径").toEqual([]);
+    expect(files, "应显式排除依赖里的测试/夹具").toContain("!node_modules/**/fixtures/**");
+    expect(files, "应显式排除依赖里的测试/夹具").toContain("!node_modules/**/__fixtures__/**");
     // 同时确认：files 里没有任何「整个源码目录」的条目（那是思源改造前的写法）
     const wholeDir = files.filter((entry) => entry === "electron" || entry === "electron/" || entry === "electron/**");
     expect(wholeDir, "不允许把整个 electron/ 源码目录作为打包输入").toEqual([]);

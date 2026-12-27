@@ -16,7 +16,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, shel
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import sharp from "sharp";
+import { loadSharp } from "../sharpModule.js";
 import type { DraftJournal } from "../draftJournal.js";
 import { Store } from "../store.js";
 import type { QuickNotesStore } from "../quickNotes.js";
@@ -500,12 +500,14 @@ export function registerNotesIpc(
     let animated = false;
 
     if (ext === ".gif") {
+      const sharp = await loadSharp();
       original = await fs.promises.readFile(full);
       const converted = await sharp(original).png().toBuffer().catch(() => null);
       if (!converted) throw new IpcInputError("图片解码失败（GIF 转 PNG 未成功）");
       png = converted;
       animated = true;
     } else if (ext === ".webp" || ext === ".avif") {
+      const sharp = await loadSharp();
       original = await fs.promises.readFile(full);
       const meta = await sharp(original, { animated: true }).metadata().catch(() => null);
       animated = (meta?.pages ?? 1) > 1;

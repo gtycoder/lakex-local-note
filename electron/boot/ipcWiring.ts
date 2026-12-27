@@ -12,7 +12,7 @@
  *    **本文件不得定义第二条队列**（单飞判据在 main.ts；F16 反向护栏见 maintenanceQueueScope.test.ts）。
  */
 import { isTagDirectoryWrite } from "../../src/core/quickNoteTags.js";
-import { app, BrowserWindow, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, type WebFrameMain } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import type { Store } from "../store.js";
@@ -43,7 +43,9 @@ import { registerWebIpc } from "../ipc/registerWeb.js";
 import { registerSyncIpc } from "../ipc/registerSync.js";
 import { registerQuickNotesIpc } from "../ipc/registerQuickNotes.js";
 import { registerLogIpc } from "../ipc/registerLogIpc.js";
-import { registerSystemInfoIpc } from "../ipc/registerSystemInfo.js";
+import { readVersionsFromPackageJson, registerSystemInfoIpc } from "../ipc/registerSystemInfo.js";
+import { registerDiagnosticsIpc } from "../ipc/registerDiagnostics.js";
+import type { StartupPhase } from "../startupMetrics.js";
 import { registerSafeModeIpc } from "../ipc/registerSafeMode.js";
 import { registerDataRecoveryIpc } from "../ipc/registerDataRecovery.js";
 import { registerBackupIpc } from "../ipc/registerBackupIpc.js";
@@ -89,6 +91,8 @@ export interface IpcWiringDeps {
   readonly getSafeModeState: () => SafeModeState | null;
   /** 用户显式退出安全模式（清 main.ts 里的 safeModeActive/safeModeState）。 */
   readonly onSafeModeExit: () => void;
+  /** 启动阶段时间线快照（本地诊断导出用；只读）。 */
+  readonly startupPhases: () => StartupPhase[];
 }
 
 /** 便携包导出入口可用性（单一判据在 core/portableFormat；这里只喂同步状态）。 */
@@ -219,6 +223,34 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   // 261114：画板自定义素材文件夹（设备本地；桌面可打开文件夹管理）。
   registerBoardMaterialsIpc(ipc, { store });
   registerSystemInfoIpc(ipc, { store, quickNotes, workspaceRoot: deps.workspaceRoot });
+  // 261227：隐私安全本地诊断导出（JSON 存盘；不含笔记正文/密钥/token/路径/文件内容）。
+  {
+    const packageMeta = readVersionsFromPackageJson(path.join(app.getAppPath(), "package.json"));
+    registerDiagnosticsIpc(ipc, {
+      appName: packageMeta.app.name,
+      appVersion: app.getVersion() || packageMeta.app.version,
+      packaged: app.isPackaged,
+      runtime: {
+        electron: process.versions.electron ?? "",
+        chromium: process.versions.chrome ?? "",
+        node: process.versions.node ?? "",
+        platform: process.platform,
+        arch: process.arch,
+      },
+      deps: packageMeta.deps,
+      startupPhases: () => deps.startupPhases(),
+      safeMode: () => {
+        const state = deps.getSafeModeState();
+        return state ? { active: state.active === true, ...(typeof state.reason === "string" ? { reason: state.reason } : {}) } : null;
+      },
+      userDataDir: app.getPath("userData"),
+      documentsDir: () => app.getPath("documents"),
+      showSaveDialog: (options) => {
+        const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        return win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options);
+      },
+    });
+  }
   // Batch3-B：安全模式三件事（读状态 / 复制诊断 / 显式退出）。通道登记见 electron/ipc/ipcChannelParity.test.ts。
   registerSafeModeIpc(ipc, {
     userDataDir: app.getPath("userData"),

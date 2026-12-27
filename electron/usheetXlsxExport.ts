@@ -14,9 +14,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import sharp from "sharp";
-import writeXlsxFile from "write-excel-file/node";
 import type { CellObject, Sheet, SheetData } from "write-excel-file/node";
+import { loadSharp } from "./sharpModule.js";
+import { importColdModule } from "./lazyImport.js";
 import { isSafePathSegment } from "../src/core/storeUtils.js";
 import { parseLocalAssetUrl } from "../src/core/assetUrl.js";
 import { buildUsheetExcelModel, type UsheetExcelCell, type UsheetExcelSheet } from "../src/core/usheetExcel.js";
@@ -107,6 +107,7 @@ async function resolveImage(source: string, noteId: string, assetsDir: string): 
   // webp / bmp / svg / tiff / avif 等 Excel 不稳的格式（含内联 data URL）：统一转 png。
   if (contentType !== "image/png" && contentType !== "image/jpeg" && contentType !== "image/gif") {
     try {
+      const sharp = await loadSharp();
       bytes = await sharp(bytes).png().toBuffer();
       contentType = "image/png";
     } catch {
@@ -190,6 +191,7 @@ export async function buildUsheetXlsx(workbook: UsheetWorkbook, opts: { noteId: 
       let height = Math.round(ref.height);
       if (!(width > 0) || !(height > 0)) {
         try {
+          const sharp = await loadSharp();
           const meta = await sharp(resolved.content).metadata();
           width = meta.width ?? 0;
           height = meta.height ?? 0;
@@ -215,6 +217,7 @@ export async function buildUsheetXlsx(workbook: UsheetWorkbook, opts: { noteId: 
     }
     sheets.push(toLibSheet(sheet, images));
   }
+  const { default: writeXlsxFile } = await importColdModule("Excel 导出模块", () => import("write-excel-file/node"));
   const buffer = await writeXlsxFile(sheets).toBuffer();
   return {
     bytes: new Uint8Array(buffer),

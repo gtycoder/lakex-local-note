@@ -51,11 +51,14 @@
 | --- | --- | --- | --- |
 | `[start] …` | info | `main.ts` whenReady | 版本 / Electron / 平台 / userData / 生效级别（排障第一行） |
 | `[perf] boot.ready` | info | `main.ts` revealMainWindow | 从 main 加载到主窗口首帧的耗时（reason=renderer-ready/fallback） |
+| `[perf] boot.<phase>` | info | `main.ts` / `logger.logBootPhase` | 启动阶段一行：delta 毫秒 + atMs 累计（store-open / workspace-open / asset-services / ipc-registered / web-client / window-created / startup-complete；恢复模式记 startup-recovery） |
+| `[mem] <label>` | info | `logger.logProcessMemory` | `app.getAppMetrics()` 进程级内存摘要：procs/totalMB/peakMB/mainMB/rendererMB/gpuMB/utilityMB/otherMB（每次启动一行，失败静默） |
 | `[boot]` splash / window | info | `main.ts` | 启动链路节点 |
-| `[perf] ipc.<channel>` | debug | `electron/ipc/registrar.ts` | 每次 IPC 耗时（正式环境丢弃） |
-| `[perf] ipc.slow` | warn | 同上 | 单次 IPC ≥ 200ms（正式环境保留） |
+| `[perf] ipc.<channel>` | debug | `electron/ipc/registrar.ts` | 每次 IPC 耗时 + 载荷估算 `bytes=<n> args=<n>`（有界遍历不序列化；正式环境丢弃） |
+| `[perf] ipc.slow` | warn | 同上 | 单次 IPC ≥ 200ms（正式环境保留；带 channel/ms/bytes/args，capped=true 表示体量封顶估算） |
+| `[ipc] <channel> 失败` | error | 同上 | 通道名 + 耗时 + bytes/args + 错误摘要（不记入参内容；正式环境保留） |
 | `[perf] ai.chat` | info | `electron/ipc/registerAi.ts` | 每轮总时长、请求准备时间、首段非空正文到达主进程的时间、正文增量最大间隔、增量数与字符数 |
-| `[ipc] <channel> 失败` | error | 同上 | 通道名 + 耗时 + 错误摘要 |
+| 本地诊断导出 | — | `electron/localDiagnostics.ts` / `ipc/registerDiagnostics.ts` | 新 IPC `export_local_diagnostics` 保存 JSON：版本/平台/启动阶段/进程内存/最近日志摘要（脱敏、只收结构化诊断前缀、不含正文/密钥/token/路径/文件内容） |
 | `[perf] note.save` | debug / info | `electron/store.ts` | 保存耗时 + 正文字数；≥200ms 或 ≥1MB 升 info |
 | `[perf] sync.round` | info | `electron/syncEngineController.ts` | 一轮同步：耗时、上传/下载条数、字节数、文件夹数、墓碑数、冲突数、warnings |
 | `[perf] sync.push-single` | info | `src/core/s3v3/quickPush/pipeline.ts`（phase 由适配层记录） | 「保存并同步」单条推送：状态、请求数与分类、phase 分段耗时（pointer/index/body/upload/publish/baseline） |
@@ -64,7 +67,7 @@
 | `[perf] editor.init` | info | `src/features/editor/EditorTab.tsx` | 打开文档初始化耗时 + noteId / mode / chars / locked |
 | `[heap]` | info | `logHeapPeak` | 主进程堆/常驻峰值（仅新峰值） |
 | `[crash]` | error/warn | `main.ts` | uncaughtException / unhandledRejection / render-process-gone / preload-error / child-process-gone |
-| `[security]` | warn | `main.ts` | 被阻止的窗口导航 |
+| `[security]` | warn | `window/windowSecurity.ts` / `window/appPermissions.ts` | 被阻止的窗口导航 / 被拒绝的权限请求 |
 | `[ui]` | warn/info | `main.ts` | 窗口 unresponsive / responsive |
 | `[console-noise]` | info | `electron/consoleNoise.ts` | 一次粘贴的 N 条 CSP 拦截通知折叠成一行 |
 | `(main)` 桥接 | 原级 | `electron/logger.ts` `installConsoleBridge` | 主进程既有 `console.warn/error/info/debug/log` 统一落盘（打包版没有终端，不桥接就丢） |

@@ -57,7 +57,7 @@ describe("buildMainWindowOptions 平台分支", () => {
     expect(light.minHeight).toBe(480);
     expect(light.show).toBe(false);
     expect(light.backgroundColor).toBe("#FFFFFF");
-    expect(light.webPreferences).toMatchObject({ preload, contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true });
+    expect(light.webPreferences).toMatchObject({ preload, contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true, spellcheck: false });
     const dark = buildMainWindowOptions({ platform: "darwin", bounds, dark: true, preload });
     expect(dark.backgroundColor).toBe("#1e2126");
   });

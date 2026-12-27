@@ -2,7 +2,8 @@ import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import { encodeIpcError } from "./errors.js";
 import { validateIpcArgs } from "./argValidation.js";
 import { log } from "../logger.js";
-import { describeError } from "../../src/core/logFormat.js";
+import { describeError, formatLogFields } from "../../src/core/logFormat.js";
+import { estimateIpcPayloadSize, type IpcPayloadSize } from "./ipcPayloadSize.js";
 
 export type IpcArgs = unknown[];
 export type IpcHandler<Args extends IpcArgs> = (...args: Args) => unknown | Promise<unknown>;
@@ -34,19 +35,21 @@ function createHttpStubEvent(httpSend?: (channel: string, payload: unknown) => v
 const SLOW_IPC_MS = 200;
 
 /**
- * 每次 IPC 调用的耗时埋点（261023）：
- * - 成功：debug 全量（[perf] ipc.<channel> <ms>ms）；≥SLOW_IPC_MS 升为 warn；
- * - 失败：error（带通道名 + 耗时 + 错误摘要）。
+ * 每次 IPC 调用的耗时埋点（261023；261227 补载荷体量）：
+ * - 成功：debug 全量（[perf] ipc.<channel> <ms>ms bytes=<n> args=<n>）；≥SLOW_IPC_MS 升为 warn；
+ * - 失败：error（带通道名 + 耗时 + 载荷体量 + 错误摘要）。
+ * - 载荷只记**估算字节数**（一次有界遍历，不序列化、不记内容）；capped=true 表示至少这么大。
  * 正式环境 file=info ⇒ 逐次调用不落盘，只留慢调用与失败，不会把日志刷爆。
  */
-function logIpcCall(channel: string, startedAt: number, error?: unknown): void {
+function logIpcCall(channel: string, startedAt: number, payload: IpcPayloadSize, error?: unknown): void {
   const ms = Date.now() - startedAt;
+  const fields = formatLogFields({ bytes: payload.bytes, args: payload.args, capped: payload.capped || undefined });
   if (error !== undefined) {
-    log.ipc.error("[ipc] " + channel + " 失败 " + ms + "ms " + describeError(error));
+    log.ipc.error("[ipc] " + channel + " 失败 " + ms + "ms" + fields + " " + describeError(error));
     return;
   }
-  if (ms >= SLOW_IPC_MS) log.ipc.warn("[perf] ipc.slow " + channel + " " + ms + "ms");
-  else log.ipc.debug("[perf] ipc." + channel + " " + ms + "ms");
+  if (ms >= SLOW_IPC_MS) log.ipc.warn("[perf] ipc.slow " + channel + " " + ms + "ms" + fields);
+  else log.ipc.debug("[perf] ipc." + channel + " " + ms + "ms" + fields);
 }
 
 export function createIpcRegistrar(
@@ -58,28 +61,30 @@ export function createIpcRegistrar(
   const handleEvent = <Args extends IpcArgs>(channel: string, handler: IpcEventHandler<Args>) => {
     registry.set(channel, async (args: unknown[]) => {
       const startedAt = Date.now();
+      const payload = estimateIpcPayloadSize(args);
       try {
         validateIpcArgs(channel, args);
         const result = await handler(createHttpStubEvent(httpSend), ...(args as Args));
         afterInvoke?.(channel);
-        logIpcCall(channel, startedAt);
+        logIpcCall(channel, startedAt, payload);
         return result;
       } catch (error) {
-        logIpcCall(channel, startedAt, error);
+        logIpcCall(channel, startedAt, payload, error);
         throw error;
       }
     });
     ipcMain.handle(channel, async (event, ...args) => {
       const startedAt = Date.now();
+      const payload = estimateIpcPayloadSize(args);
       try {
         validateSender(event);
         validateIpcArgs(channel, args);
         const result = await handler(event, ...(args as Args));
         afterInvoke?.(channel);
-        logIpcCall(channel, startedAt);
+        logIpcCall(channel, startedAt, payload);
         return result;
       } catch (error) {
-        logIpcCall(channel, startedAt, error);
+        logIpcCall(channel, startedAt, payload, error);
         // Electron 的 invoke 序列化不会可靠保留 Error 自定义字段；只抛出
         // 明确的可序列化 envelope，让 preload 能稳定恢复 code。
         throw encodeIpcError(error);

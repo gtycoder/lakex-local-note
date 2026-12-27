@@ -16,7 +16,8 @@
 import path from "node:path";
 import { app } from "electron";
 import electronLog from "electron-log/main";
-import { formatLogFields, joinConsoleArgs, type LogFields } from "../src/core/logFormat.js";
+import { formatLogFields, joinConsoleArgs, perfMessage, type LogFields } from "../src/core/logFormat.js";
+import { memoryLogFields, summarizeAppMetrics, type StartupPhase } from "./startupMetrics.js";
 import { resolveLogLevels, type LogLevelConfig } from "./logLevels.js";
 import { LOG_FILE_NAME } from "./logFileName.js";
 
@@ -96,6 +97,21 @@ export function logStartupInfo(extra?: LogFields): void {
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 启动阶段耗时一行（[perf] boot.<phase> <delta>ms atMs=<累计>；每次启动每阶段只记一次）。 */
+export function logBootPhase(phase: StartupPhase): void {
+  if (!isElectronMain) return;
+  log.boot.info(perfMessage("boot." + phase.name, phase.deltaMs, { atMs: phase.sinceStartMs }));
+}
+
+/** 进程级内存摘要一行（app.getAppMetrics：主/渲染/GPU/utility/其它常驻 MB + 进程数；失败静默不影响启动）。 */
+export function logProcessMemory(label: string): void {
+  if (!isElectronMain) return;
+  try {
+    const summary = summarizeAppMetrics(app.getAppMetrics());
+    log.perf.info("[mem] " + label + formatLogFields(memoryLogFields(summary)));
+  } catch { /* getAppMetrics 暂时不可用：不阻断启动 */ }
 }
 
 let heapPeakBytes = 0;
