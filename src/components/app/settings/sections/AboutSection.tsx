@@ -7,7 +7,7 @@ import { S3V3_POINTER_VERSION } from "../../../../core/s3v3/protocol/s3v3Types";
 import { UpdateSection } from "./UpdateSection";
 
 export function AboutSection({ c }: { c: SettingsPanelContext }) {
-  const { LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, copyDiagnostics, depVersion, revealFolder, sysInfo } = c;
+  const { LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, copyDiagnostics, exportDiagnostics, depVersion, revealFolder, sysInfo } = c;
   return (
     <>
               {/* 更新中心并入关于页顶部：Group title="更新" 由 UpdateCenter 提供，这里保留懒加载边界。 */}
@@ -67,6 +67,9 @@ export function AboutSection({ c }: { c: SettingsPanelContext }) {
                       {/* 261116 用户验收：单动作行统一「说明在左、操作在右」（原 descAfter + 左起按钮会留一条空带）。 */}
                       <Item itemId="about-diagnostics" name="复制诊断信息" desc="复制版本与运行环境信息，便于反馈问题。">
                         <button className="ln-btn ln-btn--outlined" onClick={() => void copyDiagnostics()} disabled={!sysInfo}>复制诊断信息</button>
+                      </Item>
+                      <Item itemId="about-diagnostics-export" name="导出诊断报告" desc="保存一份隐私安全的 JSON 诊断报告（版本、运行环境、启动与内存摘要和最近日志摘要；不含笔记正文与密钥）。">
+                        <button className="ln-btn ln-btn--outlined" onClick={() => void exportDiagnostics()} disabled={!sysInfo}>导出诊断报告</button>
                       </Item>
                       <Block itemId="about-health-entry" name="一致性检查" desc="在「数据维护」页运行一致性检查。" />
                     </Group>

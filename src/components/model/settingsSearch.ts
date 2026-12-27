@@ -149,6 +149,7 @@ export const SETTING_ITEMS: SettingItemEntry[] = [
   { id: "about-history-dir", category: "about", label: "历史快照目录", keywords: "历史快照 目录 路径" },
   { id: "about-logs-dir", category: "about", label: "日志目录", keywords: "日志目录 路径 log" },
   { id: "about-diagnostics", category: "about", label: "复制诊断信息", keywords: "诊断 复制 信息 反馈 报错" },
+  { id: "about-diagnostics-export", category: "about", label: "导出诊断报告", keywords: "诊断 导出 报告 JSON 日志 内存 启动 性能 排查 反馈 支持" },
   { id: "about-health-entry", category: "about", label: "一致性检查", keywords: "体检 在哪 一致性" },
   { id: "about-siyuan-license", category: "about", label: "思源笔记 SiYuan", keywords: "思源 SiYuan AGPL 许可 移植 署名" },
   { id: "about-lakex-license", category: "about", label: "语雀 Lake 内核", keywords: "lakex 语雀 闭源 内核" },
