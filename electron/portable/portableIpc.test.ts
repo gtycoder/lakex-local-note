@@ -6,6 +6,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import type { IpcRegistrar } from "../ipc/registrar.js";
 import type { PortableExportAvailability, PortableExportProgress } from "../../src/core/portable/portableFormat.js";
+import { cancelTrackedTask } from "../ipc/taskRegistry.js";
 
 vi.mock("electron", () => ({ dialog: { showOpenDialog: vi.fn() } }));
 
@@ -159,6 +160,36 @@ describe("portable IPC（入口门禁 + 导出）", () => {
     });
     await expect(call("portable_export_pick_dir")).resolves.toBeNull();
     await expect(call("portable_export_run")).rejects.toThrow("请先选择导出目录");
+  });
+
+  it("taskId + cancel_task：在安全点中止导出，不留半成品；之后可重新运行", async () => {
+    const workspace = makeWorkspace();
+    const target = tempDir("lakex-portable-ipc-cancel-");
+    const { ipc, call } = makeIpc();
+    let cancelArmed = true;
+    registerPortableIpc(ipc, {
+      workspaceRoot: () => workspace,
+      stagingParent: () => path.join(workspace, "..", "portable-import"),
+      appVersion: () => "1.0.4",
+      enqueueMaintenance: (task) => task(),
+      snapshotDatabases: makeSnapshot,
+      availability: () => AVAILABLE,
+      cloudState: () => OFFLINE_CLOUD,
+      counts: () => ({ folders: 0, quickNotes: 0, tags: 0 }),
+      pickDirectory: async () => target,
+      now: () => new Date("2026-11-09T12:00:00Z"),
+      broadcastProgress: (progress) => {
+        if (cancelArmed && progress.phase === "snapshot") { cancelArmed = false; cancelTrackedTask("export-cancel-1"); }
+      },
+    });
+    await call("portable_export_pick_dir");
+    await expect(call("portable_export_run", "export-cancel-1")).rejects.toMatchObject({ name: "AbortError" });
+    expect(fs.readdirSync(target)).toEqual([]);
+    expect((await call("portable_export_status") as { lastExport: unknown }).lastExport).toBeNull();
+    // 取消后 running 复位：再次导出成功（同时间戳 → 首个文件名）
+    const result = await call("portable_export_run", "export-cancel-2") as { path: string };
+    expect(fs.existsSync(result.path)).toBe(true);
+    expect(path.basename(result.path)).toBe("lakex-portable-2026-11-09-12-00-00.zip.lln");
   });
 
   it("portable_import_run 先入维护队列：队列未放行时不执行导入", async () => {

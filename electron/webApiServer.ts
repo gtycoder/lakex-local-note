@@ -88,6 +88,7 @@ export const WEB_METHODS: Record<string, string> = {
   batchNotes: "batch_notes",
   duplicateNotes: "duplicate_notes",
   cancelDuplicateNotes: "cancel_duplicate_notes",
+  cancelTask: "cancel_task",
   pickMarkdownFiles: "pick_markdown_files",
   pickImportFiles: "pick_import_files",
   readImportImage: "read_import_image",

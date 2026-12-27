@@ -46,4 +46,27 @@ describe("PDF 文本抽取（主进程）", () => {
     await expect(extractPdfText(Buffer.alloc(33 * 1024 * 1024))).rejects.toThrow(/过大/);
     expect(mocks.extractText).not.toHaveBeenCalled();
   });
+
+  it("已取消的 signal 直接拒绝（AbortError），不进入解析", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const error = await extractPdfText(Buffer.from("%PDF-1.4"), undefined, controller.signal).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ name: "AbortError" });
+    expect(mocks.extractText).not.toHaveBeenCalled();
+  });
+
+  it("运行中取消：调用方收到 AbortError，且取消的结果不写缓存", async () => {
+    let release!: (value: { totalPages: number; text: string }) => void;
+    mocks.extractText.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const controller = new AbortController();
+    const pending = extractPdfText(Buffer.from("%PDF-1.4"), "note/a.pdf/cancel", controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    const error = await pending.catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ name: "AbortError" });
+    release({ totalPages: 1, text: "late" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    mocks.extractText.mockResolvedValue({ totalPages: 1, text: "fresh" });
+    await expect(extractPdfText(Buffer.from("%PDF-1.4"), "note/a.pdf/cancel")).resolves.toMatchObject({ text: "fresh" });
+  });
 });

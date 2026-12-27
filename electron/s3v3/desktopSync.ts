@@ -6,7 +6,7 @@ import type { SyncProgress, SyncResult } from "../syncTypes.js";
 import type { Store } from "../store.js";
 import { S3v3S3Remote } from "./s3Remote.js";
 import { DesktopStoreDevice } from "./desktopStoreAdapter.js";
-import { S3v3SyncEngine, S3v3SyncError, classifyS3v3Error, type QuickNotePushResult } from "./syncEngine.js";
+import { S3v3SyncEngine, S3v3SyncError, classifyS3v3Error, type QuickNotePushResult, type S3v3DeepCleanupProgress } from "./syncEngine.js";
 import { annotateSyncError } from "./syncErrorInfo.js";
 import type { S3v3Remote } from "./ports.js";
 import { getQuickNotesStoreForV3 } from "./quickNotesRegistry.js";
@@ -72,7 +72,7 @@ function desktopDeviceId(store: Store): string {
 /** v3 深度清理：文档 + 小记统一按当前 pointer/index/声明算 keep 集（含历史引用与保留窗口）。 */
 export async function runV3DeepCleanup(
   store: Store,
-  opts: { dryRun?: boolean; retentionDays?: number; remote?: S3v3Remote } = {},
+  opts: { dryRun?: boolean; retentionDays?: number; remote?: S3v3Remote; signal?: AbortSignal; onProgress?: (progress: S3v3DeepCleanupProgress) => void } = {},
 ): Promise<{ deleted: string[]; kept: number }> {
   const settings = store.settingsRepository.getS3Settings();
   if (!settings && !opts.remote) throw new Error("请先保存 S3 配置");
@@ -90,6 +90,8 @@ export async function runV3DeepCleanup(
     dryRun: opts.dryRun,
     extraKeep: new Set([...localHistoryAssetRefs(store), ...localQuickNoteHistoryAssetRefs(quickNotes)]),
     retentionDays: opts.retentionDays ?? gc.gcRetentionDays,
+    ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
   });
   return { deleted: result.deleted, kept: result.kept };
 }

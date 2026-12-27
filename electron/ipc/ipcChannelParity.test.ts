@@ -77,6 +77,8 @@ function nativeWrapperMethods(): Set<string> {
  */
 const PRELOAD_EVENT_SUBSCRIPTIONS = [
   "onAiStream",
+  "onBackupProgress",
+  "onDeepCleanupProgress",
   "onDuplicateProgress",
   "onLibraryChanged",
   "onNoteBodyChanged",
@@ -180,8 +182,9 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 202（261217：check_sync_remote —— 只读 pointer 轻量探测云端是否有变更，顶栏云图标「有云端变更」）。
     // → 206（261224：小记历史快照 list/preview/restore/delete_quick_note_history）。
     // → 207（261227：export_local_diagnostics —— 隐私安全本地诊断 JSON 导出）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(207);
-    expect(preloadChannels().size).toBe(207);
-    expect(Object.keys(WEB_METHODS).length).toBe(207);
+    // → 208（261227 长任务统一取消：cancel_task —— taskId → 主进程 AbortController；其余进度走事件频道不计通道）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(208);
+    expect(preloadChannels().size).toBe(208);
+    expect(Object.keys(WEB_METHODS).length).toBe(208);
   });
 });

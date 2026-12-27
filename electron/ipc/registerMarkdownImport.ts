@@ -20,13 +20,14 @@ import {
 } from "../markdownImportScan.js";
 import type { ImportPickedFile } from "../documentImportScan.js";
 import { importColdModule } from "../lazyImport.js";
+import { startTrackedTask } from "./taskRegistry.js";
 
 /** 主进程侧可注入点（测试替换对话框/描述函数）。 */
 export interface MarkdownImportIpcDeps {
   showOpenDialog?: typeof dialog.showOpenDialog;
   describeFile?: (absPath: string) => MarkdownPickedFile;
   /** 新导入（Word/Excel/CSV/Markdown）的文件描述；测试可注入。 */
-  describeImport?: (absPath: string) => Promise<ImportPickedFile>;
+  describeImport?: (absPath: string, signal?: AbortSignal) => Promise<ImportPickedFile>;
   readImage?: typeof readImportImage;
 }
 
@@ -59,9 +60,9 @@ export function registerMarkdownImportIpc(ipc: IpcRegistrar, deps: MarkdownImpor
   const describeFile = deps.describeFile ?? ((absPath: string) => describeMarkdownFile(absPath));
   // 冷模块：documentImportScan 静态引入 mammoth / read-excel-file（约 7MB parse 成本），
   // 只在真正导入 Word/Excel/CSV 时才加载；加载失败给可读错误（不拖垮 IPC 通道装配）。
-  const describeImport = deps.describeImport ?? (async (absPath: string) => {
+  const describeImport = deps.describeImport ?? (async (absPath: string, signal?: AbortSignal) => {
     const { describeImportFile } = await importColdModule("Word/Excel 导入解析模块", () => import("../documentImportScan.js"));
-    return describeImportFile(absPath);
+    return describeImportFile(absPath, signal);
   });
   const readImage = deps.readImage ?? readImportImage;
 
@@ -101,7 +102,7 @@ export function registerMarkdownImportIpc(ipc: IpcRegistrar, deps: MarkdownImpor
       ],
     };
   };
-  ipc.handle("pick_import_files", async (rawKind: unknown): Promise<ImportPickedFile[]> => {
+  ipc.handle("pick_import_files", async (rawKind: unknown, taskId?: string): Promise<ImportPickedFile[]> => {
     const config = pickerConfig(rawKind);
     const result = await showOpenDialog(focusedWindow() ?? undefined as unknown as BrowserWindow, {
       title: config.title,
@@ -111,7 +112,13 @@ export function registerMarkdownImportIpc(ipc: IpcRegistrar, deps: MarkdownImpor
     });
     if (result.canceled || result.filePaths.length === 0) return [];
     rememberImportRoots(result.filePaths);
-    return Promise.all(result.filePaths.map((filePath) => describeImport(filePath)));
+    // 跨 IPC 不能传 AbortSignal：taskId → 主进程 AbortController；取消时排队/运行中的 CPU 解析任务一起取消。
+    const tracked = startTrackedTask(typeof taskId === "string" ? taskId : undefined);
+    try {
+      return await Promise.all(result.filePaths.map((filePath) => describeImport(filePath, tracked.signal)));
+    } finally {
+      tracked.finish();
+    }
   });
 
   // 读导入图片字节（供渲染层 uploadResource 物化资产）。

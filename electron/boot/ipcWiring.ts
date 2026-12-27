@@ -41,6 +41,9 @@ import { registerAiIpc } from "../ipc/registerAi.js";
 import { registerAiWritingIpc } from "../ipc/registerAiWriting.js";
 import { registerWebIpc } from "../ipc/registerWeb.js";
 import { registerSyncIpc } from "../ipc/registerSync.js";
+import { registerTaskControlIpc } from "../ipc/registerTaskControl.js";
+import type { S3v3DeepCleanupProgress } from "../../src/core/s3v3Engine.js";
+import type { BackupProgress } from "../../src/core/taskControl.js";
 import { registerQuickNotesIpc } from "../ipc/registerQuickNotes.js";
 import { registerLogIpc } from "../ipc/registerLogIpc.js";
 import { readVersionsFromPackageJson, registerSystemInfoIpc } from "../ipc/registerSystemInfo.js";
@@ -72,6 +75,8 @@ export interface IpcWiringDeps {
   readonly broadcastSyncProgress: (p: SyncProgress) => void;
   readonly broadcastNoteBodyChanged: (saved: NoteDocument) => void;
   readonly broadcastPortableProgress: (p: PortableExportProgress) => void;
+  readonly broadcastBackupProgress: (p: BackupProgress) => void;
+  readonly broadcastDeepCleanupProgress: (p: S3v3DeepCleanupProgress) => void;
   /** 浏览器端服务控制器（内存态；未开启 = null）。 */
   readonly getWebServerController: () => WebServerController | null;
   /** 更新中心服务（whenReady 里装配；未装配时 update 通道必须明确报错而不是静默）。 */
@@ -168,6 +173,8 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   });
 
   // 261106 批量导出（数据层 electron/batchExport.ts）：按类型默认格式导出到同一目录，只读不写源。
+  // 长任务跨 IPC 取消入口（taskId → AbortController；各长任务 handler 自己登记/注销）。
+  registerTaskControlIpc(ipc);
   registerBatchExportIpc(ipc, { store });
   // 261106 Markdown 导入：文件选择/目录扫描/图片字节（转换与落盘在 renderer 管线，见 src/features/import/）。
   registerMarkdownImportIpc(ipc);
@@ -215,6 +222,7 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
     runFullSync: deps.runFullSync,
     enqueueMaintenance: deps.enqueueMaintenance,
     broadcastSyncProgress: deps.broadcastSyncProgress,
+    broadcastDeepCleanupProgress: deps.broadcastDeepCleanupProgress,
     restartGcTimers: () => deps.restartGcTimers(),
     restartSyncTimers: () => deps.restartSyncTimers(),
   });
@@ -276,7 +284,7 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
       saveSettings: (settings) => (deps.getAutoBackupRunner() ?? {
         saveSettings: (value: typeof settings) => store.settingsRepository.saveAutoBackupSettings(value),
       }).saveSettings(settings),
-      runNow: () => deps.getAutoBackupRunner()?.runNow() ?? Promise.resolve({ state: store.settingsRepository.getAutoBackupState(), message: "备份服务未就绪" }),
+      runNow: (taskId) => deps.getAutoBackupRunner()?.runNow(taskId) ?? Promise.resolve({ state: store.settingsRepository.getAutoBackupState(), message: "备份服务未就绪" }),
     },
   });
   // 261105 P1 第 4 项：同步记录账本（设备本地；列表/标已读/恢复动作）。

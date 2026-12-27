@@ -211,6 +211,74 @@ describe("runBackupCycle：端到端（主库+小记库、状态、轮转、失�
     expect(listBackupGroups(backupsDir(userDataDir))).toEqual([]);
   });
 
+  it("取消：开始前取消不写文件/不产生状态；主库快照后取消丢弃未成对文件，重跑幂等成功", () => {
+    const userDataDir = tempDir();
+    const mainDb = path.join(userDataDir, "workspace-default", "metadata.sqlite3");
+    const quickDb = path.join(userDataDir, "workspace-default", "quick-notes", "metadata.sqlite3");
+    createDb(mainDb, "main");
+    createDb(quickDb, "quick");
+    const now = new Date("2026-11-05T00:00:00.000Z");
+    const dir = backupsDir(userDataDir);
+    const pre = new AbortController();
+    pre.abort();
+    const preResult = runBackupCycle({
+      userDataDir, mainDbPath: mainDb, quickNotesDbPath: quickDb, settings: { ...AUTO_BACKUP_DEFAULTS },
+      now, signal: pre.signal,
+    });
+    expect(preResult).toMatchObject({ canceled: true, state: null });
+    expect(preResult.message).toContain("已取消");
+    expect(fs.existsSync(dir)).toBe(false);
+
+    const controller = new AbortController();
+    const phases: string[] = [];
+    const canceled = runBackupCycle({
+      userDataDir, mainDbPath: mainDb, quickNotesDbPath: quickDb, settings: { ...AUTO_BACKUP_DEFAULTS },
+      now, signal: controller.signal,
+      onProgress: (progress) => {
+        phases.push(progress.phase);
+        if (progress.phase === "main-verified") controller.abort();
+      },
+    });
+    expect(canceled).toMatchObject({ canceled: true, state: null });
+    expect(phases).toEqual(["prepare", "main", "main-verified"]);
+    expect(listBackupGroups(dir)).toEqual([]); // 未成对/未提交的快照已丢弃
+
+    const rerun = runBackupCycle({
+      userDataDir, mainDbPath: mainDb, quickNotesDbPath: quickDb, settings: { ...AUTO_BACKUP_DEFAULTS }, now,
+    });
+    expect(rerun.canceled).toBeUndefined();
+    expect(rerun.state).toMatchObject({ result: "ok" });
+    expect(listBackupGroups(dir)).toHaveLength(1);
+    const names = backupFileNames(now);
+    expect(verifySqliteBackup(path.join(dir, names.main))).toEqual({ ok: true });
+    expect(verifySqliteBackup(path.join(dir, names.quickNotes))).toEqual({ ok: true });
+  });
+
+  it("原子提交点后取消：保留完整备份、跳过轮转（旧备份一份不删）", () => {
+    const userDataDir = tempDir();
+    const mainDb = path.join(userDataDir, "workspace-default", "metadata.sqlite3");
+    const quickDb = path.join(userDataDir, "workspace-default", "quick-notes", "metadata.sqlite3");
+    createDb(mainDb, "main");
+    createDb(quickDb, "quick");
+    const dir = backupsDir(userDataDir);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const stamp of ["2026-10-01T00-00-00", "2026-10-02T00-00-00"]) {
+      fs.writeFileSync(path.join(dir, "metadata-" + stamp + ".sqlite3"), "old");
+      fs.writeFileSync(path.join(dir, "quicknotes-" + stamp + ".sqlite3"), "old");
+    }
+    const now = new Date("2026-11-05T00:00:00.000Z");
+    const controller = new AbortController();
+    const result = runBackupCycle({
+      userDataDir, mainDbPath: mainDb, quickNotesDbPath: quickDb,
+      settings: { ...AUTO_BACKUP_DEFAULTS, keepCount: 1 }, now, signal: controller.signal,
+      onProgress: (progress) => { if (progress.phase === "quick-verified") controller.abort(); },
+    });
+    expect(result.canceled).toBeUndefined();
+    expect(result.state).toMatchObject({ result: "ok" });
+    expect(result.message).toContain("跳过旧备份轮转");
+    expect(listBackupGroups(dir)).toHaveLength(3); // 旧两组原样保留 + 新一组（轮转跳过）
+  });
+
   it("主库不存在 ⇒ failed 状态（不抛、不阻断）", () => {
     const userDataDir = tempDir();
     const result = runBackupCycle({

@@ -7,7 +7,7 @@ import { hostCapabilities } from "../../../../lib/hostCapabilities";
 import { HistorySection } from "./HistorySection";
 
 export function BackupSection({ c }: { c: SettingsPanelContext }) {
-  const { backup, backupCfg, backupResult, backupText, backupUsageBusy, backupUsageInfo, cloudOffline, loadBackupUsage, loadPortableStatus, portable, portableProgress, portableProgressText, portableStatusText, revealFolder, runBackup, runBackupNow, runCloudRestore, runPortableExport, runPortableImport, runRestoreFromBackup, runRestoreFromBackupDir, saveBackupCfg } = c;
+  const { backup, backupCfg, backupResult, backupText, backupUsageBusy, backupUsageInfo, backupCancelRequested, backupProgressText, cancelBackupNow, cloudOffline, loadBackupUsage, loadPortableStatus, portable, portableCancelRequested, portableProgress, portableProgressText, portableStatusText, cancelPortableExport, revealFolder, runBackup, runBackupNow, runCloudRestore, runPortableExport, runPortableImport, runRestoreFromBackup, runRestoreFromBackupDir, saveBackupCfg } = c;
   return (
     <>
               <>
@@ -30,7 +30,11 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                         <Item itemId="auto-backup-keep" name="保留份数" desc="保留最近 N 份，超出删除最旧；总大小上限 300 MB。"><NumField label="保留份数" min={1} max={50} value={backupCfg.keepCount} onSave={(value) => saveBackupCfg({ keepCount: value })} floor={1} fallback={7} /></Item>
                         <div className="config-block__actions">
                           <button className="ln-btn ln-btn--outlined" onClick={() => void runBackupNow()} disabled={backup.busy}>{backup.busy ? "备份中…" : "立即备份数据库"}</button>
+                          {backup.busy && (
+                            <button className="ln-btn ln-btn--ghost" onClick={() => void cancelBackupNow()} disabled={backupCancelRequested}>{backupCancelRequested ? "正在取消…" : "取消备份"}</button>
+                          )}
                         </div>
+                        {backup.busy && backupProgressText && <div className="block__text" role="status" aria-live="polite">{backupProgressText}</div>}
                       </>
                     ) : (
                       <div className="config-stats"><span>读取自动备份配置…</span></div>
@@ -62,6 +66,9 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                         {backupResult.retry && (
                           <div className="config-block__actions">
                             <button className="ln-btn ln-btn--outlined" onClick={() => void runBackupNow()} disabled={backup.busy}>{backup.busy ? "备份中…" : "立即备份数据库"}</button>
+                            {backup.busy && (
+                              <button className="ln-btn ln-btn--ghost" onClick={() => void cancelBackupNow()} disabled={backupCancelRequested}>{backupCancelRequested ? "正在取消…" : "取消备份"}</button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -96,6 +103,9 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                       >
                         {portable.busy ? "导出中…" : "选择目录并导出…"}
                       </button>
+                      {portable.busy && (
+                        <button className="ln-btn ln-btn--ghost" onClick={() => void cancelPortableExport()} disabled={portableCancelRequested}>{portableCancelRequested ? "正在取消…" : "取消导出"}</button>
+                      )}
                       <button className="ln-btn ln-btn--outlined" onClick={() => void loadPortableStatus()} disabled={portable.busy}>刷新状态</button>
                     </div>
                     <div className="config-stats">

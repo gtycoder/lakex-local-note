@@ -7,6 +7,9 @@ import { restoreMissingBodyFromCloud } from "../syncEngineController.js";
 import { testConnection } from "../s3Store.js";
 import type { SyncProgress } from "../syncTypes.js";
 import { probeRemoteAhead, runV3DeepCleanup } from "../s3v3/desktopSync.js";
+import type { S3v3DeepCleanupProgress } from "../../src/core/s3v3Engine.js";
+import { throwIfTaskAborted } from "../../src/core/taskControl.js";
+import { startTrackedTask } from "./taskRegistry.js";
 import { readSyncErrorInfo } from "../s3v3/syncErrorInfo.js";
 import { AppError } from "../../src/core/storeErrors.js";
 import { canTouchNetwork, cloudStateHint, cloudStateOf } from "../../src/core/cloudState.js";
@@ -82,6 +85,8 @@ interface SyncIpcDeps {
   runFullSync(onProgress?: (progress: SyncProgress) => void, choice?: FirstEncounterChoice): Promise<unknown>;
   enqueueMaintenance<T>(task: () => Promise<T>): Promise<T>;
   broadcastSyncProgress(progress: SyncProgress): void;
+  /** 深度清理进度广播（窗口 + Web SSE；缺省不广播）。 */
+  broadcastDeepCleanupProgress?: (progress: S3v3DeepCleanupProgress) => void;
   restartGcTimers(): void;
   restartSyncTimers(): void;
 }
@@ -227,17 +232,37 @@ export function registerSyncIpc(ipc: IpcRegistrar, deps: SyncIpcDeps): void {
     return { ...store.settingsRepository.getSyncSettings(), alignWarning };
   });
   ipc.handle("list_s3_gc_log", () => store.syncState.listS3GcLog());
-  ipc.handle("run_s3_deep_cleanup", (dryRun: boolean, ignoreRetention = false) => {
+  ipc.handle("run_s3_deep_cleanup", (dryRun: boolean, ignoreRetention = false, taskId?: string) => {
     requireCloud();
     return enqueueMaintenance(async () => {
-      const settings = store.settingsRepository.getS3Settings();
-      if (!settings) throw new AppError("NotConfigured", "请先保存 S3 配置");
-      // v3 统一深度清理（文档 + 小记）。261113（C5 实测）：渲染层的「立即清理」一律传
-      // ignoreRetention=true，但旧实现把这个形参丢了 ⇒ 手动清理仍受 gcRetentionDays（默认 7 天）
-      // 窗口限制，看着像「清理没生效」。这里把它翻译成 retentionDays=0（只靠 v3 自身的
-      // pending/声明引用门禁兜底），预览与真删同参，避免「预览 N 个、真删 0 个」。
-      const result = await runV3DeepCleanup(store, { dryRun: !!dryRun, ...(ignoreRetention ? { retentionDays: 0 } : {}) });
-      return { dryRun: !!dryRun, deleted: result.deleted, kept: result.kept };
+      const tracked = startTrackedTask(typeof taskId === "string" ? taskId : undefined);
+      try {
+        throwIfTaskAborted(tracked.signal, "深度清理已取消");
+        const settings = store.settingsRepository.getS3Settings();
+        if (!settings) throw new AppError("NotConfigured", "请先保存 S3 配置");
+        // v3 统一深度清理（文档 + 小记）。261113（C5 实测）：渲染层的「立即清理」一律传
+        // ignoreRetention=true，但旧实现把这个形参丢了 ⇒ 手动清理仍受 gcRetentionDays（默认 7 天）
+        // 窗口限制，看着像「清理没生效」。这里把它翻译成 retentionDays=0（只靠 v3 自身的
+        // pending/声明引用门禁兜底），预览与真删同参，避免「预览 N 个、真删 0 个」。
+        let lastBroadcastAt = 0;
+        let lastBroadcastPhase = "";
+        const result = await runV3DeepCleanup(store, {
+          dryRun: !!dryRun,
+          ...(ignoreRetention ? { retentionDays: 0 } : {}),
+          signal: tracked.signal,
+          onProgress: (progress) => {
+            // 声明核对可能上千条：同阶段 120ms 节流（阶段切换/done 必广播）。
+            const now = Date.now();
+            if (progress.phase !== "done" && progress.phase === lastBroadcastPhase && now - lastBroadcastAt < 120) return;
+            lastBroadcastAt = now;
+            lastBroadcastPhase = progress.phase;
+            deps.broadcastDeepCleanupProgress?.(progress);
+          },
+        });
+        return { dryRun: !!dryRun, deleted: result.deleted, kept: result.kept };
+      } finally {
+        tracked.finish();
+      }
     });
   });
   ipc.handleEvent("sync_now", (event: IpcMainInvokeEvent, choice?: FirstEncounterChoice | null) => {

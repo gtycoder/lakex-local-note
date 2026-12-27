@@ -64,6 +64,7 @@ import type { QuickPushResult } from "./s3v3/quickPush/types.js";
 import { clampTransferConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_UPLOAD_CONCURRENCY, runTransferPipeline } from "./s3v3Transfer.js";
 import { countRemoteOps, resetRemoteOpStats, roundRequestCounts, type RemoteOpStats } from "./s3v3/remoteStats.js";
 import type { S3v3RoundRequests, S3v3RoundRetries } from "./s3v3Report.js";
+import { throwIfTaskAborted } from "./taskControl.js";
 
 const MAX_PUBLISH_RETRIES = 6;
 /** 「首轮并发首传」竞态重试上限（261027）：两端同时空桶首传时，后到者可能先读到 pointer=null、
@@ -187,6 +188,18 @@ export interface S3v3DeepCleanupOptions {
   retentionDays?: number;
   /** 时钟注入（测试用）。 */
   now?: () => Date;
+  /** 取消：只在安全点检查（网络/批量边界）；已删除对象幂等可重试。 */
+  signal?: AbortSignal;
+  /** 进度：scan（读 pointer/索引）→ declarations（读资源声明）→ list（列举前缀）→ delete（分批删除）→ done。 */
+  onProgress?: (progress: S3v3DeepCleanupProgress) => void;
+}
+
+export type S3v3DeepCleanupPhase = "scan" | "declarations" | "list" | "delete" | "done";
+
+export interface S3v3DeepCleanupProgress {
+  phase: S3v3DeepCleanupPhase;
+  done: number;
+  total: number;
 }
 
 export interface S3v3DeepCleanupResult {
@@ -1338,10 +1351,18 @@ export class S3v3SyncEngine {
    * 契约引注：docs/SYNC-PROTOCOL.md §14（GC 保留窗口/keep 集口径）。
    */
   async deepCleanup(opts: S3v3DeepCleanupOptions = {}): Promise<S3v3DeepCleanupResult> {
+    const signal = opts.signal;
+    const report = (progress: S3v3DeepCleanupProgress): void => {
+      try { opts.onProgress?.(progress); } catch { /* 进度回调失败不影响清理 */ }
+    };
+    throwIfTaskAborted(signal, "深度清理已取消");
+    report({ phase: "scan", done: 0, total: 0 });
     const pointer = await this.readPointer();
     if (!pointer) throw new S3v3SyncError("pointer-corrupt", "云端没有 pointer，无法深度清理");
+    throwIfTaskAborted(signal, "深度清理已取消");
     const lake = (await this.readIndex("lake", pointer.lake.commit)) as LakeIndex;
     const quick = (await this.readIndex("quickNotes", pointer.quickNotes.commit)) as QuickNotesIndex;
+    throwIfTaskAborted(signal, "深度清理已取消");
     const keep = new Set<string>();
     keep.add(S3V3_POINTER_KEY);
     keep.add(LOCK_KEY);
@@ -1362,12 +1383,18 @@ export class S3v3SyncEngine {
       cleanupDeclTasks.push({ space: "quickNotes", id: q.id, declHash: q.assetsHash, objectVersion: q.objectVersion });
     }
     if (cleanupDeclTasks.length > 0) {
+      report({ phase: "declarations", done: 0, total: cleanupDeclTasks.length });
       const declRun = await runTransferPipeline(cleanupDeclTasks, Math.min(8, this.transferConcurrency), async (t) => {
         const d = await this.getDeclaration(t.space, t.id, t.declHash, t.objectVersion);
         if (!d) throw new Error("无法确认当前索引的资源声明，已暂停云端清理：" + t.id);
         for (const a of d.assets) keep.add(entryAssetKey(t.space, t.id, a.filename, t.objectVersion));
         return 0;
+      }, {
+        phase: "declarations",
+        ...(signal ? { signal } : {}),
+        onProgress: (p) => report({ phase: "declarations", done: p.done, total: p.total }),
       });
+      throwIfTaskAborted(signal, "深度清理已取消");
       // runTransferPipeline 把 worker 的异常收进 errors，不抛出；声明没读全就不能信任下面的 keep 集/删除集。
       if (declRun.errors.length > 0) {
         const first = declRun.errors[0]!;
@@ -1399,7 +1426,15 @@ export class S3v3SyncEngine {
     }
 
     const all = new Map<string, { key: string; lastModified?: number }>();
-    for (const prefix of SYNC_OBJECT_PREFIXES) for (const item of await this.remote.list(prefix)) all.set(item.key, item);
+    let listedPrefixes = 0;
+    report({ phase: "list", done: 0, total: SYNC_OBJECT_PREFIXES.length });
+    for (const prefix of SYNC_OBJECT_PREFIXES) {
+      throwIfTaskAborted(signal, "深度清理已取消");
+      for (const item of await this.remote.list(prefix)) all.set(item.key, item);
+      listedPrefixes += 1;
+      report({ phase: "list", done: listedPrefixes, total: SYNC_OBJECT_PREFIXES.length });
+    }
+    throwIfTaskAborted(signal, "深度清理已取消");
 
     // 上一版索引保护：每空间保留最近一个未引用的 index（当前 pointer 的索引已在 keep 里）。
     const previousIndexes: string[] = [];
@@ -1433,13 +1468,21 @@ export class S3v3SyncEngine {
     toDelete.sort();
     if (!opts.dryRun && toDelete.length > 0) {
       const CHUNK = 1000;
+      let deletedCount = 0;
+      report({ phase: "delete", done: 0, total: toDelete.length });
       for (let i = 0; i < toDelete.length; i += CHUNK) {
+        // 取消只落在批量边界：当前 deleteMany 批次会完成，之后不再发起新批次；已删对象幂等，重跑跳过。
+        throwIfTaskAborted(signal, "深度清理已取消");
         const current = await this.readPointer();
         if (!current || current.epoch !== pointer.epoch || current.generation !== pointer.generation
           || current.lake.commit !== pointer.lake.commit || current.quickNotes.commit !== pointer.quickNotes.commit) {
           throw new Error("云端索引已更新，请重新运行深度清理");
         }
+        // 读 pointer 也是网络往返：取消落在读 pointer 期间时，不再发起后面的删除批次。
+        throwIfTaskAborted(signal, "深度清理已取消");
         await this.remote.deleteMany(toDelete.slice(i, i + CHUNK));
+        deletedCount += Math.min(CHUNK, toDelete.length - i);
+        report({ phase: "delete", done: deletedCount, total: toDelete.length });
       }
       const deletedSet = new Set(toDelete);
       const state = await this.device.loadState();
@@ -1449,6 +1492,7 @@ export class S3v3SyncEngine {
         await this.device.saveState(state, state);
       }
     }
+    report({ phase: "done", done: toDelete.length, total: toDelete.length });
     return { deleted: toDelete, kept: keep.size, dryRun: !!opts.dryRun, skippedRecent, ageUnknown, previousIndexes };
   }
 

@@ -32,6 +32,7 @@ import {
   type PortableExportResult,
 } from "../../src/core/portable/portableFormat.js";
 import { writeStoreZip, type ZipEntrySource } from "./zipStore.js";
+import { throwIfTaskAborted } from "../../src/core/taskControl.js";
 
 /** 正文目录（zip 内 desktop/<dir>/<相对路径>）；清单单一来源 = core/portableRows。 */
 const BODY_DIRS = PORTABLE_BODY_DIRS;
@@ -51,13 +52,15 @@ function toPosix(relative: string): string {
   return relative.split(path.sep).join("/");
 }
 
-/** 递归列出目录下所有普通文件（跳过符号链接/特殊文件；目录不存在 = 空）。 */
-function walkFiles(root: string): Array<{ rel: string; abs: string; size: number; mtime: Date }> {
+/** 递归列出目录下所有普通文件（跳过符号链接/特殊文件；目录不存在 = 空；signal 在每个条目检查取消）。 */
+function walkFiles(root: string, signal?: AbortSignal): Array<{ rel: string; abs: string; size: number; mtime: Date }> {
   const out: Array<{ rel: string; abs: string; size: number; mtime: Date }> = [];
   const visit = (dir: string): void => {
+    throwIfTaskAborted(signal, "便携包导出已取消");
     let entries: fs.Dirent[];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
+      throwIfTaskAborted(signal, "便携包导出已取消");
       const abs = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) { visit(abs); continue; }
@@ -73,13 +76,15 @@ function walkFiles(root: string): Array<{ rel: string; abs: string; size: number
 }
 
 /** 白名单收集（spec §2 的包内布局；261122 全量跨端口径）。history/logs/backups 不在白名单里。 */
-export function collectPortableFiles(workspaceRoot: string): CollectedPortableFile[] {
+export function collectPortableFiles(workspaceRoot: string, signal?: AbortSignal): CollectedPortableFile[] {
   const files: CollectedPortableFile[] = [];
   const add = (kind: PortableFileKind, zipPrefix: string, dir: string): void => {
-    for (const file of walkFiles(path.join(workspaceRoot, dir))) {
+    throwIfTaskAborted(signal, "便携包导出已取消");
+    for (const file of walkFiles(path.join(workspaceRoot, dir), signal)) {
       files.push({ zipPath: "desktop/" + zipPrefix + "/" + file.rel, absPath: file.abs, size: file.size, mtime: file.mtime, kind });
     }
   };
+  throwIfTaskAborted(signal, "便携包导出已取消");
   for (const dir of BODY_DIRS) add("body", dir, dir);
   add("asset", "note-assets", "note-assets");
   add("quick-item", "quick-notes/items", path.join("quick-notes", "items"));
@@ -154,7 +159,7 @@ export function readPortableBaseline(workspaceRoot: string): { ref: PortableBase
  * 纯离线导出的内容哈希清单（JSON，仍放在 desktop/sync-v3/baseline.json，供手机映射 content_hash）。
  * 只有 notes/quickNotes 两张 id→sha256 表；manifest.baseline = null ⇒ 手机不写同步基线。
  */
-export function buildOfflineHashes(workspaceRoot: string, snapshotRoot: string): Buffer {
+export function buildOfflineHashes(workspaceRoot: string, snapshotRoot: string, signal?: AbortSignal): Buffer {
   const sha256File = (abs: string): string => createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
   const notes: Record<string, string> = {};
   const quickNotes: Record<string, string> = {};
@@ -165,6 +170,7 @@ export function buildOfflineHashes(workspaceRoot: string, snapshotRoot: string):
       "SELECT t.note_file_id AS id, n.kind AS kind FROM tree_nodes t JOIN notes n ON n.id=t.note_file_id WHERE t.node_type='note' AND t.note_file_id IS NOT NULL"
     ).all() as Array<{ id: string; kind: string }>;
     for (const row of rows) {
+      throwIfTaskAborted(signal, "便携包导出已取消");
       if (!NOTE_KINDS.includes(row.kind as NoteKind)) continue;
       const body = path.join(workspaceRoot, noteBodyRelativePath(row.kind as NoteKind, row.id));
       if (!fs.existsSync(body)) { missingBodies.push(row.id); continue; }
@@ -175,6 +181,7 @@ export function buildOfflineHashes(workspaceRoot: string, snapshotRoot: string):
   try {
     const rows = quick.prepare("SELECT id FROM quick_notes").all() as Array<{ id: string }>;
     for (const row of rows) {
+      throwIfTaskAborted(signal, "便携包导出已取消");
       const body = path.join(workspaceRoot, quickNoteBodyRelativePath(row.id));
       if (!fs.existsSync(body)) { missingBodies.push(row.id); continue; }
       quickNotes[row.id] = sha256File(body);
@@ -233,6 +240,8 @@ export interface PortableExportOptions {
   counts: { folders: number; quickNotes: number; tags: number };
   now?: () => Date;
   onProgress?: (progress: PortableExportProgress) => void;
+  /** 取消：在安全点检查（快照前后 / 收集 / 写 zip 的条目与分块之间）；取消后删除半成品 zip 与临时快照。 */
+  signal?: AbortSignal;
   /** 测试用：覆盖 4GiB（仍遵守 99% 余量口径）。 */
   limitBytes?: number;
   /** 测试用：替换离线内容哈希生成（默认从快照 DB + 正文计算）。 */
@@ -242,17 +251,25 @@ export interface PortableExportOptions {
 export async function exportPortablePackage(options: PortableExportOptions): Promise<PortableExportResult> {
   const now = options.now?.() ?? new Date();
   const limitBytes = options.limitBytes ?? PORTABLE_LIMIT_BYTES;
+  const signal = options.signal;
+  const checkAborted = (): void => throwIfTaskAborted(signal, "便携包导出已取消");
   const emit = (progress: PortableExportProgress): void => options.onProgress?.(progress);
+  checkAborted();
   if (!fs.existsSync(options.workspaceRoot)) throw new Error("工作区不存在，无法导出便携包");
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "lakex-portable-"));
+  let targetDirCreated = false;
+  let completed = false;
   try {
+    checkAborted();
     emit({ phase: "snapshot", filesDone: 0, filesTotal: 2, bytesWritten: 0 });
     const snapshotRoot = path.join(tempRoot, "snapshot");
     fs.mkdirSync(path.join(snapshotRoot, "quick-notes"), { recursive: true });
     options.snapshotDatabases(snapshotRoot);
+    checkAborted();
     // 261122：仅本机数据（历史/AI 会话/本地账本）不进包 ⇒ 快照库连索引行一起清掉（包内自洽）。
     scrubLocalOnlyRowsFromSnapshot(snapshotRoot);
+    checkAborted();
     const dbFiles = [
       { zipPath: "desktop/metadata.sqlite3", absPath: path.join(snapshotRoot, "metadata.sqlite3") },
       { zipPath: "desktop/quick-notes/metadata.sqlite3", absPath: path.join(snapshotRoot, "quick-notes", "metadata.sqlite3") },
@@ -262,14 +279,17 @@ export async function exportPortablePackage(options: PortableExportOptions): Pro
     }
 
     emit({ phase: "collect", filesDone: 0, filesTotal: 0, bytesWritten: 0 });
-    const files = collectPortableFiles(options.workspaceRoot);
+    const files = collectPortableFiles(options.workspaceRoot, signal);
+    checkAborted();
     const baseline = readPortableBaseline(options.workspaceRoot);
     const dbSources = dbFiles.map((db) => {
       const stat = fs.statSync(db.absPath);
       return fileSource({ zipPath: db.zipPath, absPath: db.absPath, size: stat.size, mtime: stat.mtime, kind: "asset" });
     });
     // 有云端基线就用它；纯离线则生成「仅内容哈希」的本地基线文件（import 端看到 manifest.baseline=null 不会写入同步账本）。
-    const baselineBuffer = baseline ? Buffer.from(baseline.json, "utf8") : (options.offlineHashes?.() ?? buildOfflineHashes(options.workspaceRoot, snapshotRoot));
+    checkAborted();
+    const baselineBuffer = baseline ? Buffer.from(baseline.json, "utf8") : (options.offlineHashes?.() ?? buildOfflineHashes(options.workspaceRoot, snapshotRoot, signal));
+    checkAborted();
     const baselineSource = bufferSource("desktop/sync-v3/baseline.json", baselineBuffer, now);
     const fileSources = files.sort((a, b) => a.zipPath.localeCompare(b.zipPath)).map(fileSource);
 
@@ -295,7 +315,10 @@ export async function exportPortablePackage(options: PortableExportOptions): Pro
     const manifestBuffer = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const sources: ZipEntrySource[] = [bufferSource("portable.json", manifestBuffer, now), ...dbSources, ...fileSources, baselineSource];
 
+    checkAborted();
+    const targetDirExisted = fs.existsSync(options.targetDir);
     fs.mkdirSync(options.targetDir, { recursive: true });
+    targetDirCreated = !targetDirExisted;
     const zipPath = uniqueZipPath(options.targetDir, now);
     const filesTotal = sources.length;
     let filesDone = 0;
@@ -305,6 +328,7 @@ export async function exportPortablePackage(options: PortableExportOptions): Pro
       return {
         ...source,
         read: (): AsyncIterable<Uint8Array> => (async function* () {
+          checkAborted();
           yield* source.read();
           if (!counted) {
             counted = true;
@@ -315,12 +339,19 @@ export async function exportPortablePackage(options: PortableExportOptions): Pro
       };
     });
     emit({ phase: "write", filesDone: 0, filesTotal, bytesWritten: 0 });
+    checkAborted();
     const result = await writeStoreZip(zipPath, tracked, {
       maxBytes: limitBytes,
       onProgress: (bytesWritten) => emit({ phase: "write", filesDone, filesTotal, bytesWritten }),
+      ...(signal ? { signal } : {}),
     });
+    completed = true;
     return { path: zipPath, bytes: result.bytes, entries: result.entries, counts };
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
+    // 只在「本次导出新建了目标目录且失败/取消」时清理空目录（已有目录或用户内容绝不动）。
+    if (!completed && targetDirCreated) {
+      try { fs.rmdirSync(options.targetDir); } catch { /* 非空/已删：保持原样 */ }
+    }
   }
 }

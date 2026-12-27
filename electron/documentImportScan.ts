@@ -15,6 +15,7 @@ import path from "node:path";
 import { workbookFromCsv } from "../src/core/sheetImport.js";
 import type { ImportPickedFileShape } from "../src/lib/types.js";
 import { runCpuTask } from "./cpuTaskClient.js";
+import { isTaskAbortError, TaskCancelledError, throwIfTaskAborted } from "../src/core/taskControl.js";
 
 export const MAX_DOCUMENT_IMPORT_BYTES = 20 * 1024 * 1024;
 export const IMPORT_EXTENSIONS = [".md", ".markdown", ".docx", ".xlsx", ".csv"] as const;
@@ -48,27 +49,32 @@ export function decodeImportText(buffer: Buffer): { text: string; encoding: "utf
   }
 }
 
-async function describeDocx(absPath: string): Promise<Pick<ImportPickedFile, "html" | "warnings">> {
+async function describeDocx(absPath: string, signal?: AbortSignal): Promise<Pick<ImportPickedFile, "html" | "warnings">> {
   // mammoth 解析属于 CPU 重任务：只传路径，读取与转换在 CPU worker（Electron: utilityProcess）里做；
   // worker 不可用时由宿主回退进程内实现（模块 API 与错误语义不变）。
   return runCpuTask("docxDescribe", { absPath }, {
     timeoutMs: DOCUMENT_IMPORT_PARSE_TIMEOUT_MS,
     timeoutMessage: "解析 Word 文档超时",
+    ...(signal ? { signal } : {}),
   });
 }
 
-async function describeXlsx(absPath: string): Promise<Pick<ImportPickedFile, "workbook" | "warnings">> {
+async function describeXlsx(absPath: string, signal?: AbortSignal): Promise<Pick<ImportPickedFile, "workbook" | "warnings">> {
   return runCpuTask("xlsxDescribe", { absPath }, {
     timeoutMs: DOCUMENT_IMPORT_PARSE_TIMEOUT_MS,
     timeoutMessage: "解析 Excel 工作簿超时",
+    ...(signal ? { signal } : {}),
   });
 }
 
 /**
- * 描述并预解析一个文件。所有异常只写进该文件条目的 error，不抛出整批。
+ * 描述并预解析一个文件。解析异常只写进该文件条目的 error，不抛出整批。
+ * 例外：signal 取消时整批停止，直接抛 name=AbortError 的 TaskCancelledError（不伪装成 parse error）。
  * @param absPath 绝对路径
+ * @param signal 可选取消信号（CPU 宿主在排队/运行中取消；运行中 worker 会被回收）
  */
-export async function describeImportFile(absPath: string): Promise<ImportPickedFile> {
+export async function describeImportFile(absPath: string, signal?: AbortSignal): Promise<ImportPickedFile> {
+  throwIfTaskAborted(signal, "导入解析已取消");
   const name = path.basename(absPath);
   const kind = importKindOf(name);
   const entry: ImportPickedFile = {
@@ -99,10 +105,12 @@ export async function describeImportFile(absPath: string): Promise<ImportPickedF
   const title = path.basename(name, path.extname(name));
   try {
     if (kind === "markdown") {
+      throwIfTaskAborted(signal, "导入解析已取消");
       entry.markdown = fs.readFileSync(absPath, "utf8").replace(/^﻿/, "");
       return entry;
     }
     if (kind === "csv") {
+      throwIfTaskAborted(signal, "导入解析已取消");
       const decoded = decodeImportText(fs.readFileSync(absPath));
       const result = workbookFromCsv(decoded.text, title);
       entry.workbook = result.workbook;
@@ -110,12 +118,16 @@ export async function describeImportFile(absPath: string): Promise<ImportPickedF
       return entry;
     }
     if (kind === "docx") {
-      Object.assign(entry, await describeDocx(absPath));
+      Object.assign(entry, await describeDocx(absPath, signal));
+      throwIfTaskAborted(signal, "导入解析已取消");
       return entry;
     }
-    Object.assign(entry, await describeXlsx(absPath));
+    Object.assign(entry, await describeXlsx(absPath, signal));
+    throwIfTaskAborted(signal, "导入解析已取消");
     return entry;
   } catch (error) {
+    // 取消不是「这个文件解析失败」：整批停下并向上抛标准 AbortError（IPC 层据此返回取消）。
+    if (isTaskAbortError(error) || signal?.aborted) throw new TaskCancelledError("导入解析已取消");
     entry.error = "解析失败：" + errorMessage(error);
     return entry;
   }

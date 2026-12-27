@@ -118,7 +118,20 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("ai_writing_export_archive", [["c1"]])).not.toThrow();
     expect(() => validateIpcArgs("ai_writing_export_archive", [[42]])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("run_s3_deep_cleanup", [true, false])).not.toThrow();
+    expect(() => validateIpcArgs("run_s3_deep_cleanup", [true, false, "task-1"])).not.toThrow();
+    expect(() => validateIpcArgs("run_s3_deep_cleanup", [true, false, 42])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("run_s3_deep_cleanup", ["yes"])).toThrow(IpcInputError);
+    // 261227：长任务统一取消 taskId（四个可取消入口 + cancel_task）
+    expect(() => validateIpcArgs("cancel_task", ["task-1"])).not.toThrow();
+    expect(() => validateIpcArgs("cancel_task", [""])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("cancel_task", [42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("portable_export_run", [])).not.toThrow();
+    expect(() => validateIpcArgs("portable_export_run", ["task-1"])).not.toThrow();
+    expect(() => validateIpcArgs("portable_export_run", [42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("run_backup_now", [])).not.toThrow();
+    expect(() => validateIpcArgs("run_backup_now", ["task-1"])).not.toThrow();
+    expect(() => validateIpcArgs("pick_import_files", ["docx", "task-1"])).not.toThrow();
+    expect(() => validateIpcArgs("pick_import_files", ["docx", 42])).toThrow(IpcInputError);
   });
 
   it("所有带业务参数的已注册通道都必须有运行时规则", () => {

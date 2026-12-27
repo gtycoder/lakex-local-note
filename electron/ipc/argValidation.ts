@@ -322,7 +322,7 @@ const RULES: Record<string, Validator> = {
   },
   update_ignore_version: (args) => { stringArg(args, 0, "版本号", 100); },
   import_s3_config: (args) => { stringArg(args, 0, "迁移码", 100_000); },
-  run_s3_deep_cleanup: (args) => { booleanArg(args, 0, "dryRun"); if (args[1] !== undefined && typeof args[1] !== "boolean") fail("ignoreRetention 格式无效"); },
+  run_s3_deep_cleanup: (args) => { booleanArg(args, 0, "dryRun"); if (args[1] !== undefined && typeof args[1] !== "boolean") fail("ignoreRetention 格式无效"); optionalStringArg(args, 2, "任务 id"); },
   batch_notes: (args) => {
     const input = recordArg(args, 0, "批量操作");
     requiredStringField(input, "action", "批量动作", 30);
@@ -466,7 +466,10 @@ const RULES: Record<string, Validator> = {
   },
   rebuild_orphan_notes: (args) => { stringArrayArg(args, 0, "孤儿 id 列表"); },
   list_note_orphans: idOnly(),
-  pick_import_files: (args) => { optionalStringArg(args, 0, "导入类型", 100); },
+  pick_import_files: (args) => { optionalStringArg(args, 0, "导入类型", 100); optionalStringArg(args, 1, "任务 id"); },
+  cancel_task: (args) => { stringArg(args, 0, "任务 id"); },
+  portable_export_run: (args) => { optionalStringArg(args, 0, "任务 id"); },
+  run_backup_now: (args) => { optionalStringArg(args, 0, "任务 id"); },
   read_import_image: (args) => { stringArg(args, 0, "文件路径", 20_000); },
   ensure_note_caches: (args) => {
     stringArg(args, 0, "文档 id");

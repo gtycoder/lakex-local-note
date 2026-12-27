@@ -16,6 +16,7 @@ import { convertHtmlToLake } from "../features/import/htmlImportPipeline";
 import type { ImportResultItem } from "../components/app/ImportResultDialog";
 import { getNativeErrorMessage } from "../lib/nativeErrors";
 import { native } from "../lib/native";
+import { createTaskId, isTaskAbortError } from "../core/taskControl";
 
 export interface UseSidebarImportOptions {
   nodes: TreeNode[];
@@ -43,6 +44,8 @@ export function useSidebarImport({ nodes, onRefreshTree, revealNodeRef, closeImp
   const [importStopping, setImportStopping] = useState(false);
   const [importResult, setImportResult] = useState<SidebarImportResult | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
+  /** 主进程解析阶段（pick_import_files）的任务 id：取消时联动中断当前 CPU 解析。 */
+  const importParseTaskRef = useRef<string | null>(null);
 
   const byIdRef = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   /** 目标父级 = 触发/当前节点最近的「笔记本或分组」容器（根级文档沿祖先链找）；找不到 ⇒ null（禁用并提示）。 */
@@ -120,14 +123,20 @@ export function useSidebarImport({ nodes, onRefreshTree, revealNodeRef, closeImp
   }, [onRefreshTree, revealNodeRef]);
 
   const startImport = useCallback(async (targetId: string | null, kind: ImportPickerKind) => {
-    if (!targetId || importProgress) return;
+    if (!targetId || importProgress || importParseTaskRef.current) return;
     closeImportOverlays();
     let picked: ImportPickedFileShape[] = [];
+    const taskId = createTaskId("import-parse");
+    importParseTaskRef.current = taskId;
     try {
-      picked = await native.pickImportFiles(kind);
+      picked = await native.pickImportFiles(kind, taskId);
     } catch (error) {
+      // 解析阶段被取消：静默收尾（不弹失败结果）。
+      if (isTaskAbortError(error)) return;
       setImportResult({ success: 0, skipped: [], failed: [{ name: "选择导入文件", reason: getNativeErrorMessage(error) || "无法打开文件选择器" }], warnings: [] });
       return;
+    } finally {
+      importParseTaskRef.current = null;
     }
     // 用户取消 ⇒ 无副作用
     if (picked.length === 0) return;
@@ -136,6 +145,8 @@ export function useSidebarImport({ nodes, onRefreshTree, revealNodeRef, closeImp
 
   const cancelMarkdownImport = useCallback(() => {
     importAbortRef.current?.abort();
+    const parseTaskId = importParseTaskRef.current;
+    if (parseTaskId) void native.cancelTask(parseTaskId).catch(() => undefined);
     setImportStopping(true);
   }, []);
 

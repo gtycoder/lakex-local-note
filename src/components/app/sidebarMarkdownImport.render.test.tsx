@@ -12,7 +12,7 @@ import type { TreeNode } from "../../lib/types";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const nativeMocks = vi.hoisted(() => ({ pickImportFiles: vi.fn() }));
+const nativeMocks = vi.hoisted(() => ({ pickImportFiles: vi.fn(), cancelTask: vi.fn(async () => true) }));
 vi.mock("../../lib/native", () => ({ native: nativeMocks }));
 
 const importMocks = vi.hoisted(() => ({
@@ -136,7 +136,7 @@ describe("Markdown 导入：菜单与目标父级", () => {
     render();
     openRowMenu("nb");
     await act(async () => { menuButton("Word（.docx）…")!.click(); await Promise.resolve(); await Promise.resolve(); });
-    expect(nativeMocks.pickImportFiles).toHaveBeenCalledWith("docx");
+    expect(nativeMocks.pickImportFiles).toHaveBeenCalledWith("docx", expect.any(String));
     const request = importMocks.createNotesFromImportBatch.mock.calls[0][0];
     expect(request.items).toEqual([{ kind: "docx", path: "/tmp/import/a.docx", name: "a.docx", relativePath: "a.docx", html: "<h1>报告</h1>" }]);
     expect(typeof request.convertHtml).toBe("function");
@@ -148,7 +148,7 @@ describe("Markdown 导入：菜单与目标父级", () => {
     render();
     openRowMenu("nb");
     await act(async () => { menuButton("Markdown…")!.click(); await Promise.resolve(); await Promise.resolve(); });
-    expect(nativeMocks.pickImportFiles).toHaveBeenCalledWith("markdown");
+    expect(nativeMocks.pickImportFiles).toHaveBeenCalledWith("markdown", expect.any(String));
     expect(importMocks.createNotesFromImportBatch).toHaveBeenCalledTimes(1);
     const request = importMocks.createNotesFromImportBatch.mock.calls[0][0];
     expect(request.parentNotebookId).toBe("nb");

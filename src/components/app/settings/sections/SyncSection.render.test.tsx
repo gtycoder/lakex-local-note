@@ -230,3 +230,30 @@ describe("同步诊断 · 同步记录按钮", () => {
     expect((ctx as unknown as { onConflictOpenNote: (r: unknown) => void }).onConflictOpenNote).toHaveBeenCalledWith(row);
   });
 });
+
+describe("云端回收 · 深度清理进度与取消", () => {
+  it("进行中显示进度与「取消清理」；点击调用 cancelGcAction；请求取消后按钮置灰并显示正在取消", async () => {
+    const cancelGcAction = vi.fn(async () => {});
+    const ctx = makeContext({
+      gcRun: { busy: true },
+      gcProgressText: "删除无用对象（10/100）",
+      gcCancelRequested: false,
+      cancelGcAction,
+    });
+    renderSection(ctx);
+    const row = host.querySelector('[data-set-id="gc-status"]')!;
+    expect(row.textContent).toContain("删除无用对象（10/100）");
+    expect(row.querySelector('[role="status"]')!.textContent).toBe("删除无用对象（10/100）");
+    const cancel = buttonIn(row, "取消清理");
+    await click(cancel);
+    expect(cancelGcAction).toHaveBeenCalledTimes(1);
+
+    renderSection(makeContext({ gcRun: { busy: true }, gcCancelRequested: true, cancelGcAction }));
+    const stopping = buttonIn(host.querySelector('[data-set-id="gc-status"]')!, "正在取消…");
+    expect(stopping.disabled).toBe(true);
+    // 空闲时不渲染取消按钮
+    renderSection(makeContext({ gcRun: { busy: false } }));
+    expect(buttonIn(host, "深度清理预览")).toBeTruthy();
+    expect([...host.querySelectorAll("button")].some((b) => (b.textContent ?? "").includes("取消清理"))).toBe(false);
+  });
+});
