@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getNativeErrorCode, getNativeErrorMessage, getNativeSyncErrorInfo } from "./nativeErrors";
+import { ABORT_ERROR_MARKER } from "../core/taskControl";
 
 describe("native IPC errors", () => {
   it("reads code from cloned error message when contextBridge drops custom fields", () => {
@@ -17,6 +18,11 @@ describe("native IPC errors", () => {
 
   it("code 属性优先于消息前缀", () => {
     expect(getNativeErrorCode({ code: "INTERNAL", message: "[LAKE_IPC_CODE:NOT_FOUND] x" })).toBe("INTERNAL");
+  });
+
+  it("261227：contextBridge 丢 AbortError 名称后的 message 标记在展示文案中剥离", () => {
+    const error = new Error("[LAKE_IPC_CODE:INTERNAL] 便携包导出已取消 " + ABORT_ERROR_MARKER);
+    expect(getNativeErrorMessage(error)).toBe("便携包导出已取消");
   });
 });
 

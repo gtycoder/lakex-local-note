@@ -16,6 +16,8 @@ const SYNC_ERROR_CLASSES = new Set(["retryable", "action-required", "fatal"]);
 /** 261215：contextBridge 会丢掉 Error 上的自定义属性（实测 syncCode/syncClass 到渲染层就没了）⇒
  *  把同步错误码/分类也写进 message，渲染层 nativeErrors 从 message 解析；普通 UI 文案会剥掉这段。 */
 const SYNC_ERROR_MARKER = "__LAKE_SYNC_ERROR__";
+/** contextBridge 会丢掉 Error.name（只保留 message）⇒ AbortError 名称以 message 尾部标记兜底。 */
+const ABORT_ERROR_MARKER = "__LAKE_ABORT_ERROR__";
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args).catch((raw) => {
   const rawMessage = typeof raw?.message === "string" ? raw.message : String(raw);
   const payload = parseIpcError(rawMessage);
@@ -24,7 +26,9 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args).catch(
   const syncCode = typeof payload?.syncCode === "string" ? payload.syncCode : "";
   const syncClass = SYNC_ERROR_CLASSES.has(payload?.syncClass) ? payload.syncClass : "";
   const syncSuffix = syncCode ? " " + SYNC_ERROR_MARKER + JSON.stringify({ syncCode, ...(syncClass ? { syncClass } : {}) }) : "";
-  const error = new Error((code ? `[LAKE_IPC_CODE:${code}] ${message}` : message) + syncSuffix);
+  const isAbort = payload?.name === "AbortError" || raw?.name === "AbortError";
+  const abortSuffix = isAbort ? " " + ABORT_ERROR_MARKER : "";
+  const error = new Error((code ? `[LAKE_IPC_CODE:${code}] ${message}` : message) + syncSuffix + abortSuffix);
   error.name = typeof payload?.name === "string" ? payload.name : (typeof raw?.name === "string" ? raw.name : "IpcError");
   if (code) Object.defineProperty(error, "code", { value: code, enumerable: true });
   // 261028 P1：同步错误码/分类随 envelope 透到渲染层（src/lib/nativeErrors.ts 读取）；同时写 message 兜底。

@@ -112,7 +112,7 @@ export function BackupSection({ c }: { c: SettingsPanelContext }) {
                       <span>{portableStatusText}</span>
                     </div>
                     {portableProgress && <div className="block__text">{portableProgressText}</div>}
-                    {portable.message && <div className="block__text">{portable.message}</div>}
+                    {(portable.error ?? portable.message) && <div className="block__text">{portable.error ?? portable.message}</div>}
                   </Block>
                   <Item itemId="backup-portable-import">
                     <button className="ln-btn ln-btn--outlined" onClick={() => void runPortableImport()} disabled={portable.busy || !hostCapabilities().localFileSystem}>选择便携包导入…</button>

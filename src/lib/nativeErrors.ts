@@ -1,4 +1,5 @@
 import { LAKE_ERROR_CODES, isLakeErrorCode, type LakeErrorCode } from "../core/errorContract";
+import { ABORT_ERROR_MARKER } from "../core/taskControl";
 
 /** 跨端错误码（V5 Phase 3）：唯一来源 core/errorContract。 */
 export type NativeErrorCode = LakeErrorCode;
@@ -17,7 +18,10 @@ export function getNativeErrorCode(error: unknown): NativeErrorCode | null {
 
 export function getNativeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.replace(CODE_PREFIX, "").replace(/\s*__LAKE_SYNC_ERROR__[\s\S]*$/, "");
+  return message
+    .replace(CODE_PREFIX, "")
+    .replace(new RegExp("\\s*" + ABORT_ERROR_MARKER + "\\s*$"), "")
+    .replace(/\s*__LAKE_SYNC_ERROR__[\s\S]*$/, "");
 }
 
 /** 同步错误分类（与主进程 S3v3ErrorClass 同口径，跨 IPC 只走字符串）。 */

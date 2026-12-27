@@ -121,4 +121,11 @@ describe("备份与恢复 · 长任务取消控件", () => {
     expect(button("取消备份")).toBeUndefined();
     expect(button("取消导出")).toBeUndefined();
   });
+
+  it("便携包导出失败/取消结果有用户可见文案（error / message）", () => {
+    renderSection(baseCtx({ portable: { busy: false, message: null, error: "导出失败：磁盘已满" } }));
+    expect(host.textContent).toContain("导出失败：磁盘已满");
+    renderSection(baseCtx({ portable: { busy: false, message: "已取消导出便携包（未留下半成品）", error: null } }));
+    expect(host.textContent).toContain("已取消导出便携包（未留下半成品）");
+  });
 });

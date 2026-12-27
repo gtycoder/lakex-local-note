@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTaskId, isTaskAbortError, TaskCancelledError, throwIfTaskAborted } from "./taskControl.js";
+import { ABORT_ERROR_MARKER, createTaskId, isTaskAbortError, TaskCancelledError, throwIfTaskAborted } from "./taskControl.js";
 
 describe("长任务统一控制契约（taskControl）", () => {
   it("取消错误统一 name=AbortError（跨进程/跨实现按 name 识别）", () => {
@@ -10,6 +10,13 @@ describe("长任务统一控制契约（taskControl）", () => {
     expect(isTaskAbortError(Object.assign(new Error("x"), { name: "AbortError" }))).toBe(true);
     expect(isTaskAbortError(new Error("x"))).toBe(false);
     expect(isTaskAbortError(null)).toBe(false);
+  });
+
+  it("contextBridge 只保留 message（name 丢失）时用 preload 标记兜底识别", () => {
+    const wrapped = new Error("[LAKE_IPC_CODE:INTERNAL] 便携包导出已取消 " + ABORT_ERROR_MARKER);
+    expect(wrapped.name).toBe("Error");
+    expect(isTaskAbortError(wrapped)).toBe(true);
+    expect(isTaskAbortError(new Error("普通失败"))).toBe(false);
   });
 
   it("throwIfTaskAborted：未取消放行，已取消抛 AbortError", () => {
