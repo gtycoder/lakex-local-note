@@ -29,7 +29,7 @@ export function AssetRenameDialog({ initial, onCancel, onConfirm }: {
         <header className="ln-dialog__head">
           <Pencil size={15} />
           <h3 className="ln-dialog__title">重命名附件</h3>
-          <button className="ln-close" onClick={onCancel} aria-label="关闭"><X size={15} /></button>
+          <button className="ln-iconbtn ln-iconbtn--compact" onClick={onCancel} aria-label="关闭"><X size={15} /></button>
         </header>
         <div className="ln-dialog__body">
           <div className="asset-rename-field">

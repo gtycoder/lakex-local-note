@@ -1,5 +1,6 @@
 .sync-status-control { position: relative; display: inline-flex; }
-.sync-status-button { position: relative; width: 30px; min-width: 30px; height: 28px; padding: 0; gap: 0; justify-content: center; }
+/* 盒模型/六态走 kit 的 .ln-btn--ghost--compact；这里只保留角标定位基准与状态图标排版。 */
+.sync-status-button { position: relative; }
 .sync-status-button .sync-status-icon { display: inline-flex; flex: 0 0 auto; }
 .sync-status-button:hover .sync-status-icon { transform: translateY(-.5px); }
 .sync-status-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
@@ -93,29 +94,8 @@
   border-right: 0.5px solid var(--lake-border-1);
   background: var(--lake-bg-panel);
 }
-.settings-nav-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--lake-ctl-h);
-  margin: 0 0 var(--lake-space-lg);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--lake-radius-sm);
-  color: var(--lake-text-4);
-  background: var(--lake-bg-block);
-  box-shadow: inset 0 0 0 1px var(--lake-border-1);
-}
-.settings-nav-search:focus-within { box-shadow: inset 0 0 0 1px var(--lake-accent); }
-.settings-nav-search input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  color: var(--lake-text-1);
-  background: transparent;
-  font-size: var(--lake-font-size-small);
-}
+/* 输入外壳/边线/焦点环走 kit 的 .ln-input--search（单一来源），这里只留设置导航内的占位。 */
+.settings-nav-search { margin: 0 0 var(--lake-space-lg); }
 .settings-nav-item {
   min-height: calc(var(--lake-ctl-h) + var(--lake-space-xxs));
   padding: 0 8px;
@@ -161,7 +141,7 @@
      同时与移动端 261110 的「灰底 + 白卡」层次同构。此前是白底 + 白卡，只靠 0.5px 边区分。 */
   background: var(--lake-bg-window);
 }
-.settings-panel-large .ln-close { margin-left: auto; }
+.settings-panel-large .settings-close { margin-left: auto; }
 .settings-statusbar {
   flex: 0 0 auto;
   margin: 0;
@@ -176,20 +156,6 @@
 .panel-title { display: flex; align-items: center; gap: var(--lake-space-md); color: var(--lake-text-1); }
 .panel-title h2 { margin: 0; font-size: var(--lake-font-size-bodyLg); }
 .panel-actions { display: flex; align-items: center; gap: 8px; }
-.ln-close {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lake-radius-sm);
-  color: var(--lake-text-3);
-  background: transparent;
-  cursor: pointer;
-  opacity: .7;
-}
-.ln-close:hover { opacity: 1; background: var(--lake-bg-hover); }
 
 /* 页签（.ln-tabs）已收编到 kit 层单一来源（260929：墨线 + 计数徽标原语，见 kit.css）。 */
 
@@ -357,7 +323,7 @@ button.ln-list-item__action:disabled { opacity: .45; cursor: default; }
 .logs__filter { flex: 1 1 auto; min-width: 120px; }
 
 /* 通用组件与浮层通用件（260916 第二档 S4：由 `overlays.css` 改名而来 —— 原名是"按响应/意图"命名，职责名才是 `components`）。
-   内含：浮层通用件（`ln-toolbar/ln-row2/badge/checks/panel-title/ln-close`）、同步浮窗、设置导航、卡片等。
+   内含：浮层通用件（`ln-toolbar/ln-row2/badge/checks/panel-title`）、同步浮窗、设置导航、卡片等。
    （261125 审计 S-04/S-05：`ln-empty` 已收进 kit.css 单一区块、`.seg` 死实现整块删除；`ln-tabs` 早前已收编 kit。
    本文件是 legacy 层：同名原语以 kit 为准，新原语一律进 kit.css。移动端自 261012 起不再加载本文件。） */
 

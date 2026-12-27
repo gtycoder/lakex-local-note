@@ -301,7 +301,7 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
             <History size={16} />
             <h2>历史版本</h2>
           </div>
-          <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+          <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} aria-label="关闭"><X size={16} /></button>
         </header>
         {/* 页签走 kit 层原语（.ln-tabs：墨线 + 计数徽标） */}
         <div className="ln-tabs history-panel-tabs">

@@ -54,7 +54,7 @@ export function S3ConfigImportDialog({ onClose, onImport }: S3ConfigImportDialog
     <NativeDialog onDismiss={() => { if (!busy) onClose(); }} label="粘贴 S3 迁移码" className="s3-transfer-dialog" initialFocus={textareaRef}>
       <header className="ln-dialog__head">
         <h2 className="ln-dialog__title">粘贴 S3 迁移码</h2>
-        <button className="ln-close" type="button" aria-label="关闭" onClick={() => { if (!busy) onClose(); }}><X size={15} /></button>
+        <button className="ln-iconbtn ln-iconbtn--compact" type="button" aria-label="关闭" onClick={() => { if (!busy) onClose(); }}><X size={15} /></button>
       </header>
       <div className="ln-dialog__body">
         <p className="s3-transfer-dialog__hint">粘贴手机端生成的迁移码。导入会覆盖本机 S3 配置，同步策略不变；请先测试连接再启用云同步。</p>

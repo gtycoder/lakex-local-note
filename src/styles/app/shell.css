@@ -854,14 +854,13 @@ html[data-theme="dark"] .document-pane .ne-engine > ne-h6 ne-heading-content {
 
 /* 紧凑控件（工具条 / 页签 / 图标按钮 / 树行）统一 sm 圆角：拖拽态必须同值，
    否则行在拖动时圆角会从 6px 跳成 8px（外部 `.tree-row.dragging` 的 8px 就是被这条压住的）。 */
-/* 261112 Q1：.toolbar__item / .tab-item / .note-row 的圆角已由 chrome 层同值声明压死 ⇒ 只留 icon-button 两条。 */
+/* 261112 Q1：.tab-item / .note-row 的圆角已由 chrome 层同值声明压死 ⇒ 只留 icon-button 两条。 */
 .icon-button,
 .list-heading .icon-button {
   border-radius: var(--lake-radius-sm);
 }
 
 /* ---- 交互动效（B）：顶栏/图标按钮统一按压反馈 ---- */
-.toolbar__item:active:not(:disabled),
 .icon-button:active:not(:disabled),
 .tab-switcher:active:not(:disabled) {
   transform: scale(.96);

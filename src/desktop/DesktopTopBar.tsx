@@ -84,7 +84,7 @@ function DesktopWorkspaceMenu({ visible, onOpenResources, onOpenTrash, onOpenSet
       <button
         ref={triggerRef}
         type="button"
-        className="toolbar__item workspace-menu-trigger"
+        className="ln-btn ln-btn--ghost ln-btn--compact workspace-menu-trigger"
         data-workspace-menu-trigger="true"
         aria-label="Lakex 工作区菜单"
         aria-haspopup="menu"
@@ -181,7 +181,7 @@ export function DesktopTopBarSearch(props: DesktopTopBarSearchProps) {
   const { onOpenSearch } = props;
   return (
     <Tooltip label="全文搜索（⇧⌘F）">
-      <button className="toolbar__item" onClick={onOpenSearch} aria-label="全文搜索">
+      <button className="ln-iconbtn ln-iconbtn--compact" onClick={onOpenSearch} aria-label="全文搜索">
         <Search size={15} />
       </button>
     </Tooltip>
@@ -227,7 +227,7 @@ export function DesktopSplitButton({ openTabs, activeNoteId, splitActive, onEnte
         <button
           ref={btnRef}
           type="button"
-          className="toolbar__item"
+          className="ln-iconbtn ln-iconbtn--compact"
           disabled={!splitActive && candidates.length === 0}
           onClick={() => {
             if (splitActive) { setOpen(false); onExitSplit(); return; }

@@ -493,9 +493,10 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   /** 列表搜索输入（列表视图的索引头、卡片视图的右栏上方共用）。 */
   function renderSearchInput() {
     return (
-      <div className="quick-notes-index-search">
-        <Search size={14} />
+      <div className="quick-notes-index-search ln-input ln-input--search">
+        <Search size={14} className="ln-input__icon" />
         <input
+          className="ln-input__field"
           autoFocus value={searchInput} placeholder="搜索小记" aria-label="搜索小记"
           onChange={(event) => setSearchInput(event.target.value)}
           onKeyDown={(event) => {

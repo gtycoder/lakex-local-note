@@ -145,7 +145,7 @@ async function splitWithFirstTab() {
 async function closeAll() {
   const page = pageRef;
   for (var i = 0; i < 6; i++) {
-    const c = await page.evaluate('(function () { var el = [].slice.call(document.querySelectorAll("button")).find(function (e) { return String(e.className).indexOf("ln-close") >= 0 && e.getBoundingClientRect().width > 0; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
+    const c = await page.evaluate('(function () { var el = [].slice.call(document.querySelectorAll("button")).find(function (e) { return e.getAttribute("aria-label") === "关闭" && e.getBoundingClientRect().width > 0; }); if (!el) return null; var r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })()');
     if (!c) break;
     await page.click(c[0], c[1]); await page.sleep(320);
   }

@@ -136,38 +136,12 @@
   .document-statusbar, .document-notice-toast { backdrop-filter: none; }
 }
 
-/* ── 顶栏：右侧图标按钮（同一类 .toolbar__item） ───────── */
-.toolbar__item {
-  display: inline-flex;
-  white-space: nowrap;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--lake-radius-sm);
-  color: var(--lake-text-1);
-  background: transparent;
-  font-family: inherit;
-  font-size: var(--lake-font-size-small);
-  cursor: pointer;
-
-}
-.toolbar__item:hover { background: var(--lake-bg-hover); }
-.toolbar__item:active { background: var(--lake-bg-press); }
-.toolbar__item:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
-.toolbar__item:disabled { opacity: .4; cursor: default; }
+/* ── 顶栏按钮：盒模型/六态全部走 kit 的 .ln-btn(--ghost/--compact) / .ln-iconbtn--compact ── */
 .toolbar__text { max-width: 180px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* 261222 用户给思源 GIF：`Lakex ▾` 按「有光标 / 无光标」两态做 —— 平时透明纯文本（无框、无底），
-   hover 才浮出思源式轻块底（--lake-bg-hover）；展开时用选中淡底。不要常显描边/白块。 */
-.workspace-menu-trigger.toolbar__item {
-  padding: 0 7px 0 10px;
-  font-weight: var(--lake-font-weight-medium);
-}
-.workspace-menu-trigger.toolbar__item:hover { background: var(--lake-bg-hover); }
-.workspace-menu-trigger.toolbar__item[aria-expanded="true"] {
+   hover 才浮出思源式轻块底（kit .ln-btn--ghost 的 --lake-bg-hover）；展开时用选中淡底。不要常显描边/白块。 */
+.workspace-menu-trigger[aria-expanded="true"] {
   background: var(--lake-bg-selected);
   color: var(--lake-accent-text);
 }
@@ -404,8 +378,6 @@
 .sync-status-button.pending.sync-status-button--download { color: var(--lake-cloud-download); }
 .sync-status-button.error { color: var(--lake-status-error); }
 .sync-status-button.disabled { color: var(--lake-text-3); }
-.sync-status-button { border-radius: var(--lake-radius-sm); }
-.sync-status-button:hover { background: var(--lake-bg-hover); }
 /* 本地空间指示（未配置云同步）：与云同步按钮同槽位，点击提示「当前仅本地」。 */
 .workspace-local { color: var(--lake-text-3); }
 
@@ -445,19 +417,6 @@
 .protyle-breadcrumb__outline { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .protyle-breadcrumb__h { margin-right: 3px; font-weight: var(--lake-font-weight-semibold); color: var(--lake-text-2); }
 .protyle-breadcrumb__more { margin-left: auto; flex: 0 0 auto; display: flex; align-items: center; }
-.protyle-breadcrumb__more-btn {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lake-radius-xs);
-  background: transparent;
-  color: var(--lake-text-3);
-  cursor: pointer;
-}
-.protyle-breadcrumb__more-btn:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
 .protyle-breadcrumb button:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
 
 /* ── 标签页 ─────────────────────────────────────────────────────────── */
@@ -782,21 +741,6 @@
   font-size: var(--lake-font-size-micro);
   line-height: var(--lake-line-height-snug);
 }
-.sync-toast-close {
-  display: grid;
-  flex: 0 0 22px;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--lake-radius-xs);
-  color: var(--lake-text-3);
-  background: transparent;
-  opacity: .68;
-  cursor: pointer;
-}
-.sync-toast-close:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); opacity: 1; }
 .sync-toast-progress { margin-top: 3px; }
 .sync-toast-progress-row {
   display: flex;
@@ -840,7 +784,7 @@
 }
 
 /* ── 审计剩余 5 条真缺失（P7-b 漏搬；其余 10 条经核对为假阳性/TSX 已不使用）────────
- * 说明：.toolbar__item .toolbar__text 的 max-width/overflow/ellipsis 已由裸类 .toolbar__text 提供；
+ * 说明：.toolbar__text 的 max-width/overflow/ellipsis 已由该裸类提供；
  * .tree-row 与 .note-row 同元素（半径已由后者给到）；.sync-panel / .form-grid / .secret-field 已无组件使用。 */
 .toolbar__menu-wrap { position: relative; -webkit-app-region: no-drag; }
 .top-menu > button span { min-width: 0; }

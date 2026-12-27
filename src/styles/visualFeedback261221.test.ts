@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 const chrome = readFileSync(new URL("./chrome.css", import.meta.url), "utf8");
 const editor = readFileSync(new URL("./app/editor.css", import.meta.url), "utf8");
 const windowChrome = readFileSync(new URL("./window-chrome.css", import.meta.url), "utf8");
+const topBar = readFileSync(new URL("../desktop/DesktopTopBar.tsx", import.meta.url), "utf8");
 
 describe("261221–261222 视觉校准", () => {
   it("选中页签去掉底部横线，改用更深 accent 淡底 + 描边，不再实心 accent-ink 反白", () => {
@@ -44,12 +45,13 @@ describe("261221–261222 视觉校准", () => {
   });
 
   it("Lakex 入口平时透明，只有 hover/展开才有块底（思源两态）", () => {
-    const base = chrome.match(/\.workspace-menu-trigger\.toolbar__item \{[^}]*\}/)?.[0] ?? "";
-    expect(base).toContain("padding: 0 7px 0 10px;");
-    expect(base).not.toContain("border:");
-    expect(base).not.toContain("background:");
-    expect(chrome).toContain(".workspace-menu-trigger.toolbar__item:hover { background: var(--lake-bg-hover); }");
-    expect(chrome).toContain('.workspace-menu-trigger.toolbar__item[aria-expanded="true"]');
+    // 盒模型与 hover 走 kit 的 .ln-btn--ghost.ln-btn--compact；业务类只保留展开态强调。
+    expect(topBar).toContain('className="ln-btn ln-btn--ghost ln-btn--compact workspace-menu-trigger"');
+    expect(chrome).not.toContain(".workspace-menu-trigger.toolbar__item");
+    expect(chrome).not.toMatch(/\.workspace-menu-trigger\.ln-btn \{[^}]*\}/);
+    const expanded = chrome.match(/\.workspace-menu-trigger\[aria-expanded="true"\] \{[^}]*\}/)?.[0] ?? "";
+    expect(expanded).toContain("background: var(--lake-bg-selected);");
+    expect(expanded).toContain("color: var(--lake-accent-text);");
   });
 
   it("全屏顶栏保持默认 82px 红绿灯让位（window-chrome 不再覆盖）", () => {

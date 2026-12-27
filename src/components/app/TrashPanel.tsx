@@ -447,7 +447,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
             <Trash size={14} /> {clearing ? "清空中…" : "清空"}
           </button>
           {!embed && (
-            <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+            <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} aria-label="关闭"><X size={16} /></button>
           )}
         </div>
       </header>

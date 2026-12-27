@@ -271,7 +271,7 @@ export function SearchPanel({
             aria-describedby="search-panel-help"
           />
           {searching && <span className="search-panel-spinner" aria-label="搜索中" />}
-          <button className="search-panel-close" onClick={onClose} title="关闭（Esc）" aria-label="关闭搜索"><X size={15} /></button>
+          <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} title="关闭（Esc）" aria-label="关闭搜索"><X size={15} /></button>
         </div>
         {/* 261217 空间筛选：从哪个空间打开就默认筛哪个空间；每次打开重置（内部状态，不持久化）。 */}
         <div className="ln-tabs search-scope-tabs search-space-tabs">

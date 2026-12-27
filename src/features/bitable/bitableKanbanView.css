@@ -98,16 +98,4 @@
 
 .bt-kanban-add-btn:hover { background: var(--lake-bg-hover); }
 
-.bt-kanban-empty {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  color: var(--lake-text-3);
-  font-size: var(--lake-font-size-body);
-  text-align: center;
-}
+/* 空态 .bt-kanban-empty 复用 bitableCalendarView.css 的共用规则（同一条声明，不再复制）。 */

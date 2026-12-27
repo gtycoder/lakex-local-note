@@ -1218,7 +1218,7 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
           {/* 分屏下按用户 261008 定稿**隐藏**「更多」：AI 只走浮窗，导出走目录树右键。 */}
           {!split && (focused ?? visible) && moreMenuWrapRef && onToggleMoreMenu && (
             <div className="toolbar__menu-wrap protyle-breadcrumb__more" ref={moreMenuWrapRef}>
-              <button className="toolbar__item protyle-breadcrumb__more-btn" onClick={onToggleMoreMenu} title="更多" aria-label="更多"><File size={15} /></button>
+              <button className="ln-iconbtn ln-iconbtn--compact protyle-breadcrumb__more-btn" onClick={onToggleMoreMenu} title="更多" aria-label="更多"><File size={15} /></button>
             </div>
           )}
         </nav>

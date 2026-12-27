@@ -30,11 +30,11 @@ export function SettingsPanel(props: SettingsPanelProps) {
         <header id="settings-panel-title" className="settings-header floating-dialog-header" onPointerDown={floating.startDrag}>
           <Settings size={16} />
           <span>偏好设置</span>
-          <Tooltip label="关闭设置"><button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button></Tooltip>
+          <Tooltip label="关闭设置"><button className="ln-iconbtn ln-iconbtn--compact settings-close" onClick={onClose} aria-label="关闭"><X size={16} /></button></Tooltip>
         </header>
         <div className="settings-layout">
           <nav className="settings-nav ln-list-panel ln-list-panel--background">
-            <label className="settings-nav-search"><Search size={14} /><input ref={navSearchRef} value={navQuery} onChange={(event) => setNavQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { navSearchRef.current?.blur(); return; } if (event.key === "Enter" && !isImeConfirming(event) && itemHits.length > 0) { event.preventDefault(); jumpToItem(itemHits[0]); } }} placeholder="搜索设置（分类与条目）" aria-label="搜索设置" /></label>
+            <label className="ln-input ln-input--search settings-nav-search"><Search className="ln-input__icon" size={14} /><input className="ln-input__field" ref={navSearchRef} value={navQuery} onChange={(event) => setNavQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { navSearchRef.current?.blur(); return; } if (event.key === "Enter" && !isImeConfirming(event) && itemHits.length > 0) { event.preventDefault(); jumpToItem(itemHits[0]); } }} placeholder="搜索设置（分类与条目）" aria-label="搜索设置" /></label>
             {visibleNav.map((item) => (
               <button key={item.id} className={`ln-list-item settings-nav-item${category === item.id ? " active" : ""}`} onClick={() => setCategory(item.id)}>
                 {item.icon}<span>{item.label}</span>

@@ -76,7 +76,7 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                     <NativeDialog open onDismiss={closeS3} label="同步服务配置" className="s3-config-dialog">
                       <header className="ln-dialog__head">
                         <h2 className="ln-dialog__title">同步服务配置</h2>
-                        <button type="button" className="ln-close" aria-label="关闭" onClick={closeS3}><X size={15} aria-hidden="true" /></button>
+                        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="关闭" onClick={closeS3}><X size={15} aria-hidden="true" /></button>
                       </header>
                       <div className="ln-dialog__body">
                         <div className="s3-config-dialog__body">

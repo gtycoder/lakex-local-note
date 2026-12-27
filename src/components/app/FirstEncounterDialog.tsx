@@ -21,7 +21,7 @@ export function FirstEncounterDialog({ onRetry }: { onRetry: (choice: FirstEncou
     <NativeDialog open onDismiss={clearFirstEncounterAsk} label="首次同步：选择合并方式">
       <header className="ln-dialog__head">
         <h2 className="ln-dialog__title">首次同步：选择合并方式</h2>
-        <button type="button" className="ln-close" aria-label="关闭" onClick={clearFirstEncounterAsk}><X size={15} aria-hidden="true" /></button>
+        <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="关闭" onClick={clearFirstEncounterAsk}><X size={15} aria-hidden="true" /></button>
       </header>
       <div className="ln-dialog__body">
         <p className="ln-row2__meta">{encounterFactsText(facts)}。本机与云端此前没有共同历史，请选择这次怎么合并（选定后不再询问）：</p>

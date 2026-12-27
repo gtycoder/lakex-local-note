@@ -1,4 +1,4 @@
-/* 基础层 · 页签与工具栏（.tab-* / .toolbar__item / .icon-button / .tabbar-*）
+/* 基础层 · 页签与工具栏（.tab-* / .icon-button / .tabbar-*）
    本文件维护该应用区域的基础规则。
    本层由 src/styles.css 的 @import 编排，整体仍在 b3 之前 —— 层间先后不得改变（见 docs/scripts/css-audit/README.md §6）。 */
 

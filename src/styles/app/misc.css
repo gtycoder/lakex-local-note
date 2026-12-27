@@ -149,8 +149,6 @@
 
 .search-panel-spinner {width: 14px; height: 14px; border: 2px solid var(--lake-border-2); border-radius: 50%; animation: spin .7s linear infinite; flex: none;}
 
-.search-panel-close {display: flex; align-items: center; justify-content: center; border: 0; background: transparent; cursor: pointer;}
-
 .search-panel-results {overflow-y: auto;}
 
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -70,7 +70,9 @@
 
 .bt-cal-more { font-size: var(--lake-font-size-micro); color: var(--lake-text-3); }
 
-.bt-calendar-empty {
+/* 日历 / 看板共用同一条领域空态规则（两视图由 BitableEditor 一并加载）。 */
+.bt-calendar-empty,
+.bt-kanban-empty {
   flex: 1;
   min-height: 0;
   display: flex;

@@ -43,10 +43,6 @@
 /* 表面/定位/层序由标准 <Menu>（.ln-overlay-surface + .quick-notes-sort-menu）提供；这里只留内容尺寸。 */
 .quick-notes-sort-menu { display: grid; gap: 1px; min-width: 132px; padding: 4px; }
 
-.quick-notes-sort-menu button { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: var(--lake-radius-2xs); color: var(--lake-text-1); background: transparent; font-size: var(--lake-font-size-small); text-align: left; cursor: pointer; }
-
-.quick-notes-sort-menu button:hover { background: var(--lake-bg-hover); }
-
 .quick-notes-menu-gap { width: 14px; }
 
 /* 类型筛选菜单：复用排序菜单表面，只补一条分隔线与选中项强调色（对齐语雀的绿色勾选语义）。 */
@@ -101,12 +97,10 @@
 .quick-notes-tag-filter-menu { min-width: 220px; max-height: 320px; overflow-y: auto; }
 .quick-notes-tag-filter-menu button > .quick-notes-tag-ellipsis { flex: 1 1 auto; min-width: 0; }
 .quick-notes-tag-filter-menu__count { margin-left: auto; color: var(--lake-text-3); font-variant-numeric: tabular-nums; }
-/* 列表视图搜索：放大镜点击后替换「标签」位（对齐语雀）；Enter 过滤、× 清空、Esc 收起 */
-.quick-notes-index-search { display: flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 0; min-height: 30px; padding: 0 8px; border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-xs); background: var(--lake-bg-panel); }
+/* 列表视图搜索：放大镜点击后替换「标签」位（对齐语雀）；Enter 过滤、× 清空、Esc 收起。
+   输入外壳/图标/焦点环走 kit 的 .ln-input--search（单一来源），这里只留宽度与占位。 */
+.quick-notes-index-search { flex: 1 1 auto; min-width: 0; }
 .quick-notes-list-search { flex: 0 0 auto; margin-bottom: 10px; }
-.quick-notes-index-search:focus-within { border-color: var(--lake-accent); }
-.quick-notes-index-search > svg { flex: 0 0 auto; color: var(--lake-text-3); }
-.quick-notes-index-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; color: var(--lake-text-1); background: transparent; font: inherit; font-size: var(--lake-font-size-small); }
 /* 清空搜索 = ln-iconbtn--compact（261110 审计）。 */
 
 /* 列表视图 ⋯ 菜单：类型 / 排序 / 批量操作 */
@@ -129,9 +123,6 @@
 .quick-note-index-row:focus-within .quick-note-index-actions { opacity: 1; }
 /* 表面/定位/层序由标准 <Menu> 提供；这里只留内容尺寸。 */
 .quick-note-row-menu { display: grid; gap: 1px; min-width: 132px; padding: 4px; }
-.quick-note-row-menu button { padding: 6px 10px; border: 0; border-radius: var(--lake-radius-2xs); color: var(--lake-text-1); background: transparent; font-size: var(--lake-font-size-small); text-align: left; cursor: pointer; }
-.quick-note-row-menu button:hover:not(:disabled) { background: var(--lake-bg-hover); }
-.quick-note-row-menu button:disabled { opacity: .45; cursor: default; }
 /* 顶部「新建小记」（对齐云端图3：绿色羽毛 + 号） */
 /* 新建钮 = ln-iconbtn（261110 审计），这里只保留组合图标的定位。 */
 

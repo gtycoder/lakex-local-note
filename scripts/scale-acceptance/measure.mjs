@@ -269,7 +269,7 @@ async function measureRun(index) {
       return rows.some(row=>(row.innerText||'').includes(${JSON.stringify(sampleNoteTitle)}));
     })()`);
     // 关闭搜索面板
-    await cdp.evaluate("(()=>{document.querySelector('.search-panel-close')?.click();return true})()");
+    await cdp.evaluate("(()=>{document.querySelector('[aria-label=\"关闭搜索\"]')?.click();return true})()");
     await wait(150);
 
     // ===== 打开文档（真实点击目录行；挑一篇「当前没有打开的」，避免命中的是恢复的旧 tab）=====

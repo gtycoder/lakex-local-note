@@ -1,10 +1,10 @@
 /* 自有组件库（kit 层，P4）—— 规格来源：设计包 COMPONENTS.md（14 件 / 六态 / 令牌依据）
  *
  * 命名：ln-*。早期刻意避开 legacy 已占用的名字（ln-dialog* / ln-tabs* / ln-toolbar* / ln-row2* /
- *       ln-empty* / ln-close / badge / seg / checks / panel-title / config-*），加入时为**零视觉回归**。
+ *       ln-empty* / badge / seg / checks / panel-title / config-*），加入时为**零视觉回归**。
  *       此后按单一来源逐步收编，与现实一致的归属表（261125 审计 S-04 更新）：
  *       本文件 = ln-tabs* / ln-toolbar* / ln-empty*（含 --idle，261125 自 components.css 收齐）；
- *       仍留 legacy = ln-dialog*（dialog.css）、ln-row2* / ln-close / badge / checks / panel-title（components.css）、
+ *       仍留 legacy = ln-dialog*（dialog.css）、ln-row2* / badge / checks / panel-title（components.css）、
  *       config-*（compat.css）；seg 已随死实现删除（261125 S-05，现役段控件 = 本文件 .ln-segment）。
  * 颜色一律走令牌（硬指标：颜色字面量只允许出现在 themes/*.css）。
  * 焦点环统一：2px solid --lake-accent + offset 0（贴边单环）。动效只动 color/background/border-color/opacity/transform。

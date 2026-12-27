@@ -127,7 +127,7 @@ export function NoteInfoDialog({ note, onClose, onRevealNoteFile, onOpenAssetsDi
         <header className="ln-dialog__head">
           <File size={16} />
           <h3 className="ln-dialog__title" title={info?.title ?? note.title}>{info?.title ?? note.title}</h3>
-          <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+          <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} aria-label="关闭"><X size={16} /></button>
         </header>
         {error && <p className="note-info-error">{error}</p>}
         {!info && !error && <p className="note-info-empty">读取中…</p>}

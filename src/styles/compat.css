@@ -217,7 +217,7 @@
   line-height: calc(20 / 14 * 1em); }
 .config-block:last-child { border-bottom: 0; }
 .config-block__name { color: var(--lake-text-1); font-size: var(--lake-font-size-body); }
-.config-empty { padding: 24px 0; color: var(--lake-text-4); font-size: var(--lake-font-size-small); text-align: center; }
+.config-empty { padding: 24px 0; color: var(--lake-text-3); font-size: var(--lake-font-size-small); text-align: center; }
 
 /* 内核卡片渲染失败的兜底块（`lakeRuntime.ts` 的单卡错误边界 CardErrorBoundary）。
  * 260928：原先内联 style + 颜色字面量，违反 AGENTS §3 #14「桌面 UI 禁止内联样式、颜色只走 --lake-*」；

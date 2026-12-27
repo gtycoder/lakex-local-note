@@ -66,7 +66,7 @@ for (const button of JSON.parse(fixedButtons)) {
   await clickRect(button.rect);
   if (button.title.includes('全文搜索')) {
     await wait(120);
-    await evaluate(`document.querySelector('.search-panel-close')?.click(); true`);
+    await evaluate(`document.querySelector('[aria-label="关闭搜索"]')?.click(); true`);
     await wait(120);
   }
 }

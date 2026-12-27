@@ -101,7 +101,7 @@ while (Date.now() < searchDeadline) {
 }
 const search = await evaluate(`JSON.stringify({ open: Boolean(document.querySelector('.search-command-panel')), focused: document.activeElement?.matches('.search-command-panel input'), dialogLabel: document.querySelector('.search-command-panel')?.getAttribute('aria-label') || '', inputDescription: document.querySelector('.search-command-panel input')?.getAttribute('aria-describedby') || '' })`);
 await screenshot("02-search");
-await evaluate(`(()=>{document.querySelector('.search-panel-close')?.click(); return true})()`);
+await evaluate(`(()=>{document.querySelector('[aria-label="关闭搜索"]')?.click(); return true})()`);
 await wait(150);
 
 await evaluate(`(()=>{document.querySelector('.sync-status-button')?.click(); return true})()`);

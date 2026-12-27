@@ -72,7 +72,7 @@ export function SyncToast({ data, onClose, anchorRect }: { data: SyncToastData; 
           <button className="ln-btn ln-btn--primary sync-toast-action" onClick={data.onConfigure}>去配置</button>
         ) : null}
       </div>
-      <button className="sync-toast-close" onClick={onClose} aria-label="关闭"><X size={14} /></button>
+      <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} aria-label="关闭"><X size={14} /></button>
     </div>
   );
 }

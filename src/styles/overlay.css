@@ -271,13 +271,6 @@
 .search-panel-input-row input::placeholder { color: var(--lake-text-4); }
 .search-panel-search-icon { color: var(--lake-text-3); }
 .search-panel-spinner { border-color: var(--lake-border-2); border-top-color: var(--lake-accent); }
-.search-panel-close {
-  width: 22px;
-  height: 22px;
-  border-radius: var(--lake-radius-xs);
-  color: var(--lake-text-3);
-}
-.search-panel-close:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
 .search-panel-results { padding: var(--lake-space-sm); }
 .search-panel-help { padding: 7px 14px 5px; color: var(--lake-text-4); font-size: var(--lake-font-size-micro); }
 .search-snippet { border-radius: var(--lake-radius-xs); }

@@ -84,7 +84,7 @@ const nav = {
   },
   closeAll: async (page) => {
     for (let i = 0; i < 5; i++) {
-      const c = await page.evaluate(`(() => { const el = [...document.querySelectorAll('button')].find(e => String(e.className).includes('ln-close') && e.getBoundingClientRect().width > 0); if(!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x+r.width/2), Math.round(r.y+r.height/2)]; })()`);
+      const c = await page.evaluate(`(() => { const el = [...document.querySelectorAll('button')].find(e => e.getAttribute('aria-label') === '关闭' && e.getBoundingClientRect().width > 0); if(!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x+r.width/2), Math.round(r.y+r.height/2)]; })()`);
       if (!c) break;
       await page.click(c[0], c[1]); await page.sleep(400);
     }

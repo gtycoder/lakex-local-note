@@ -16,7 +16,7 @@ export function DraftRecoveryDialog({ entries, onRestore, onDiscard, onClose }: 
       <header className="ln-dialog__head">
         <History size={16} />
         <h2 className="ln-dialog__title">发现未保存草稿</h2>
-        <button className="ln-close" type="button" onClick={onClose} aria-label="稍后处理"><X size={15} /></button>
+        <button className="ln-iconbtn ln-iconbtn--compact" type="button" onClick={onClose} aria-label="稍后处理"><X size={15} /></button>
       </header>
       <div className="ln-dialog__body">
         <p className="draft-recovery-hint">上次退出前有未保存的草稿。可以恢复，也可以稍后再处理。</p>

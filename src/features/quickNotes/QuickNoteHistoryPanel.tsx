@@ -157,7 +157,7 @@ export function QuickNoteHistoryPanel({ noteId, onClose, onRestored }: {
           <History size={16} />
           <h2>历史版本</h2>
         </div>
-        <button className="ln-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+        <button className="ln-iconbtn ln-iconbtn--compact" onClick={onClose} aria-label="关闭"><X size={16} /></button>
       </header>
       <p className="history-hint">历史快照保存在本地，不参与同步。恢复前会自动保存当前版本。</p>
       {error && <div className="history-error">{error}</div>}
