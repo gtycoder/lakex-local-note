@@ -460,6 +460,16 @@ export function createLakeDocument(
   customOptions.customCard = {};
   const mergedOptions = deepMerge(defaultConfig, customOptions);
 
+  // 261227 QA：vendor 的 imageToolbar 用 `miniToolbar: []` 关闭原生图片工具条，
+  // 但内核把 image.miniToolbar 原样挂到 miniToolbarPreOption 后当函数调用
+  // （`if (!this.miniToolbarPreOption) return null; this.miniToolbarPreOption(this)`）。
+  // 阅读态点按图片会走到这条路径：`this.miniToolbarPreOption is not a function`，
+  // 被全局 window error 兜底记为一条崩溃。vendor 的 LakexEditor 包装层用 <ImageToolbar>，
+  // 而我们直接调 createOpenEditor/Viewer，不走那层；本来就不该有原生图片栏
+  // （showMiniToolbarWhen:"never"）⇒ 覆写成返回 null 的空函数，保持关闭且不抛。
+  const mergedImage = mergedOptions.image as Record<string, unknown> | undefined;
+  if (mergedImage) mergedImage.miniToolbar = () => null;
+
   // 「文档引用」卡（R2，261008）：追加自定义卡 + 斜杠项；必须在 prepareCustomCards 之前注册
   // （它负责把 label/description 的函数形态归一化成字符串）。放在 deepMerge 之后 ⇒ 不覆盖内核自带卡。
   registerNoteRefCard(mergedOptions);

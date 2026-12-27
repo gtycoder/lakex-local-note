@@ -2757,3 +2757,11 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **浮动工具栏** 恢复：EMBEDDED_LAKE_PREFS 再次 floatingToolbar:true（固定工具栏仍在）；update wiring test。
 - **压力数据集**：新笔记本 页签压力测试 · 50×5×10（id 62432cb…）：50 文档×5 页签块×10 页签=250 块/2500 页签；总计 38.37MB（每文档 764,321B；doc50 之后回填 htmlStr 917,588B）。每文档 11 类自定义卡各 5、50 table、50 codeblock、50 image、600 p、150 h。固定 tab 顺序：01 加密文本→02 画板→03 流程图→04 UML→05 思维导图→06 文本绘图→07 数据表→08 画册→09 看板→10 引用+AI；active0 取加密文本（轻）以降低首开成本（未做 heavy active 的受控对照；早期 eval timeout 不能当耗时证据）。**实测**：clean reload 后单文档到 5 embedded engines 1275ms，DOM 14182，heap +24.04MB（141.38→165.43MB），5 次 inner-create 33-37ms；切 02 画板 118ms（measure 67ms）；再开一篇压力文档 918ms、+16.58MB（186.07→202.66MB）。结论：单文档可用；多开 ~16-24MB/篇，3 篇 ~200MB（dev）→ 不要 50 篇全开；报告 docs/LAKE-TABS-STRESS-DATASET.md。数据在 dev 数据（可删）。
 - 注：此节覆盖 §5.100 中 TABS 含画板的旧口径与「无 floating」旧口径（261227 晚用户改判）。
+
+## 5.102 261227：Android 阅读态点图片抛 `miniToolbarPreOption is not a function`
+
+- **现象**：Android 阅读态单击图片，图片预览正常打开，但移动端崩溃日志多出一条 `window` 错误：`TypeError: this.miniToolbarPreOption is not a function`（`lakeRuntime`，栈在内核 `getCardToolbarConfig` → `_showToolbar`）。不是偶发；每次点图片都能复现，桌面编辑态单点图片不触发。
+- **根因**：vendor `imageToolbar` 用 `miniToolbar: []` 关闭原生图片浮动栏（`vendor/lakex-doc-react/src/components/plugin/imageToolbar/index.ts`），类型 `ImageConfig.miniToolbar` 也写成数组；但内核 `image.editUI` 把 `option.image.miniToolbar` 原样赋给 `miniToolbarPreOption`，随后按 `if (!this.miniToolbarPreOption) return null; this.miniToolbarPreOption(this)` 调用。空数组为真值 ⇒ 真调用 ⇒ TypeError。本应用直接调 `createOpenEditor/Viewer`，不经过 vendor 里带 `<ImageToolbar>` 的 `LakexEditor` 包装层；原生栏本来就只需关闭（`showMiniToolbarWhen: "never"`）。
+- **修**：`lakeRuntime` 在 `deepMerge` 后把 `mergedOptions.image.miniToolbar` 覆写为 `() => null`（保留 `showMiniToolbarWhen: "never"`，只把“关闭”从数组改成内核可调用的函数）。没有改 vendor pin，也不改桌面图片工具条配置。
+- **验证**：`src/features/editor/imageMiniToolbarGuard.test.ts` 2 例（钉住覆写发生在 deepMerge 之后 + vendor 仍是数组）；`tableMiniToolbar.test.ts` 2 例通过。Android 重装 debug 包后真实点按图片：lightbox 正常打开、`localStorage` 崩溃日志为空；修复前同一操作必现。
+- **备注**：桌面窗口错误走 `rlog.error("window", …)`，不进移动端 `localStorage` 崩溃缓冲；若日后升级 vendor 把该字段改成函数，`imageMiniToolbarGuard.test.ts` 会提醒移除兜底。
