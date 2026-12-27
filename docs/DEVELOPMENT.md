@@ -87,7 +87,7 @@ PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH" npm run test:perf   # 性能/
 PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH" npm run test:all    # 主单测 + 性能/基准
 ```
 - 分层口径在 `vitest.suites.ts`：`npx vitest run` / `npm test` 只跑主单测；`electron/s3v3/perf.*.test.ts`、`src/features/ink/inkPerf.test.ts` 与 `*.benchmark.test.ts` 移入 `vitest.perf.config.ts`（单 worker / 关闭文件并行 / `retry: 0`）；`usheetPerf.test.ts` 是只读源码护栏，仍在主单测。
-- 样式层基线一键只读扫描：`npm run css:layers`（`--json` / `--check`；只给建议计数/diff，绝不写测试文件）。主题对比度：`npm run theme:contrast`（纯 Node，7 套内置主题）。
+- 样式层基线一键只读扫描：`npm run css:layers`（`--json` / `--check`；只给建议计数/diff，绝不写测试文件）。主题对比度：`npm run theme:contrast`（纯 Node，7 套内置主题；advisory 分 intentional / fixable 两类，详见 `scripts/css-audit/README.md`）。页面 CSS 覆盖率（只读，连接已运行桌面 CDP，不自动启动 Electron、不进 CI）：`npm run css:coverage -- --port 9222 --wait-ms 1500 [--out file.json]`，详见同 README。
 - 测试文件：`electron/{ssrf,sync,store}.test.ts` + `src/features/editor/clipboardHtml.test.ts`
 - better-sqlite3 13.x 为 N-API 单二进制，vitest 直接用仓库内构建，无需双 ABI 基建；
   `electron/store.test.ts` 里 `vi.mock("electron")` 提供 safeStorage/net 替身（store.ts 模块加载即 import electron）
