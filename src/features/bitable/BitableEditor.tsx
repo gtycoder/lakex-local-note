@@ -1433,14 +1433,14 @@ export function BitableEditor({ noteId, content, visible, readOnly: readOnlyProp
         <NativeDialog open onDismiss={() => setViewEditor(null)} label="重命名视图" className="bt-dialog">
           <header className="ln-dialog__head"><h3 className="ln-dialog__title">重命名视图</h3></header>
           <div className="ln-dialog__body">
-            <input ref={viewNameRef} autoFocus className="bt-input" readOnly={readOnly} defaultValue={activeTable.views.find((v) => v.id === viewEditor)?.name ?? ""}
+            <input ref={viewNameRef} autoFocus className="ln-text-field bt-dialog-field" readOnly={readOnly} defaultValue={activeTable.views.find((v) => v.id === viewEditor)?.name ?? ""}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !isImeConfirming(event) && !readOnly) renameView(viewEditor, (event.target as HTMLInputElement).value);
               }} />
           </div>
           <div className="ln-dialog__actions">
-            <button type="button" className="bt-secondary" onClick={() => setViewEditor(null)}>取消</button>
-            <button type="button" className="bt-primary" disabled={readOnly} onClick={() => {
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => setViewEditor(null)}>取消</button>
+            <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" disabled={readOnly} onClick={() => {
               renameView(viewEditor, viewNameRef.current?.value ?? "");
             }}>确定</button>
           </div>

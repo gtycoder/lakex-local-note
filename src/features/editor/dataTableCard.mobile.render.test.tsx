@@ -478,7 +478,7 @@ describe("桌面零变化（无 lake-mobile）", () => {
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
     expect(el.querySelectorAll(".lake-data-table__input").length).toBeGreaterThan(0);
-    expect(el.querySelectorAll(".lake-data-table__select").length).toBeGreaterThan(0);
+    expect(el.querySelectorAll(".lake-data-table__card-select").length).toBeGreaterThan(0);
     expect(el.querySelector(".lake-data-table")?.getAttribute("data-mode")).toBe("edit");
     expect(el.querySelector(".lake-data-table")?.getAttribute("data-mobile-edit")).toBeNull();
     expect(el.querySelectorAll(".lake-data-table__viewtab")).toHaveLength(1);

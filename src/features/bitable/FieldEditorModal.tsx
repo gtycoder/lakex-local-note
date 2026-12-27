@@ -175,7 +175,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
       <header className="ln-dialog__head"><h3 className="ln-dialog__title">{isNew ? "新增字段" : "编辑字段"}</h3></header>
       <div className="ln-dialog__body">
         <label className="bt-field-label"><span>字段名称</span>
-          <input className="bt-input" autoFocus value={name} readOnly={readOnly} onChange={(event) => setName(event.target.value)} />
+          <input className="ln-text-field bt-dialog-field" autoFocus value={name} readOnly={readOnly} onChange={(event) => setName(event.target.value)} />
         </label>
         <div className="bt-field-label"><span>字段类型</span>
           <FieldTypeSelect value={type} disabled={readOnly || hasData} types={allowedTypes} onPick={(next) => {
@@ -226,7 +226,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
                 options={[{ value: "", label: "（无）" }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n + " 星" }))]} />
             ) : knownType === "progress" ? (
               <div className="bt-date-default">
-                <input className="bt-input" type="number" min={0} max={100} value={defaultValue} readOnly={readOnly} aria-label="进度默认值"
+                <input className="ln-text-field bt-dialog-field" type="number" min={0} max={100} value={defaultValue} readOnly={readOnly} aria-label="进度默认值"
                   onChange={(event) => setDefaultValue(event.target.value)} />
                 <button type="button" className="bt-select-trigger"
                   aria-label="选择进度条颜色" aria-haspopup="dialog" aria-expanded={Boolean(progressColorAnchor)} disabled={readOnly}
@@ -237,7 +237,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
                 </button>
               </div>
             ) : (
-              <input className="bt-input" type={knownType === "number" ? "number" : "text"} placeholder={knownType === "link" ? "https://" : undefined}
+              <input className="ln-text-field bt-dialog-field" type={knownType === "number" ? "number" : "text"} placeholder={knownType === "link" ? "https://" : undefined}
                 value={defaultValue} readOnly={readOnly} onChange={(event) => setDefaultValue(event.target.value)} />
             )}
           </label>
@@ -269,10 +269,12 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
         {!compact && isAi && (
           <div className="bt-ai-config">
             <div className="bt-field-label"><span>命令（AI 按它生成内容；字段变量插在命令里）</span></div>
-            <textarea ref={aiPromptRef} className="bt-input bt-ai-prompt" rows={4} value={aiPrompt} readOnly={readOnly}
-              placeholder="例如：阅读{{附件}}，先写一段摘要，再列出核心要点"
-              onChange={(event) => setAiPrompt(event.target.value)} />
-            <button type="button" className="bt-secondary bt-ai-insert" disabled={readOnly}
+            <label className="ln-input bt-dialog-textarea">
+              <textarea ref={aiPromptRef} className="ln-input__field bt-ai-prompt" rows={4} value={aiPrompt} readOnly={readOnly}
+                placeholder="例如：阅读{{附件}}，先写一段摘要，再列出核心要点"
+                onChange={(event) => setAiPrompt(event.target.value)} />
+            </label>
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact bt-ai-insert" disabled={readOnly}
               aria-haspopup="dialog" aria-expanded={Boolean(aiInsertAnchor)}
               onClick={(event) => setAiInsertAnchor(event.currentTarget)}>
               <Plus size={13} />插入字段<ChevronDown size={14} />
@@ -320,7 +322,7 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
                   aria-label="选择颜色" disabled={readOnly}
                   onMouseEnter={(event) => { if (!readOnly) setColorFor({ optionId: option.id, anchor: event.currentTarget }); }}
                   onClick={(event) => setColorFor({ optionId: option.id, anchor: event.currentTarget })} />
-                <input className="bt-input" value={option.name} readOnly={readOnly}
+                <input className="ln-text-field bt-option-input" value={option.name} readOnly={readOnly}
                   placeholder={"选项 " + (index + 1)}
                   ref={(el) => { if (el) optionInputsRef.current.set(option.id, el); else optionInputsRef.current.delete(option.id); }}
                   onKeyDown={(event) => handleOptionKeyDown(index, event)}
@@ -351,10 +353,10 @@ export function FieldEditorModal({ field, readOnly, tables, tableId, allowedType
         )}
       </div>
       <div className="ln-dialog__actions">
-        {!isNew && canDelete && <button type="button" className="bt-danger" disabled={readOnly} onClick={onDelete}><Trash2 size={13} />删除字段</button>}
+        {!isNew && canDelete && <button type="button" className="ln-btn ln-btn--danger ln-btn--compact" disabled={readOnly} onClick={onDelete}><Trash2 size={13} />删除字段</button>}
         <span className="bt-toolbar-spacer" />
-        <button type="button" className="bt-secondary" onClick={onClose}>取消</button>
-        <button type="button" className="bt-primary" disabled={readOnly} onClick={save}>确定</button>
+        <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onClose}>取消</button>
+        <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" disabled={readOnly} onClick={save}>确定</button>
       </div>
     </NativeDialog>
   );

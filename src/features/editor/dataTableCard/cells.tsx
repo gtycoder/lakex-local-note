@@ -15,6 +15,7 @@ import { resolvePreviewAssetUrl } from "../../preview/previewAsset.js";
 import { openAssetEntry } from "../../attachment/openAssetEntry.js";
 import { openImagePreview } from "../imagePreview.js";
 import { collectClipboardFiles, collectDropFiles } from "../dataTableAssets.js";
+import { CardSelect } from "./CardSelect.js";
 import {
   attachmentRefsOf,
   isImageRef,
@@ -225,11 +226,13 @@ export function AttachmentCell({ refs, noteId, readOnly, handlers, label, previe
 }
 
 /** 编辑态单元格（受控；所有写入走调用方的不可变 ops）。 */
-export function EditableCell({ field, record, handlers, noteId }: {
+export function EditableCell({ field, record, handlers, noteId, mobile = false }: {
   field: BitableField;
   record: BitableRecord;
   handlers: CellHandlers;
   noteId?: string;
+  /** 移动端：保留下拉的原生 select（桌面端走 AdaptiveSelect 原语）。 */
+  mobile?: boolean;
 }) {
   const raw = record.values[field.id];
   const onChange = handlers.onCellChange ?? (() => {});
@@ -256,20 +259,15 @@ export function EditableCell({ field, record, handlers, noteId }: {
 
   if (field.type === "select") {
     return (
-      <select
-        className="lake-data-table__select"
+      <CardSelect
+        variant="cell"
+        mobile={mobile}
+        label={field.name}
         value={optionValueOf(field, raw)}
-        data-record-id={record.id}
-        data-field-id={field.id}
-        aria-label={field.name}
-        onChange={(event) => onChange(event.target.value || undefined)}
+        options={[{ value: "", label: "—" }, ...optionsOf(field).map((option) => ({ value: option.id, label: option.name }))]}
+        onChange={(value) => onChange(value || undefined)}
         onBlur={handlers.onFlush}
-      >
-        <option value="">—</option>
-        {optionsOf(field).map((option) => (
-          <option key={option.id} value={option.id}>{option.name}</option>
-        ))}
-      </select>
+      />
     );
   }
 

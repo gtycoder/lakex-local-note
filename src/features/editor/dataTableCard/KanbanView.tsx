@@ -10,6 +10,7 @@ import type { DataTableCardValue } from "../../../core/dataTableCard/value.js";
 import { localAssetHttpUrl } from "../../../core/assetUrl.js";
 import { resolvePreviewAssetUrl } from "../../preview/previewAsset.js";
 import { openImagePreview } from "../imagePreview.js";
+import { CardSelect } from "./CardSelect.js";
 import {
   activeViewOf,
   imageRefsOfRecord,
@@ -33,6 +34,8 @@ export interface KanbanViewProps {
   onFlush?: () => void;
   /** 编辑态：点卡片主体（非封面 / 非分组下拉）打开该记录面板；阅读态不传。 */
   onOpenRecord?: (recordId: string) => void;
+  /** 移动端：下拉保留原生 select（桌面端走 AdaptiveSelect 原语）。 */
+  mobile?: boolean;
 }
 
 function previewRefOf(src: string, ref: DataTableAttachmentRef, noteId: string | undefined) {
@@ -57,7 +60,7 @@ function openCover(ref: DataTableAttachmentRef, record: BitableRecord, fields: r
   }), index);
 }
 
-export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatchView, onCellChange, onFlush, onOpenRecord }: KanbanViewProps) {
+export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatchView, onCellChange, onFlush, onOpenRecord, mobile = false }: KanbanViewProps) {
   const readOnly = mode === "view";
   const coverInteractive = !readOnly || previewEnabled;
   /** 编辑态 + 有回调才把卡片主体变成面板入口；只读态保持零入口。 */
@@ -77,14 +80,14 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
               {readOnly
                 ? <span className="lake-data-table__kanban-config-value">{groupField.name}</span>
                 : (
-                  <select
-                    className="lake-data-table__select lake-data-table__select--config"
-                    aria-label="看板分组字段"
+                  <CardSelect
+                    variant="config"
+                    mobile={mobile}
+                    label="看板分组字段"
                     value={groupField.id}
-                    onChange={(event) => onPatchView?.({ kanbanGroupFieldId: event.target.value })}
-                  >
-                    {selectFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
-                  </select>
+                    options={selectFields.map((field) => ({ value: field.id, label: field.name }))}
+                    onChange={(value) => onPatchView?.({ kanbanGroupFieldId: value })}
+                  />
                 )}
             </>
           )
@@ -95,15 +98,14 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
                 : selectFields.length === 0
                   ? "先在表格视图添加「单选」字段，再选择分组"
                   : (
-                    <select
-                      className="lake-data-table__select lake-data-table__select--config"
-                      aria-label="选择看板分组字段"
+                    <CardSelect
+                      variant="config"
+                      mobile={mobile}
+                      label="选择看板分组字段"
                       value=""
-                      onChange={(event) => onPatchView?.({ kanbanGroupFieldId: event.target.value })}
-                    >
-                      <option value="">选择分组字段…</option>
-                      {selectFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
-                    </select>
+                      options={[{ value: "", label: "选择分组字段…" }, ...selectFields.map((field) => ({ value: field.id, label: field.name }))]}
+                      onChange={(value) => { if (value) onPatchView?.({ kanbanGroupFieldId: value }); }}
+                    />
                   )}
             </span>
           )}
@@ -165,23 +167,19 @@ export function KanbanView({ value, mode, noteId, previewEnabled = true, onPatch
                         <div className="lake-data-table__kanban-body">
                           <span className="lake-data-table__kanban-title">{recordTitleOf(value, record) || "未命名记录"}</span>
                           {!readOnly && onCellChange && (
-                            <select
-                              className="lake-data-table__select lake-data-table__select--card"
-                              aria-label={"设置 " + groupField.name}
-                              title={"设置 " + groupField.name}
-                              value={optionValueOf(groupField, raw)}
-                              onClick={(event) => event.stopPropagation()}
-                              onKeyDown={(event) => event.stopPropagation()}
-                              onChange={(event) => {
-                                onCellChange(record.id, groupField.id, event.target.value || undefined);
-                                onFlush?.();
-                              }}
-                            >
-                              <option value="">未分组</option>
-                              {optionsOf(groupField).map((option) => (
-                                <option key={option.id} value={option.id}>{option.name}</option>
-                              ))}
-                            </select>
+                            <span className="lake-data-table__kanban-select" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                              <CardSelect
+                                variant="card"
+                                mobile={mobile}
+                                label={"设置 " + groupField.name}
+                                value={optionValueOf(groupField, raw)}
+                                options={[{ value: "", label: "未分组" }, ...optionsOf(groupField).map((option) => ({ value: option.id, label: option.name }))]}
+                                onChange={(value) => {
+                                  onCellChange(record.id, groupField.id, value || undefined);
+                                  onFlush?.();
+                                }}
+                              />
+                            </span>
                           )}
                           {readOnly && optionLabelOf(groupField, raw) && (
                             <span className="lake-data-table__kanban-status">{optionLabelOf(groupField, raw)}</span>

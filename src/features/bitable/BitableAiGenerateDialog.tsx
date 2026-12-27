@@ -65,13 +65,13 @@ export function BitableAiGenerateDialog({ open, field, table, batch, onStart, on
       </div>
       <div className="ln-dialog__actions">
         {running ? (
-          <button type="button" className="bt-secondary" onClick={onCancelRun}>取消生成</button>
+          <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onCancelRun}>取消生成</button>
         ) : (
           <>
-            {batch && batch.failed > 0 ? <button type="button" className="bt-secondary" onClick={onRetryFailed}>重试失败项</button> : null}
+            {batch && batch.failed > 0 ? <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onRetryFailed}>重试失败项</button> : null}
             <span className="bt-toolbar-spacer" />
-            <button type="button" className="bt-secondary" onClick={onClose}>关闭</button>
-            {!batch && <button type="button" className="bt-primary" disabled={targetCount === 0} onClick={() => onStart(mode)}>开始生成</button>}
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onClose}>关闭</button>
+            {!batch && <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" disabled={targetCount === 0} onClick={() => onStart(mode)}>开始生成</button>}
           </>
         )}
       </div>

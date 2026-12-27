@@ -14,7 +14,7 @@
 .bt-fill-condition { width: 100%; }
 .bt-fill-delete { margin-top: 4px; color: var(--lake-text-3); }
 .bt-fill-delete:hover:not(:disabled) { color: var(--lake-status-error); }
-.bt-fill-empty { padding: 18px 4px; color: var(--lake-text-3); font-size: var(--lake-font-size-body); text-align: center; }
+.bt-fill-empty { padding: 18px 4px; }
 .bt-fill-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .bt-fill-limit { font-size: var(--lake-font-size-small); color: var(--lake-text-3); }
 

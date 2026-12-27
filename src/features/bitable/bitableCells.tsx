@@ -174,7 +174,7 @@ function OptionPicker({ field, value, multiple, disabled, onToggle, onAddOption 
               {selected.has(opt.id) && <Check size={13} />}
             </button>
           ))}
-          {filtered.length === 0 && <div className="bt-popover-empty">无匹配选项</div>}
+          {filtered.length === 0 && <div className="ln-empty bt-popover-empty">无匹配选项</div>}
         </div>
         {query.trim() && !options.some((o) => o.name === query.trim()) && (
           <button type="button" className="bt-option-create" onClick={commitAdd}><Plus size={13} />新建「{query.trim()}」</button>

@@ -317,7 +317,14 @@
 
 }
 .ln-input:hover { border-color: var(--lake-border-strong); }
-.ln-input:focus-within { border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); }
+/* 字段类控件共用同一焦点环（单一来源；含多维表密集字段 .bt-input）：主色边 + 2px 柔光环 + 去默认描边。 */
+.ln-input:focus-within,
+.ln-select[aria-expanded="true"],
+.ln-select:focus-visible,
+.ln-select--native:focus-visible,
+.ln-select--native:open,
+.ln-text-field:focus,
+.bt-input:focus { outline: 0; border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); }
 .ln-input:disabled, .ln-input.is-disabled { background: var(--lake-bg-sunken); color: var(--lake-text-4); }
 .ln-input__icon { flex: 0 0 auto; color: var(--lake-text-3); }
 .ln-input__field { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
@@ -347,9 +354,7 @@
 }
 .ln-select:hover { border-color: var(--lake-border-strong); }
 /* 261006：字段类控件的「聚焦/展开」统一成同一套信号 —— 主色边 + 2px 柔光环（与 .ln-input:focus-within 一致），
-   不再叠加 1px 主色边 + 2px 硬描边三重用。 */
-.ln-select[aria-expanded="true"],
-.ln-select:focus-visible { outline: 0; border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); }
+   不再叠加 1px 主色边 + 2px 硬描边三重用；焦点环值见上方字段类共用规则。 */
 .ln-select:disabled { background: var(--lake-bg-sunken); color: var(--lake-text-4); cursor: default; }
 .ln-select__value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .ln-select__chevron { flex: 0 0 auto; color: var(--lake-text-3); }
@@ -385,8 +390,6 @@
   cursor: pointer;
 }
 .ln-select--native:hover { border-color: var(--lake-border-strong); }
-.ln-select--native:focus-visible,
-.ln-select--native:open { outline: 0; border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); }
 .ln-select--native:disabled { background: var(--lake-bg-sunken); color: var(--lake-text-4); cursor: default; }
 .ln-select--native::picker(select) {
   margin-top: 4px;
@@ -832,11 +835,6 @@
 
 }
 .ln-text-field:hover { border-color: var(--lake-border-strong); }
-.ln-text-field:focus {
-  border-color: var(--lake-accent);
-  box-shadow: 0 0 0 2px var(--lake-focus-halo);
-  outline: 0;
-}
 .ln-text-field::placeholder { color: var(--lake-text-4); }
 .ln-text-field:disabled { color: var(--lake-text-4); background: var(--lake-bg-sunken); }
 /* ── 16 勾选（checkbox / radio）：自绘，收编桌面里散落的原生控件 ────────────────

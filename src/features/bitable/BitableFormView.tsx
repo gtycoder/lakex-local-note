@@ -141,7 +141,7 @@ export function BitableFormView(props: BitableFormViewProps) {
                       disabled={readOnly} onClick={() => toggleField(field.id)}><X size={13} /></button>
                   </div>
                 ))}
-                {includedFields.length === 0 && <div className="bt-popover-empty">尚未选择题目</div>}
+                {includedFields.length === 0 && <div className="ln-empty bt-popover-empty">尚未选择题目</div>}
               </section>
               <section className="bt-form-panel">
                 <h4>可选题目</h4>
@@ -150,7 +150,7 @@ export function BitableFormView(props: BitableFormViewProps) {
                     <Plus size={13} /><span>{field.name}</span>
                   </button>
                 ))}
-                {availableFields.length === 0 && <div className="bt-popover-empty">全部字段已加入表单</div>}
+                {availableFields.length === 0 && <div className="ln-empty bt-popover-empty">全部字段已加入表单</div>}
               </section>
             </div>
             <div className="bt-form-canvas">
@@ -182,7 +182,7 @@ export function BitableFormView(props: BitableFormViewProps) {
                   <div className="bt-form-field-control">{renderControl(field)}</div>
                 </div>
               ))}
-              {includedFields.length === 0 && <div className="bt-popover-empty">表单还没有题目，先去「编辑表单」添加。</div>}
+              {includedFields.length === 0 && <div className="ln-empty bt-popover-empty">表单还没有题目，先去「编辑表单」添加。</div>}
               {error && <div className="bt-form-error" role="alert">{error}</div>}
             </div>
             <div className="bt-form-actions">

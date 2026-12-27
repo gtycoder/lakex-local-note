@@ -107,9 +107,9 @@ const openFieldEditor = async (el: HTMLElement, fieldIndex: number | null): Prom
   throw new Error("字段编辑器没有打开");
 };
 
-const fieldNameInput = (dialog: HTMLDialogElement): HTMLInputElement => dialog.querySelector<HTMLInputElement>(".bt-field-label input.bt-input")!;
+const fieldNameInput = (dialog: HTMLDialogElement): HTMLInputElement => dialog.querySelector<HTMLInputElement>(".bt-field-label input.ln-text-field")!;
 const saveFieldEditor = (dialog: HTMLDialogElement): void => {
-  act(() => { dialog.querySelector<HTMLButtonElement>(".ln-dialog__actions .bt-primary")!.click(); });
+  act(() => { dialog.querySelector<HTMLButtonElement>(".ln-dialog__actions .ln-btn--primary")!.click(); });
 };
 const pickFieldType = (dialog: HTMLDialogElement, label: string): void => {
   act(() => { dialog.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
@@ -195,7 +195,7 @@ describe("数据表卡：编辑态渲染", () => {
     value = addFieldOfType(value, "attachment");
     const el = render(createElement(Editor, { cardValue: value }));
     expect(inputs(el)).toHaveLength(8); // (text ×2 + number + date) × 2 行
-    expect(el.querySelectorAll(".lake-data-table__select")).toHaveLength(2);
+    expect(el.querySelectorAll(".lake-data-table__card-select")).toHaveLength(2);
     expect(el.querySelectorAll(".lake-data-table__attachments")).toHaveLength(2);
     expect(el.querySelectorAll('input[type="date"]')).toHaveLength(2);
     expect(el.querySelectorAll(".lake-data-table__headname")).toHaveLength(6);
@@ -419,7 +419,7 @@ describe("数据表卡：视图切换 / 看板 / 画册", () => {
     expect(colNames).toEqual(["待办", "进行中", "已完成", "未分组"]);
     const counts = [...el.querySelectorAll(".lake-data-table__kanban-count")].map((node) => node.textContent);
     expect(counts).toEqual(["1", "1", "0", "1"]);
-    const cardSelect = el.querySelector<HTMLSelectElement>(".lake-data-table__select--card")!;
+    const cardSelect = el.querySelector<HTMLSelectElement>(".lake-data-table__card-select--card")!;
     selectValue(cardSelect, optionIds[2]);
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect((onUpdate.mock.calls[0][0] as DataTableCardValue).records[0].values[selectField.id]).toBe(optionIds[2]);
@@ -735,15 +735,15 @@ describe("数据表卡：字段编辑（复用多维表 FieldEditorModal）", ()
     const primary = await openFieldEditor(el, 0);
     expect(fieldNameInput(primary).value).toBe("字段 1");
     // 主字段不能删、类型锁文本（编辑器里没有删除按钮，类型列表只有文本）
-    expect(primary.querySelector(".bt-danger")).toBeNull();
+    expect(primary.querySelector(".ln-btn--danger")).toBeNull();
     act(() => { primary.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
     const primaryTypes = [...document.querySelectorAll<HTMLButtonElement>(".bt-type-grid [role=option]")]
       .map((node) => node.textContent?.trim());
     expect(primaryTypes).toEqual(["文本"]);
-    act(() => { primary.querySelector<HTMLButtonElement>(".bt-secondary")!.click(); });
+    act(() => { primary.querySelector<HTMLButtonElement>(".ln-btn--secondary")!.click(); });
 
     const dialog = await openFieldEditor(el, 1);
-    expect(dialog.querySelector(".bt-danger")).not.toBeNull();
+    expect(dialog.querySelector(".ln-btn--danger")).not.toBeNull();
     act(() => { dialog.querySelector<HTMLButtonElement>(".bt-select-trigger")!.click(); });
     const types = [...document.querySelectorAll<HTMLButtonElement>(".bt-type-grid [role=option]")]
       .map((node) => node.textContent?.trim());
@@ -782,7 +782,7 @@ describe("数据表卡：字段编辑（复用多维表 FieldEditorModal）", ()
     const el = render(createElement(Editor, { cardValue: filled, updateCardValue: vi.fn() }));
     const withData = await openFieldEditor(el, 1);
     expect(withData.querySelector<HTMLButtonElement>(".bt-select-trigger")?.disabled).toBe(true);
-    act(() => { withData.querySelector<HTMLButtonElement>(".bt-secondary")!.click(); }); // 取消
+    act(() => { withData.querySelector<HTMLButtonElement>(".ln-btn--secondary")!.click(); }); // 取消
 
     const empty = createDataTableValue("grid");
     const onUpdate = vi.fn();
@@ -804,7 +804,7 @@ describe("数据表卡：字段编辑（复用多维表 FieldEditorModal）", ()
     const onUpdate = vi.fn();
     const el = render(createElement(Editor, { cardValue: value, updateCardValue: onUpdate }));
     const dialog = await openFieldEditor(el, 2);
-    const optionInputs = (): HTMLInputElement[] => [...dialog.querySelectorAll<HTMLInputElement>(".bt-options-editor .bt-option-edit-row input.bt-input")];
+    const optionInputs = (): HTMLInputElement[] => [...dialog.querySelectorAll<HTMLInputElement>(".bt-options-editor .bt-option-edit-row input.ln-text-field")];
     expect(optionInputs().map((input) => input.value)).toEqual(["选项 1", "选项 2", "选项 3"]);
     typeInto(optionInputs()[0], "待办");
     // 删除第二个选项
