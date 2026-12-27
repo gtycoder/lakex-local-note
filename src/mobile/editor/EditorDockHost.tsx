@@ -101,7 +101,7 @@ export function EditorDockHost({ editor, editing, undoBackend = "kernel", undoLi
       <input
         ref={fileInputRef}
         type="file"
-        style={{ display: "none" }}
+        hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) insertFile(file);

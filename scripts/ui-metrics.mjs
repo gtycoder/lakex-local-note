@@ -10,6 +10,7 @@
  */
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 const ROOT = resolve(import.meta.dirname, '..');
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-electron', 'dist-mobile', 'vendor', '.git']);
 function walk(dir, out = []) {
@@ -546,40 +547,52 @@ for (const p of cssAll) {
 //    视觉样式属于 CSS/令牌；动态值是 DESIGN 登记例外（实测坐标、数据驱动颜色），不算。
 //    动态几何按属性名白名单（left/top/width/height/--* 变量）；几何脚手架存量只进计数棘轮。
 // 261125 上闸前已顺清两处存量：MultiTabEditor 隐藏占位改 .a11y-visually-hidden、EditorTab 静态 width 进 .lake-editor-tab 规则。
-const INLINE_STYLE_BASELINE = 86;   // 261125 M-04 上闸实测（清完 2 处存量后只许降；历史 81/87 口径差异来自拆分批并发改动，以本脚本实测为准）
+// 261227 内联 style 审计：用 TS AST 只统计真实组件源码里 JSX 的 style 对象字面量（含 as / 括号包裹）——
+// 跳过 *.test.ts(x) 的断言字符串与 JS 注释里的示例（86 处文本匹配里有 11 处是这两类误计），并只检查对象字面量内的静态视觉属性。
+// 当前剩余项分类见 scripts/css-audit/README.md「内联 style 基线审查」：
+// 动态几何/虚拟列表坐标、数据驱动颜色/色板、SVG shadow-tree 主题变量、以及向 CSS 传值的自定义属性；
+// 不为清零引入 CSS 动态类。静态 display:none 的隐藏 file input 已改原生 hidden 属性。
+const INLINE_STYLE_BASELINE = 74;   // 261227 审查后实测（86 → 74：测试断言/注释示例误计 −11、隐藏 file input 改 hidden −1；只许降）
 const STATIC_VISUAL = /^(color|background(-color|-image)?|font-size|font-family|border(-[a-z]+)*|box-shadow)$/;
 const STATIC_LIT = /^("[^"]*"|'[^']*'|-?[0-9.]+|true|false|null)$/;
 let inlineStyleSites = 0;
 const inlineStyleStaticVisual = [];
-for (const p of files.filter((x) => /\.(tsx|ts)$/.test(x))) {
-  const rel = relative(ROOT, p).replace(/^src\//, '');
-  const src = readFileSync(p, 'utf8');
-  let i = 0;
-  while ((i = src.indexOf('style={{', i)) >= 0) {
-    inlineStyleSites += 1;
-    let depth = 2, k = i + 8;
-    while (k < src.length && depth > 0) { const c = src[k]; if (c === '{') depth += 1; if (c === '}') depth -= 1; k += 1; }
-    const body = src.slice(i + 8, k - 1).replace(/\}\s*$/, '');
-    const parts = []; let d2 = 0, cur = '', q = null;
-    for (const c of body) {
-      if (q) { cur += c; if (c === q) q = null; continue; }
-      if (c === '"' || c === "'" || c === '`') { q = c; cur += c; continue; }
-      if (c === '(' || c === '{' || c === '[') d2 += 1;
-      if (c === ')' || c === '}' || c === ']') d2 = Math.max(0, d2 - 1);
-      if (c === ',' && d2 === 0) { parts.push(cur); cur = ''; continue; }
-      cur += c;
+/** 解开 style={{ ... } as CSSProperties} / ({ ... }) 之类包裹，找到真正的对象字面量。 */
+function unwrapObjectExpression(node) {
+  let current = node;
+  while (current) {
+    if (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isTypeAssertionExpression(current) || ts.isNonNullExpression(current)
+      || (typeof ts.isSatisfiesExpression === 'function' && ts.isSatisfiesExpression(current))) {
+      current = current.expression;
+      continue;
     }
-    if (cur.trim()) parts.push(cur);
-    for (const part of parts) {
-      const m2 = part.match(/^\s*([\w"'-]+)\s*:\s*([\s\S]+)$/);
-      if (!m2) continue;
-      const key = m2[1].replace(/["']/g, '');
-      if (!STATIC_VISUAL.test(key)) continue;          // left/top/width/height/--* 等几何名不进视觉检查（白名单按属性名）
-      if (!STATIC_LIT.test(m2[2].trim())) continue;    // 动态值 = DESIGN 登记例外（数据驱动颜色/实测值）
-      inlineStyleStaticVisual.push(rel + ':' + src.slice(0, i).split('\n').length + ' ' + key + ' = ' + m2[2].trim().slice(0, 24));
-    }
-    i = k;
+    return current;
   }
+  return null;
+}
+for (const p of files.filter((x) => /\.tsx$/.test(x) && !/\.test\.tsx$/.test(x))) {
+  const rel = relative(ROOT, p).replace(/^src\//, '');
+  const sourceFile = ts.createSourceFile(p, readFileSync(p, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const visit = (node) => {
+    if (ts.isJsxAttribute(node) && node.name.getText(sourceFile) === 'style') {
+      const initializer = node.initializer;
+      const object = initializer && ts.isJsxExpression(initializer) && initializer.expression ? unwrapObjectExpression(initializer.expression) : null;
+      if (object && ts.isObjectLiteralExpression(object)) {
+        inlineStyleSites += 1;
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        for (const prop of object.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue;
+          const key = ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : null;
+          if (!key || !STATIC_VISUAL.test(key)) continue;          // left/top/width/height/--* 等几何名不进视觉检查（白名单按属性名）
+          const value = prop.initializer.getText(sourceFile).trim();
+          if (!STATIC_LIT.test(value)) continue;                   // 动态值 = DESIGN 登记例外（数据驱动颜色/实测值）
+          inlineStyleStaticVisual.push(rel + ':' + line + ' ' + key + ' = ' + value.slice(0, 24));
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
 }
 
 r.complianceGuard = {
