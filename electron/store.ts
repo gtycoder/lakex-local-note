@@ -1523,16 +1523,22 @@ export class Store {
     if (folder.trashedAt && this.syncState.isFolderPurged(folder.id)) return;
     // F-10/D4（261113）：远端 active = 他端显式恢复（AGENTS §3#4 唯一例外）⇒ 本地墓碑退役，
     // 否则之后他端再删除会被上面的 isFolderPurged 永久丢弃（删除不传播、被删的复活）。
-    if (!folder.trashedAt) this.syncReconciliation.reviveTombstone(folder.id);
-    this.noteMetadata.importRemoteFolder(folder);
+    // 261227 failpoint：退役与目录元数据写同事务——插入/更新失败时回滚，墓碑不提前丢失。
+    this.db.transaction(() => {
+      if (!folder.trashedAt) this.syncReconciliation.reviveTombstone(folder.id);
+      this.noteMetadata.importRemoteFolder(folder);
+    })();
   }
 
   /** v3：把合并结果里的目录元数据原样落库（含 updatedAt；不按新旧做条件）。 */
   applyRemoteFolderMeta(folder: SyncFolder): void {
     // 同 importRemoteFolder：只拦「已 purge 目录的 trashed 副本」；远端 active = 他端显式恢复，放行。
     if (folder.trashedAt && this.syncState.isFolderPurged(folder.id)) return;
-    if (!folder.trashedAt) this.syncReconciliation.reviveTombstone(folder.id);
-    this.noteMetadata.applyRemoteFolderMeta(folder);
+    // 261227 failpoint：同 importRemoteFolder，墓碑退役与元数据更新必须一起提交/回滚。
+    this.db.transaction(() => {
+      if (!folder.trashedAt) this.syncReconciliation.reviveTombstone(folder.id);
+      this.noteMetadata.applyRemoteFolderMeta(folder);
+    })();
   }
 
   /** 兜底父笔记本（无默认笔记本概念）：存在的笔记本 → 无则自动创建"未分类"（见 resolveParentNotebook）。 */
