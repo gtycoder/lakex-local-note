@@ -751,7 +751,7 @@
   font-size: var(--lake-font-size-micro);
 }
 .sync-toast-track { height: 5px; margin-top: 5px; border-radius: var(--lake-radius-2xs); background: var(--lake-accent-tint); overflow: hidden; }
-.sync-toast-bar { height: 100%; border-radius: var(--lake-radius-2xs); background: var(--lake-accent); transition: width var(--lake-motion-panel) var(--lake-ease-standard); }
+.sync-toast-bar { height: 100%; border-radius: var(--lake-radius-2xs); background: var(--lake-accent); transform-origin: left center; transition: transform var(--lake-motion-panel) var(--lake-ease-standard); }
 .sync-toast-bar.indeterminate { width: 34%; animation: sync-indeterminate 1.2s ease-in-out infinite; }
 .sync-toast-sub { margin-top: 4px; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); }
 .sync-toast-action { margin-top: 4px; align-self: flex-start; }

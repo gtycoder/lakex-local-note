@@ -146,7 +146,7 @@ components:
 
 ### 0.3 外壳与组件新口径
 
-- **顶栏**：贴边、高 **52**、初始 `background: transparent`（与光场完全融合、无发丝线）；滚动 >6px 后浮出 `--mb-glass-bg-bar` + 底部 0.5px 线 + 下方 14px 渐隐；首页 tab 收起、居中显示当前页小标题（16/600）。文档页**阅读态**：下滚 >60px 整条 `translateY(-100%)` 隐藏，上滚回来。
+- **顶栏**：贴边、高 **52**、初始 `background: transparent`（与光场完全融合、无发丝线）；滚动 >6px 后浮出 `--mb-glass-bg-bar` + 底部 0.5px 线 + 下方 14px 渐隐；首页 tab 收起、居中显示当前页小标题（16/600）。文档页**阅读态不再滚动收起顶栏**（261119）；仅子页全屏时 `.mobile-topbar--auto-hidden` **瞬时**归零隐藏（不过渡 height/margin/padding/border-bottom-width，261227 M-05）。
 - **首页入口**（261110 改版）：底部**五格 Dock**（小记 / 知识库 / 标签 / AI / 日记）+ 中央悬浮「＋」；原「首页文字 tab」已废弃。顶栏只留 设置 | 空间标题 | 排序/视图 + 搜索 + 云同步。
 - **卡片**：圆角 16、`--mb-shadow-card`、内距 16；小记卡标题 16/600，摘要 14/1.62，元信息 12（AA）。
 - **工作区胶囊**（注意不是首页 Dock）：文档树 / 标签页 / 大纲 / 切换笔记本四段，形态/尺寸/命中不变，底色玻璃 + `--mb-shadow-float`；编辑态 above-dock 逻辑不变。首页 Dock 见上条。
@@ -156,7 +156,7 @@ components:
 - **知识库**：**置顶在前、笔记本在后**；置顶行右侧灰色图钉（不占主色）；笔记本卡 2 列、图标 44 圆角 14、卡内光晕随笔记本主色。
 - **深色**：画布 `#0c0d10→#121419`，卡面 `#16181c` + 8% 白描边；**纯黑（OLED）档**：画布 `#000→#050506`、卡面 `#0f0f10`（后续在设置→外观加三档）。
 - **空态/骨架**：空态 = 图标 + 一句说明 + 主 CTA（`mb-empty` 扩展，不改行结构）；骨架沿用 `.mb-skel`。
-- **转场**：首页卡片 → 文档用共享元素（FLIP：卡片克隆放大到屏幕 + 文档淡入，320ms；原 `--mb-ease` 令牌已废弃，动效令牌见 0.2 表）；返回直切（反向 morph 可后续补）。不做全站转场改造。
+- **转场**：首页卡片 → 文档用共享元素（FLIP：卡片克隆按原尺寸浮起，仅用 `transform: translate3d + scale` 扩到目标矩形，随后 `opacity` 淡出；250ms `--mobile-duration-panel` / `--mobile-ease-out`，`transitionend` 收尾 + 300ms 兜底，再次触发/卸载取消并移除旧克隆；`prefers-reduced-motion` 直接跳过）。返回直切（反向 morph 可后续补）。不做全站转场改造。
 
 ### 0.4 动态取色（--mb-accent）
 
@@ -350,7 +350,7 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
   `.is-open`，用于自带 presence 状态、需要**退出也淡出**的浮层）。表面与层序只有一份。
 - **关闭方式三件套**：遮罩点击、下拉手势（`useSwipeToClose`）、安卓返回（`backStack`，先退子菜单再关面板）。
 - 安全区：底部内距一律含 `--mobile-bottom-safe-area`。
-- **底部 Sheet 骨架已收敛为 `ui/MobileSheet.tsx`（MOB-11）**：scrim / 右滑关闭 / 返回栈 / 焦点 / 滚动锁只此一份。
+- **底部 Sheet 骨架已收敛为 `ui/MobileSheet.tsx`（MOB-11）**：scrim / 下滑关闭 / 返回栈 / 焦点 / 滚动锁只此一份；`useSheetModalFocus` 同时被 `MobileSheetMenu` / `ConfirmDialog` / `PickerSheet` 复用（焦点收放 + 嵌套滚动锁 + 背景 inert，261227 M-06）。Esc 只由栈顶 `MobileSheet` 消费且忽略输入法组合态。
   头部结构或语义不同的浮层（AI 三面板的文字动作按钮头、无头的新建面板、带 listbox 的选择器、ActionSheet 语义的
   确认框/附件菜单、可下钻的菜单 Sheet）**保留各自原语**，逐条理由见 `docs/MOBILE-SHEET-EXCEPTIONS.md`。
   **不要为统一改交互，也不要在原语里加视觉开关。**
@@ -431,10 +431,14 @@ Toast        .mb-toast-host > .mb-toast[--error] > (.mb-toast__text, .mb-toast__
 `--mobile-duration-panel` / `--mobile-ease-out`。归一三处（只换令牌引用、不改结构）：`brand-launch.css` 启动入场
 （原 `--lake-motion-panel`/`--lake-ease-standard`）、`kit.css` `.mb-switch__knob` 位移（原 `--mb-dur-fast`/`--mb-ease`）、
 `mobile.css` `.mb-morph-card` 转场淡出（同前）；v2 动效令牌 `--mb-dur-*`/`--mb-ease` 在 CSS 层已零消费（词表保留，见 tokens.css）。
-**留待后批**：① `HomePage.tsx` 共享元素 FLIP 的内联 transition 仍用 `--mb-dur-page`/`--mb-ease`（TS 侧，不在 CSS 写入范围）；
-② 两个循环动画（骨架呼吸 1.4s / 同步条扫动 1.2s）是循环节奏、不属时长令牌词汇，保留字面值；
-③ reduced-motion 名单缺 `.mobile-sync-strip`（入场 + 扫动）与 `features.css` 的 lightbox 淡入 —— 补名单要加声明，
-mobileLayers 棘轮无余量（须 lead 收口时同批调基线）。
+**261227 第二批动效工程修复（M-01/M-05/M-06/M-08）**：
+- 共享元素 FLIP 改 `HomePage.useCardMorph` + `mobile/home/cardMorph.ts`（transform/opacity 令牌过渡、可取消/清理旧克隆、`transitionend`+300ms 兜底），`.mb-morph-card` 去常驻 `will-change` 与布局属性过渡（M-01）；
+- `.mobile-topbar` 去掉布局属性过渡（M-05）；
+- 常驻 `will-change` 收窄：目录行只在拖拽态、侧栏只在打开/跟手态（O-01）；
+- `MobileSheetMenu` / `ConfirmDialog` 复用 `useSheetModalFocus`（焦点/滚动锁/inert），`ImageLightbox` 补首焦点、焦点圈闭、背景 inert、卸载归还；`NativeDialog` 仅栈顶归还焦点（M-06）；
+- 非循环 `s` 字面量统一到 `--lake-motion-quick` + `--lake-ease-standard`（移动端到 `--mobile-*`），`ImageLightbox.tsx` 内联 transition 收进 CSS；`ui-metrics` M-03 拦截非循环 `s` 字面量、`cubic-bezier` 与布局属性过渡（M-08）。
+
+**循环节奏例外（保留字面值）**：骨架呼吸 1.4s / 转圈 1s / 同步条扫动 1.2s 等 `animation ... infinite` 属循环节奏、不属时长令牌词汇；`ui-metrics` M-03 只对循环节奏放行 `s` 字面量。
 
 ## Gates（移动端指标已转门禁）
 

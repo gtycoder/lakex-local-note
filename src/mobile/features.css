@@ -28,7 +28,9 @@
   .image-lightbox, .attachment-preview { animation: none; }
 }
 .image-lightbox__stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.image-lightbox img { border-radius: var(--lake-radius-hairline); box-shadow: var(--lake-media-img-shadow); will-change: transform; }
+.image-lightbox img { border-radius: var(--lake-radius-hairline); box-shadow: var(--lake-media-img-shadow); will-change: transform; transition: transform var(--mobile-duration-panel) var(--mobile-ease-out); }
+.image-lightbox__stage.is-zoomed img { transition: none; }
+@media (prefers-reduced-motion: reduce) { .image-lightbox img { transition: none; } }
 .image-lightbox__toolbar {
   position: absolute; left: 50%; transform: translateX(-50%);
   bottom: calc(12px + var(--mobile-bottom-safe-area));

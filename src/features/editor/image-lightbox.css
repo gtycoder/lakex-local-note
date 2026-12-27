@@ -11,7 +11,7 @@
   align-items: center;
   justify-content: center;
   cursor: zoom-out;
-  animation: image-lightbox-fade .16s ease;
+  animation: image-lightbox-fade var(--lake-motion-quick) var(--lake-ease-standard);
 }
 @keyframes image-lightbox-fade {
   from { opacity: 0; }
@@ -23,7 +23,7 @@
   position: fixed; z-index: 3; min-width: 160px; padding: 4px;
   background: var(--lake-bg-panel); border-radius: var(--lake-radius-md);
   box-shadow: var(--lake-shadow-popover);
-  animation: image-lightbox-menu-in .12s ease;
+  animation: image-lightbox-menu-in var(--lake-motion-quick) var(--lake-ease-standard);
 }
 .image-lightbox__menu-item {
   display: block; width: 100%; padding: 10px 14px; text-align: left;
@@ -47,7 +47,9 @@
   border-radius: var(--lake-radius-hairline);
   box-shadow: var(--lake-media-img-shadow);
   will-change: transform;
+  transition: transform var(--lake-motion-quick) var(--lake-ease-standard);
 }
+.image-lightbox__stage.is-zoomed img { transition: none; }
 .image-lightbox__toolbar {
   position: absolute;
   bottom: 18px;

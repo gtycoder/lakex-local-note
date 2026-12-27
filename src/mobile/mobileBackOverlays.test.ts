@@ -58,7 +58,11 @@ describe("移动端返回键先关浮层（MOB-01 / MOB-02）", () => {
     // 261110：底部 Sheet 的关闭手势从「右滑」改为「下滑」（手柄本义；判据在 ui/swipeDownDismiss.ts）。
     expect(SHEET).toContain("useSwipeDownDismiss");
     expect(SHEET).toContain("data-prevent-swipe");
-    expect(SHEET).toContain("return pushBackHandler(() => { onClose(); return true; });");
+    expect(SHEET).toContain("const handler = () => { onClose(); return true; };");
+    expect(SHEET).toContain("pushBackHandler(handler)");
+    expect(SHEET).toContain("isBackStackTop(handler)");
+    expect(SHEET).toContain('event.key !== "Escape"');
+    expect(SHEET).toContain("event.isComposing");
     // 关闭 = 遮罩/右滑/返回/× 共用同一个回调（dismissible=false 时只能由流程关）
     expect(SHEET).toContain("dismissible = true");
   });

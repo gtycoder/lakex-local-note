@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { pushBackHandler } from "./backStack";
+import { useSheetModalFocus } from "./MobileSheet";
 
 export interface ConfirmOptions {
   title: string;
@@ -54,6 +55,8 @@ export function ConfirmHost() {
   const [closing, setClosing] = useState<{ id: number; ok: boolean } | null>(null);
   const closingIdRef = useRef<number | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  // 261227 M-06：确认框同样复用焦点收放 / 滚动锁 / 背景 inert；退场阶段即释放。
+  useSheetModalFocus(!!req && shown && closing === null, sheetRef);
 
   useEffect(() => {
     if (!req) {
@@ -111,8 +114,8 @@ export function ConfirmHost() {
   if (!req) return null;
   return (
     <>
-      <div className={"mb-scrim mb-scrim--state" + (shown ? " is-open" : "")} data-prevent-swipe onClick={() => close(false)} />
-      <div ref={sheetRef} className={"mb-actionsheet" + (shown ? " is-open" : "")} role="alertdialog" aria-label={req.title} data-prevent-swipe>
+      <div className={"mb-scrim mb-scrim--state" + (shown ? " is-open" : "")} data-prevent-swipe onClick={() => close(false)} aria-hidden="true" />
+      <div ref={sheetRef} className={"mb-actionsheet" + (shown ? " is-open" : "")} role="alertdialog" aria-modal="true" aria-label={req.title} tabIndex={-1} data-prevent-swipe>
         <div className="mb-actionsheet__group">
           <div className="mb-actionsheet__title">{req.title}</div>
           {req.body && <div className="mb-actionsheet__message">{req.body}</div>}

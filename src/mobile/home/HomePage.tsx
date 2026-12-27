@@ -66,6 +66,7 @@ import { summarizeBatchResult } from "../ui/batchNotesResult";
 import { readFavoriteIds, readFavoritesOpen, subscribeFavorites, writeFavoritesOpen } from "../data/favorites";
 import { QuickNoteComposerLazy } from "./quickNoteComposerLazy";
 import { MobileQuickNoteTagSheet } from "./MobileQuickNoteTagSheet";
+import { useCardMorph } from "./cardMorph";
 const TagsHomeTab = lazy(() => import("../tags/TagsHomeTab").then((m) => ({ default: m.TagsHomeTab })));
 // 日记页按需加载（261109）：它把 core/diary + 自己的列表/搜索接线带进分包，
 // 静态引入会直接抬高移动端 entry 预算（check:bundle 的 mobile-entry-js/preload 是硬门禁）。
@@ -257,6 +258,8 @@ export function HomePage(props: HomePageProps) {
    * ③ 非活动页 inert；④ 写作会话中锁横滑（否则父级 [tab] effect 会清掉草稿）。
    */
   const { stageRef, alignNow } = useTabPager({ tab, tabs: visibleTabs, onTabChange });
+  // M-01：共享元素转场（卡片克隆 → 写作卡/文档页）；同一时刻只有一个克隆，卸载自动取消。
+  const morphCardToRect = useCardMorph();
   // v2（261107）：顶栏滚动状态用 class 直接切（滚动里 setState 会整页重渲染）。
   const topbarRef = useRef<HTMLElement | null>(null);
   const aiActions = useRef<MobileAiPageActions>(null);
@@ -470,35 +473,7 @@ export function HomePage(props: HomePageProps) {
   }, []);
 
   /** v2（261107）：共享元素转场 —— 卡片 → 目标容器（FLIP 克隆）。
-   *  克隆按卡片当前矩形浮起，扩到目标矩形后淡出；真实目标视图随后挂载/切换。
-   *  只动几何 + opacity，不参与布局；reduced-motion 下直接跳过。 */
-  const morphCardToRect = useCallback((card: HTMLElement | null, target: HTMLElement | null): void => {
-    if (!card || !target) return;
-    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const from = card.getBoundingClientRect();
-    const to = target.getBoundingClientRect();
-    if (!from.width || !to.width) return;
-    const clone = card.cloneNode(true) as HTMLElement;
-    clone.classList.add("mb-morph-card");
-    clone.setAttribute("aria-hidden", "true");
-    clone.style.left = from.left + "px";
-    clone.style.top = from.top + "px";
-    clone.style.width = from.width + "px";
-    clone.style.height = from.height + "px";
-    document.body.appendChild(clone);
-    requestAnimationFrame(() => {
-      clone.style.transition = "left var(--mobile-duration-panel) var(--mobile-ease-out), top var(--mobile-duration-panel) var(--mobile-ease-out), width var(--mobile-duration-panel) var(--mobile-ease-out), height var(--mobile-duration-panel) var(--mobile-ease-out), border-radius var(--mobile-duration-panel) var(--mobile-ease-out)";
-      clone.style.left = to.left + "px";
-      clone.style.top = to.top + "px";
-      clone.style.width = to.width + "px";
-      clone.style.height = to.height + "px";
-      clone.style.borderRadius = "var(--mb-radius-card)";
-    });
-    window.setTimeout(() => {
-      clone.classList.add("is-out");
-      window.setTimeout(() => clone.remove(), 180);
-    }, 330);
-  }, []);
+   *  M-01（261227）：克隆只做 transform/opacity（令牌过渡），可取消；真实目标视图随后挂载/切换。 */
 
   /** 小记卡 → 写作卡。 */
   const morphCardToComposer = useCallback((card: HTMLElement | null): void => {

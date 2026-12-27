@@ -81,16 +81,12 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
      滚动后的玻璃底/发丝线/渐隐统一在下方 .mobile-topbar.is-scrolled。 */
   height: calc(var(--mb-chrome-content-h) + max(0px, calc(var(--mb-chrome-inset-top) - var(--mb-chrome-inset-overhang))));
   position: sticky; top: 0; z-index: var(--mobile-z-topbar);
-  /* 归零收起（261019 阅读态自动收起遗留；261119 起只服务子页全屏隐藏）：靠高度/外边距过渡，正文自然上移（不改 position，避免重排错位）。 */
+  /* 261227 M-05：子页全屏隐藏 = 瞬时归零（height/margin/padding/border 不再过渡，避免每帧重排）；
+     261119 起滚动不再收起顶栏，唯一隐藏来源是子页全屏（topbar--auto-hidden）。 */
   /* 261107：overflow 必须可见 —— 滚动后的「底部 14px 渐隐」要垂到栏外；收起态再单独裁切（见 .mobile-topbar--auto-hidden）。 */
   overflow: visible;
-  transition: height var(--mobile-duration-panel) var(--mobile-ease-panel),
-    margin-top var(--mobile-duration-panel) var(--mobile-ease-panel),
-    padding-top var(--mobile-duration-panel) var(--mobile-ease-panel),
-    border-bottom-width var(--mobile-duration-panel) var(--mobile-ease-panel),
-    opacity var(--mobile-duration-panel) var(--mobile-ease-panel);
 }
-/* 子页全屏时顶栏隐藏：高度归零 + 淡出；由 NotebookWorkspace 的 subpageFullscreen 控制（多维表「记录详情」这类页内整页）。
+/* 子页全屏时顶栏隐藏：高度归零 + opacity:0（瞬时，261227）；由 NotebookWorkspace 的 subpageFullscreen 控制（多维表「记录详情」这类页内整页）。
    261119 用户点单：**滚动不再收起顶栏**（工作区顶栏常驻、阅读态也不收）；滚动收起只保留给底部悬浮胶囊（判据见 notebook/scrollChrome.ts）。 */
 .mobile-topbar--auto-hidden {
   height: 0; min-height: 0; margin-top: 0; padding-top: 0; border-bottom-width: 0; opacity: 0; pointer-events: none;
@@ -454,7 +450,6 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   .mobile-htab, .mobile-icon-btn, .mobile-doc-row,
   .mobile-bottom-bar, .med-btn, .med-ins-item, .med-f-btn { transition: none; }
   .mb-skel { animation-name: none; }
-  .mobile-topbar { transition: none; }
   .doc-pane--fresh .mobile-doc-body { animation: none; }
   .side-panel.side-panel, .side-mask.side-mask { transition: none; }
 }
@@ -553,12 +548,15 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
 .nb-sel-cb { position: absolute; left: 0; top: 0; bottom: 0; width: var(--mb-tap-min); display: flex; align-items: center; justify-content: center; pointer-events: none; }
 
 /* v2（261107）：共享元素转场的浮起克隆（小记卡→写作卡 / 置顶文档卡→文档页）。
-   只由 HomePage.morphCardToRect 挂载/移除；保留原卡片类名，另外叠这一层几何。 */
+   M-01（261227）：只由 HomePage.useCardMorph 挂载/移除；保留原卡片类名，另外叠这一层几何。
+   运动只走 transform（translate3d + scale）+ opacity，时长/曲线统一移动端令牌；
+   不常驻 will-change（合成层由 transform 过渡自行提升），也不过渡 left/top/width/height/border-radius。 */
 .mb-morph-card {
   position: fixed; z-index: var(--mobile-z-page); margin: 0; pointer-events: none;
   border-radius: var(--mb-radius-card); box-shadow: var(--mb-shadow-float); overflow: hidden;
-  background: var(--lake-bg-panel); will-change: left, top, width, height;
-  transition: opacity var(--mobile-duration-panel) var(--mobile-ease-out);   /* 261118 P2-9 动效归一：转场淡出统一 --mobile-* */
+  background: var(--lake-bg-panel); transform-origin: top left;
+  transition: transform var(--mobile-duration-panel) var(--mobile-ease-out),
+    opacity var(--mobile-duration-panel) var(--mobile-ease-out);
 }
 .mb-morph-card.is-out { opacity: 0; }
 /* 竖向设置菜单：设置项一行一行（思源移动端式），点某项进入新页面 */
@@ -722,11 +720,12 @@ body { font-family: var(--lake-font-family); background: var(--mb-canvas-1); col
   border-radius: 0 var(--lake-radius-xl) var(--lake-radius-xl) 0;
   box-shadow: inset 0 0.5px 0 var(--mb-glass-highlight), 0 12px 40px -12px var(--lake-scrim);
   transform: translateX(-100%); transition: transform var(--mobile-duration-panel) var(--mobile-ease-out);
-  will-change: transform;
   scrollbar-width: none;
 }
 /* 跟手拖拽时关掉 transition（思源 .side-panel--swiping 口径） */
 .side-panel--swiping { transition: none; }
+/* O-01（261227）：will-change 只挂打开/跟手态，收起的离屏抽屉不再常驻合成层。 */
+.side-panel.on, .side-panel--swiping { will-change: transform; }
 .side-panel::-webkit-scrollbar, .side-panel-body::-webkit-scrollbar { display: none; }
 .side-panel.on { transform: translateX(0); }
 .side-panel--right { left: auto; right: 0; transform: translateX(100%); background: var(--lake-bg-panel); border-radius: var(--lake-radius-xl) 0 0 var(--lake-radius-xl); padding-left: 0; padding-right: var(--mobile-right-safe-area); }

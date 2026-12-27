@@ -57,8 +57,8 @@ export function SyncToast({ data, onClose, anchorRect }: { data: SyncToastData; 
               <span>{live?.label ?? (progress.phase !== "done" ? PHASE_LABEL[progress.phase] : "同步完成")}</span>
               {mainPct != null && <span>{mainPct}%</span>}
             </div>
-            <div className="sync-toast-track">
-              <div className={`sync-toast-bar ${mainPct == null ? "indeterminate" : ""}`} style={mainPct != null ? { width: `${mainPct}%` } : undefined} />
+            <div className="sync-toast-track" role="progressbar" aria-label="同步进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mainPct ?? undefined}>
+              <div className={`sync-toast-bar ${mainPct == null ? "indeterminate" : ""}`} style={mainPct != null ? { transform: `scaleX(${mainPct / 100})` } : undefined} />
             </div>
             {assetPct != null && assetPct > 0 && (
               <div className="sync-toast-sub">资源 {progress.assetCurrent ?? 0}/{progress.assetTotal}</div>

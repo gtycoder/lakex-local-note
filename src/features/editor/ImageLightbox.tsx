@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { lockPageScroll } from "../../lib/pageScrollLock";
 import { dismissImmersivePreview } from "../../lib/immersivePreview";
+import { applyBackgroundInert } from "../../lib/backgroundInert";
+import { restoreFocus } from "../../lib/focusRestore";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus, X } from "lucide-react";
 import { closeImagePreview, getPreviewActions, navigateImagePreview, subscribeImagePreview, type ImagePreviewState, type PreviewImage } from "./imagePreview";
@@ -24,6 +26,8 @@ import { CardContextMenu } from "./CardContextMenu";
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 8;
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** 当前预览图的本地资产身份（右键菜单的复制路径 / 打开位置 / 另存为等动作都要用 ref）。
  *  优先原图 URL：显示 URL 可能带缩略档，但两者 parse 回同一 noteId/filename；非本地资产返回 null。 */
@@ -51,6 +55,8 @@ export function ImageLightbox() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const open = state !== null;
 
   useEffect(() => subscribeImagePreview((s) => {
     setState(s);
@@ -81,11 +87,23 @@ export function ImageLightbox() {
   }, [state]);
 
   useEffect(() => {
-    if (!state) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       // 右键菜单开着时 Esc 先收菜单（停在预览里），再 Esc 才退出预览。
       if (e.key === "Escape" && contextMenu) { e.preventDefault(); e.stopImmediatePropagation(); setContextMenu(null); return; }
       if (e.key === "Escape" && dismissImmersivePreview()) { e.preventDefault(); e.stopImmediatePropagation(); }
+      // 261227 M-06：焦点圈闭在 Lightbox 内（Tab / Shift+Tab 首尾循环）。
+      else if (e.key === "Tab") {
+        const dialog = lightboxRef.current;
+        if (!dialog) return;
+        const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.hasAttribute("disabled"));
+        if (items.length === 0) { e.preventDefault(); dialog.focus(); return; }
+        const active = document.activeElement as HTMLElement | null;
+        const index = active ? items.indexOf(active) : -1;
+        if (index < 0) { e.preventDefault(); (e.shiftKey ? items[items.length - 1] : items[0]).focus(); }
+        else if (e.shiftKey && index === 0) { e.preventDefault(); items[items.length - 1].focus(); }
+        else if (!e.shiftKey && index === items.length - 1) { e.preventDefault(); items[0].focus(); }
+      }
       else if (e.key === "ArrowLeft") navigateImagePreview(-1);
       else if (e.key === "ArrowRight") navigateImagePreview(1);
       else if (e.key === "=" || e.key === "+") setScale((s) => Math.min(MAX_SCALE, s * 1.25));
@@ -93,15 +111,28 @@ export function ImageLightbox() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [state, contextMenu]);
+  }, [open, contextMenu]);
 
   // 切换图片 / 关闭预览后，右键菜单不得留在上一张图上。
   useEffect(() => { setContextMenu(null); }, [state]);
 
   useEffect(() => {
-    if (!state) return;
+    if (!open) return;
     return lockPageScroll();
-  }, [state]);
+  }, [open]);
+
+  // 261227 M-06：首焦点（关闭按钮）+ 背景 inert；关闭/卸载时恢复触发元素焦点（触发器已被卸载则退到 main）。
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const restoreInert = applyBackgroundInert(lightboxRef.current);
+    const first = closeButtonRef.current ?? lightboxRef.current;
+    first?.focus({ preventScroll: true });
+    return () => {
+      restoreInert();
+      restoreFocus(previous);
+    };
+  }, [open]);
 
   // 长按出动作菜单（261124 用户点单「点图片预览之后长按触发菜单」）：按住 450ms（计时核心 = lib/longPressTimer，
   // 全仓唯一实现；移动阈值 10px 判给滚动/拖拽）。触发后**吞掉随后的 click**（否则误触发点图重置缩放/背景关闭）。
@@ -185,7 +216,6 @@ export function ImageLightbox() {
 
   const imgStyle: React.CSSProperties = {
     transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
-    transition: scale > 1 ? "none" : "transform .18s ease",
     maxWidth: "92vw",
     maxHeight: "88vh",
     objectFit: "contain",
@@ -201,7 +231,7 @@ export function ImageLightbox() {
   };
 
   return createPortal(
-    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" ref={lightboxRef}
+    <div className="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" tabIndex={-1} ref={lightboxRef}
       onClick={(e) => {
         // 点击非图片/非工具栏位置 → 关闭预览（模糊背景区域即关闭热区）
         const t = e.target as HTMLElement | null;
@@ -210,7 +240,7 @@ export function ImageLightbox() {
         closeImagePreview();
       }}
       onWheel={onWheel}>
-      <div ref={stageRef} className="image-lightbox__stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+      <div ref={stageRef} className={"image-lightbox__stage" + (scale > 1 ? " is-zoomed" : "")} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         <img src={shownSrc} alt="" draggable={false} style={imgStyle} onContextMenu={onImageContextMenu}
           onClick={() => { if (scale > 1) resetView(); }} />
       </div>
@@ -223,7 +253,7 @@ export function ImageLightbox() {
         <button className="image-lightbox__btn" onClick={() => setScale((s) => Math.max(MIN_SCALE, s / 1.25))} aria-label="缩小"><Minus size={18} /></button>
         <button className="image-lightbox__btn" onClick={resetView} aria-label="重置"><Maximize2 size={16} /></button>
         <span className="image-lightbox__divider" />
-        <button className="image-lightbox__btn image-lightbox__close" onClick={closeImagePreview} aria-label="关闭"><X size={20} /></button>
+        <button ref={closeButtonRef} className="image-lightbox__btn image-lightbox__close" onClick={closeImagePreview} aria-label="关闭"><X size={20} /></button>
       </div>
       {contextMenu && contextItem && (
         <>

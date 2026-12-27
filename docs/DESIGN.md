@@ -337,6 +337,7 @@ components:
 4. **一个交互语义只有一档时长**：同一类元素不只换曲线、不各写毫秒值；新动效先找既有令牌。
 5. **reduced-motion 由 a11y 层统一兜底**（`animation-duration: 1ms` + 仅 opacity 的过渡白名单；颜色/背景/边框/阴影仍瞬时），组件不写自己的 reduce 分支。
 6. **尽量不做装饰性过渡**：颜色 / 背景 / 边框 / 阴影的 hover 与状态切换已删过渡 ⇒ 瞬时切换；保留的过渡只有**浮层入场/退场**与**有实体的位移**（抽屉、面板、指示线、滑块）。给 hover 加回过渡 = 回退，评审直接打回。
+7. **进度条等动态长度只用合成层缩放**：同步进度条 = 内层 `transform: scaleX(progress)`（`transform-origin: left center`），轨道保留 `role="progressbar"` + `aria-valuenow`；不得回到 `transition: width`。整壳 `.app-shell` 不做 `grid-template-columns` 过渡，侧栏/空间切换直切。`ui-metrics` 的 M-03 会拦截非循环 `s` 字面量、`cubic-bezier` 字面量与布局属性过渡（仅 DESIGN 已登记的局部结构展开/`clip-path` 揭示例外保留，见脚本白名单与注释）。
 
 ### Scroll Edges
 - 长列表的滚动边缘用 **7 档非线性 alpha 遮罩**（28px）：小记列表 / 下拉弹层两个接入点共用 kit 的同一组选择器；由 `useScrollFade` 只在**真有内容被裁**的一侧打 `data-fade-top/bottom`，到顶/到底归零。

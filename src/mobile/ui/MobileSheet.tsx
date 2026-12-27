@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState, isValidElement, type ReactNod
 import { lockPageScroll } from "../../lib/pageScrollLock";
 import { restoreFocus } from "../../lib/focusRestore";
 import { X } from "lucide-react";
-import { pushBackHandler } from "./backStack";
+import { isBackStackTop, pushBackHandler } from "./backStack";
 import { useKeyboardStableSheet } from "../hooks/useKeyboardStableSheet";
 import { dismissKeyboardOnPointerDown } from "./dismissKeyboard";
 import { useSheetResize } from "./useSheetResize";
@@ -85,6 +85,7 @@ function useSheetViewportGate(open: boolean): boolean {
 }
 
 /** 模态移动浮层共用焦点收放与嵌套滚动锁；不规定头部/正文结构，不增加Tab陷阱。 */
+const SHEET_INERT_OWNERS = new Map<HTMLElement, number>();
 export function useSheetModalFocus(open: boolean, surfaceRef: import("react").RefObject<HTMLElement | null>): void {
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   // 滚动锁：面板开着时页面不跟着滚。
@@ -110,7 +111,8 @@ export function useSheetModalFocus(open: boolean, surfaceRef: import("react").Re
   // 261116：模态 Sheet 打开期间让背景不可聚焦（aria-modal 只是声明）。
   // 做法 = 沿 Sheet 的祖先链，把每一级的兄弟节点惰性化（Sheet 自身与祖先保持可用）；
   // 遮罩 .mb-scrim 必须跳过 —— 它是关闭入口，inert 掉就点不动了。
-  // 按属性判断跳过「别人已经加的 inert」，关闭时只摘自己加的。
+  // 引用计数：嵌套移动浮层同时挂着时，先关下层也不撤掉上层仍需要的 inert；
+  // 完全外部加的 inert（owners=0 且已有属性，如分页 inert）不接管、关闭时也不摘。
   useEffect(() => {
     if (!open) return;
     const sheet = surfaceRef.current;
@@ -124,14 +126,24 @@ export function useSheetModalFocus(open: boolean, surfaceRef: import("react").Re
         if (!(sibling instanceof HTMLElement) || sibling === node) continue;
         if (sibling.matches(".mb-scrim")) continue;
         if (["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(sibling.tagName)) continue;
-        if (sibling.hasAttribute("inert")) continue;
-        sibling.setAttribute("inert", "");
+        const owners = SHEET_INERT_OWNERS.get(sibling) ?? 0;
+        if (owners === 0 && sibling.hasAttribute("inert")) continue;
+        SHEET_INERT_OWNERS.set(sibling, owners + 1);
+        if (owners === 0) sibling.setAttribute("inert", "");
         applied.push(sibling);
       }
       node = parent;
     }
     return () => {
-      for (const el of applied) el.removeAttribute("inert");
+      for (const el of applied) {
+        const owners = (SHEET_INERT_OWNERS.get(el) ?? 1) - 1;
+        if (owners <= 0) {
+          SHEET_INERT_OWNERS.delete(el);
+          el.removeAttribute("inert");
+        } else {
+          SHEET_INERT_OWNERS.set(el, owners);
+        }
+      }
     };
   }, [open, surfaceRef]);
 }
@@ -197,10 +209,23 @@ export function MobileSheet({
 
   const dismiss = useCallback(() => { if (dismissible) onClose(); }, [dismissible, onClose]);
 
-  // 返回键：面板自己消费（否则会落到父层「退工作区 / 退出 App」）。
+  // 返回键 + Esc：面板自己消费（否则会落到父层「退工作区 / 退出 App」）。
+  // 261227 M-06：Esc 只在栈顶且非输入法组合态时关闭（下层 Sheet 不跟着关）。
   useEffect(() => {
     if (!open || !dismissible) return;
-    return pushBackHandler(() => { onClose(); return true; });
+    const handler = () => { onClose(); return true; };
+    const off = pushBackHandler(handler);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (!isBackStackTop(handler)) return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      off();
+    };
   }, [open, dismissible, onClose]);
 
   // 下滑关闭（data-prevent-swipe 让底层抽屉手势不重复响应）。

@@ -35,6 +35,28 @@ describe("SyncToast 本轮同步进度（261215）", () => {
     expect(host.querySelector(".sync-toast-progress")).not.toBeNull();
   });
 
+  it("进度条用 transform: scaleX 驱动并保留 progressbar 语义（不写 width）", () => {
+    render({ kind: "busy", title: "正在同步", message: "正在同步本地与云端…", progress: { phase: "upload", message: "v3：上传变更 4/8", current: 4, total: 8 } });
+    const bar = host.querySelector<HTMLElement>(".sync-toast-bar")!;
+    expect(bar.style.transform).toBe("scaleX(0.5)");
+    expect(bar.style.width).toBe("");
+    const track = host.querySelector<HTMLElement>(".sync-toast-track")!;
+    expect(track.getAttribute("role")).toBe("progressbar");
+    expect(track.getAttribute("aria-valuemin")).toBe("0");
+    expect(track.getAttribute("aria-valuemax")).toBe("100");
+    expect(track.getAttribute("aria-valuenow")).toBe("50");
+  });
+
+  it("indeterminate 不写 transform，也不虚报 aria-valuenow", () => {
+    render({ kind: "busy", title: "正在同步", message: "正在同步", progress: { phase: "connect", message: "连接" } });
+    const bar = host.querySelector<HTMLElement>(".sync-toast-bar")!;
+    expect(bar.classList.contains("indeterminate")).toBe(true);
+    expect(bar.style.width).toBe("");
+    expect(bar.style.transform).toBe("");
+    const track = host.querySelector<HTMLElement>(".sync-toast-track")!;
+    expect(track.hasAttribute("aria-valuenow")).toBe(false);
+  });
+
   it("上传阶段同样显示 done/total 与百分比", () => {
     render({ kind: "busy", title: "正在同步", message: "正在同步本地与云端…", progress: { phase: "upload", message: "v3：上传变更 1/3", current: 1, total: 3 } });
     expect(host.textContent).toContain("上传变更 1/3");
