@@ -48,6 +48,8 @@ import { toastActionError } from "../lib/actionError";
 import { showToast } from "../ui/toastBus";
 import { confirmMobile } from "../ui/ConfirmDialog";
 import { diaryToQuickNoteNotice } from "./diaryQuickNoteNotice";
+// 261227：日记页专用外观随懒 chunk 加载（入口不再静态带入）。
+import "./diary.css";
 import { formatRelativeTime } from "../lib/listTime";
 
 export interface DiaryPageProps {

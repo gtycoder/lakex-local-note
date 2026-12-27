@@ -30,36 +30,39 @@ function rejectionEvent(reason: unknown): Event {
 beforeEach(() => clearCrashLog());
 
 describe("installGlobalErrorHandlers", () => {
-  it("window error → crashLog（scope=window，带堆栈）", () => {
+  it("window error → crashLog（scope=window，带堆栈）", async () => {
     const target = fakeWindow();
     const uninstall = installGlobalErrorHandlers(target);
     try {
       target.dispatchEvent(errorEvent(new Error("boom"), "boom"));
     } finally { uninstall(); }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const entries = readCrashLog();
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ scope: "window", message: "boom" });
     expect(entries[0].stack).toBeTruthy();
   });
 
-  it("unhandledrejection → crashLog（scope=promise；非 Error 也能记录）", () => {
+  it("unhandledrejection → crashLog（scope=promise；非 Error 也能记录）", async () => {
     const target = fakeWindow();
     const uninstall = installGlobalErrorHandlers(target);
     try {
       target.dispatchEvent(rejectionEvent(new Error("nope")));
       target.dispatchEvent(rejectionEvent("字符串原因"));
     } finally { uninstall(); }
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const entries = readCrashLog();
     expect(entries.map((entry) => entry.scope)).toEqual(["promise", "promise"]);
     expect(entries[0].message).toBe("nope");
     expect(entries[1].message).toBe("字符串原因");
   });
 
-  it("卸载后不再记录（避免测试/热重载重复叠加）", () => {
+  it("卸载后不再记录（避免测试/热重载重复叠加）", async () => {
     const target = fakeWindow();
     const uninstall = installGlobalErrorHandlers(target);
     uninstall();
     target.dispatchEvent(errorEvent(new Error("late"), "late"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(readCrashLog()).toEqual([]);
   });
 });

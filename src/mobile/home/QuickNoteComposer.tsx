@@ -44,6 +44,8 @@ import type { LakeEditorInstance } from "../../features/editor/lakeRuntime";
 // <input type=file> 直接可见（261009 B2 实测：ne-icon 规则 0 条、7 个 >60px 的 ne-icon-symbol；开过一次文档即自愈）。
 // 引在**移动端模块**而不是共享的 QuickNoteEditor：共享模块会把这份 CSS 也打进桌面入口，实测 app-css 1.79MB → 3.07MB（超预算）。
 import "@dlient/lakex-doc-react/style.css";
+// 261227：编辑面内核几何收口随写作卡懒 chunk 加载（必须晚于内核 style.css）。
+import "../editor/editSurfaceStyles";
 import { emptyLakeBody } from "../../core/lakeDocForm.js";
 import { extractAssetRefs, mediaKindOfFilename, mimeTypeForFilename } from "../../core/assetNaming.js";
 import { sha256Sync } from "../../core/sha256Sync.js";

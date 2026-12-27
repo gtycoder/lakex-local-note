@@ -18,6 +18,8 @@ import type { RefObject } from "react";
 import { useKeyboard } from "../hooks/useKeyboard";
 import { isTextEntryField } from "../../features/editor/fieldInsert";
 import { bottomOccupation, capturePanelHeight, dockKbOffset, shellSurfaceHeight } from "./editSurfaceModel";
+// 261227：编辑 dock 外观随编辑面懒 chunk 加载（EditorDock / 文档编辑器 / 小记写作 / 表格 dock 共用）。
+import "./editor-dock.css";
 
 export type PanelMode = "insert" | "font" | "more" | "emoji" | null;
 

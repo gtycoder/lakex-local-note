@@ -11,6 +11,8 @@ import { useCaretIntoView } from "../hooks/useCaretIntoView";
 import { showToast } from "../ui/toastBus";
 import "@dlient/lakex-doc-react/style.css";
 import "../../styles/fonts/font-overrides.css"; // 字体接线：须晚于内核 style.css（移动端无 @layer，靠顺序生效）
+// 261227：编辑面内核几何收口随编辑面懒 chunk 加载（必须晚于内核 style.css）。
+import "./edit-surface-kernel.css";
 import { OutlineSheet } from "./OutlineSheet";
 import { DocListSheet, type DocListItem } from "./DocListSheet";
 import { loadSettings } from "../../lib/settings";

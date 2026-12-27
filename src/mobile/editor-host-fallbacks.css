@@ -1,0 +1,17 @@
+/* ── 编辑器宿主常驻兜底（入口保留；不随编辑面懒 chunk 走）────────────────
+ * ① LakeEditor 出错态（261016 C4-5：桌面 .editor-error 有规则，移动端此前没有 ⇒ 裸元素；
+ *    按移动端令牌补齐：几何走 mb 档、色走 status-error。这是新增样式，不是覆盖）。
+ * ② 书签卡封面两级皆败静默隐藏的移动端镜像（261119；桌面镜像 = styles/feature.css 同名规则，
+ *    移动端样式层不加载桌面 CSS；parity 断言见 bookmarkCoverFallbackGuard.test）。
+ * 261227：从 features.css / edit-surface-kernel.css 拆出留在入口 —— 预览与错误态都不能等懒 chunk。 */
+.editor-error {
+  display: flex; align-items: center; gap: var(--mb-gap);
+  margin: 16px var(--mb-page-pad); padding: 12px;
+  border: .5px solid var(--lake-status-error-soft); border-radius: var(--mb-radius);
+  color: var(--lake-status-error); background: var(--lake-status-error-soft);
+  font-size: var(--lake-font-size-small);
+}
+
+.lake-bookmark-cover-failed { display: none; }
+.lake-bookmark-cover-failed + .ne-card-bookmark-body,
+.lake-bookmark-cover-failed + .h5-ne-card-bookmark-body { margin-left: 0; }

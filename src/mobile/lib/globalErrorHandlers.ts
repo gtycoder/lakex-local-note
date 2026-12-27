@@ -6,7 +6,12 @@
  *
  * 可测性：target 参数化（默认 window），返回卸载函数。
  */
-import { reportCrash } from "./crashLog";
+// 261227：崩溃记录只在真的出错时才需要（连同诊断格式化一起从入口拆出，冷路径按需加载）。
+function reportCrash(entry: { scope: string; message: unknown; stack?: unknown }): void {
+  void import("./crashLog")
+    .then((mod) => mod.reportCrash(entry))
+    .catch(() => undefined);
+}
 
 type ErrorTarget = Pick<Window, "addEventListener" | "removeEventListener">;
 
