@@ -22,13 +22,13 @@ import { AppError } from "../../src/core/storeErrors.js";
 import { ARCHIVE_IMAGE_MIMES, MAX_CHAT_IMAGE_BYTES } from "../../src/core/chatArchive/format.js";
 import { mimeTypeForFilename } from "../../src/core/assetNaming.js";
 import {
-  AI_LOCAL_TEXT_MAX_BYTES, localAttachmentKindOf, type LocalAttachmentKind,
+  AI_LOCAL_TEXT_MAX_BYTES, AI_PDF_MAX_BYTES, localAttachmentKindOf, type LocalAttachmentKind,
 } from "../../src/core/aiAttachmentFiles.js";
 export {
   LOCAL_ATTACHMENT_IMAGE_EXTS, LOCAL_ATTACHMENT_PDF_EXTS, LOCAL_ATTACHMENT_TEXT_EXTS,
   AI_LOCAL_TEXT_MAX_BYTES, AI_LOCAL_TEXT_TOTAL_CHARS, heicConversionHint, localAttachmentKindOf,
 } from "../../src/core/aiAttachmentFiles.js";
-import { AI_PDF_MAX_BYTES, extractPdfText } from "./pdfText.js";
+import { importColdModule } from "../lazyImport.js";
 
 export interface CachedPdfText {
   text: string;
@@ -110,6 +110,10 @@ export async function registerPickedLocalFile(absPath: string): Promise<PickedLo
       if (stat.size > AI_PDF_MAX_BYTES) {
         throw new AppError("InvalidInput", "PDF 文件过大：" + name + "（上限 " + Math.round(AI_PDF_MAX_BYTES / 1024 / 1024) + "MB）");
       }
+      // 冷模块：unpdf 只在真正选择 PDF 附件时加载（启动/Bash 导入不付求值成本）。
+      const { extractPdfText } = await importColdModule("PDF 解析模块", () => import("./pdfText.js")).catch((error: unknown) => {
+        throw new AppError("Internal", error instanceof Error ? error.message : String(error));
+      });
       let extracted: CachedPdfText;
       try {
         const bytes = await readSmallFile(absPath, AI_PDF_MAX_BYTES);

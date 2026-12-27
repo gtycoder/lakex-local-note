@@ -4,7 +4,8 @@ import type { AiResolvedContentPart, AiResolvedMessage } from "./aiClient.js";
 import { toImageDataUrl } from "./aiImages.js";
 import { AI_MAX_IMAGES } from "../../src/core/aiChatMessages.js";
 import { AI_LOCAL_TEXT_MAX_BYTES, AI_LOCAL_TEXT_TOTAL_CHARS, heicConversionHint, localAttachmentKindOf, type AiLocalFileReader } from "./localAttachments.js";
-import { AI_PDF_MAX_BYTES, extractPdfText } from "./pdfText.js";
+import { AI_PDF_MAX_BYTES } from "../../src/core/aiAttachmentFiles.js";
+import { importColdModule } from "../lazyImport.js";
 
 /** 图片体积护栏（比供应商（单图 32MiB / 总额 64MiB）更保守）。 */
 export const AI_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -76,6 +77,7 @@ export async function resolveAiMessages(
           if (!isPdf(file.mimeType, asset.filename)) throw new AppError("InvalidInput", "暂不支持读取该附件类型：" + label(asset) + "（当前仅支持 PDF）");
           if (file.size > AI_PDF_MAX_BYTES) throw new AppError("InvalidInput", "PDF 文件过大：" + label(asset) + "（上限 " + mb(AI_PDF_MAX_BYTES) + "）");
           const bytes = read(AI_PDF_MAX_BYTES);
+          const { extractPdfText } = await importColdModule("PDF 解析模块", () => import("./pdfText.js"));
           const extracted = await extractPdfText(bytes, asset.noteId + "/" + asset.filename + "/" + bytes.length);
           parts.push({ type: "text", text: "【附件：" + label(asset) + "】\n" + extracted.text });
         }
@@ -125,6 +127,7 @@ export async function resolveAiMessages(
         let extracted = localStat.pdf;
         if (!extracted) {
           try {
+            const { extractPdfText } = await importColdModule("PDF 解析模块", () => import("./pdfText.js"));
             extracted = await extractPdfText(await readLocal(AI_PDF_MAX_BYTES));
           } catch (error) {
             const reason = error instanceof Error ? error.message : "文件损坏或不是有效的 PDF";

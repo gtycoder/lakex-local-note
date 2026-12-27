@@ -18,7 +18,8 @@ import {
   readImportImage,
   type MarkdownPickedFile,
 } from "../markdownImportScan.js";
-import { describeImportFile, type ImportPickedFile } from "../documentImportScan.js";
+import type { ImportPickedFile } from "../documentImportScan.js";
+import { importColdModule } from "../lazyImport.js";
 
 /** 主进程侧可注入点（测试替换对话框/描述函数）。 */
 export interface MarkdownImportIpcDeps {
@@ -56,7 +57,12 @@ function isGrantedImportPath(filePath: string): boolean {
 export function registerMarkdownImportIpc(ipc: IpcRegistrar, deps: MarkdownImportIpcDeps = {}): void {
   const showOpenDialog = deps.showOpenDialog ?? dialog.showOpenDialog;
   const describeFile = deps.describeFile ?? ((absPath: string) => describeMarkdownFile(absPath));
-  const describeImport = deps.describeImport ?? ((absPath: string) => describeImportFile(absPath));
+  // 冷模块：documentImportScan 静态引入 mammoth / read-excel-file（约 7MB parse 成本），
+  // 只在真正导入 Word/Excel/CSV 时才加载；加载失败给可读错误（不拖垮 IPC 通道装配）。
+  const describeImport = deps.describeImport ?? (async (absPath: string) => {
+    const { describeImportFile } = await importColdModule("Word/Excel 导入解析模块", () => import("../documentImportScan.js"));
+    return describeImportFile(absPath);
+  });
   const readImage = deps.readImage ?? readImportImage;
 
   // 多选 .md：取消 → []（不抛）。过滤器带「所有文件」是为了让用户能选非 md（调用方计入跳过数）。

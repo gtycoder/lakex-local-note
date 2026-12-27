@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import sharp from "sharp";
 import type { DbLike } from "./dbLike.js";
+import { loadSharp } from "./sharpModule.js";
+import { importColdModule } from "./lazyImport.js";
 import { AppError } from "../src/core/storeErrors.js";
 import { isSafePathSegment, sanitizeFileName } from "../src/core/storeUtils.js";
 import { mdToHtml, wrapHtmlPage } from "../src/core/mdToHtml.js";
@@ -12,11 +13,9 @@ import { bitableAttachments, parseBitableBody } from "../src/core/bitableDoc.js"
 import { bitableTableCsv, csvFileNameFor } from "../src/core/bitableCsv.js";
 import { parseUsheetBody } from "../src/core/usheetDoc.js";
 import { usheetSheetCsv } from "../src/core/usheetCsv.js";
-import { buildUsheetXlsx } from "./usheetXlsxExport.js";
 import { collectMarkdownImageSources, markdownToDocx, type DocxImage } from "../src/core/docx.js";
 import { parseLocalAssetUrl } from "../src/core/assetUrl.js";
 import { parseInkBody } from "../src/core/inkDoc.js";
-import { INK_PDF_PRINT_CSS, buildInkPdfBody, buildInkPageSvg } from "./noteExportInk.js";
 import { ZipWriter } from "../src/core/zipArchive.js";
 
 /** 同名附件归档时的去重后缀：a.pdf → a (2).pdf。 */
@@ -125,6 +124,7 @@ export class NoteExport {
     const markdown = caches.markdown ?? "";
     if (!markdown.trim()) throw new AppError("InvalidInput", "该文档还没有文本缓存，请先打开并保存一次");
     const images = new Map<string, DocxImage>();
+    const sharp = await loadSharp();
     for (const src of collectMarkdownImageSources(markdown)) {
       const ref = parseLocalAssetUrl(src);
       if (!ref || ref.space !== "note" || ref.staging) continue;
@@ -197,6 +197,7 @@ export class NoteExport {
     if (!fs.existsSync(bodyPath)) throw new AppError("NotFound", `笔记不存在: ${id}`);
     const doc = parseUsheetBody(fs.readFileSync(bodyPath, "utf8"));
     if (!doc) throw new AppError("InvalidInput", "表格正文为空或无法解析，无可导出的数据");
+    const { buildUsheetXlsx } = await importColdModule("Excel 导出模块", () => import("./usheetXlsxExport.js"));
     const result = await buildUsheetXlsx(doc.workbook, { noteId: id, assetsDir: this.ctx.noteAssetsDir });
     if (result.cellCount === 0 && result.imageCount === 0) throw new AppError("InvalidInput", "表格内容为空，没有可导出的数据");
     const title = sanitizeFileName(row?.title ?? "未命名");
@@ -351,6 +352,7 @@ export class NoteExport {
     const file = path.join(this.ctx.noteAssetsDir, ref.noteId, ref.filename);
     if (!fs.existsSync(file)) return null;
     try {
+      const sharp = await loadSharp();
       const jpeg = await sharp(file).jpeg({ quality: INK_EXPORT_JPEG_QUALITY }).toBuffer();
       return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
     } catch {
@@ -397,6 +399,7 @@ export class NoteExport {
     };
     if (page.backgroundImage) countImage(page.backgroundImage.url);
     for (const image of page.images ?? []) countImage(image.url);
+    const { buildInkPageSvg } = await importColdModule("手写板导出模块", () => import("./noteExportInk.js"));
     const svg = buildInkPageSvg(page, index, { imageDataUri: (url: string) => uris.get(url) ?? null });
     return { svg, width: page.width, height: page.height, title: sanitizeFileName(row.title ?? "未命名"), imageCount, skipped };
   }
@@ -434,6 +437,7 @@ export class NoteExport {
       uris.set(image.url, await this.inkImageDataUri(image.url));
     }
     const imageDataUri = (url: string): string | null => uris.get(url) ?? null;
+    const { INK_PDF_PRINT_CSS, buildInkPdfBody } = await importColdModule("手写板导出模块", () => import("./noteExportInk.js"));
     const { bodyHtml, imageCount, skipped } = buildInkPdfBody(doc, { imageDataUri }, { pageIds: options.pageIds });
     const page = wrapHtmlPage(title, bodyHtml).replace("</head>", `${INK_PDF_PRINT_CSS}</head>`);
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "lake-export-ink-pdf-"));

@@ -17,11 +17,11 @@ import {
 } from "../../src/core/aiWriting.js";
 import { AI_PASTED_IMAGE_MAX_BYTES, cleanupPastedImages, configurePastedImageDir, LOCAL_ATTACHMENT_IMAGE_EXTS, LOCAL_ATTACHMENT_PDF_EXTS, LOCAL_ATTACHMENT_TEXT_EXTS, pastedAttachmentDir, registerPickedLocalFile, readRegisteredLocalFile, removePrivateAiAttachment, retireLegacyAiAttachments, saveArchivedImage, savePastedImage } from "../ai/localAttachments.js";
 import { toUint8Array } from "./bytes.js";
-import { chatArchiveName, MAX_CHAT_IMAGE_BYTES } from "../../src/lib/chatArchive/history.js";
+import { MAX_CHAT_IMAGE_BYTES } from "../../src/core/chatArchive/format.js";
 import { searchTextForKind } from "../../src/core/noteSearchText.js";
 import { mimeTypeForFilename } from "../../src/core/assetNaming.js";
 import type { QuickNotesStore } from "../quickNotes.js";
-import { exportAiWritingArchive, importAiWritingArchive } from "../ai/aiWritingArchive.js";
+import { importColdModule } from "../lazyImport.js";
 import { parseThinkingOverride } from "../ai/aiThinking.js";
 
 /**
@@ -133,18 +133,22 @@ export function registerAiWritingIpc(ipc: IpcRegistrar, store: Store, quickNotes
     };
     const result = await (parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options));
     if (result.canceled || !result.filePaths[0]) return null;
+    // 冷模块：ZIP 归档（fflate）只在导入/导出对话历史时加载。
+    const { importAiWritingArchive } = await importColdModule("对话归档模块", () => import("../ai/aiWritingArchive.js"));
     return importAiWritingArchive(repo(), result.filePaths[0]);
   }));
 
   ipc.handleEvent("ai_writing_export_archive", (event, pinnedIds: unknown) => runArchiveAction(async () => {
     if (!Array.isArray(pinnedIds) || pinnedIds.some((id) => typeof id !== "string")) throw new IpcInputError("置顶会话无效");
     const parent = archiveDialogParent(event);
+    const { chatArchiveName } = await importColdModule("对话归档命名模块", () => import("../../src/lib/chatArchive/history.js"));
     const options: SaveDialogOptions = {
       title: "导出对话历史", buttonLabel: "导出", defaultPath: path.join(app.getPath("downloads"), chatArchiveName()),
       filters: [{ name: "DeepSeek ZIP", extensions: ["zip"] }],
     };
     const result = await (parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options));
     if (result.canceled || !result.filePath) return false;
+    const { exportAiWritingArchive } = await importColdModule("对话归档模块", () => import("../ai/aiWritingArchive.js"));
     await exportAiWritingArchive(repo(), result.filePath, new Set(pinnedIds), {
       readAsset: ({ noteId, filename }) => {
         const stat = store.orphanLifecycle.statAsset(noteId, filename);

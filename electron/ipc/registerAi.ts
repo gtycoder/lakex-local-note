@@ -1,11 +1,10 @@
 import type { IpcMainInvokeEvent } from "electron";
 import type { IpcRegistrar } from "./registrar.js";
 import { Store } from "../store.js";
-import { aiChat, aiListModels, aiTestProvider } from "../ai/aiClient.js";
 import { assertMessages } from "../ai/aiChatMessages.js";
-import { resolveAiMessages } from "../ai/aiContentResolver.js";
-import { registeredLocalFileReader } from "../ai/localAttachments.js";
 import { parseThinkingOverride } from "../ai/aiThinking.js";
+import { createAiStreamFramer } from "../ai/aiStreamFramer.js";
+import { importColdModule } from "../lazyImport.js";
 import { activeAiProvider, aiBaseUrlChangeError, aiSettingsView, mergeAiSettings, validateAiBaseUrl, type AiChatRequestOptions, type AiProviderConfig, type AiProviderPatch, type AiSettings, type AiSettingsPatch } from "../../src/core/aiProviders.js";
 import { aiErrorInfo, aiErrorMessage } from "../../src/core/aiErrors.js";
 import { perfMessage } from "../../src/core/logFormat.js";
@@ -20,6 +19,11 @@ import { log } from "../logger.js";
  * - 参数设上限（防超长/超多消息），坏输入抛 AppError(InvalidInput) 由 registrar 统一编码。
  * - 流式经 ai:stream 事件推给发起窗口；HTTP 调用方（webApiServer 的 stub event）自动变 no-op。
  */
+
+/** 冷模块懒加载：openai SDK / 内容解析 / 本机附件（unpdf、sharp 经其内部再懒加载）。 */
+const loadAiClient = () => importColdModule("AI 客户端模块", () => import("../ai/aiClient.js"));
+const loadAiContent = () => importColdModule("AI 内容解析模块", () => import("../ai/aiContentResolver.js"));
+const loadLocalAttachments = () => importColdModule("AI 本机附件模块", () => import("../ai/localAttachments.js"));
 
 /**
  * 草稿（未保存值）叠加到当前配置上做测试/拉列表：未给的字段沿用已存值（包括 Key）。
@@ -36,7 +40,7 @@ function resolveDraftProvider(settings: AiSettings, draft: unknown): { provider:
 }
 
 export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
-  const inflight = new Map<string, AbortController>();
+  const inflight = new Map<string, { controller: AbortController; flushStream: () => void }>();
 
   ipc.handle("ai_get_settings", () => aiSettingsView(store.settingsRepository.getAiSettings()));
 
@@ -60,6 +64,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     const { provider, error } = resolveDraftProvider(store.settingsRepository.getAiSettings(), draft);
     if (error) return { ok: false, error };
     if (!provider) return { ok: false, error: "未配置供应商" };
+    const { aiTestProvider } = await loadAiClient();
     return aiTestProvider(provider);
   });
 
@@ -71,6 +76,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     if (!provider.apiKey) return { ok: false, error: "未配置 API Key" };
     if (!provider.baseUrl) return { ok: false, error: "未配置 Base URL" };
     try {
+      const { aiListModels } = await loadAiClient();
       return { ok: true, models: await aiListModels(provider) };
     } catch (err) {
       const info = aiErrorInfo(err);
@@ -89,7 +95,14 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     const baseUrlError = validateAiBaseUrl(provider.baseUrl);
     if (baseUrlError) return { ok: false, error: "AI 服务地址无效：" + baseUrlError + "（请到 设置 → AI 助手 重新填写）" };
     const controller = new AbortController();
-    inflight.set(id, controller);
+    // 261227：流式增量按 ~16ms 合帧（每请求独立缓冲；首个 delta 立即发；完成/错误/取消前强制 flush）。
+    const stream = createAiStreamFramer({
+      requestId: id,
+      send: (packet) => {
+        try { event.sender.send("ai:stream", packet); } catch { /* 窗口已关 */ }
+      },
+    });
+    inflight.set(id, { controller, flushStream: () => stream.flush() });
     const options = requestOptions as AiChatRequestOptions | undefined;
     const streamReasoning = options?.streamReasoning !== false;
     const startedAt = performance.now();
@@ -101,6 +114,10 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     let chars = 0;
     let reasoning = "";
     try {
+      // 冷模块（openai SDK / 内容解析 / 本机附件）只在真正调用对话时加载。
+      const [{ aiChat }, { resolveAiMessages }, { registeredLocalFileReader }] = await Promise.all([
+        loadAiClient(), loadAiContent(), loadLocalAttachments(),
+      ]);
       const resolved = await resolveAiMessages(assertMessages(messages), store.orphanLifecycle, registeredLocalFileReader);
       prepareMs = performance.now() - startedAt;
       // 「深度思考」开关（261116 用户裁决）：只在 provider 支持 thinking 时生效，否则忽略（不伪造参数）。
@@ -117,13 +134,11 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
           lastTextAt = at;
           textChunks += 1;
           chars += delta.length;
-          try { event.sender.send("ai:stream", { requestId: id, delta }); } catch { /* 窗口已关 */ }
+          stream.pushText(delta);
         },
         onReasoning: (delta) => {
           reasoning += delta;
-          if (streamReasoning) {
-            try { event.sender.send("ai:stream", { requestId: id, delta, reasoning: true }); } catch { /* 窗口已关 */ }
-          }
+          if (streamReasoning) stream.pushReasoning(delta);
         },
       });
       return reasoning ? { ok: true, text, reasoning } : { ok: true, text };
@@ -131,6 +146,8 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
       return { ok: false, error: aiErrorMessage(err), ...(!streamReasoning && reasoning ? { reasoning } : {}) };
     } finally {
       inflight.delete(id);
+      // 完成/失败前强制 flush 剩余增量（保留到 handler promise resolve 之前）。
+      stream.close();
       log.perf.info(perfMessage("ai.chat", performance.now() - startedAt, {
         provider: provider.id, prepareMs, firstTextMs, maxTextGapMs, textChunks, chars, stopped: controller.signal.aborted,
       }));
@@ -138,6 +155,11 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
   });
 
   ipc.handle("ai_cancel", (requestId: unknown) => {
-    if (typeof requestId === "string") inflight.get(requestId)?.abort();
+    if (typeof requestId !== "string") return;
+    const pending = inflight.get(requestId);
+    if (!pending) return;
+    // 取消前先 flush：渲染层收到取消确认时不会漏掉已到主进程的增量。
+    pending.flushStream();
+    pending.controller.abort();
   });
 }

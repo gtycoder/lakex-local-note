@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import sharp from "sharp";
+import { loadSharp } from "../sharpModule.js";
 import { isSafePathSegment as isSafeSegment } from "../../src/core/storeUtils.js";
 import { AppError } from "../../src/core/storeErrors.js";
 import { buildAssetFilename, mimeTypeForFilename } from "../../src/core/assetNaming.js";
@@ -42,6 +42,7 @@ export async function stageImage(deps: QuickNoteStagingDeps, draftId: string, in
   if (!input || !(input.bytes instanceof Uint8Array) && !Array.isArray(input.bytes)) throw new AppError("InvalidInput", "图片数据无效");
   const bytes = Buffer.from(input.bytes);
   const format = toStoreValidation(() => validateQuickNoteImageBytes(bytes));
+  const sharp = await loadSharp();
   const metadata = await sharp(bytes, { animated: true }).metadata().catch(() => null);
   if (!metadata?.width || !metadata?.height) throw new AppError("InvalidInput", "图片尺寸读取失败");
   toStoreValidation(() => validateQuickNoteImageDimensions({ width: metadata.width!, height: metadata.height! }));
