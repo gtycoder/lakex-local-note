@@ -2,19 +2,23 @@
  * 桌面端「皮肤管理」弹窗（懒加载）：内置皮肤列表（不可卸载）+ 已安装自定义皮肤（使用/复制 JSON/卸载）
  * + JSON 导入 + 表单设计器。只复用现有 NativeDialog / AdaptiveSelect / ln-* 原语；校验与存储走 skinPack lib。
  */
-import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
-import { Copy, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+import { ClipboardPaste, Copy, X } from "lucide-react";
 import { NativeDialog } from "../../../ui/Overlay";
 import { AdaptiveSelect } from "../../../ui/AdaptiveSelect";
 import { LAKE_THEMES, isLakeThemeId, themeById, type LakeThemeId } from "../../../../lib/themes";
 import type { ThemeMode } from "../../../../lib/settings";
 import {
-  exportInstalledSkinPackJson, installSkinPackFromJson, installSkinPackObject, listInstalledSkinPacks,
+  exportAllSkinPacksJson, exportInstalledSkinPackJson, installSkinPackBundleFromJson, installSkinPackFromJson, installSkinPackObject, listInstalledSkinPacks,
   subscribeSkinPacks, uninstallSkinPack, type InstalledSkinPack,
 } from "../../../../lib/skinPackStore";
 import {
-  SKIN_PACK_MAX_BYTES, SKIN_PACK_MAX_NAME, skinPackFromDesign, type SkinPackPreview,
+  SKIN_PACK_BUNDLE_FORMAT, SKIN_PACK_BUNDLE_MAX_BYTES, SKIN_PACK_MAX_NAME, parseSkinPackBundleJson,
+  parseSkinPackJson, readableInk, skinPackFromDesign, type SkinPackPreview,
 } from "../../../../lib/skinPackSchema";
+import {
+  evaluateSkinPackContrast, evaluateSkinPackObjectContrast, formatContrastSummary, formatContrastWarning,
+} from "../../../../lib/skinPackContrast";
 
 type DialogTab = "list" | "import" | "design";
 const TABS: Array<{ id: DialogTab; label: string }> = [
@@ -75,6 +79,7 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
   const [jsonText, setJsonText] = useState("");
   const [design, setDesign] = useState<DesignState>(initialDesign);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => subscribeSkinPacks(() => setPacks(listInstalledSkinPacks())), []);
 
@@ -94,8 +99,8 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > SKIN_PACK_MAX_BYTES) {
-      setErrors([`文件过大（${file.size} 字节，上限 ${SKIN_PACK_MAX_BYTES} 字节）`]);
+    if (file.size > SKIN_PACK_BUNDLE_MAX_BYTES) {
+      setErrors([`文件过大（${file.size} 字节，上限 ${SKIN_PACK_BUNDLE_MAX_BYTES} 字节）`]);
       return;
     }
     try {
@@ -106,7 +111,48 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
     }
   };
 
+  const pasteJson = async () => {
+    setErrors([]); setNotice("");
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) { setNotice("剪贴板里没有文本"); return; }
+      setJsonText(text);
+      setNotice("已从剪贴板粘贴");
+    } catch {
+      setErrors(["无法读取剪贴板：请点输入框后按 ⌘V 手动粘贴"]);
+      textareaRef.current?.focus();
+    }
+  };
+
+  const copyAllJson = async () => {
+    setErrors([]); setNotice("");
+    const text = await exportAllSkinPacksJson();
+    if (!text) { setNotice("还没有可导出的自定义皮肤包"); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice(`已复制全部 ${packs.length} 套皮肤包的 JSON 备份`);
+    } catch {
+      setErrors(["复制失败，请检查剪贴板权限"]);
+    }
+  };
+
+  const runBundleImport = async () => {
+    setBusy(true); setErrors([]); setNotice("");
+    const result = await installSkinPackBundleFromJson(jsonText);
+    setBusy(false);
+    if (!result.ok) { setErrors(result.errors); return; }
+    setJsonText(""); setTab("list"); setPendingId(null);
+    setNotice(`已批量导入 ${result.packs.length} 套皮肤包（新增 ${result.added}，覆盖 ${result.updated}），共 ${result.total} 套`);
+  };
+
   const runImport = async () => {
+    try {
+      const parsed: unknown = JSON.parse(jsonText);
+      if (parsed && typeof parsed === "object" && (parsed as { format?: unknown }).format === SKIN_PACK_BUNDLE_FORMAT) {
+        await runBundleImport();
+        return;
+      }
+    } catch { /* 非法 JSON 交给单包校验给出统一报错 */ }
     setBusy(true); setErrors([]); setNotice("");
     const result = await installSkinPackFromJson(jsonText);
     setBusy(false);
@@ -166,6 +212,21 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
     { key: "surface", label: "表面色" },
     { key: "text", label: "文字色" },
   ];
+  const designContrast = evaluateSkinPackContrast(
+    { bg: design.canvas, panel: design.surface, accent: design.accent, text: design.text },
+    { textOnAccent: readableInk(design.accent) },
+  );
+  const importContrast = useMemo(() => {
+    if (!jsonText.trim()) return [];
+    const single = parseSkinPackJson(jsonText);
+    if (single.ok) return [{ pack: single.pack, report: evaluateSkinPackObjectContrast(single.pack) }];
+    const bundle = parseSkinPackBundleJson(jsonText);
+    if (!bundle.ok) return [];
+    return bundle.packs.map((pack) => ({ pack, report: evaluateSkinPackObjectContrast(pack) }));
+  }, [jsonText]);
+  const importContrastEntries = importContrast.length > 1
+    ? importContrast.filter((entry) => entry.report.warnings.length > 0)
+    : importContrast;
 
   return (
     <NativeDialog label="皮肤管理" onDismiss={onClose} className="skin-pack-dialog">
@@ -250,23 +311,44 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
                   ))}
                 </ul>
               )}
+              {packs.length > 0 && (
+                <div className="skin-pack-actions">
+                  <button type="button" className="ln-btn ln-btn--outlined ln-btn--compact" disabled={busy}
+                    onClick={() => void copyAllJson()}><Copy size={13} aria-hidden="true" /> 导出全部</button>
+                </div>
+              )}
             </section>
           </>
         )}
         {tab === "import" && (
           <div className="skin-pack-pane">
             <p className="skin-pack-hint">
-              选择 .lakex-skin.json 文件，或粘贴 JSON。仅接受声明式 v1 皮肤包：不执行脚本、不联网；
-              可选 css 仅限颜色、表面、边线颜色、圆角、阴影与焦点等视觉属性，并自动限定在皮肤作用域内。
+              选择 .lakex-skin.json / .lakex-skin-bundle.json 文件，或粘贴 JSON。仅接受声明式 v1 皮肤包或合集（最多 24 套，同 id 覆盖）；
+              不执行脚本、不联网；可选 css 仅限颜色、表面、边线颜色、圆角、阴影与焦点等视觉属性，并自动限定在皮肤作用域内。
             </p>
-            <input ref={fileRef} className="skin-pack-file" type="file" accept=".json,.lakex-skin.json,application/json"
+            <input ref={fileRef} className="skin-pack-file" type="file" accept=".json,.lakex-skin.json,.lakex-skin-bundle.json,application/json"
               aria-label="选择皮肤包 JSON 文件" onChange={(event) => void onFile(event)} />
-            <textarea className="skin-pack-textarea" rows={11} spellCheck={false} aria-label="皮肤包 JSON 内容"
+            <textarea ref={textareaRef} className="skin-pack-textarea" rows={11} spellCheck={false} aria-label="皮肤包 JSON 内容"
               placeholder='{"format":"lakex-skin","version":1,"id":"amber-dusk",...}'
               value={jsonText} onChange={(event) => setJsonText(event.target.value)} />
+            {importContrastEntries.length > 0 && (
+              <div className="skin-pack-hint" aria-live="polite">
+                {importContrastEntries.map(({ pack, report }) => (
+                  <p key={pack.id} className="skin-pack-hint">
+                    <strong>{importContrast.length > 1 ? `${pack.name}：` : ""}</strong>
+                    {formatContrastSummary(report)}
+                    {report.warnings.length > 0 && <>。<strong>{formatContrastWarning(report)}</strong></>}
+                  </p>
+                ))}
+              </div>
+            )}
             <div className="skin-pack-actions">
               <button type="button" className="ln-btn ln-btn--outlined" disabled={!jsonText || busy}
                 onClick={() => { setJsonText(""); setErrors([]); }}>清空</button>
+              <button type="button" className="ln-btn ln-btn--ghost" disabled={busy}
+                onClick={() => void pasteJson()}><ClipboardPaste size={13} aria-hidden="true" /> 粘贴</button>
+              <button type="button" className="ln-btn ln-btn--outlined" disabled={!jsonText.trim() || busy}
+                onClick={() => void runBundleImport()}>批量导入</button>
               <button type="button" className="ln-btn ln-btn--primary" disabled={!jsonText.trim() || busy}
                 onClick={() => void runImport()}>{busy ? "导入中…" : "导入并安装"}</button>
             </div>
@@ -311,6 +393,10 @@ export default function SkinPackDialog({ currentTheme, onSelectTheme, onClose }:
                   <span className="skin-pack-preview__btn">主按钮</span>
                   <span className="skin-pack-preview__input">输入框</span>
                 </div>
+              </div>
+              <div className="skin-pack-hint">
+                <div>{formatContrastSummary(designContrast)}</div>
+                {designContrast.warnings.length > 0 && <div role="status"><strong>{formatContrastWarning(designContrast)}</strong></div>}
               </div>
               <div className="skin-pack-actions">
                 <button type="button" className="ln-btn ln-btn--primary" disabled={busy}

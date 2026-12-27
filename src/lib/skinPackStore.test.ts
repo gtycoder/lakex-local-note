@@ -21,6 +21,9 @@ function validPack(overrides: Record<string, unknown> = {}): Record<string, unkn
     ...overrides,
   };
 }
+function installedById(id: string) {
+  return store.listInstalledSkinPacks().find((pack) => pack.id === id);
+}
 
 beforeEach(async () => {
   localStorage.clear();
@@ -172,5 +175,106 @@ describe("卸载与安全回退", () => {
     localStorage.setItem(KEY, JSON.stringify({ version: 1, packs: { "amber-dusk": { base: "night", name: "x", css: "x", installedAt: 1 } } }));
     expect(store.listInstalledSkinPacks()).toEqual([]);
     expect((await store.installSkinPackFromJson(JSON.stringify(validPack()))).ok).toBe(true);
+  });
+});
+
+describe("皮肤包合集：全部导出 / 批量导入", () => {
+  it("全部导出为合集 JSON；清空本机后可整批恢复", async () => {
+    expect(await store.exportAllSkinPacksJson()).toBeNull();
+    await store.installSkinPackFromJson(JSON.stringify(validPack()));
+    await store.installSkinPackFromJson(JSON.stringify(validPack({ id: "paper-mint", name: "纸白薄荷", base: "paper" })));
+    const exported = await store.exportAllSkinPacksJson();
+    expect(exported).toBeTruthy();
+    const parsed = schema.parseSkinPackBundleJson(exported || "");
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.packs.map((pack) => pack.id).sort()).toEqual(["amber-dusk", "paper-mint"]);
+    // 模拟换机：本机皮肤包存储为空，仅剩导出的文本。
+    localStorage.removeItem(KEY);
+    const restored = await store.installSkinPackBundleFromJson(exported || "");
+    expect(restored).toMatchObject({ ok: true, added: 2, updated: 0, total: 2 });
+    expect(installedById("amber-dusk")?.name).toBe("琥珀暮色");
+    expect(installedById("amber-dusk")?.css).toContain("html[data-custom-skin=\"amber-dusk\"][data-theme]");
+    expect(installedById("paper-mint")?.base).toBe("paper");
+    expect(installedById("paper-mint")?.css).toContain("html[data-custom-skin=\"paper-mint\"][data-theme]");
+  });
+
+  it("批量导入：同 id 覆盖、合集内重复 id 后者胜出，只通知一次", async () => {
+    await store.installSkinPackFromJson(JSON.stringify(validPack()));
+    const listener = vi.fn();
+    store.subscribeSkinPacks(listener);
+    const bundle = schema.serializeSkinPackBundle([
+      validPack({ name: "琥珀暮色 新版" }) as never,
+      validPack({ id: "paper-mint", name: "纸白旧名", base: "paper" }) as never,
+      validPack({ id: "paper-mint", name: "纸白新名", base: "paper" }) as never,
+      validPack({ id: "night-ink", name: "夜墨", base: "night" }) as never,
+    ]);
+    const result = await store.installSkinPackBundleFromJson(bundle);
+    expect(result).toMatchObject({ ok: true, added: 2, updated: 1, total: 3 });
+    if (result.ok) expect(result.packs.map((pack) => pack.id)).toEqual(["amber-dusk", "paper-mint", "night-ink"]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(installedById("amber-dusk")?.name).toBe("琥珀暮色 新版");
+    expect(installedById("paper-mint")?.name).toBe("纸白新名");
+    expect(installedById("night-ink")?.base).toBe("night");
+    expect(store.listInstalledSkinPacks()).toHaveLength(3);
+  });
+
+  it("任意一包校验失败：整体拒绝、已有包不被覆盖、订阅不通知", async () => {
+    await store.installSkinPackFromJson(JSON.stringify(validPack()));
+    const before = localStorage.getItem(KEY);
+    const listener = vi.fn();
+    store.subscribeSkinPacks(listener);
+    const bundle = schema.serializeSkinPackBundle([
+      validPack({ name: "不应写入" }) as never,
+      validPack({ id: "paper-mint", name: "纸白薄荷", base: "paper" }) as never,
+      validPack({ id: "light", name: "冲突" }) as never,
+    ]);
+    const result = await store.installSkinPackBundleFromJson(bundle);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.join("\n")).toContain("第 3 套");
+      expect(result.errors.join("\n")).toContain("id 必须是");
+    }
+    expect(localStorage.getItem(KEY)).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.listInstalledSkinPacks().map((pack) => pack.name)).toEqual(["琥珀暮色"]);
+  });
+
+  it("总数超过 24：整批原子拒绝（已有包的覆盖也不生效）；恰好卡满允许", async () => {
+    for (let i = 1; i < schema.SKIN_PACK_MAX_INSTALLED; i += 1) {
+      const result = await store.installSkinPackObject(validPack({ id: `pack-${i}`, name: `皮肤 ${i}` }));
+      expect(result.ok).toBe(true);
+    }
+    const before = localStorage.getItem(KEY);
+    const overflow = schema.serializeSkinPackBundle([
+      validPack({ id: "pack-1", name: "不应覆盖" }) as never,
+      validPack({ id: "new-a", name: "新增 A" }) as never,
+      validPack({ id: "new-b", name: "新增 B" }) as never,
+    ]);
+    const rejected = await store.installSkinPackBundleFromJson(overflow);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.errors.join("")).toContain("最多安装");
+    expect(localStorage.getItem(KEY)).toBe(before);
+    expect(store.listInstalledSkinPacks()).toHaveLength(schema.SKIN_PACK_MAX_INSTALLED - 1);
+    expect(installedById("pack-1")?.name).toBe("皮肤 1");
+    expect(installedById("new-a")).toBeUndefined();
+
+    const exact = schema.serializeSkinPackBundle([
+      validPack({ id: "pack-1", name: "覆盖生效" }) as never,
+      validPack({ id: "new-a", name: "新增可装" }) as never,
+    ]);
+    const accepted = await store.installSkinPackBundleFromJson(exact);
+    expect(accepted).toMatchObject({ ok: true, added: 1, updated: 1, total: schema.SKIN_PACK_MAX_INSTALLED });
+    expect(installedById("pack-1")?.name).toBe("覆盖生效");
+    expect(installedById("new-a")?.name).toBe("新增可装");
+  });
+
+  it("批量写入 localStorage 失败时返回错误且列表没有幽灵包", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    const bundle = schema.serializeSkinPackBundle([validPack() as never, validPack({ id: "paper-mint", name: "纸白" }) as never]);
+    const result = await store.installSkinPackBundleFromJson(bundle);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join("")).toContain("写入本机存储失败");
+    expect(store.listInstalledSkinPacks()).toEqual([]);
   });
 });

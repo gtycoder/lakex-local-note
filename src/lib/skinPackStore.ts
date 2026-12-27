@@ -36,6 +36,15 @@ export interface InstalledSkinPack {
 }
 
 export type SkinPackInstallResult = { ok: true; pack: SkinPackV1 } | { ok: false; errors: string[] };
+export interface SkinPackBundleInstallSuccess {
+  ok: true;
+  /** 本次实际写入的皮肤包（合集内重复 id 已按后者覆盖去重）。 */
+  packs: SkinPackV1[];
+  added: number;
+  updated: number;
+  total: number;
+}
+export type SkinPackBundleInstallResult = SkinPackBundleInstallSuccess | { ok: false; errors: string[] };
 export type SkinPackUninstallResult = { ok: true; fallback?: ThemeMode } | { ok: false; error: string };
 
 interface SkinPackStoreFile { version: 1; packs: Record<string, StoredSkinPackRecord>; }
@@ -121,6 +130,14 @@ export function exportInstalledSkinPackJson(id: string): string | null {
   return record ? JSON.stringify(record.pack, null, 2) + "\n" : null;
 }
 
+/** 导出全部已安装皮肤包为 v1 合集 JSON（便于整机备份/换机恢复）；没有包返回 null。 */
+export async function exportAllSkinPacksJson(): Promise<string | null> {
+  const packs = listInstalledSkinPacks().map((item) => item.pack);
+  if (packs.length === 0) return null;
+  const schema = await import("./skinPackSchema");
+  return schema.serializeSkinPackBundle(packs);
+}
+
 /** 安装/覆盖一套皮肤包对象（校验 + 编译 + 落盘；同 id 覆盖更新）。 */
 export async function installSkinPackObject(input: unknown): Promise<SkinPackInstallResult> {
   const schema = await import("./skinPackSchema");
@@ -153,6 +170,43 @@ export async function installSkinPackFromJson(text: string): Promise<SkinPackIns
   const parsed = schema.parseSkinPackJson(text);
   if (!parsed.ok) return parsed;
   return installSkinPackObject(parsed.pack);
+}
+
+/**
+ * 批量导入皮肤包合集（校验全部 → 检查总名额 → 一次写入；任一步失败都不落盘、不覆盖已有包）。
+ * 同 id 覆盖语义与单包安装一致；合集内重复 id 由 schema 按后者覆盖去重。
+ */
+export async function installSkinPackBundleFromJson(text: string): Promise<SkinPackBundleInstallResult> {
+  const schema = await import("./skinPackSchema");
+  const parsed = schema.parseSkinPackBundleJson(text);
+  if (!parsed.ok) return parsed;
+  const store = readStore();
+  const nextIds = new Set(Object.keys(store.packs));
+  let added = 0;
+  let updated = 0;
+  for (const pack of parsed.packs) {
+    if (nextIds.has(pack.id)) { updated += 1; continue; }
+    if (nextIds.size >= schema.SKIN_PACK_MAX_INSTALLED) {
+      return { ok: false, errors: [`最多安装 ${schema.SKIN_PACK_MAX_INSTALLED} 套自定义皮肤包，请先卸载不用的`] };
+    }
+    nextIds.add(pack.id);
+    added += 1;
+  }
+  const compiled: Array<{ pack: SkinPackV1; css: string }> = [];
+  for (const pack of parsed.packs) {
+    try {
+      compiled.push({ pack, css: schema.compileSkinPackCss(pack) });
+    } catch (error) {
+      return { ok: false, errors: [(error as Error).message] };
+    }
+  }
+  const installedAt = Date.now();
+  for (const { pack, css } of compiled) {
+    store.packs[pack.id] = { pack, css, base: pack.base, name: pack.name, installedAt };
+  }
+  if (!saveStore(store)) return { ok: false, errors: ["写入本机存储失败（可能空间不足或存储被禁用）"] };
+  notifySkinPacks();
+  return { ok: true, packs: parsed.packs, added, updated, total: Object.keys(store.packs).length };
 }
 
 /** 卸载自定义皮肤包；若正被选中，则回退到其 base 内置皮肤（无 base 时回退 light）并写回 settings.theme。 */

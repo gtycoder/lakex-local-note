@@ -204,7 +204,7 @@ components:
 
 #### 自定义皮肤包（v1，261227）
 
-- **入口**：桌面「偏好设置 → 通用 → 外观」里，皮肤下拉框同时列出 7 套内置与已安装自定义包；下一行「皮肤管理」打开懒加载弹窗（`SkinPackDialog`，皮肤 / 导入 / 设计三个页签）。内置皮肤逐项标注「内置」且没有卸载按钮；自定义皮肤可「使用 / 复制 JSON / 卸载」，卸载需二次确认。
+- **入口**：桌面「偏好设置 → 通用 → 外观」里，皮肤下拉框同时列出 7 套内置与已安装自定义包；下一行「皮肤管理」打开懒加载弹窗（`SkinPackDialog`，皮肤 / 导入 / 设计三个页签）。内置皮肤逐项标注「内置」且没有卸载按钮；自定义皮肤可「使用 / 复制 JSON / 卸载」，卸载需二次确认。已安装列表底部提供「导出全部」（复制全部包的合集 JSON）；导入页可选择 `.lakex-skin.json` / `.lakex-skin-bundle.json`、粘贴 JSON（含「粘贴」按钮）或点「批量导入」，单包与合集均不用额外原生依赖。
 - **格式**：纯声明式 JSON（建议扩展名 `.lakex-skin.json`），示例见 [docs/skins/amber-dusk.lakex-skin.json](./skins/amber-dusk.lakex-skin.json)。v1 字段：
   - `format: "lakex-skin"`、`version: 1`（只接受 v1；未来版本另立规范，不改变 v1 语义）；
   - `id`：3–32 位小写 slug（`[a-z][a-z0-9]*(?:-[a-z0-9]+)*`），不得与 7 套内置 id 冲突；也是写入 `settings.theme` 的值；
@@ -214,6 +214,8 @@ components:
   - `tokens`：允许的 CSS 自定义属性 → 值。当前白名单只含三类：颜色令牌（表面/文字/边线/主色/焦点/状态，如 `--lake-bg-canvas`、`--lake-bg-panel`、`--lake-text-1`、`--lake-accent`、`--lake-accent-text`、`--lake-border-1`、`--lake-focus-halo`）、圆角令牌（`--lake-radius-*`、`--lake-ctl-rad*`、移动端 `--mb-radius*`）、阴影令牌（`--lake-shadow-*`）；值按类型严格校验；
   - `css`（可选）：最多 12 KB 的受限 CSS。选择器只写页面局部选择器（如 `.ln-btn` / `.mb-btn` / `.ln-text-field` / `.mb-input` / `.ln-menu__item` / `.ln-chip` / `.config-section` / `.ln-empty` / `.mb-empty`），安装编译时统一加上 `html[data-custom-skin="<id>"][data-theme]` 作用域；
   - 至少要有 1 条 `tokens` 或有效 `css` 规则；单文件 UTF-8 字节上限 24 KiB。未列出的顶层/preview 字段直接报错。
+- **批量备份/迁移（皮肤包合集 v1）**：`{ format: "lakex-skin-bundle", version: 1, packs: SkinPackV1[] }`，其中每个 `packs[i]` 仍是上面的单包 v1 格式；单包导入/导出格式保持不变。合集最多 24 套、UTF-8 字节上限 640 KiB（`SKIN_PACK_BUNDLE_MAX_*`）；至少 1 套、未知字段/非法单包直接拒绝。校验全部通过后才一次性写入，任意一包或总数量（含已安装包，最多 24 套）越界都不落盘、不覆盖已有包。同 id 语义与单包安装一致：合集内重复 id 以后者覆盖前者，与已安装包同 id 视为覆盖更新。批量导入不主动切换当前皮肤（若覆盖了正在使用的包则重挂新 CSS）；导出全部/批量导入经剪贴板或现有文件选择完成。
+- **对比度提示（不阻断）**：`src/lib/skinPackContrast.ts` 用 `preview` 的 `bg / panel / accent / text` 计算 WCAG AA 对比度（文字/画布、文字/面板、主按钮文字/主色；阈值 4.5:1，半透明色按目标表面合成，非法未完成输入返回待校验）。低于阈值只在设计器与导入预览里显示同一条警告文案，不进入 schema 错误、不阻止保存或安装；accent 上的文字按设计器写入的 `--lake-text-on-accent`（导入包优先用其显式令牌）评估。
 - **安全边界**：不执行 JS、不联网，没有脚本字段。校验器（`src/lib/skinPackSchema.ts`）拒绝所有 `@` 规则（`@import/@media/…`）、`url()` / `image-set()` / `expression()` / `javascript:` / 反斜杠转义 / `behavior` / `-moz-binding` / 引号与标签注入 / `!important` / 自定义属性声明，以及任何会改版式的属性（`display/position/inset/width/height/margin/padding/gap/font-size/font-family/line-height/letter-spacing/z-index/transform/transition/animation/overflow/pointer-events/content/cursor` 等）。CSS 属性白名单 = 颜色、`background*`（仅颜色或安全 gradient）、`box-shadow/text-shadow`、`border-*-radius`、`outline*`（0–8px + 颜色）、`color-scheme`、`scrollbar-color`、`fill/stroke` 等视觉属性；token 与 CSS 值都禁止 `url()`、函数回退、转义与超长值。
 - **应用契约**：选择自定义包时，`applyTheme` 先按 `base` 走内置皮肤契约——经典 base：`data-theme=<base>`；按需 base：`data-theme=light|dark`（night = dark）且 `data-skin=<base>`，并挂载 `/skins/{desktop,mobile}/<base>.css`；随后设置 `data-custom-skin=<id>` 并挂载 `<style id="lakex-skin-custom">`（桌面包在 `@layer skins` 内，移动端未分层；始终排在 base `<link>` 之后）。夜间/暗色判据仍读 `data-theme` 与 `data-skin`，不需要为自定义包改写。移动端没有 warm 按需表，base=warm 的自定义包在移动端按 light 色阶呈现，管理端设计器也不提供 warm base。
 - **首帧**：`index.html` / `mobile.html` 的内联脚本读取 `settings.theme`；若它不是内置 id，则从皮肤包存储里找到**安装期已编译**的记录，提前写入 `data-theme/data-skin/data-custom-skin`、挂 base `<link>` 与自定义 `<style>`（桌面包 `@layer skins`），避免冷启动先以 light 绘制丢样式。内联脚本变更必须同步 `vite.config.ts`（PROD_CSP）与 `vite.mobile.config.ts`（MOBILE_CSP）的 sha256 hash；`src/lib/skinPackFirstFrame.test.ts` 与 `src/mobile/mobileCspSingleSource.test.ts` 卡住漂移。
