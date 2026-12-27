@@ -11,7 +11,6 @@ let store: typeof StoreModule;
 let settings: typeof SettingsModule;
 let schema: typeof SchemaModule;
 let theme: typeof ThemeModule;
-const flush = async () => { await new Promise((resolve) => setTimeout(resolve, 30)); };
 
 function validPack(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -79,12 +78,11 @@ describe("皮肤包 JSON 导入安装", () => {
     store.subscribeSkinPacks(() => theme.applyTheme(settings.loadSettings().theme));
     await store.installSkinPackFromJson(JSON.stringify(validPack()));
     settings.saveSettings({ theme: "amber-dusk" as never });
-    theme.applyTheme("amber-dusk" as never);
-    await flush();
+    await theme.applyTheme("amber-dusk" as never);
     expect(document.getElementById("lakex-skin-custom")?.textContent).toContain("--lake-accent: #d99a4e;");
     const v2 = validPack({ name: "琥珀暮色 2", tokens: { "--lake-accent": "#222222" } });
     const result = await store.installSkinPackFromJson(JSON.stringify(v2));
-    await flush();
+    await vi.waitFor(() => expect(document.getElementById("lakex-skin-custom")?.textContent).toContain("--lake-accent: #222222;"), { timeout: 1500, interval: 20 });
     expect(result.ok).toBe(true);
     expect(store.listInstalledSkinPacks()).toHaveLength(1);
     expect(store.listInstalledSkinPacks()[0].name).toBe("琥珀暮色 2");
@@ -117,8 +115,7 @@ describe("卸载与安全回退", () => {
   it("卸载当前激活自定义包：回退 base 内置皮肤并持久化 settings.theme", async () => {
     settings.saveSettings({ theme: "amber-dusk" as never });
     await store.installSkinPackFromJson(JSON.stringify(validPack()));
-    await flush();
-    expect(document.documentElement.dataset.customSkin).toBe("amber-dusk");
+    await vi.waitFor(() => expect(document.documentElement.dataset.customSkin).toBe("amber-dusk"), { timeout: 1500, interval: 20 });
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.skin).toBe("night");
     const result = await store.uninstallSkinPack("amber-dusk");
@@ -135,7 +132,7 @@ describe("卸载与安全回退", () => {
   it("卸载当前激活自定义包（经典 base）回退到该 base", async () => {
     settings.saveSettings({ theme: "amber-dusk" as never });
     await store.installSkinPackFromJson(JSON.stringify(validPack({ base: "warm" })));
-    await flush();
+    await vi.waitFor(() => expect(document.documentElement.dataset.customSkin).toBe("amber-dusk"), { timeout: 1500, interval: 20 });
     const result = await store.uninstallSkinPack("amber-dusk");
     expect(result).toEqual({ ok: true, fallback: "warm" });
     expect(settings.loadSettings().theme).toBe("warm");

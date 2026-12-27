@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { pushBackHandler } from "./backStack";
-import { useSheetModalFocus } from "./MobileSheet";
+import { useSheetModalFocus } from "./useSheetModalFocus";
 
 export interface ConfirmOptions {
   title: string;

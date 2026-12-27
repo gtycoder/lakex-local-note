@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
 import { pushBackHandler } from "./backStack";
 import { useSwipeToClose } from "./useSwipeToClose";
-import { useSheetModalFocus } from "./MobileSheet";
+import { useSheetModalFocus } from "./useSheetModalFocus";
 
 export interface MobileSheetItem {
   id: string;

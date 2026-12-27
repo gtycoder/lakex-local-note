@@ -9,7 +9,7 @@
  * 口径：结构复用既有原语（.mb-sheet + .mb-list-item），不新造第二套浮层（AGENTS §3#14）。
  */
 import { useEffect, useRef, useState } from "react";
-import { useSheetModalFocus } from "./MobileSheet";
+import { useSheetModalFocus } from "./useSheetModalFocus";
 import { useSettingField } from "./fieldAccessibility";
 import { Check, ChevronDown } from "lucide-react";
 import { pushBackHandler } from "./backStack";

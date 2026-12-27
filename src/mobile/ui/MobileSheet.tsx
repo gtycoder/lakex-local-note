@@ -21,8 +21,6 @@
  *  · 打开前等视口稳定：键盘收起途中视口连发 resize ⇒ 先不挂载，稳定 32ms（超时 1s）再开（sheetViewportGate.ts）。
  */
 import { useCallback, useEffect, useRef, useState, isValidElement, type ReactNode, type Ref } from "react";
-import { lockPageScroll } from "../../lib/pageScrollLock";
-import { restoreFocus } from "../../lib/focusRestore";
 import { X } from "lucide-react";
 import { isBackStackTop, pushBackHandler } from "./backStack";
 import { useKeyboardStableSheet } from "../hooks/useKeyboardStableSheet";
@@ -30,6 +28,7 @@ import { dismissKeyboardOnPointerDown } from "./dismissKeyboard";
 import { useSheetResize } from "./useSheetResize";
 import { useSwipeDownDismiss } from "./useSwipeDownDismiss";
 import { SHEET_VIEWPORT_POLL_MS, gateSheetViewport, viewportIsFull } from "./sheetViewportGate";
+import { useSheetModalFocus } from "./useSheetModalFocus";
 
 /** 此刻能不能直接开：无 visualViewport（桌面/测试）或视口已经是满高。 */
 function viewportGateReadyNow(): boolean {
@@ -82,70 +81,6 @@ function useSheetViewportGate(open: boolean): boolean {
 
   // state 还没跟上 open 的那一帧也返回正确答案（见上面的同步初值）。
   return state.open === open ? state.ready : open ? viewportGateReadyNow() : false;
-}
-
-/** 模态移动浮层共用焦点收放与嵌套滚动锁；不规定头部/正文结构，不增加Tab陷阱。 */
-const SHEET_INERT_OWNERS = new Map<HTMLElement, number>();
-export function useSheetModalFocus(open: boolean, surfaceRef: import("react").RefObject<HTMLElement | null>): void {
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
-  // 滚动锁：面板开着时页面不跟着滚。
-  useEffect(() => { if (!open) return; return lockPageScroll(); }, [open]);
-
-  // 焦点收进面板 / 关闭时归还。
-  useEffect(() => {
-    if (!open) return;
-    const active = document.activeElement;
-    restoreFocusRef.current = active instanceof HTMLElement ? active : null;
-    // 子内容自带 autoFocus（搜索框 / 知识库名称输入）时不要抢焦点：React 的 autoFocus
-    // 在本次 effect 之前已聚焦，再 focus 面板会把光标抢走、软键盘也跟着消失。
-    const sheet = surfaceRef.current;
-    if (sheet && !(active instanceof Node && sheet.contains(active))) sheet.focus({ preventScroll: true });
-    return () => {
-      const previous = restoreFocusRef.current;
-      restoreFocusRef.current = null;
-      // 261116：触发器（卡片「更多」）常在打开 Sheet 的同一次更新里卸载 ⇒ 退到主区域，不落 body。
-      restoreFocus(previous);
-    };
-  }, [open]);
-
-  // 261116：模态 Sheet 打开期间让背景不可聚焦（aria-modal 只是声明）。
-  // 做法 = 沿 Sheet 的祖先链，把每一级的兄弟节点惰性化（Sheet 自身与祖先保持可用）；
-  // 遮罩 .mb-scrim 必须跳过 —— 它是关闭入口，inert 掉就点不动了。
-  // 引用计数：嵌套移动浮层同时挂着时，先关下层也不撤掉上层仍需要的 inert；
-  // 完全外部加的 inert（owners=0 且已有属性，如分页 inert）不接管、关闭时也不摘。
-  useEffect(() => {
-    if (!open) return;
-    const sheet = surfaceRef.current;
-    if (!sheet) return;
-    const applied: HTMLElement[] = [];
-    let node: HTMLElement | null = sheet;
-    while (node && node !== document.body) {
-      const parent: HTMLElement | null = node.parentElement;
-      if (!parent) break;
-      for (const sibling of Array.from(parent.children)) {
-        if (!(sibling instanceof HTMLElement) || sibling === node) continue;
-        if (sibling.matches(".mb-scrim")) continue;
-        if (["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(sibling.tagName)) continue;
-        const owners = SHEET_INERT_OWNERS.get(sibling) ?? 0;
-        if (owners === 0 && sibling.hasAttribute("inert")) continue;
-        SHEET_INERT_OWNERS.set(sibling, owners + 1);
-        if (owners === 0) sibling.setAttribute("inert", "");
-        applied.push(sibling);
-      }
-      node = parent;
-    }
-    return () => {
-      for (const el of applied) {
-        const owners = (SHEET_INERT_OWNERS.get(el) ?? 1) - 1;
-        if (owners <= 0) {
-          SHEET_INERT_OWNERS.delete(el);
-          el.removeAttribute("inert");
-        } else {
-          SHEET_INERT_OWNERS.set(el, owners);
-        }
-      }
-    };
-  }, [open, surfaceRef]);
 }
 
 /** footer 槽兜底（261119 按钮边界审计 B-1）：底栏根节点缺 `.mb-sheet__foot` 时需要包一层。
