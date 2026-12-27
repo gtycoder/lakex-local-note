@@ -41,8 +41,8 @@
    可点行（带 noteId）打开对应文档；不可点行同排版只读。 */
 .sync-status-warning-list { display: grid; gap: var(--lake-space-xxs); margin: var(--lake-space-xs) 0 0; padding: 0; list-style: none; }
 .sync-status-warning-row { display: flex; min-width: 0; }
-.sync-status-warning-open { display: flex; align-items: center; gap: var(--lake-space-sm); width: 100%; min-width: 0; padding: var(--lake-space-xxs) var(--lake-space-xs); border: 0; border-radius: var(--lake-radius-2xs); background: transparent; color: var(--lake-text-1); font: inherit; font-size: var(--lake-font-size-tiny); text-align: left; cursor: pointer; }
-.sync-status-warning-open:hover { background: var(--lake-bg-hover); }
+/* 可点警告行：视觉/状态回用 kit ghost compact；这里只保留整行拉伸与左对齐。 */
+.sync-status-warning-open { justify-content: flex-start; width: 100%; min-width: 0; text-align: left; }
 .sync-status-warning-title { flex: 0 1 auto; min-width: 0; }
 .sync-status-warning-label { flex: 0 0 auto; color: var(--lake-text-3); }
 .sync-status-warning-static { display: flex; align-items: center; gap: var(--lake-space-sm); width: 100%; min-width: 0; padding: var(--lake-space-xxs) var(--lake-space-xs); font-size: var(--lake-font-size-tiny); }

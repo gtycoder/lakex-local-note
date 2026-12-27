@@ -359,7 +359,7 @@ export function SyncStatusPopover({
                           {canOpen ? (
                             <button
                               type="button"
-                              className="sync-status-warning-open"
+                              className="ln-btn ln-btn--ghost ln-btn--compact sync-status-warning-open"
                               aria-describedby={hintId}
                               onClick={() => { setOpen(false); onOpenNote?.(warning.noteId!); }}
                             >{content}</button>

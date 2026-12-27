@@ -56,7 +56,8 @@ describe("同步记录 UI 接线（P1 第 4 项）", () => {
     expect(POPOVER).toContain("onOpenNote?.(warning.noteId!)");
     // task-105 P3-3：行内间距走令牌（2/4/6px 都有同值档）
     expect(CSS).toContain(".sync-status-warning-list { display: grid; gap: var(--lake-space-xxs); margin: var(--lake-space-xs) 0 0;");
-    expect(CSS).toMatch(/\.sync-status-warning-open \{[^}]*gap: var\(--lake-space-sm\);[^}]*padding: var\(--lake-space-xxs\) var\(--lake-space-xs\);/s);
+    expect(POPOVER).toContain('className="ln-btn ln-btn--ghost ln-btn--compact sync-status-warning-open"');
+    expect(CSS).toContain(".sync-status-warning-open { justify-content: flex-start; width: 100%; min-width: 0; text-align: left; }");
     expect(CSS).not.toMatch(/\.sync-status-warning[^{]*\{[^}]*\b[246]px\b/);
   });
 
