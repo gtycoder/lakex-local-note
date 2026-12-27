@@ -140,8 +140,12 @@
   color: inherit;
 }
 
-.bt-tool-btn:hover { background: var(--lake-bg-hover); }
-.bt-tool-btn.is-active { background: var(--lake-bg-selected); color: var(--lake-fg-selected); }
+.bt-tool-btn:hover:not(:disabled) { background: var(--lake-bg-hover); }
+.bt-tool-btn:active:not(:disabled) { background: var(--lake-bg-press); transform: translateY(.5px) scale(.98); }
+.bt-tool-btn:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
+.bt-tool-btn:disabled { opacity: var(--lake-disabled-opacity); cursor: default; }
+.bt-tool-btn.is-active, .bt-tool-btn.is-selected { background: var(--lake-bg-selected); color: var(--lake-fg-selected); }
+.bt-tool-btn.is-active:hover:not(:disabled), .bt-tool-btn.is-selected:hover:not(:disabled) { background: var(--lake-bg-selected-hover); }
 .bt-toolbar-spacer { flex: 1; }
 .bt-badge { background: var(--lake-accent); color: var(--lake-text-on-accent); border-radius: 8px; font-size: var(--lake-font-size-micro); padding: 0 5px; }
 
@@ -244,7 +248,8 @@
 .bt-option-item:hover { background: var(--lake-bg-hover); }
 .bt-option-item.is-selected { background: var(--lake-accent-tint); }
 .bt-option-create { display: flex; align-items: center; gap: 4px; width: 100%; border: 0; border-top: var(--bt-panel-border); background: transparent; cursor: pointer; padding: 7px 8px; font: inherit; color: var(--lake-accent-text); }
-.bt-popover-empty { padding: 10px; font-size: var(--lake-font-size-small); color: var(--lake-text-3); text-align: center; }
+/* 空态 = kit 的 .ln-empty（TSX 同时挂）；弹层里只保留自己的紧凑内距。 */
+.bt-popover-empty { padding: 10px; }
 
 .bt-attachment-cell { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; }
 .bt-attachment-chip { position: relative; display: inline-flex; align-items: center; }
@@ -271,13 +276,25 @@
 .bt-rule-row select, .bt-rule-row input { min-width: 0; height: 26px; border: var(--bt-panel-border); border-radius: var(--lake-radius-2xs); background: var(--lake-bg-panel); color: inherit; font: inherit; font-size: var(--lake-font-size-small); padding: 0 4px; }
 
 .bt-icon-btn { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; cursor: pointer; padding: 3px; border-radius: var(--lake-radius-2xs); color: inherit; }
-.bt-icon-btn:hover { background: var(--lake-bg-hover); }
+.bt-icon-btn:hover:not(:disabled) { background: var(--lake-bg-hover); }
+.bt-icon-btn:active:not(:disabled) { background: var(--lake-bg-press); transform: scale(.94); }
+.bt-icon-btn:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
+.bt-icon-btn.is-selected { background: var(--lake-bg-selected); color: var(--lake-fg-selected); }
+.bt-icon-btn.is-selected:hover:not(:disabled) { background: var(--lake-bg-selected-hover); }
+.bt-icon-btn:disabled { opacity: var(--lake-disabled-opacity); cursor: default; }
 
-.bt-primary, .bt-secondary, .bt-danger { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 5px 12px; font: inherit; font-size: var(--lake-font-size-body); cursor: pointer; border: var(--bt-panel-border-w) solid transparent; }
-.bt-primary { background: var(--lake-accent); color: var(--lake-text-on-accent); }
+/* 保留多维表密集档几何（1px 边 / 圆角 6 / 5×12 内距）；六态复用 kit 的同一组令牌。 */
+.bt-primary, .bt-secondary { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 5px 12px; font: inherit; font-size: var(--lake-font-size-body); cursor: pointer; border: var(--bt-panel-border-w) solid transparent; }
+.bt-primary { background: var(--lake-accent-ink); color: var(--lake-text-on-accent); }
+.bt-primary:hover:not(:disabled) { background: var(--lake-accent-ink-hover); }
+.bt-primary:active:not(:disabled) { background: var(--lake-accent-ink-press); transform: translateY(.5px) scale(.98); }
 .bt-secondary { background: transparent; border-color: var(--lake-border-1); color: inherit; }
-.bt-danger { background: transparent; border-color: var(--lake-status-error); color: var(--lake-status-error); }
-.bt-primary:disabled, .bt-secondary:disabled, .bt-danger:disabled { opacity: .5; cursor: default; }
+.bt-secondary:hover:not(:disabled) { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.bt-secondary:active:not(:disabled) { background: var(--lake-bg-press); transform: translateY(.5px) scale(.98); }
+.bt-primary.is-selected, .bt-secondary.is-selected { background: var(--lake-bg-selected); border-color: var(--lake-accent); color: var(--lake-fg-selected); }
+.bt-primary.is-selected:hover:not(:disabled), .bt-secondary.is-selected:hover:not(:disabled) { background: var(--lake-bg-selected-hover); }
+.bt-primary:focus-visible, .bt-secondary:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: var(--lake-focus-ring-offset); }
+.bt-primary:disabled, .bt-secondary:disabled { opacity: var(--lake-disabled-opacity); cursor: default; }
 
 .bt-drawer { width: 460px; max-width: 80%; height: 100%; display: flex; flex-direction: column; border-radius: 0; border-top: 0; border-right: 0; border-bottom: 0; box-shadow: -8px 0 24px var(--lake-shadow-color-1); }
 .bt-drawer-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: var(--bt-panel-border); }
@@ -314,14 +331,20 @@
 .bt-form-error { color: var(--lake-status-error); font-size: var(--lake-font-size-small); }
 
 .bt-dialog { width: 420px; max-width: 90%; max-height: 86vh; }
-/* 261006 Phase 2.2：字段类（输入 / 数字 / 多行）并入共用原语口径 ——
- * 静息边用「控件边」而不是发丝分隔线（否则浅底上几乎看不见）、圆角走令牌、并补 hover/focus。
- * 高度保持 30：多维表的字段编辑是更宽松的表单场景，不并入通用控件高 27。 */
+/* 对话层回用 kit 字段原语（.ln-text-field / .ln-input）后，只补本域的宽度/多行排版。 */
+.bt-dialog-field { width: 100%; box-sizing: border-box; }
+.bt-dialog-textarea { align-items: stretch; padding: 6px 9px; }
+.bt-option-input { flex: 1 1 auto; min-width: 0; }
+/* 密集领域输入（表内行内重命名 / 看板新建分组等原位输入）：保留 30px 最小高与 1px 面板边（DESIGN 261125 登记例外）。
+ * 对话层的字段编辑已回用 kit 的 .ln-text-field / .ln-input；这里只留本域 hover/disabled，焦点环共用 kit。 */
 .bt-input {
   width: 100%;
   /* 261115 A03 步2：min-height（真 <input> 会硬裁文字）；100% 下高度不变。 */
   min-height: 30px;
-  border: var(--bt-panel-border-w) solid var(--lake-ctl-border);
+  /* 静息边色只在非聚焦时声明（:not(:focus)）；聚焦态由 kit.css 的共用焦点环给出，
+     否则未分层的 .bt-input 会压过 kit 层的 :focus 边色。 */
+  border-width: var(--bt-panel-border-w);
+  border-style: solid;
   border-radius: var(--lake-ctl-rad-sm);
   background: var(--lake-bg-panel);
   color: inherit;
@@ -330,10 +353,11 @@
   padding: 0 8px;
   box-sizing: border-box;
 }
-.bt-input:hover { border-color: var(--lake-accent); }
-.bt-input:focus { border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-focus-halo); outline: 0; }
-/* 占位文案统一走 --lake-text-4（与 kit.css/overlay.css 的 placeholder 同一口径；浏览器默认灰不是令牌）。
-   选项编辑的新行用它显示默认名「选项 N」（用户 260930：不要在输入框里预填再全选 ⇒ 那块蓝色底色）。 */
+.bt-input:not(:focus) { border-color: var(--lake-ctl-border); }
+/* 聚焦环与 kit 字段类共用单一规则（kit.css 的字段焦点组），这里只补密集字段自己的 hover/disabled。 */
+.bt-input:hover:not(:disabled):not(:focus) { border-color: var(--lake-border-strong); }
+.bt-input:disabled { background: var(--lake-bg-sunken); color: var(--lake-text-4); cursor: default; }
+/* 占位文案统一走 --lake-text-4（与 kit 的 .ln-text-field / .ln-input__field 同一口径；浏览器默认灰不是令牌）。 */
 .bt-input::placeholder { color: var(--lake-text-4); }
 /* 数据表行内重命名：外观与聚焦信号**复用 .bt-input**（静息控件边 + :focus 主色边、outline: 0），这里只留行内布局。
    两个边框的根因有两层：① 自己再写 1px 主色边会与全局 :focus-visible 的 2px 描边叠成两条（旧实现）；

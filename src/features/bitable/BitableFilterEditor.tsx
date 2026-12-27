@@ -161,7 +161,7 @@ function FilterMultiSelect({ field, rule, ctx, readOnly, onChange }: {
                 {selected.includes(option.value) && <Check size={14} />}
               </button>
             ))}
-            {visible.length === 0 && <div className="bt-filter-multi-empty">无匹配项</div>}
+            {visible.length === 0 && <div className="ln-empty bt-filter-multi-empty">无匹配项</div>}
           </div>
         </div>
       </Popover>
@@ -351,7 +351,7 @@ export function BitableFilterRuleEditor({ fields, rule, readOnly, ctx, onChange,
 export function BitableFilterEditor({ fields, filters, operator = "and", readOnly, ctx, onChange, onClear }: BitableFilterEditorProps) {
   const filterFields = useMemo(() => fields.filter((field) => filterOperatorsFor(field).length > 0), [fields]);
   const rootGroup: BitableFilterGroup = { operator, filters: [...filters] };
-  if (filterFields.length === 0) return <div className="bt-filter-empty">当前表没有可筛选字段</div>;
+  if (filterFields.length === 0) return <div className="ln-empty bt-filter-empty">当前表没有可筛选字段</div>;
   /** 根组操作只改 view 级 operator；子组操作通过路径替换原节点。 */
   const replace = (path: FilterPath, node: BitableFilterNode) => {
     if (!onChange) return;

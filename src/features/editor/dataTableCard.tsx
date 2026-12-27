@@ -259,6 +259,7 @@ function ViewBody({
         onCellChange={callbacks?.onCellChange}
         onFlush={callbacks?.onFlush}
         onOpenRecord={callbacks?.onOpenRecord}
+        mobile={mobile}
       />
     );
   }
@@ -286,6 +287,7 @@ function ViewBody({
       mode={mode}
       noteId={noteId}
       previewEnabled={previewEnabled}
+      mobile={mobile}
       onCellChange={callbacks?.onCellChange}
       onFlush={callbacks?.onFlush}
       onCompositionStart={callbacks?.onCompositionStart}

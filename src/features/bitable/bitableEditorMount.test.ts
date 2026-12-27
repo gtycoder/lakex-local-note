@@ -78,6 +78,7 @@ const KANBAN_CSS = readFileSync(new URL("./bitableKanbanView.css", import.meta.u
 const ATTACH_CTRL = readFileSync(new URL("../attachment/attachmentPreviewController.ts", import.meta.url), "utf8");
 const ATTACH = readFileSync(new URL("../attachment/openAssetEntry.ts", import.meta.url), "utf8");
 const CSS = readFileSync(new URL("./bitableEditor.css", import.meta.url), "utf8");
+const KIT_CSS = readFileSync(new URL("../../styles/kit.css", import.meta.url), "utf8");
 const FIELD_CSS = readFileSync(new URL("./bitableFieldCells.css", import.meta.url), "utf8");
 const POS = readFileSync(new URL("../../hooks/topMenuPosition.ts", import.meta.url), "utf8");
 const HOOK = readFileSync(new URL("../../hooks/usePopoverPosition.ts", import.meta.url), "utf8");
@@ -994,8 +995,10 @@ describe("多维表编辑器护栏", () => {
     expect(EDITOR).toMatch(/className="bt-input bt-inline-input"/);
     expect(CSS).toMatch(/\.bt-inline-input \{[^}]*flex: 1/);
     expect(CSS).not.toMatch(/\.bt-inline-input \{[^}]*border: 1px solid var\(--lake-accent\)/);
-    // 复用前提：.bt-input 的 focus 口径本身就是「主色边 + 柔光环 + outline: 0」，没有硬描边
-    expect(CSS).toMatch(/\.bt-input:focus \{ border-color: var\(--lake-accent\); box-shadow: 0 0 0 2px var\(--lake-focus-halo\); outline: 0; \}/);
+    // 复用前提：.bt-input 的 focus 口径（主色边 + 柔光环 + outline: 0）与 kit 字段类共用同一条规则，
+    // 本文件不再重复一份；行内重命名仍只去掉那圈柔光环。
+    expect(CSS).not.toContain(".bt-input:focus");
+    expect(KIT_CSS).toMatch(/\.ln-text-field:focus,[\s\S]*?\.bt-input:focus \{ outline: 0; border-color: var\(--lake-accent\); box-shadow: 0 0 0 2px var\(--lake-focus-halo\); \}/);
     // 行内重命名**只留这一条主色边**：它在选中行（accent-tint 底）里，柔光环会再围一圈浅色边框（用户 261022 复报）
     expect(CSS).toMatch(/\.bt-inline-input:focus \{ box-shadow: none; \}/);
   });
@@ -1365,5 +1368,81 @@ describe("261030 · 新建视图下沉 core + 新增字段自动进编辑", () =
     expect(MOBILE_VIEW_ACTIONS).toContain("至少保留一个视图");
     expect(MOBILE_VIEW_ACTIONS).toMatch(/confirmMobile\(\{[\s\S]{0,300}?title: "删除视图？"/);
     expect(MOBILE).toMatch(/<MobileBitableViewActions[\s\S]{0,400}?onDuplicate=\{\(\) => duplicateView\(actionsView\.id\)\}/);
+  });
+});
+
+describe("组件统一第二批：多维表控件状态 / 对话层 kit / 空态（261227）", () => {
+  const FIELD_MODAL = readFileSync(new URL("./FieldEditorModal.tsx", import.meta.url), "utf8");
+  const CSV_DIALOG = readFileSync(new URL("./BitableCsvImportDialog.tsx", import.meta.url), "utf8");
+  const CALENDAR_CSS = readFileSync(new URL("./bitableCalendarView.css", import.meta.url), "utf8");
+  const COMPAT_CSS = readFileSync(new URL("../../styles/compat.css", import.meta.url), "utf8");
+  const OUTLINE_CSS = readFileSync(new URL("../outline/outline.css", import.meta.url), "utf8");
+  const OUTLINE_SIDEBAR = readFileSync(new URL("../outline/OutlineSidebar.tsx", import.meta.url), "utf8");
+  const OUTLINE_LIST = readFileSync(new URL("../outline/OutlineList.tsx", import.meta.url), "utf8");
+
+  it("密集按钮补齐 hover/active/focus-visible/selected/disabled，且保留 1px 密集几何", () => {
+    for (const cls of ["bt-tool-btn", "bt-icon-btn"]) {
+      expect(CSS).toContain("." + cls + ":hover:not(:disabled)");
+      expect(CSS).toContain("." + cls + ":active:not(:disabled)");
+      expect(CSS).toContain("." + cls + ":focus-visible");
+      expect(CSS).toContain("." + cls + ":disabled");
+    }
+    expect(CSS).toContain(".bt-tool-btn.is-active, .bt-tool-btn.is-selected");
+    expect(CSS).toContain(".bt-icon-btn.is-selected");
+    expect(CSS).toContain(".bt-primary:hover:not(:disabled)");
+    expect(CSS).toContain(".bt-primary:active:not(:disabled)");
+    expect(CSS).toContain(".bt-secondary:hover:not(:disabled)");
+    expect(CSS).toContain(".bt-secondary:active:not(:disabled)");
+    expect(CSS).toContain(".bt-primary.is-selected, .bt-secondary.is-selected");
+    expect(CSS).toContain(".bt-primary:focus-visible, .bt-secondary:focus-visible");
+    expect(CSS).toContain(".bt-primary:disabled, .bt-secondary:disabled");
+    // 领域几何不动：1px 面板边、按钮 5×12 内距、字段最小高 30。
+    expect(CSS).toContain("border: var(--bt-panel-border-w) solid transparent;");
+    expect(CSS).toMatch(/\.bt-primary \{[^}]*background: var\(--lake-accent-ink\)/);
+    expect(CSS).toMatch(/\.bt-input \{[\s\S]*?min-height: 30px;/);
+    // .bt-input 不再重复一份与 kit 相同的焦点环；hover/disabled 补齐。
+    expect(CSS).not.toContain(".bt-input:focus");
+    expect(CSS).toContain(".bt-input:hover:not(:disabled)");
+    expect(CSS).toContain(".bt-input:disabled");
+    // 未被对话层替换的领域件（表单视图 / 单元格展开面板）继续使用 bt-*，其按钮状态已补齐。
+    expect(FORM).toContain('className="bt-primary"');
+    expect(CARDS).toContain('className="bt-secondary"');
+  });
+
+  it("通用对话层按钮/输入回用 kit 原语（compact / ln-text-field / ln-input）", () => {
+    for (const src of [FIELD_MODAL, PICKER, CSV_DIALOG, AI_DIALOG, EDITOR]) {
+      expect(src).not.toMatch(/className="bt-(primary|secondary|danger)"/);
+    }
+    expect(EDITOR).toMatch(/className="ln-text-field bt-dialog-field"/);
+    expect(FIELD_MODAL).toContain("ln-text-field bt-dialog-field");
+    expect(FIELD_MODAL).toContain("ln-text-field bt-option-input");
+    expect(FIELD_MODAL).toContain("<label className=\"ln-input bt-dialog-textarea\">");
+    expect(FIELD_MODAL).toContain("ln-btn ln-btn--danger ln-btn--compact");
+    expect(FIELD_MODAL).toContain("ln-btn ln-btn--primary ln-btn--compact");
+    expect(PICKER).toContain("<label className=\"ln-input bt-rel-search\">");
+    expect(PICKER).toContain("ln-btn ln-btn--primary ln-btn--compact");
+    expect(CSV_DIALOG).toContain("ln-btn ln-btn--primary ln-btn--compact");
+    expect(AI_DIALOG).toContain("ln-btn ln-btn--secondary ln-btn--compact");
+    // 仍保留的 .bt-input：表格行内重命名 / 规则行 / 多行 AI 提示等密集领域件（焦点环共用 kit 规则）。
+    expect(EDITOR).toContain('className="bt-input bt-inline-input"');
+    expect(EDITOR).toContain('className="ln-input__field bt-ai-prompt"');
+  });
+
+  it("空态收敛：首批修复保持 + 其余简单重复项收编到 .ln-empty（紧凑内距留本域）", () => {
+    expect(COMPAT_CSS).toMatch(/\.config-empty \{[^}]*color: var\(--lake-text-3\)/);
+    expect(CALENDAR_CSS).toMatch(/\.bt-calendar-empty,\n\.bt-kanban-empty \{/);
+    expect(KANBAN_CSS).not.toMatch(/^\.bt-kanban-empty\s*\{/m);
+    expect(CSS).toMatch(/\.bt-popover-empty \{ padding: 10px; \}/);
+    expect(CARDS).toContain('className="ln-empty bt-popover-empty"');
+    expect(FORM).toContain('className="ln-empty bt-popover-empty"');
+    expect(FILTER_EDITOR).toContain('className="ln-empty bt-filter-multi-empty"');
+    expect(FILTER_EDITOR).toContain('className="ln-empty bt-filter-empty"');
+    expect(FILL_EDITOR).toContain('className="ln-empty bt-fill-empty"');
+    expect(FILTER_CSS).toMatch(/\.bt-filter-multi-empty \{ padding: 12px; \}/);
+    expect(FILL_CSS).toMatch(/\.bt-fill-empty \{ padding: 18px 4px; \}/);
+    expect(FILTER_CSS).not.toMatch(/\.bt-filter-empty \{[^}]*color:/);
+    expect(OUTLINE_CSS).not.toContain(".outline-panel__empty");
+    expect(OUTLINE_SIDEBAR).toContain('<div className="ln-empty">暂无大纲</div>');
+    expect(OUTLINE_LIST).toContain('<div className="ln-empty">');
   });
 });

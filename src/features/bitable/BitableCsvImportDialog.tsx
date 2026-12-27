@@ -80,14 +80,14 @@ export function BitableCsvImportDialog({ fileName, table, header, rows, mapping,
         {result ? (
           <>
             <span className="bt-toolbar-spacer" />
-            <button type="button" className="bt-primary" onClick={onDone}>完成</button>
+            <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" onClick={onDone}>完成</button>
           </>
         ) : (
           <>
             <span className="bt-field-label-text">已映射 {mapped} 列</span>
             <span className="bt-toolbar-spacer" />
-            <button type="button" className="bt-secondary" onClick={onDismiss}>取消</button>
-            <button type="button" className="bt-primary" onClick={onConfirm}>导入</button>
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onDismiss}>取消</button>
+            <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" onClick={onConfirm}>导入</button>
           </>
         )}
       </div>

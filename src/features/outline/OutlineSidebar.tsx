@@ -262,7 +262,7 @@ export function OutlineSidebar({
         {controller ? (
           <OutlineList controller={controller} onNavigate={(id) => handle?.navigate(id)} />
         ) : (
-          <div className="outline-panel__empty">暂无大纲</div>
+          <div className="ln-empty">暂无大纲</div>
         )}
         <SplitHandle
           className="outline-sidebar__resize-handle"

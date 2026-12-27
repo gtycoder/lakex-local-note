@@ -470,6 +470,17 @@
   font-size: var(--lake-font-size-small);
 }
 
+/* 桌面下拉 = AdaptiveSelect 原语（.ln-select / .ln-select--native）；卡只在自己的修饰类上
+   约束宽度与单元格排版，不写 .ln-* 覆盖 —— 本卡加载时不会污染壳层或其他内容区。
+   移动端编辑态仍用上面的原生 .lake-data-table__select（自有样式层不加载桌面 kit/overlay）。 */
+.lake-data-table__card-select-wrap--cell { display: flex; align-items: center; min-width: 0; height: var(--lake-data-table-row-h); padding: 0 var(--lake-space-xs); }
+.lake-data-table__card-select-wrap--config,
+.lake-data-table__card-select-wrap--card { display: inline-flex; min-width: 0; max-width: 220px; }
+.lake-data-table__card-select--cell { width: 100%; min-width: 0; max-width: 100%; }
+.lake-data-table__card-select--config,
+.lake-data-table__card-select--card { width: auto; min-width: 0; max-width: 220px; }
+.lake-data-table__kanban-select { display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+
 .lake-data-table__option {
   display: inline-block;
   max-width: 100%;

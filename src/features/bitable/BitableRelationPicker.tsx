@@ -166,15 +166,15 @@ export function BitableRelationPicker({ field, value, ctx, noteId, onOpenImages,
         </div>
       </div>
       <div className="bt-rel-toolbar">
-        <span className="bt-rel-search">
-          <Search size={14} />
+        <label className="ln-input bt-rel-search">
+          <Search className="ln-input__icon" size={14} />
           <input className="ln-input__field" autoFocus value={query} placeholder="搜索相关记录" aria-label="搜索相关记录"
             onChange={(event) => setQuery(event.target.value)} />
-        </span>
-        <button type="button" className={"bt-icon-btn" + (bitableFilterRuleCount(viewFilters) > 0 || bitableFilterRuleCount(filters) > 0 ? " is-on" : "")}
+        </label>
+        <button type="button" className={"bt-icon-btn" + (bitableFilterRuleCount(viewFilters) > 0 || bitableFilterRuleCount(filters) > 0 ? " is-selected" : "")}
           title="筛选" aria-label="筛选" aria-expanded={panel === "filter"}
           onClick={() => setPanel((prev) => (prev === "filter" ? null : "filter"))}><Filter size={15} /></button>
-        <button type="button" className={"bt-icon-btn" + (viewSorts.length > 0 || sorts.length > 0 ? " is-on" : "")}
+        <button type="button" className={"bt-icon-btn" + (viewSorts.length > 0 || sorts.length > 0 ? " is-selected" : "")}
           title="排序" aria-label="排序" aria-expanded={panel === "sort"}
           onClick={() => setPanel((prev) => (prev === "sort" ? null : "sort"))}><ArrowDownUp size={15} /></button>
       </div>
@@ -226,7 +226,7 @@ export function BitableRelationPicker({ field, value, ctx, noteId, onOpenImages,
       )}
       <div className="bt-rel-body">
         {rows.length === 0 ? (
-          <p className="bt-rel-empty">
+          <p className="ln-empty bt-rel-empty">
             {!target ? "关联的目标数据表不存在" : tab === "selected" ? "还没有选择记录" : q ? "无匹配记录" : "暂无可关联记录"}
           </p>
         ) : (
@@ -277,8 +277,8 @@ export function BitableRelationPicker({ field, value, ctx, noteId, onOpenImages,
       </div>
       <footer className="bt-rel-foot">
         <span className="bt-rel-count">已选 {draft.length} 条记录</span>
-        <button type="button" className="bt-secondary" onClick={onCancel}>取消</button>
-        <button type="button" className="bt-primary" onClick={() => onConfirm([...draft])}>确认</button>
+        <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={onCancel}>取消</button>
+        <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" onClick={() => onConfirm([...draft])}>确认</button>
       </footer>
     </NativeDialog>
   );

@@ -71,7 +71,7 @@ export function BitableFillEditor({ fields, rules, ctx, readOnly, onChange }: {
       </div>
 
       {rules.length === 0 ? (
-        <div className="bt-fill-empty">暂无填色规则。添加后按条件给单元格、整行、行侧或整列着色。</div>
+        <div className="ln-empty bt-fill-empty">暂无填色规则。添加后按条件给单元格、整行、行侧或整列着色。</div>
       ) : (
         <div className="bt-fill-list">
           {rules.map((rule, index) => {

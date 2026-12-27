@@ -186,7 +186,7 @@ export function RecordPanel({ value, recordOrder, recordId, noteId, mobile = fal
         <span className="lake-data-table__record-label-text">{field.name}</span>
       </span>
       <div className="lake-data-table__record-control">
-        <EditableCell field={field} record={record} noteId={noteId} handlers={cellHandlersFor(field)} />
+        <EditableCell field={field} record={record} noteId={noteId} mobile={mobile} handlers={cellHandlersFor(field)} />
       </div>
     </div>
   );
@@ -283,13 +283,13 @@ export function RecordPanel({ value, recordOrder, recordId, noteId, mobile = fal
               {/* 移动端沿用原有 Sheet 版面：主字段 = 可编辑标题行，其余字段逐个列出。 */}
               <div className="lake-data-table__record-title">
                 <span className="lake-data-table__record-label">{primary.name}</span>
-                <EditableCell field={primary} record={record} noteId={noteId} handlers={cellHandlersFor(primary)} />
+                <EditableCell field={primary} record={record} noteId={noteId} mobile={mobile} handlers={cellHandlersFor(primary)} />
               </div>
               {otherFields.map((field) => (
                 <div key={field.id} className="lake-data-table__record-row" data-field-id={field.id}>
                   <span className="lake-data-table__record-label" title={field.name}>{field.name}</span>
                   <div className="lake-data-table__record-control">
-                    <EditableCell field={field} record={record} noteId={noteId} handlers={cellHandlersFor(field)} />
+                    <EditableCell field={field} record={record} noteId={noteId} mobile={mobile} handlers={cellHandlersFor(field)} />
                   </div>
                 </div>
               ))}

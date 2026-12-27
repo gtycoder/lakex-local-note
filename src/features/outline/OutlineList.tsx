@@ -146,7 +146,7 @@ export function OutlineList({ controller, onNavigate }: OutlineListProps) {
   return (
     <div ref={bodyRef} className="outline-list">
       {items.length === 0 ? (
-        <div className="outline-panel__empty">{controller.getFilterText() ? "无匹配条目" : "暂无大纲"}</div>
+        <div className="ln-empty">{controller.getFilterText() ? "无匹配条目" : "暂无大纲"}</div>
       ) : (
         <>
           <div ref={topGapRef} data-outline-gap="top" aria-hidden="true" />

@@ -43,6 +43,8 @@ export interface GridViewProps {
   onAddFiles?: (recordId: string, fieldId: string, files: File[]) => void;
   onPickFiles?: (recordId: string, fieldId: string) => void;
   onRemoveAttachment?: (recordId: string, fieldId: string, filename: string) => void;
+  /** 移动端编辑态：下拉保留原生 select（桌面端走 AdaptiveSelect 原语）。 */
+  mobile?: boolean;
 }
 
 function handlersFor(
@@ -78,10 +80,11 @@ interface GridRowProps {
   onAddFiles?: GridViewProps["onAddFiles"];
   onPickFiles?: GridViewProps["onPickFiles"];
   onRemoveAttachment?: GridViewProps["onRemoveAttachment"];
+  mobile: boolean;
 }
 
 const GridRow = memo(function GridRow(props: GridRowProps) {
-  const { record, index, fields, readOnly, noteId, previewEnabled } = props;
+  const { record, index, fields, readOnly, noteId, previewEnabled, mobile } = props;
   return (
     <tr data-record-id={record.id} data-row-index={index} aria-rowindex={index + 2}>
       <th scope="row" className="lake-data-table__rownum">
@@ -102,7 +105,7 @@ const GridRow = memo(function GridRow(props: GridRowProps) {
         <td key={field.id} className="lake-data-table__cell" data-record-id={record.id} data-field-id={field.id}>
           {readOnly
             ? <ReadOnlyCell field={field} record={record} noteId={noteId} previewEnabled={previewEnabled} />
-            : <EditableCell field={field} record={record} noteId={noteId} handlers={handlersFor(props, record, field)} />}
+            : <EditableCell field={field} record={record} noteId={noteId} mobile={mobile} handlers={handlersFor(props, record, field)} />}
         </td>
       ))}
     </tr>
@@ -130,7 +133,7 @@ function GridSpacer({ columns, height }: { columns: number; height: number }) {
 }
 
 export function GridView(props: GridViewProps) {
-  const { value, mode, noteId, previewEnabled = true } = props;
+  const { value, mode, noteId, previewEnabled = true, mobile = false } = props;
   const readOnly = mode === "view";
   const [addFieldOpen, setAddFieldOpen] = useState(false);
   const primaryId = value.fields[0]?.id;
@@ -269,6 +272,7 @@ export function GridView(props: GridViewProps) {
         readOnly={readOnly}
         noteId={noteId}
         previewEnabled={previewEnabled}
+        mobile={mobile}
         onCellChange={props.onCellChange}
         onFlush={props.onFlush}
         onCompositionStart={props.onCompositionStart}
