@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   S3V3_DIAGNOSTIC_FAILED_KEEP,
   S3V3_DIAGNOSTIC_KEEP,
+  S3V3_DIAGNOSTIC_PHASE_KEEP,
   buildS3v3DiagnosticReport,
+  buildS3v3RoundSummary,
   createS3v3PhaseCollector,
   formatS3v3Diagnostics,
   parseS3v3DiagnosticReports,
@@ -102,5 +104,74 @@ describe("SD-13 · 环形保留 / 解析 / 文本", () => {
     expect(text).toContain("n1 [remote_incomplete] 缺正文: n1");
     expect(text).toContain("警告：缺正文: n1");
     expect(text).toContain("retryable（lock-busy）：另一台设备正在发布同步");
+  });
+});
+
+describe("261227 · 结构化轮次摘要（请求/字节/重试/跳过原因）", () => {
+  it("buildS3v3RoundSummary：清洗计数、聚合 warning kind、只保留白名单字段", () => {
+    const summary = buildS3v3RoundSummary({
+      durationMs: 123.6,
+      phases: Array.from({ length: S3V3_DIAGNOSTIC_PHASE_KEEP + 3 }, (_, index) => ({ phase: "p" + index, ms: index })),
+      uploadedBytes: 2048.4,
+      downloadedBytes: -5,
+      conflicts: 2.2,
+      requests: { total: Number.NaN, get: 4, put: -1, list: 2, del: 3, getRange: 2, getToFile: 0 },
+      retries: { publish: -1, lockBusy: 2, cloudRace: 1 },
+      warnings: [
+        { kind: "asset_missing", message: "x" },
+        { kind: "asset_missing", message: "y" },
+        { message: "no-kind" },
+      ],
+    });
+    expect(summary.durationMs).toBe(124);
+    expect(summary.uploadedBytes).toBe(2048);
+    expect(summary.downloadedBytes).toBe(0);
+    expect(summary.conflicts).toBe(2);
+    expect(summary.phases).toHaveLength(S3V3_DIAGNOSTIC_PHASE_KEEP);
+    expect(summary.phases[0]!.phase).toBe("p3");
+    expect(summary.requests).toEqual({ total: 11, get: 4, put: 0, list: 2, del: 3, getRange: 2 });
+    expect(summary.retries).toEqual({ publish: 0, lockBusy: 2, cloudRace: 1 });
+    expect(summary.skipped).toEqual([
+      { reason: "asset_missing", count: 2 },
+      { reason: "remote_incomplete", count: 1 },
+    ]);
+    // 摘要只有白名单字段（不携带 warning message / title / id / 正文）。
+    expect(Object.keys(summary).sort()).toEqual([
+      "conflicts", "downloadedBytes", "durationMs", "phases", "requests", "retries", "skipped", "uploadedBytes",
+    ]);
+  });
+
+  it("诊断报告携带轮次摘要字段并可回读；旧记录不凭空发明 skipped", () => {
+    const built = buildS3v3DiagnosticReport({
+      at: "2026-12-27T00:00:00.000Z", ok: true, durationMs: 1500, uploaded: 2, downloaded: 1,
+      uploadedBytes: 4096, downloadedBytes: 1024,
+      requests: { total: 9, get: 5, put: 4, list: 0, del: 0 },
+      retries: { publish: 1, lockBusy: 2, cloudRace: 0 },
+      warnings: [
+        { kind: "asset_missing", message: "缺附件", noteId: "n1", filename: "a.png" },
+        { kind: "asset_missing", message: "缺附件2" },
+      ],
+    });
+    expect(built.requests).toEqual({ total: 9, get: 5, put: 4, list: 0, del: 0 });
+    expect(built.retries).toEqual({ publish: 1, lockBusy: 2, cloudRace: 0 });
+    expect(built.skipped).toEqual([{ reason: "asset_missing", count: 2 }]);
+    const text = formatS3v3Diagnostics([built]);
+    expect(text).toContain("字节：↑4.0KiB ↓1.0KiB");
+    expect(text).toContain("请求 9（get 5，put 4）");
+    expect(text).toContain("重试：发布冲突 1，锁忙 2，云端竞态 0");
+    expect(text).toContain("跳过：asset_missing×2");
+
+    const parsed = parseS3v3DiagnosticReports([built]);
+    expect(parsed[0]).toMatchObject({
+      uploadedBytes: 4096, downloadedBytes: 1024,
+      requests: built.requests, retries: built.retries, skipped: built.skipped,
+    });
+    const legacy = parseS3v3DiagnosticReports([
+      { at: "t", ok: true, durationMs: 1, failed: [{ kind: "asset_missing", message: "x", id: "n1" }] },
+    ]);
+    expect(legacy[0].requests).toBeUndefined();
+    expect(legacy[0].retries).toBeUndefined();
+    expect(legacy[0].skipped).toBeUndefined();
+    expect(legacy[0].uploadedBytes).toBeUndefined();
   });
 });

@@ -12,7 +12,7 @@ import type { S3v3Remote } from "./ports.js";
 import { getQuickNotesStoreForV3 } from "./quickNotesRegistry.js";
 import { assertQuickNotesSyncAvailable } from "../quickNotesAvailability.js";
 import type { QuickNotePushOutcome } from "../../src/core/quickNoteSyncTypes.js";
-import { buildS3v3DiagnosticReport, createS3v3PhaseCollector, type S3v3DiagnosticReport } from "../../src/core/s3v3Report.js";
+import { buildS3v3DiagnosticReport, buildS3v3RoundSummary, createS3v3PhaseCollector, type S3v3DiagnosticReport } from "../../src/core/s3v3Report.js";
 import { countRemoteOps, remoteOpSummary } from "../../src/core/s3v3/remoteStats.js";
 import { ENCOUNTER_TARGET_CHANGED, sameSyncTargetKey, targetKeyOf, type FirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { runQuickPush } from "../../src/core/s3v3/quickPush/pipeline.js";
@@ -242,10 +242,23 @@ export async function syncWithV3(
       extra: applyWarningDetails,
       logLines: r.warnings,
     });
+    // 261227：结构化轮次摘要（阶段耗时/请求/字节/重试/冲突/跳过原因；无正文/标题/密钥）。
+    // 同一份摘要进 SyncResult 与 [perf] sync.round 日志，失败轮只进诊断（见 catch）。
+    const roundSummary = buildS3v3RoundSummary({
+      durationMs: Date.now() - startedAt,
+      phases: diag.snapshot(),
+      uploadedBytes: r.uploadedBytes ?? 0,
+      downloadedBytes: r.downloadedBytes ?? 0,
+      conflicts: r.supersededNotes.length,
+      ...(r.requests ? { requests: r.requests } : {}),
+      ...(r.retries ? { retries: r.retries } : {}),
+      warnings: mergedWarnings,
+    });
     const result: SyncResult = {
       uploaded: r.uploadedNotes, downloaded: r.downloadedNotes, conflicts: r.supersededNotes.length,
       manifestId: "v3-g" + r.generation, completedAt: new Date().toISOString(),
       durationMs: Date.now() - startedAt, supersededNotes: r.supersededNotes,
+      roundSummary,
       ...(r.autoMerged ? { autoMerged: r.autoMerged } : {}),
       // 261028：浮窗「上传/下载细分」数据（引擎 report 直接给出；缺省回退到总数）。
       uploadedDocuments: r.uploadedDocuments ?? r.uploadedNotes,
@@ -260,6 +273,23 @@ export async function syncWithV3(
       ...(mergedWarnings.length > 0 ? { warnings: mergedWarnings } : {}),
     };
     store.logScopes.sync.info("[v3] sync done " + JSON.stringify({ published: r.published, gen: r.generation, warnings: r.warnings.length, ms: result.durationMs }));
+    store.logScopes.sync.info(perfMessage("sync.round", roundSummary.durationMs, {
+      gen: r.generation ?? "none",
+      published: r.published ? 1 : 0,
+      up: r.uploadedNotes, down: r.downloadedNotes,
+      upBytes: roundSummary.uploadedBytes, downBytes: roundSummary.downloadedBytes,
+      docsUp: r.uploadedDocuments ?? r.uploadedNotes, docsDown: r.downloadedDocuments ?? r.downloadedNotes,
+      quickUp: r.uploadedQuickNotes ?? 0, quickDown: r.downloadedQuickNotes ?? 0,
+      foldersUp: r.uploadedFolders ?? 0, foldersDown: r.downloadedFolders ?? 0,
+      conflicts: roundSummary.conflicts,
+      warnings: r.warnings.length,
+      requests: roundSummary.requests?.total ?? 0,
+      gets: roundSummary.requests?.get ?? 0, puts: roundSummary.requests?.put ?? 0,
+      lists: roundSummary.requests?.list ?? 0, dels: roundSummary.requests?.del ?? 0,
+      retries: (roundSummary.retries?.publish ?? 0) + (roundSummary.retries?.lockBusy ?? 0) + (roundSummary.retries?.cloudRace ?? 0),
+      skipped: roundSummary.skipped.map((item) => item.reason + "x" + item.count).join(","),
+      phases: roundSummary.phases.map((phase) => phase.phase + "=" + phase.ms).join(","),
+    }));
     recordV3Diagnostic(store, buildS3v3DiagnosticReport({
       at: result.completedAt,
       ok: true,
@@ -270,6 +300,10 @@ export async function syncWithV3(
       downloaded: r.downloadedNotes,
       deleted: r.deletedObjects,
       conflicts: r.supersededNotes.length,
+      uploadedBytes: roundSummary.uploadedBytes,
+      downloadedBytes: roundSummary.downloadedBytes,
+      ...(r.requests ? { requests: r.requests } : {}),
+      ...(r.retries ? { retries: r.retries } : {}),
       // task-66/W4：诊断报告用同一份合并结果（apply 跳过逐项可定位；一行式 warning 也进清单）。
       warnings: mergedWarnings,
       phases: diag.snapshot(),
@@ -285,6 +319,9 @@ export async function syncWithV3(
       ok: false,
       durationMs: Date.now() - startedAt,
       phases: diag.snapshot(),
+      // 失败轮也带上已发生的请求/重试计数（引擎在 finally 里保留最近一轮统计）。
+      requests: engine.lastRoundStats().requests,
+      retries: engine.lastRoundStats().retries,
       error: { code: code ?? "unknown", errorClass, message: (e as Error).message },
     }));
     // 261028 P1：分类随错误一起跨 IPC（errors.ts 读 syncCode/syncClass）⇒ 渲染层区分

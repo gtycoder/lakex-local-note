@@ -59,6 +59,8 @@ import { WELCOME_NOTE_ID, WELCOME_QUICK_NOTE_ID } from "./lakeDocForm.js";
 import { runQuickPush } from "./s3v3/quickPush/pipeline.js";
 import type { QuickPushResult } from "./s3v3/quickPush/types.js";
 import { clampTransferConcurrency, DEFAULT_DOWNLOAD_CONCURRENCY, DEFAULT_UPLOAD_CONCURRENCY, runTransferPipeline } from "./s3v3Transfer.js";
+import { countRemoteOps, resetRemoteOpStats, roundRequestCounts, type RemoteOpStats } from "./s3v3/remoteStats.js";
+import type { S3v3RoundRequests, S3v3RoundRetries } from "./s3v3Report.js";
 
 const MAX_PUBLISH_RETRIES = 6;
 /** 「首轮并发首传」竞态重试上限（261027）：两端同时空桶首传时，后到者可能先读到 pointer=null、
@@ -137,6 +139,10 @@ export interface S3v3SyncReport {
   /** 本轮被远端覆盖、已强制写本地历史的文档（UI 冲突清单/角标；对齐旧协议 supersededNotes）。 */
   supersededNotes: Array<{ id: string; title: string; space?: "lake" | "quickNotes"; localUpdatedAt?: string; remoteUpdatedAt?: string }>;
   autoMerged?: number;
+  /** 本轮远端请求分类计数（只含次数，不含 key/凭据/正文）。 */
+  requests?: S3v3RoundRequests;
+  /** 本轮内部重试次数（发布冲突 / 锁忙 / 云端竞态）。 */
+  retries?: S3v3RoundRetries;
 }
 /** 引擎级进度（P0-6）：阶段 + 已下/总数 + 字节；UI 据此显示进度条与预计剩余。 */
 export interface S3v3Progress {
@@ -225,6 +231,10 @@ export class S3v3SyncEngine {
   private readonly largeAssetChunkBytes: number;
   private progressiveApply = false;
   private phaseStart = 0;
+  /** 远端请求分类计数（随引擎生命周期累积；每轮 sync 开头清零）。 */
+  private readonly remoteOps: RemoteOpStats;
+  /** 最近一轮 sync 的重试计数（成功/失败都保留；诊断摘要用）。 */
+  private roundRetries: S3v3RoundRetries = { publish: 0, lockBusy: 0, cloudRace: 0 };
 
   /**
    * 云端正文缓存（仅 lake）：同一轮里「预取 → 应用」复用同一份字节，避免同一篇再 GET 一次。
@@ -249,7 +259,9 @@ export class S3v3SyncEngine {
   private supersededNotes: Array<{ id: string; title: string; space?: "lake" | "quickNotes"; localUpdatedAt?: string; remoteUpdatedAt?: string }> = [];
 
   constructor(opts: S3v3EngineOptions) {
-    this.remote = opts.remote;
+    const counted = countRemoteOps(opts.remote);
+    this.remote = counted.remote;
+    this.remoteOps = counted.stats;
     this.device = opts.device;
     this.deviceId = opts.deviceId;
     this.now = opts.now ?? (() => new Date());
@@ -366,41 +378,58 @@ export class S3v3SyncEngine {
   async sync(opts: S3v3SyncOptions = {}): Promise<S3v3SyncReport> {
     this.phaseStart = Date.now();
     this.progressiveApply = opts.progressiveApply === true;
+    resetRemoteOpStats(this.remoteOps);
+    const lockBusyAtStart = this.publishLockBusyRetries;
+    this.roundRetries = { publish: 0, lockBusy: 0, cloudRace: 0 };
     let lastErr: unknown = null;
     let raceRetries = 0;
-    for (let attempt = 0; attempt < MAX_PUBLISH_RETRIES; attempt++) {
-      this.warnings = [];
-      this.warningDetails = [];
-      this.supersededNotes.length = 0;
-      try {
-        const result = await this.syncOnce(opts);
-        // 成功收口：渐进落库的 partial-pull 标记不再需要（下次按正常基线合并）。
-        if (this.device.clearPartialPull) await this.device.clearPartialPull().catch(() => undefined);
-        this.phase("total");
-        return result;
-      } catch (e) {
-        if (e instanceof PublishRetry) {
-          lastErr = e;
-          // 并发发布冲突：指数退避 + 抖动，避免 6 端同步碰撞后一起重试
-          await sleep(120 + Math.floor(Math.random() * (attempt + 1) * 220));
-          continue;
-        }
-        // 首轮并发现身（pointer 还没写、对象已在 Cloud）⇒ 等一拍重试；有基线时的 pointer 缺失是真损坏，照抛。
-        if (e instanceof S3v3SyncError && e.code === "pointer-corrupt" && raceRetries < MAX_CLOUD_RACE_RETRIES) {
-          const baseline = await this.device.loadBaseline(opts.targetKey).catch(() => null);
-          if (!baseline) {
-            raceRetries++;
-            await sleep(150 + Math.floor(Math.random() * 250));
+    try {
+      for (let attempt = 0; attempt < MAX_PUBLISH_RETRIES; attempt++) {
+        this.warnings = [];
+        this.warningDetails = [];
+        this.supersededNotes.length = 0;
+        try {
+          const result = await this.syncOnce(opts);
+          // 成功收口：渐进落库的 partial-pull 标记不再需要（下次按正常基线合并）。
+          if (this.device.clearPartialPull) await this.device.clearPartialPull().catch(() => undefined);
+          this.phase("total");
+          // 结构化摘要：请求/重试含本轮外层重试累计（本轮内成功前的所有尝试都算这一轮的实际网络成本）。
+          result.requests = roundRequestCounts(this.remoteOps);
+          result.retries = { ...this.roundRetries, lockBusy: this.publishLockBusyRetries - lockBusyAtStart };
+          return result;
+        } catch (e) {
+          if (e instanceof PublishRetry) {
+            lastErr = e;
+            this.roundRetries.publish += 1;
+            // 并发发布冲突：指数退避 + 抖动，避免 6 端同步碰撞后一起重试
+            await sleep(120 + Math.floor(Math.random() * (attempt + 1) * 220));
             continue;
           }
+          // 首轮并发现身（pointer 还没写、对象已在 Cloud）⇒ 等一拍重试；有基线时的 pointer 缺失是真损坏，照抛。
+          if (e instanceof S3v3SyncError && e.code === "pointer-corrupt" && raceRetries < MAX_CLOUD_RACE_RETRIES) {
+            const baseline = await this.device.loadBaseline(opts.targetKey).catch(() => null);
+            if (!baseline) {
+              raceRetries++;
+              this.roundRetries.cloudRace += 1;
+              await sleep(150 + Math.floor(Math.random() * 250));
+              continue;
+            }
+          }
+          throw e;
+        } finally {
+          // SD-02：本轮结束（成功/异常/发布重试都算）立刻释放正文缓存，绝不带到下一轮。
+          this.clearBodyCache();
         }
-        throw e;
-      } finally {
-        // SD-02：本轮结束（成功/异常/发布重试都算）立刻释放正文缓存，绝不带到下一轮。
-        this.clearBodyCache();
       }
+      throw new S3v3SyncError("publish-conflict", "发布冲突重试超限: " + String(lastErr));
+    } finally {
+      this.roundRetries.lockBusy = this.publishLockBusyRetries - lockBusyAtStart;
     }
-    throw new S3v3SyncError("publish-conflict", "发布冲突重试超限: " + String(lastErr));
+  }
+
+  /** 最近一轮的请求与重试统计（失败轮也可用；只含分类计数，不含 key/内容/凭据）。 */
+  lastRoundStats(): { requests: S3v3RoundRequests; retries: S3v3RoundRetries } {
+    return { requests: roundRequestCounts(this.remoteOps), retries: { ...this.roundRetries } };
   }
 
   /**
