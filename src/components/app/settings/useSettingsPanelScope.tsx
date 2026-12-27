@@ -13,6 +13,8 @@ import { getNativeErrorMessage, reportNativeActionError } from "../../../lib/nat
 import { cloudStateOf, canTouchNetwork } from "../../../core/cloudState";
 import { formatS3v3Diagnostics, type S3v3DiagnosticReport } from "../../../core/s3v3Report";
 import type { PortableExportStatus, PortableExportProgress } from "../../../core/portable/portableFormat";
+import { createTaskId, isTaskAbortError, type BackupProgress } from "../../../core/taskControl";
+import type { S3v3DeepCleanupProgress } from "../../../core/s3v3Engine";
 import { formatBytes } from "../../../lib/formatBytes";
 import { useAsyncAction } from "../../../hooks/useAsyncAction";
 import { hostCapabilities } from "../../../lib/hostCapabilities";
@@ -212,6 +214,15 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   // 261109 便携包（桌面 → 手机全量搬运）：入口可用性由主进程判定（云开启 + 上轮同步成功 + 无待同步）。
   const [portableStatus, setPortableStatus] = useState<PortableExportStatus | null>(null);
   const [portableProgress, setPortableProgress] = useState<PortableExportProgress | null>(null);
+  // 长任务取消/进度（261227）：taskId 由渲染层生成并随 IPC 传入；cancelTask(taskId) 在安全点生效。
+  const portableTaskIdRef = useRef<string | null>(null);
+  const [portableCancelRequested, setPortableCancelRequested] = useState(false);
+  const backupTaskIdRef = useRef<string | null>(null);
+  const [backupCancelRequested, setBackupCancelRequested] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<BackupProgress | null>(null);
+  const gcTaskIdRef = useRef<string | null>(null);
+  const [gcCancelRequested, setGcCancelRequested] = useState(false);
+  const [gcProgress, setGcProgress] = useState<S3v3DeepCleanupProgress | null>(null);
   const portableStatusText = !portableStatus
     ? "读取便携包状态…"
     : portableStatus.cloudActive === true
@@ -221,6 +232,12 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   const portableProgressText = portableProgress
     ? portablePhaseText[portableProgress.phase] + "，已处理 " + formatBytes(portableProgress.bytesWritten) + "（" + portableProgress.filesDone + "/" + portableProgress.filesTotal + "）"
     : null;
+  const backupPhaseText: Record<BackupProgress["phase"], string> = {
+    prepare: "准备备份", main: "备份主库快照", "main-verified": "主库快照已校验", quick: "备份小记库快照", "quick-verified": "双库快照已校验", rotate: "轮转旧备份", done: "备份完成",
+  };
+  const backupProgressText = backupProgress ? backupPhaseText[backupProgress.phase] : null;
+  const gcPhaseText: Record<S3v3DeepCleanupProgress["phase"], string> = { scan: "读取云端索引", declarations: "核对资源声明", list: "列举云端对象", delete: "删除无用对象", done: "完成" };
+  const gcProgressText = gcProgress ? gcPhaseText[gcProgress.phase] + (gcProgress.total > 0 ? "（" + gcProgress.done + "/" + gcProgress.total + "）" : "") : null;
 
   // DT-13（261028）：十组手写 busy/msg（历史清理 / 数据体检 / 搜索索引 / 备份恢复 / 深度清理 / 同步策略 /
   // 日志读取 / 浏览器端 / AI 测试 / AI 拉模型）改走 useAsyncAction —— 成功/失败文案仍由调用方给，UI 结构与文案不变。
@@ -396,12 +413,37 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   /** 261105 Batch4-E：立即备份（主进程单飞；失败也会返回可读 message，不抛）。 */
   const runBackupNow = async () => {
     await backup.run(async () => {
-      const result = await native.runBackupNow();
-      setBackupSnapshot(result.state);
-      // 备份刚写过目录 ⇒ 份数/占用顺带刷新（失败也刷新：轮转可能已删掉旧备份）。
-      void loadBackupUsage();
-      return result.message;
+      const taskId = createTaskId("backup");
+      backupTaskIdRef.current = taskId;
+      setBackupCancelRequested(false);
+      setBackupProgress({ phase: "prepare" });
+      try {
+        const result = await native.runBackupNow(taskId);
+        setBackupSnapshot(result.state);
+        // 备份刚写过目录 ⇒ 份数/占用顺带刷新（失败也刷新：轮转可能已删掉旧备份）。
+        void loadBackupUsage();
+        return result.message;
+      } catch (error) {
+        if (isTaskAbortError(error)) return "已取消备份（旧备份已保留）";
+        throw error;
+      } finally {
+        backupTaskIdRef.current = null;
+        setBackupCancelRequested(false);
+        setBackupProgress(null);
+      }
     }, { success: (text) => text });
+  };
+
+  /** 取消立即备份：在 VACUUM INTO 后的安全点生效（原子提交点后只跳过轮转）。 */
+  const cancelBackupNow = async () => {
+    const taskId = backupTaskIdRef.current;
+    if (!taskId || backupCancelRequested) return;
+    setBackupCancelRequested(true);
+    try {
+      if (!(await native.cancelTask(taskId))) setBackupCancelRequested(false);
+    } catch {
+      setBackupCancelRequested(false);
+    }
   };
 
   /** 261109 便携包：读入口可用性（主进程判据；失败只提示，不影响设置页其它内容）。 */
@@ -413,16 +455,40 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     }
   };
 
-  /** 261109 便携包导出：选目录 → 主进程打包（进度事件驱动文案）。 */
+  /** 261109 便携包导出：选目录 → 主进程打包（进度事件驱动文案；取消后主进程删除半成品 zip）。 */
   const runPortableExport = async () => {
     if (!hostCapabilities().localFileSystem) { portable.setMessage("浏览器端不支持导出便携包（请在桌面端操作）"); return; }
     await portable.run(async () => {
       const dir = await native.portableExportPickDir();
       if (!dir) return null;
-      const result = await native.portableExportRun();
-      void loadPortableStatus();
-      return "便携包已导出：" + result.path + "（" + formatBytes(result.bytes) + "，" + result.entries + " 个条目）";
+      const taskId = createTaskId("portable-export");
+      portableTaskIdRef.current = taskId;
+      setPortableCancelRequested(false);
+      try {
+        const result = await native.portableExportRun(taskId);
+        void loadPortableStatus();
+        return "便携包已导出：" + result.path + "（" + formatBytes(result.bytes) + "，" + result.entries + " 个条目）";
+      } catch (error) {
+        if (isTaskAbortError(error)) return "已取消导出便携包（未留下半成品）";
+        throw error;
+      } finally {
+        portableTaskIdRef.current = null;
+        setPortableCancelRequested(false);
+        setPortableProgress(null);
+      }
     }, { success: (text) => text, errorPrefix: "导出失败：" });
+  };
+
+  /** 取消便携包导出（主进程在安全点中止并清理临时快照与半成品 zip）。 */
+  const cancelPortableExport = async () => {
+    const taskId = portableTaskIdRef.current;
+    if (!taskId || portableCancelRequested) return;
+    setPortableCancelRequested(true);
+    try {
+      if (!(await native.cancelTask(taskId))) setPortableCancelRequested(false);
+    } catch {
+      setPortableCancelRequested(false);
+    }
   };
 
   /** A3 数据体检：只读三查（notes↔文件/hash、history↔文件、orphan 登记↔文件）。 */
@@ -474,6 +540,18 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     if (!open || category !== "backup") return;
     const off = native.onPortableExportProgress((progress) => setPortableProgress(progress));
     return () => { off(); setPortableProgress(null); };
+  }, [open, category]);
+
+  // 数据库备份 / 深度清理进度（主进程事件；离开分类即退订并清空；兼容测试桩返回非函数）。
+  useEffect(() => {
+    if (!open || category !== "backup") return;
+    const off = native.onBackupProgress((progress) => setBackupProgress(progress));
+    return () => { if (typeof off === "function") off(); setBackupProgress(null); };
+  }, [open, category]);
+  useEffect(() => {
+    if (!open || category !== "sync") return;
+    const off = native.onDeepCleanupProgress((progress) => setGcProgress(progress));
+    return () => { if (typeof off === "function") off(); setGcProgress(null); };
   }, [open, category]);
 
   // 关于页：只读概览（版本/环境/存储）。每次进入分类都刷新，保证计数与磁盘一致。
@@ -740,10 +818,35 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
       if (!ok) return;
     }
     await gcRun.run(async () => {
-      // 手动清理 = 显式清云端：无视 7 天窗口，直接列出/删除当前全部未引用对象（自动定时仍按窗口）
-      const r = await native.runS3DeepCleanup(dryRun, true);
-      return dryRun ? `预览：可清理 ${r.deleted.length} 个对象` : `已清理 ${r.deleted.length} 个对象`;
+      const taskId = createTaskId("deep-cleanup");
+      gcTaskIdRef.current = taskId;
+      setGcCancelRequested(false);
+      setGcProgress(null);
+      try {
+        // 手动清理 = 显式清云端：无视 7 天窗口，直接列出/删除当前全部未引用对象（自动定时仍按窗口）
+        const r = await native.runS3DeepCleanup(dryRun, true, taskId);
+        return dryRun ? `预览：可清理 ${r.deleted.length} 个对象` : `已清理 ${r.deleted.length} 个对象`;
+      } catch (error) {
+        if (isTaskAbortError(error)) return dryRun ? "已取消预览" : "已取消清理（已删除的对象不会回滚，可重试继续）";
+        throw error;
+      } finally {
+        gcTaskIdRef.current = null;
+        setGcCancelRequested(false);
+        setGcProgress(null);
+      }
     }, { success: (text) => text });
+  };
+
+  /** 取消深度清理：只在批次/网络边界生效（当前 deleteMany 批次会完成；已删对象幂等）。 */
+  const cancelGcAction = async () => {
+    const taskId = gcTaskIdRef.current;
+    if (!taskId || gcCancelRequested) return;
+    setGcCancelRequested(true);
+    try {
+      if (!(await native.cancelTask(taskId))) setGcCancelRequested(false);
+    } catch {
+      setGcCancelRequested(false);
+    }
   };
 
   /** 重建全文搜索索引（成功后给一句提示，失败落同一处）。 */
@@ -763,7 +866,7 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
 
 
   return {
-    open, settings, onClose, onChange, openCategory, onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled, onConflictRestored, onConflictBeforeRestore, onConflictOpenNote, onConflictViewHistory, category, setCategory, navQuery, setNavQuery, navSearchRef, floating, confirm, notice, confirmElement, stats, setStats, histCfg, setHistCfg, lastCleanup, setLastCleanup, health, setHealth, logRows, setLogRows, logKeyword, setLogKeyword, s3, setS3, s3VerifiedFp, setS3VerifiedFp, s3Verified, syncGateAlert, setSyncGateAlert, markS3Verified, invalidateS3Verified, s3ImportOpen, setS3ImportOpen, aiView, setAiView, aiMsg, setAiMsg, aiEnabled, setAiEnabled, defaultSpace, setDefaultSpace, aiEnableAlert, setAiEnableAlert, aiErr, setAiErr, aiDraft, setAiDraft, aiKeyVisible, setAiKeyVisible, aiModels, setAiModels, aiManualModel, setAiManualModel, aiForceSave, setAiForceSave, activeAi, aiProviderId, activeDef, aiPending, resetAiDraft, saveAi, aiPendingPatch, switchAiProvider, fetchAiModels, testAi, testAndSaveAi, forceSaveAi, gcCfg, setGcCfg, gcLog, setGcLog, syncMsg, setSyncMsg, webStatus, setWebStatus, syncCfg, setSyncCfg, cloudState, cloudOffline, sysInfo, setSysInfo, pendingHit, setPendingHit, diagMsg, setDiagMsg, syncReports, setSyncReports, syncDiagMsg, setSyncDiagMsg, scanIntervalHours, setScanIntervalHours, backupCfg, setBackupCfg, backupSnapshot, setBackupSnapshot, backupUsage, setBackupUsage, backupUsageBusy, setBackupUsageBusy, portableStatus, setPortableStatus, portableProgress, setPortableProgress, portableStatusText, portablePhaseText, portableProgressText, hist, healthCheck, searchIndex, backup, portable, gcRun, syncCfgRun, logLoad, webRun, aiRun, aiModelsRun, runBackup, runCloudRestore, runRestoreFromBackup, runRestoreFromBackupDir, runPortableImport, saveScanInterval, runLogLoad, saveBackupCfg, loadBackupUsage, runBackupNow, loadPortableStatus, runPortableExport, runHealth, itemHits, jumpToItem, revealFolder, copyDiagnostics, exportDiagnostics, syncDiagText, copySyncDiagnostics, nav, filteredNav, visibleNav, saveHistCfg, runCleanup, setS3Field, saveS3, testS3, exportS3ConfigFile, importS3ConfigFile, importS3Config, saveSyncCfg, setWeb, openWeb, saveGcCfg, runGcAction, rebuildSearchIndex, histText, searchText, backupUsageInfo, backupResult, backupText, logText, webText,
+    open, settings, onClose, onChange, openCategory, onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled, onConflictRestored, onConflictBeforeRestore, onConflictOpenNote, onConflictViewHistory, category, setCategory, navQuery, setNavQuery, navSearchRef, floating, confirm, notice, confirmElement, stats, setStats, histCfg, setHistCfg, lastCleanup, setLastCleanup, health, setHealth, logRows, setLogRows, logKeyword, setLogKeyword, s3, setS3, s3VerifiedFp, setS3VerifiedFp, s3Verified, syncGateAlert, setSyncGateAlert, markS3Verified, invalidateS3Verified, s3ImportOpen, setS3ImportOpen, aiView, setAiView, aiMsg, setAiMsg, aiEnabled, setAiEnabled, defaultSpace, setDefaultSpace, aiEnableAlert, setAiEnableAlert, aiErr, setAiErr, aiDraft, setAiDraft, aiKeyVisible, setAiKeyVisible, aiModels, setAiModels, aiManualModel, setAiManualModel, aiForceSave, setAiForceSave, activeAi, aiProviderId, activeDef, aiPending, resetAiDraft, saveAi, aiPendingPatch, switchAiProvider, fetchAiModels, testAi, testAndSaveAi, forceSaveAi, gcCfg, setGcCfg, gcLog, setGcLog, syncMsg, setSyncMsg, webStatus, setWebStatus, syncCfg, setSyncCfg, cloudState, cloudOffline, sysInfo, setSysInfo, pendingHit, setPendingHit, diagMsg, setDiagMsg, syncReports, setSyncReports, syncDiagMsg, setSyncDiagMsg, scanIntervalHours, setScanIntervalHours, backupCfg, setBackupCfg, backupSnapshot, setBackupSnapshot, backupUsage, setBackupUsage, backupUsageBusy, setBackupUsageBusy, portableStatus, setPortableStatus, portableProgress, setPortableProgress, portableStatusText, portablePhaseText, portableProgressText, portableCancelRequested, cancelPortableExport, backupCancelRequested, backupProgressText, cancelBackupNow, gcCancelRequested, gcProgressText, cancelGcAction, hist, healthCheck, searchIndex, backup, portable, gcRun, syncCfgRun, logLoad, webRun, aiRun, aiModelsRun, runBackup, runCloudRestore, runRestoreFromBackup, runRestoreFromBackupDir, runPortableImport, saveScanInterval, runLogLoad, saveBackupCfg, loadBackupUsage, runBackupNow, loadPortableStatus, runPortableExport, runHealth, itemHits, jumpToItem, revealFolder, copyDiagnostics, exportDiagnostics, syncDiagText, copySyncDiagnostics, nav, filteredNav, visibleNav, saveHistCfg, runCleanup, setS3Field, saveS3, testS3, exportS3ConfigFile, importS3ConfigFile, importS3Config, saveSyncCfg, setWeb, openWeb, saveGcCfg, runGcAction, rebuildSearchIndex, histText, searchText, backupUsageInfo, backupResult, backupText, logText, webText,
     S3_DEFAULTS, LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, depVersion, fieldErrorFor,
   };
 }

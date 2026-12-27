@@ -22,7 +22,7 @@ import { SyncConflictsPanel } from "../../SyncConflictsPanel";
 import { useSyncConflicts } from "../../useSyncConflicts";
 
 export function SyncSection({ c }: { c: SettingsPanelContext }) {
-  const { cloudConfigured, cloudOffline, cloudState, copySyncDiagnostics, exportS3ConfigFile, gcCfg, gcLog, gcRun, importS3ConfigFile, runGcAction, s3, s3Verified, saveGcCfg, saveS3, saveSyncCfg, setS3Field, setS3ImportOpen, setSyncGateAlert, setSyncMsg, syncCfg, syncMsg, syncDiagMsg, syncDiagText, syncGateAlert, testS3 } = c;
+  const { cancelGcAction, cloudConfigured, cloudOffline, cloudState, copySyncDiagnostics, exportS3ConfigFile, gcCancelRequested, gcCfg, gcLog, gcProgressText, gcRun, importS3ConfigFile, runGcAction, s3, s3Verified, saveGcCfg, saveS3, saveSyncCfg, setS3Field, setS3ImportOpen, setSyncGateAlert, setSyncMsg, syncCfg, syncMsg, syncDiagMsg, syncDiagText, syncGateAlert, testS3 } = c;
   /** 261116：S3 配置弹窗开关（纯本地 UI 状态，不落盘；关掉弹窗不撤销已输入到 context 的字段值）。 */
   /** 261224 用户：设置→同步诊断也能弹出「同步记录」冲突弹窗（与顶栏云同步浮窗同一个 panel/controller）。 */
   const conflicts = useSyncConflicts({
@@ -160,7 +160,11 @@ export function SyncSection({ c }: { c: SettingsPanelContext }) {
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined" onClick={() => void runGcAction(true)} disabled={gcRun.busy || cloudOffline}>深度清理预览</button>
                       <button className="ln-btn ln-btn--outlined ln-btn--danger-text" onClick={() => void runGcAction(false)} disabled={gcRun.busy || cloudOffline}>执行深度清理</button>
+                      {gcRun.busy && (
+                        <button className="ln-btn ln-btn--ghost" onClick={() => void cancelGcAction()} disabled={gcCancelRequested}>{gcCancelRequested ? "正在取消…" : "取消清理"}</button>
+                      )}
                     </div>
+                    {gcRun.busy && gcProgressText && <div className="block__text" role="status" aria-live="polite">{gcProgressText}</div>}
                   </Block>
                   {gcCfg && (
                     <>
