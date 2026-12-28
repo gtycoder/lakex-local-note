@@ -38,6 +38,8 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   const { confirm, notice, confirmElement } = useConfirm();
 
   const [stats, setStats] = useState<{ snapshotCount: number; totalBytes: number } | null>(null);
+  /** 261228：历史统计读取失败要可见可重试，不能永远停在「统计中…」。 */
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [histCfg, setHistCfg] = useState<{ maxSnapshots: number; retentionDays: number; cleanupIntervalHours: number; snapshotIntervalMinutes: number } | null>(null);
   const [lastCleanup, setLastCleanup] = useState<{ at: string; deletedSnapshots: number; freedBytes: number } | null>(null);
   // A3 数据体检：只读三查报告
@@ -507,7 +509,8 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   useEffect(() => {
     if (!open) return;
     setCategory(openCategory);
-    void native.getHistoryStats().then(setStats).catch((error) => reportNativeActionError("设置页读取", error));
+    setStatsError(null);
+    void native.getHistoryStats().then((next) => { setStats(next); setStatsError(null); }).catch((error) => { setStatsError(getNativeErrorMessage(error)); reportNativeActionError("设置页读取", error); });
     void native.getHistorySettings().then(setHistCfg).catch((error) => reportNativeActionError("设置页读取", error));
     void native.getLastHistoryCleanup().then(setLastCleanup).catch((error) => reportNativeActionError("设置页读取", error));
     void native.getS3Settings().then((v) => v && setS3(v)).catch((error) => reportNativeActionError("设置页读取", error));
@@ -681,10 +684,25 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
     });
   };
 
+  const reloadStats = () => {
+    setStatsError(null);
+    void native.getHistoryStats().then((next) => { setStats(next); setStatsError(null); }).catch((error) => setStatsError(getNativeErrorMessage(error)));
+  };
+
   const runCleanup = async () => {
     await hist.run(async () => {
       const r = await native.cleanupHistory();
-      setStats(await native.getHistoryStats());
+      // 261228：手动清理同样更新「上次清理」；统计与清理后口径一起重读（单读失败不把清理结果改写成失败）。
+      try {
+        const nextStats = await native.getHistoryStats();
+        setStats(nextStats);
+        setStatsError(null);
+      } catch (error) {
+        setStatsError(getNativeErrorMessage(error));
+      }
+      try {
+        setLastCleanup(await native.getLastHistoryCleanup());
+      } catch { /* 下次打开设置页重读 */ }
       return r.deletedSnapshots > 0 ? `已清理 ${r.deletedSnapshots} 份过期快照` : "无过期快照";
     }, { success: (text) => text });
   };
@@ -866,7 +884,7 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
 
 
   return {
-    open, settings, onClose, onChange, openCategory, onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled, onConflictRestored, onConflictBeforeRestore, onConflictOpenNote, onConflictViewHistory, category, setCategory, navQuery, setNavQuery, navSearchRef, floating, confirm, notice, confirmElement, stats, setStats, histCfg, setHistCfg, lastCleanup, setLastCleanup, health, setHealth, logRows, setLogRows, logKeyword, setLogKeyword, s3, setS3, s3VerifiedFp, setS3VerifiedFp, s3Verified, syncGateAlert, setSyncGateAlert, markS3Verified, invalidateS3Verified, s3ImportOpen, setS3ImportOpen, aiView, setAiView, aiMsg, setAiMsg, aiEnabled, setAiEnabled, defaultSpace, setDefaultSpace, aiEnableAlert, setAiEnableAlert, aiErr, setAiErr, aiDraft, setAiDraft, aiKeyVisible, setAiKeyVisible, aiModels, setAiModels, aiManualModel, setAiManualModel, aiForceSave, setAiForceSave, activeAi, aiProviderId, activeDef, aiPending, resetAiDraft, saveAi, aiPendingPatch, switchAiProvider, fetchAiModels, testAi, testAndSaveAi, forceSaveAi, gcCfg, setGcCfg, gcLog, setGcLog, syncMsg, setSyncMsg, webStatus, setWebStatus, syncCfg, setSyncCfg, cloudState, cloudOffline, sysInfo, setSysInfo, pendingHit, setPendingHit, diagMsg, setDiagMsg, syncReports, setSyncReports, syncDiagMsg, setSyncDiagMsg, scanIntervalHours, setScanIntervalHours, backupCfg, setBackupCfg, backupSnapshot, setBackupSnapshot, backupUsage, setBackupUsage, backupUsageBusy, setBackupUsageBusy, portableStatus, setPortableStatus, portableProgress, setPortableProgress, portableStatusText, portablePhaseText, portableProgressText, portableCancelRequested, cancelPortableExport, backupCancelRequested, backupProgressText, cancelBackupNow, gcCancelRequested, gcProgressText, cancelGcAction, hist, healthCheck, searchIndex, backup, portable, gcRun, syncCfgRun, logLoad, webRun, aiRun, aiModelsRun, runBackup, runCloudRestore, runRestoreFromBackup, runRestoreFromBackupDir, runPortableImport, saveScanInterval, runLogLoad, saveBackupCfg, loadBackupUsage, runBackupNow, loadPortableStatus, runPortableExport, runHealth, itemHits, jumpToItem, revealFolder, copyDiagnostics, exportDiagnostics, syncDiagText, copySyncDiagnostics, nav, filteredNav, visibleNav, saveHistCfg, runCleanup, setS3Field, saveS3, testS3, exportS3ConfigFile, importS3ConfigFile, importS3Config, saveSyncCfg, setWeb, openWeb, saveGcCfg, runGcAction, rebuildSearchIndex, histText, searchText, backupUsageInfo, backupResult, backupText, logText, webText,
+    open, settings, onClose, onChange, openCategory, onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled, onConflictRestored, onConflictBeforeRestore, onConflictOpenNote, onConflictViewHistory, category, setCategory, navQuery, setNavQuery, navSearchRef, floating, confirm, notice, confirmElement, stats, setStats, statsError, reloadStats, histCfg, setHistCfg, lastCleanup, setLastCleanup, health, setHealth, logRows, setLogRows, logKeyword, setLogKeyword, s3, setS3, s3VerifiedFp, setS3VerifiedFp, s3Verified, syncGateAlert, setSyncGateAlert, markS3Verified, invalidateS3Verified, s3ImportOpen, setS3ImportOpen, aiView, setAiView, aiMsg, setAiMsg, aiEnabled, setAiEnabled, defaultSpace, setDefaultSpace, aiEnableAlert, setAiEnableAlert, aiErr, setAiErr, aiDraft, setAiDraft, aiKeyVisible, setAiKeyVisible, aiModels, setAiModels, aiManualModel, setAiManualModel, aiForceSave, setAiForceSave, activeAi, aiProviderId, activeDef, aiPending, resetAiDraft, saveAi, aiPendingPatch, switchAiProvider, fetchAiModels, testAi, testAndSaveAi, forceSaveAi, gcCfg, setGcCfg, gcLog, setGcLog, syncMsg, setSyncMsg, webStatus, setWebStatus, syncCfg, setSyncCfg, cloudState, cloudOffline, sysInfo, setSysInfo, pendingHit, setPendingHit, diagMsg, setDiagMsg, syncReports, setSyncReports, syncDiagMsg, setSyncDiagMsg, scanIntervalHours, setScanIntervalHours, backupCfg, setBackupCfg, backupSnapshot, setBackupSnapshot, backupUsage, setBackupUsage, backupUsageBusy, setBackupUsageBusy, portableStatus, setPortableStatus, portableProgress, setPortableProgress, portableStatusText, portablePhaseText, portableProgressText, portableCancelRequested, cancelPortableExport, backupCancelRequested, backupProgressText, cancelBackupNow, gcCancelRequested, gcProgressText, cancelGcAction, hist, healthCheck, searchIndex, backup, portable, gcRun, syncCfgRun, logLoad, webRun, aiRun, aiModelsRun, runBackup, runCloudRestore, runRestoreFromBackup, runRestoreFromBackupDir, runPortableImport, saveScanInterval, runLogLoad, saveBackupCfg, loadBackupUsage, runBackupNow, loadPortableStatus, runPortableExport, runHealth, itemHits, jumpToItem, revealFolder, copyDiagnostics, exportDiagnostics, syncDiagText, copySyncDiagnostics, nav, filteredNav, visibleNav, saveHistCfg, runCleanup, setS3Field, saveS3, testS3, exportS3ConfigFile, importS3ConfigFile, importS3Config, saveSyncCfg, setWeb, openWeb, saveGcCfg, runGcAction, rebuildSearchIndex, histText, searchText, backupUsageInfo, backupResult, backupText, logText, webText,
     S3_DEFAULTS, LAKE_KERNEL_VERSION, LAKE_WRAPPER_VERSION, depVersion, fieldErrorFor,
   };
 }

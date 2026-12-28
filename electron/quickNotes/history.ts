@@ -200,12 +200,25 @@ export function restoreQuickNoteHistory(deps: QuickNoteHistoryDeps, historyId: n
   return noteId;
 }
 
+/** 261228：历史快照增删后按当前正文重算小记孤儿（与文档 reconcileOrphansForNote 同语义）；正文读不到则保留原登记。 */
+function reconcileQuickOrphansAfterHistoryChange(deps: Pick<QuickNoteHistoryDeps, "db" | "paths">, noteId: string): void {
+  let refs: string[];
+  try {
+    const content = validateQuickNoteContent(JSON.parse(fs.readFileSync(itemPathOf(deps.paths, noteId), "utf8")));
+    refs = content.images.map((image) => image.filename);
+  } catch { return; }
+  try { reconcileQuickOrphans(deps.db, deps.paths, noteId, refs, { keepMissingRows: true }); }
+  catch (error) { console.warn("[quick-notes] 历史快照变更后资源对账失败:", noteId, error); }
+}
+
 /** 删除一条小记历史快照（文件 + 行；与文档 deleteHistory 同一先文件后行顺序）。 */
 export function deleteQuickNoteHistory(deps: QuickNoteHistoryDeps, historyId: number): void {
   const row = deps.db.prepare("SELECT id,note_id,file_path,content_hash,created_at,size,ref_count,protected_until FROM quick_note_history WHERE id=?").get(historyId) as QuickNoteHistoryRow | undefined;
   if (!row) throw new AppError("NotFound", "历史快照不存在");
   try { fs.rmSync(snapshotAbsPath(deps.paths, row.file_path), { force: true }); } catch { /* 文件缺失不阻断删行 */ }
   deps.db.prepare("DELETE FROM quick_note_history WHERE id=?").run(historyId);
+  // 261228：解除最后的历史保护后，文件必须立刻进入 quick_orphan_assets（资源页可删），不能等下次保存。
+  reconcileQuickOrphansAfterHistoryChange(deps, row.note_id);
 }
 
 /** 历史快照引用的小记资产文件名（保护它们不被孤儿清理误删，对齐文档 refs_json）。 */
@@ -262,6 +275,8 @@ export function cleanupQuickNoteHistory(
     if (dropped.length > 0) {
       deps.db.transaction(() => { for (const r of dropped) deleteById.run(r.id); })();
       deletedSnapshots += dropped.length;
+      // 261228：保留策略清理也要重算小记孤儿（与手动删除同一收尾）。
+      reconcileQuickOrphansAfterHistoryChange(deps, rows[0].note_id);
     }
   }
   return { deletedSnapshots, freedBytes };

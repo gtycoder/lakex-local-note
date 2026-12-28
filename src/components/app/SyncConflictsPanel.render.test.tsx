@@ -138,4 +138,17 @@ describe("SyncConflictsPanel（同步记录页）", () => {
     act(() => byAria("关闭同步记录")?.click());
     expect(props.onClose).toHaveBeenCalled();
   });
+
+  it("261228：读取中显示加载文案；失败且从未成功过不显示「最近没有同步记录」，可重试", () => {
+    render({ items: [], loading: true, loaded: false });
+    expect(document.body.textContent).toContain("正在读取同步记录");
+    expect(document.body.textContent).not.toContain("最近没有同步记录");
+    const onRetry = vi.fn();
+    render({ items: [], loading: false, loaded: false, error: "账本暂不可用", onRetry });
+    expect(document.body.textContent).toContain("账本暂不可用");
+    expect(document.body.textContent).not.toContain("最近没有同步记录");
+    const retry = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.textContent ?? "").trim() === "重试")!;
+    act(() => retry.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

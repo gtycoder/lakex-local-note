@@ -17,6 +17,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { Camera, Clock, File, History, RotateCcw, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { createRequestVersion } from "../../core/requestVersion";
+import { useSettledWorkspaceRevision } from "../../hooks/workspaceRevision";
 import { useFloatingDialog } from "../hooks/useFloatingDialog";
 import { useConfirm } from "../../hooks/useConfirm";
 import { DialogResizeHandles } from "../ui/DialogResizeHandles";
@@ -46,7 +47,7 @@ function prefetchPreviewChunk(kind: NoteKind): void {
   else if (kind === "board") void import("../../features/board/BoardEditor");
 }
 export interface NoteOrphan {
-  filename: string; size: number; mimeType: string; protectedByHistory: boolean;
+  filename: string; size: number; mimeType: string; protectedByHistory: boolean; /** 261228：正文缺失，引用集不可判定 ⇒ 不可清理。 */ bodyMissing?: boolean;
 }
 
 type Tab = "history" | "orphans";
@@ -54,16 +55,24 @@ type Tab = "history" | "orphans";
 /** 文档历史 + 文档孤儿文件（两 tab）。
  * 顺序（用户强调）：默认先展示历史 tab；删历史快照后立即重算孤儿列表（避免漏删）。
  * 图片口径：正文/历史快照 viewer = 原图；孤儿文件图片预览 = ?w=1024 缩略档。 */
-export function HistoryPanel({ open, noteId, onClose, onRestored }: {
+export function HistoryPanel({ open, noteId, onClose, onRestored, onBeforeHistoryAction }: {
   open: boolean;
   noteId: string | null;
   onClose: () => void;
   onRestored: (noteId: string) => void;
+  /** 261228：恢复 / 手动快照前先把编辑器实时内容落盘（false = 保存失败，中止动作）。 */
+  onBeforeHistoryAction?: (noteId: string) => boolean | Promise<boolean>;
 }) {
   const [tab, setTab] = useState<Tab>("history");
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [orphans, setOrphans] = useState<NoteOrphan[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [orphansLoading, setOrphansLoading] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [orphansLoaded, setOrphansLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [orphansError, setOrphansError] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orphanSel, setOrphanSel] = useState<string | null>(null);
   const [orphanLoading, setOrphanLoading] = useState(false);
@@ -81,17 +90,6 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
   /** 当前正文（已落盘那份）的 hash：用来标出"与当前版本一致"的快照。 */
   const [currentHash, setCurrentHash] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open || !noteId) {
-      setCurrentHash(null);
-      return;
-    }
-    let alive = true;
-    native.getNoteInfo(noteId)
-      .then((info) => { if (alive) setCurrentHash(info.contentHash || null); })
-      .catch(() => { if (alive) setCurrentHash(null); });
-    return () => { alive = false; };
-  }, [open, noteId]);
 
   /** ↑/↓ 切换快照（连续比对版本时少点很多次）。只改列表自己的 scrollTop —— 不用 scrollIntoView（它会滚所有祖先）。 */
   const moveSelection = (delta: number) => {
@@ -114,61 +112,105 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
   const floating = useFloatingDialog({ id: "history", initialSize: { w: 900, h: 640 }, minSize: { w: 680, h: 440 } });
   /** 确认浮层（DT-02）：替代 window.confirm（恢复历史版本会覆盖当前正文）。 */
   const { confirm, confirmElement } = useConfirm();
-  const dataVersionRef = useRef(createRequestVersion());
+  // 261228：历史列表与未引用文件是两个独立数据流 —— 各自持有版本号与加载态，
+  // 否则并发刷新会互相作废（旧实现共用一个 dataVersionRef/loading），首开也只加载历史。
+  const historyVersionRef = useRef(createRequestVersion());
+  const orphanVersionRef = useRef(createRequestVersion());
+  const currentHashVersionRef = useRef(createRequestVersion());
   const previewVersionRef = useRef(createRequestVersion());
 
   const refreshHistory = async () => {
     if (!noteId) return;
-    const version = dataVersionRef.current.next();
-    setLoading(true);
-    setError(null);
+    const version = historyVersionRef.current.next();
+    setHistoryLoading(true);
+    setHistoryError(null);
     try {
       const nextHistory = await native.listNoteHistory(noteId);
-      if (dataVersionRef.current.isCurrent(version)) setHistory(nextHistory);
+      if (historyVersionRef.current.isCurrent(version)) {
+        setHistory(nextHistory);
+        setHistoryLoaded(true);
+      }
       // 预热预览分包（同一篇文档的所有快照同类型）：第一次点快照不再等动态 import
       prefetchPreviewChunk(nextHistory[0]?.kind ?? "doc");
     } catch (e) {
-      if (dataVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(e));
+      // 261228：失败不是「已加载的 0」——loaded 只在成功时置 true，错误独立持久显示并可重试。
+      if (historyVersionRef.current.isCurrent(version)) setHistoryError(getNativeErrorMessage(e));
     } finally {
-      if (dataVersionRef.current.isCurrent(version)) setLoading(false);
+      if (historyVersionRef.current.isCurrent(version)) setHistoryLoading(false);
     }
   };
 
   const refreshOrphans = async () => {
     if (!noteId) return;
-    const version = dataVersionRef.current.next();
-    setLoading(true);
-    setError(null);
+    const version = orphanVersionRef.current.next();
+    setOrphansLoading(true);
+    setOrphansError(null);
     try {
       const nextOrphans = await native.listNoteOrphans(noteId);
-      if (dataVersionRef.current.isCurrent(version)) setOrphans(nextOrphans);
+      if (orphanVersionRef.current.isCurrent(version)) {
+        setOrphans(nextOrphans);
+        setOrphansLoaded(true);
+      }
     } catch (e) {
-      if (dataVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(e));
+      if (orphanVersionRef.current.isCurrent(version)) setOrphansError(getNativeErrorMessage(e));
     } finally {
-      if (dataVersionRef.current.isCurrent(version)) setLoading(false);
+      if (orphanVersionRef.current.isCurrent(version)) setOrphansLoading(false);
     }
   };
 
-  // 打开时先刷新历史（默认 tab）；孤儿在切到孤儿 tab 时刷新。
+  /** 当前正文 hash（「当前」徽标依据）。恢复历史后必须重读，否则旧快照仍被标成「当前」。 */
+  const refreshCurrentHash = async () => {
+    if (!noteId) return;
+    const version = currentHashVersionRef.current.next();
+    try {
+      const info = await native.getNoteInfo(noteId);
+      if (currentHashVersionRef.current.isCurrent(version)) setCurrentHash(info.contentHash || null);
+    } catch {
+      if (currentHashVersionRef.current.isCurrent(version)) setCurrentHash(null);
+    }
+  };
+
+  // 261228：同步 / 其它窗口 / 定时清理改数据后，打开中的历史面板重拉三个读流（短时间合并）。
+  const settledRevision = useSettledWorkspaceRevision();
+  const revisionSeenRef = useRef(settledRevision);
+  useEffect(() => {
+    if (revisionSeenRef.current === settledRevision) return;
+    revisionSeenRef.current = settledRevision;
+    if (!open || !noteId) return;
+    void Promise.all([refreshHistory(), refreshOrphans(), refreshCurrentHash()]);
+  }, [settledRevision, open, noteId]);
+
+  // 261228：打开时两个页签的数据一起加载（计数不再依赖点击「未引用文件」）。
   // 验收 #2：切换 note / 重新打开时必须清空上次的列表与预览状态（inline/preview），
   // 否则弹窗残留上一次内容（"快照弹窗不清理、还弹出上一次的内容"）。
   useEffect(() => {
     // 切换文档、关闭弹窗或重新打开时，之前的列表/预览请求都不得再提交。
-    dataVersionRef.current.invalidate();
+    historyVersionRef.current.invalidate();
+    orphanVersionRef.current.invalidate();
+    currentHashVersionRef.current.invalidate();
     previewVersionRef.current.invalidate();
     if (open && noteId) {
       setTab("history");
       setHistory([]);
       setOrphans([]);
+      setHistoryLoaded(false);
+      setOrphansLoaded(false);
+      setHistoryError(null);
+      setOrphansError(null);
+      setPreviewLoading(false);
       setInline(null);
       setOrphanPv(null);
       setOrphanSel(null);
       setOrphanLoading(false);
       setError(null);
+      setCurrentHash(null);
       void refreshHistory();
+      void refreshOrphans();
+      void refreshCurrentHash();
     }
     return () => {
-      dataVersionRef.current.invalidate();
+      historyVersionRef.current.invalidate();
+      orphanVersionRef.current.invalidate();
       previewVersionRef.current.invalidate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,24 +219,36 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
   const createSnapshot = async () => {
     if (!noteId) return;
     try {
+      if (onBeforeHistoryAction && !(await onBeforeHistoryAction(noteId))) {
+        setError("当前编辑尚未成功保存，已取消创建快照。");
+        return;
+      }
       // 261106 定稿：手动创建也走同一去重口径（同 note 同内容 hash 永远不重复留档），不再传 force。
       const sid = await native.createHistorySnapshot(noteId);
       if (sid === null) setError("当前内容已有历史快照（同内容不重复留档）");
       await refreshHistory();
+      await refreshCurrentHash();
     } catch (e) {
       setError(getNativeErrorMessage(e));
     }
   };
 
   const restore = async (historyId: number) => {
+    if (!noteId) return;
     if (!(await confirm({
       title: "恢复这个历史版本？",
       body: "会覆盖当前内容（含只读/锁定文档）；当前版本会先存入历史快照。",
       confirmText: "恢复",
     }))) return;
     try {
+      // 261228：先把未保存编辑写入磁盘，否则「恢复前先留档当前版本」存的是旧版本，恢复后还会被排队保存覆盖。
+      if (onBeforeHistoryAction && !(await onBeforeHistoryAction(noteId))) {
+        setError("当前编辑尚未成功保存，已取消恢复历史版本。");
+        return;
+      }
       await native.restoreHistory(historyId);
-      await refreshHistory();
+      // 261228：恢复改写了当前正文 ⇒ 「当前」标记、历史列表、未引用文件都要同步重算（原来只刷新了历史）。
+      await Promise.all([refreshHistory(), refreshOrphans(), refreshCurrentHash()]);
       if (noteId) onRestored(noteId);
     } catch (e) {
       setError(getNativeErrorMessage(e));
@@ -204,9 +258,13 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
   const removeHistory = async (historyId: number) => {
     try {
       await native.deleteHistory(historyId);
-      await refreshHistory();
-      // 顺序：删历史后立即重算孤儿（被删快照解除引用的资源此刻进入孤儿列表）
-      await refreshOrphans();
+      if (inline?.id === historyId) {
+        previewVersionRef.current.invalidate();
+        setInline(null);
+        setPreviewLoading(false);
+      }
+      // 删历史后立即重算历史与孤儿（被删快照解除引用的资源此刻进入孤儿列表）；两流独立版本号，可并发。
+      await Promise.all([refreshHistory(), refreshOrphans()]);
     } catch (e) {
       setError(getNativeErrorMessage(e));
     }
@@ -214,13 +272,21 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
 
   const switchTab = (next: Tab) => {
     setTab(next);
-    if (next === "orphans") void refreshOrphans();
+    // 261228：两个列表打开时已同时加载；切页签只在尚未成功加载 / 上次失败时补拉，不再每次点击都闪加载。
+    if (next === "orphans" && (!orphansLoaded || orphansError)) void refreshOrphans();
+    else if (next === "history" && (!historyLoaded || historyError)) void refreshHistory();
   };
 
   const cleanOrphan = async (filename?: string) => {
     if (!noteId) return;
     try {
       await native.cleanNoteOrphans(noteId, filename ? [filename] : undefined);
+      if (filename === undefined || orphanSel === filename) {
+        previewVersionRef.current.invalidate();
+        setOrphanSel(null);
+        setOrphanPv(null);
+        setOrphanLoading(false);
+      }
       await refreshOrphans();
     } catch (e) {
       setError(getNativeErrorMessage(e));
@@ -235,13 +301,18 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
 
   const previewHistoryInline = async (h: HistoryItem) => {
     const version = previewVersionRef.current.next();
+    setPreviewLoading(true);
+    // 261228：切到另一张快照时先清旧内容；失败时也清掉，不能让旧预览冒充新选择。
+    setInline((prev) => (prev && prev.id === h.id ? prev : null));
     try {
       const r = await native.previewHistorySnapshot(h.id);
       if (!previewVersionRef.current.isCurrent(version)) return;
       if (r) setInline({ id: h.id, title: historyTime(h.createdAt), kind: r.kind, html: r.html, size: h.size });
-      else setError("快照预览失败（文件可能已删除）");
+      else { setInline(null); setError("快照预览失败（文件可能已删除）"); }
     } catch (e) {
-      if (previewVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(e));
+      if (previewVersionRef.current.isCurrent(version)) { setInline(null); setError(getNativeErrorMessage(e)); }
+    } finally {
+      if (previewVersionRef.current.isCurrent(version)) setPreviewLoading(false);
     }
   };
 
@@ -255,6 +326,8 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
     if (!noteId) return;
     const version = previewVersionRef.current.next();
     setOrphanSel(o.filename);
+    // 同文件重试才保留旧帧（防图片闪动）；换了文件就清掉，避免「B 文件名下显示 A 的内容」。
+    setOrphanPv((prev) => (prev && prev.title === o.filename ? prev : null));
     setOrphanLoading(true);
     try {
       // 图片：直接拼资源服务缩略图 URL（1024 档），不读原图字节、不走 IPC/base64。
@@ -274,17 +347,26 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
       }
       const r = await native.previewNoteOrphan(noteId, o.filename);
       if (!previewVersionRef.current.isCurrent(version)) return;
-      if (!r) { setError("文件预览失败（文件可能已删除）"); setOrphanLoading(false); return; }
+      if (!r) { setOrphanPv(null); setError("文件预览失败（文件可能已删除）"); setOrphanLoading(false); return; }
       setOrphanPv({ title: o.filename, text: r.data, size: r.size });
       setOrphanLoading(false);
     } catch (e) {
-      if (previewVersionRef.current.isCurrent(version)) { setError(getNativeErrorMessage(e)); setOrphanLoading(false); }
+      if (previewVersionRef.current.isCurrent(version)) { setOrphanPv(null); setError(getNativeErrorMessage(e)); setOrphanLoading(false); }
     }
   };
 
-  const cleanable = orphans.filter((o) => !o.protectedByHistory).length;
+  const cleanable = orphans.filter((o) => !o.protectedByHistory && !o.bodyMissing).length;
   // 「当前」只标一条：正文已落盘 hash 对应的**最新**快照（同 hash 存量重复行只标最新那条）。
   const currentSnapshotId = pickCurrentHistorySnapshotId(history, currentHash);
+
+  // 当前 tab 的加载/成功/失败三态（261228）：未知或失败不能渲染成 0 / 暂无；失败持久显示 + 重试。
+  const listLoading = tab === "history" ? historyLoading : orphansLoading;
+  const listLoaded = tab === "history" ? historyLoaded : orphansLoaded;
+  const listError = tab === "history" ? historyError : orphansError;
+  const listWaiting = listLoading || (!listLoaded && !listError);
+  const reloadList = () => { void (tab === "history" ? refreshHistory() : refreshOrphans()); };
+  const countLabel = (loading: boolean, loaded: boolean, error: string | null, count: number) =>
+    loading ? "…" : loaded ? String(count) : error ? "!" : "…";
 
   if (!open || !noteId) return null;
   return (
@@ -307,10 +389,10 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
         <div className="ln-tabs history-panel-tabs">
           <div className="ln-tabs__track" role="tablist" aria-label="历史版本">
             <button type="button" role="tab" aria-selected={tab === "history"} className={`ln-tabs__item${tab === "history" ? " is-active" : ""}`} onClick={() => switchTab("history")}>
-              <Clock size={14} /> 文档历史<span className="ln-tabs__count">{history.length}</span>
+              <Clock size={14} /> 文档历史<span className="ln-tabs__count">{countLabel(historyLoading, historyLoaded, historyError, history.length)}</span>
             </button>
             <button type="button" role="tab" aria-selected={tab === "orphans"} className={`ln-tabs__item${tab === "orphans" ? " is-active" : ""}`} onClick={() => switchTab("orphans")}>
-              <Trash size={14} /> 未引用文件<span className="ln-tabs__count">{orphans.length}</span>
+              <Trash size={14} /> 未引用文件<span className="ln-tabs__count">{countLabel(orphansLoading, orphansLoaded, orphansError, orphans.length)}</span>
             </button>
           </div>
           {/* 261106 用户验收：动作回到页签行右侧（不是标题栏），与页签文字垂直居中；
@@ -324,10 +406,16 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
         <p className="history-hint">
           {tab === "history" ? "历史快照保存在本地，不参与同步。恢复前会自动保存当前版本。" : "未引用的资源文件（被历史引用的受保护，不会误删）。"}
         </p>
-        {error && <div className="history-error">{error}</div>}
+        {error && <div className="history-error" role="alert">{error}</div>}
+        {listError && (
+          <div className="history-error" role="alert">
+            <span>{listError}</span>
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={reloadList}>重试</button>
+          </div>
+        )}
         {tab === "orphans" && orphans.length > 0 && (
           <div className="ln-toolbar history-panel-toolbar">
-            <span className="ln-toolbar__info">共 {orphans.length} 个，可清理 {cleanable}，受历史保护 {orphans.length - cleanable}</span>
+            <span className="ln-toolbar__info">共 {orphans.length} 个，可清理 {cleanable}，受保护 {orphans.length - cleanable}</span>
             <button className="ln-btn ln-btn--secondary ln-btn--danger-text" onClick={() => void cleanOrphan()} disabled={cleanable === 0}>
               清理全部可清（{cleanable} 个）
             </button>
@@ -351,10 +439,10 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
               }
             }}
           >
-            {loading && <div className="ln-empty">加载中…</div>}
-            {!loading && tab === "history" && history.length === 0 && <div className="ln-empty">暂无历史快照</div>}
-            {!loading && tab === "orphans" && orphans.length === 0 && <div className="ln-empty">没有未引用文件</div>}
-            {!loading && tab === "history" && history.map((h) => {
+            {listWaiting && <div className="ln-empty">加载中…</div>}
+            {!listWaiting && listLoaded && !listError && tab === "history" && history.length === 0 && <div className="ln-empty">暂无历史快照</div>}
+            {!listWaiting && listLoaded && !listError && tab === "orphans" && orphans.length === 0 && <div className="ln-empty">没有未引用文件</div>}
+            {!listWaiting && listLoaded && tab === "history" && history.map((h) => {
               const protectedUntil = h.protectedUntil && Date.parse(h.protectedUntil) > Date.now() ? Date.parse(h.protectedUntil as string) : null;
               const label = historyTime(h.createdAt);
               return (
@@ -380,14 +468,14 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
                 </div>
               );
             })}
-            {!loading && tab === "orphans" && orphans.map((o) => (
+            {!listWaiting && listLoaded && tab === "orphans" && orphans.map((o) => (
               <div key={o.filename} className={`ln-list-item ln-list-item--hide-action${orphanSel === o.filename ? " ln-list-item--focus" : ""}`}>
                 <span className="ln-list-item__graphic"><File size={14} /></span>
                 <Tooltip label="点击预览文件"><span className="ln-list-item__text ln-ellipsis" aria-label={`预览文件 ${o.filename}`} onClick={() => void previewOrphanFile(o)}>{o.filename}</span></Tooltip>
-                {o.protectedByHistory && <span className="badge badge--warn">历史保护</span>}
+                {o.bodyMissing ? <span className="badge badge--warn">正文缺失</span> : o.protectedByHistory && <span className="badge badge--warn">历史保护</span>}
                 <span className="ln-list-item__meta">{(o.size / 1024).toFixed(1)} KB</span>
                 <span className="ln-spacer" />
-                {!o.protectedByHistory && (
+                {!o.protectedByHistory && !o.bodyMissing && (
                   <Tooltip label="清理该文件"><button className="ln-list-item__action ln-list-item__action--danger" aria-label="清理该文件" onClick={() => void cleanOrphan(o.filename)}><Trash size={14} /></button></Tooltip>
                 )}
               </div>
@@ -403,12 +491,12 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
                     : <HistorySnapshotPreview kind={inline.kind} noteId={noteId} body={inline.html} snapshotId={inline.id} />}
                 </>
               ) : (
-                <div className="ln-empty">选择左侧快照查看内容</div>
+                <div className="ln-empty">{previewLoading ? "加载中…" : "选择左侧快照查看内容"}</div>
               )
             ) : orphanPv ? (
               <>
                 <div className="history-preview-inline-title">
-                  {orphanSel ?? orphanPv.title}{orphanPv.size !== undefined ? `，${(orphanPv.size / 1024).toFixed(1)} KB` : ""}{orphanLoading ? "，加载中" : ""}
+                  {orphanPv.title}{orphanPv.size !== undefined ? `，${(orphanPv.size / 1024).toFixed(1)} KB` : ""}{orphanLoading ? "，加载中" : ""}
                 </div>
                 {orphanPv.imageSrc
                   ? <img

@@ -18,18 +18,22 @@ export function useSyncConflictHost(options: {
   openNote: (noteId: string) => void | Promise<unknown>;
   quickNotesRef: RefObject<QuickNotesWorkspaceHandle>;
   handleHistoryRestored: (noteId: string) => void;
+  /** 261228：Lake 文档恢复前先把未保存编辑落盘；false = 保存失败，必须中止恢复。 */
+  prepareForHistoryRestore?: (noteId: string) => boolean | Promise<boolean>;
   openQuickNoteHistory: (noteId: string) => void | Promise<unknown>;
   setHistoryNoteId: Dispatch<SetStateAction<string | null>>;
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
 }): SyncConflictHost {
-  const { openNote, quickNotesRef, handleHistoryRestored, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen } = options;
+  const { openNote, quickNotesRef, handleHistoryRestored, prepareForHistoryRestore, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen } = options;
   return useMemo(() => ({
     onConflictRestored(row, result) {
       if (row.space === "quickNotes") void quickNotesRef.current?.refreshAfterSyncConflictRestore(result.noteId);
       else handleHistoryRestored(result.noteId);
     },
     onConflictBeforeRestore(row) {
-      return row.space === "quickNotes" ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true) : true;
+      return row.space === "quickNotes"
+        ? (quickNotesRef.current?.prepareForHistoryRestore(row.noteId) ?? true)
+        : (prepareForHistoryRestore?.(row.noteId) ?? true);
     },
     onConflictOpenNote(row) {
       void openNote(row.noteId);
@@ -39,5 +43,5 @@ export function useSyncConflictHost(options: {
       setHistoryNoteId(row.noteId);
       setHistoryOpen(true);
     },
-  }), [openNote, quickNotesRef, handleHistoryRestored, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen]);
+  }), [openNote, quickNotesRef, handleHistoryRestored, prepareForHistoryRestore, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen]);
 }

@@ -240,4 +240,35 @@ describe("共享账本：顶栏浮窗与设置同步诊断同页热更新", () =
     expect(h.listSyncConflicts).toHaveBeenCalledTimes(3);
     expect(pairApi.current[0].items.every((item) => !!item.ackedAt)).toBe(true);
   });
+
+  it("261228：读取失败保持 loaded=false（不显示假空态），token 变化自动重试成功", async () => {
+    h.listSyncConflicts.mockReset()
+      .mockRejectedValueOnce(new Error("账本暂不可用"))
+      .mockResolvedValueOnce({ items: [row()], unacked: 1 });
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T1" })));
+    await flush();
+    expect(api.error).toContain("账本暂不可用");
+    expect(api.loaded).toBe(false);
+    expect(api.loading).toBe(false);
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T2" })));
+    await flush();
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(2);
+    expect(api.loaded).toBe(true);
+    expect(api.error).toBeNull();
+    expect(api.items).toHaveLength(1);
+  });
+
+  it("261228：在途期间 token 变化不丢弃 —— 第一轮落地后补拉第二轮", async () => {
+    let releaseFirst!: (value: unknown) => void;
+    h.listSyncConflicts.mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }))
+      .mockResolvedValueOnce({ items: [row({ id: "c9", title: "新账本" })], unacked: 1, error: null });
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T1" })));
+    act(() => root.render(createElement(Harness, { enabled: true, syncToken: "T2" })));
+    await act(async () => { releaseFirst({ items: [], unacked: 0, error: null }); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await flush();
+    expect(h.listSyncConflicts).toHaveBeenCalledTimes(2);
+    expect(api.items.map((item) => item.id)).toEqual(["c9"]);
+    expect(api.loaded).toBe(true);
+  });
 });

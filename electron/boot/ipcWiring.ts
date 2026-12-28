@@ -139,15 +139,26 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
     // 261106 创建副本：一次调用可能新建多篇 ⇒ 整批只广播一次。
     "duplicate_notes",
   ]);
+  /** 261228：会改变资源/历史/缺正文数据的通道（目录树不变）。广播 library-changed 并带 resourcesOnly，
+   *  让 App 只 bump 全局数据版本、不刷新目录树/摘要。历史与资源页此前完全没有失效通知。 */
+  const RESOURCE_CHANGING_CHANNELS = new Set<string>([
+    "create_history_snapshot", "restore_history", "delete_history", "cleanup_history",
+    "clean_note_orphans", "clean_orphan_assets", "delete_orphan_asset",
+    "restore_missing_body_from_cloud", "purge_missing_body",
+    "restore_missing_quick_note_from_cloud", "restore_missing_quick_note_from_text", "purge_missing_quick_note",
+    "restore_quick_note_history", "delete_quick_note_history",
+  ]);
   const afterInvoke = (channel: string): void => {
-    // 目录树变更：无条件广播（不能被下面 pending 摘要的早退吞掉）。
-    if (TREE_CHANGING_CHANNELS.has(channel) || isTagDirectoryWrite(channel)) {
+    // 目录树/资源数据变更：无条件广播（不能被下面 pending 摘要的早退吞掉）。
+    const treeChanged = TREE_CHANGING_CHANNELS.has(channel) || isTagDirectoryWrite(channel);
+    if (treeChanged || RESOURCE_CHANGING_CHANNELS.has(channel)) {
+      const payload = treeChanged ? { channel } : { channel, resourcesOnly: true };
       try {
         for (const win of BrowserWindow.getAllWindows()) {
           if (!deps.isTrustedWebContents(win.webContents.id)) continue;
-          try { win.webContents.send("library-changed", { channel }); } catch { /* 窗口已关闭 */ }
+          try { win.webContents.send("library-changed", payload); } catch { /* 窗口已关闭 */ }
         }
-        deps.getWebServerController()?.broadcast("library-changed", { channel });
+        deps.getWebServerController()?.broadcast("library-changed", payload);
       } catch { /* 忽略 */ }
     }
     try {

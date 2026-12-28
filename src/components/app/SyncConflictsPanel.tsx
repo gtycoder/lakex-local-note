@@ -29,6 +29,11 @@ export interface SyncConflictsPanelProps {
   items: readonly SyncConflictRow[];
   /** 读取失败的可读提示（通道不可用/主进程报错）。 */
   error?: string | null;
+  /** 261228：首次读取在途 / 是否已成功读到；失败不显示「最近没有同步记录」。 */
+  loading?: boolean;
+  loaded?: boolean;
+  /** 读取失败后的重试入口。 */
+  onRetry?: () => void;
   /** 正在恢复的行 id（按钮禁用 + 文案）。 */
   busyId?: string | null;
   /** 行状态提示（恢复成功/失败文案）。 */
@@ -48,7 +53,7 @@ function timeText(iso: string): string {
 }
 
 export function SyncConflictsPanel({
-  open, items, error = null, busyId = null, statusText = null, onClose, onAckAll, onRestore, onOpenNote, onViewHistory,
+  open, items, error = null, loading = false, loaded = true, busyId = null, statusText = null, onRetry, onClose, onAckAll, onRestore, onOpenNote, onViewHistory,
 }: SyncConflictsPanelProps) {
   const { confirm, confirmElement } = useConfirm();
   const rows = useMemo(() => items, [items]);
@@ -74,10 +79,18 @@ export function SyncConflictsPanel({
             onClick={() => void onAckAll()}><CheckCheck size={14} aria-hidden="true" />全部标记已读</button>
           <button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="关闭同步记录" onClick={onClose}><X size={14} /></button>
         </header>
-        {error && <p className="sync-conflicts__error" role="status">{error}</p>}
+        {error && (
+          <p className="sync-conflicts__error" role="alert">
+            <span>{error}</span>
+            {onRetry && <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => onRetry()}>重试</button>}
+          </p>
+        )}
         {statusText && <p className="sync-conflicts__status" role="status">{statusText}</p>}
-        {rows.length === 0 ? (
-          <p className="sync-conflicts__empty" role="status">最近没有同步记录。</p>
+        {rows.length === 0 && loading ? (
+          <p className="sync-conflicts__empty" role="status">正在读取同步记录…</p>
+        ) : rows.length === 0 ? (
+          // 261228：读取失败且从未成功过时不能显示「最近没有同步记录」假空态。
+          loaded || !error ? <p className="sync-conflicts__empty" role="status">最近没有同步记录。</p> : null
         ) : (
           <ul className="sync-conflicts__list">
             {rows.map((row) => {

@@ -235,7 +235,11 @@ export async function restoreMissingBodyFromCloud(
   const bytes = await remote.get(lakeBodyKey(noteId, entry.contentHash, entry.objectVersion));
   if (!bytes) return { ok: false, reason: "object-missing" };
   if (sha256Hex(bytes) !== entry.contentHash) return { ok: false, reason: "hash-mismatch" };
-  store.missingBody.writeRestoredBody(noteId, new TextDecoder().decode(bytes));
+  const restoredText = new TextDecoder().decode(bytes);
+  store.missingBody.writeRestoredBody(noteId, restoredText);
+  // 261228：正文已从云端回填 ⇒ 派生缓存/FTS 必须无条件重建（旧缓存会继续命中旧正文）。
+  try { store.rebuildNoteCaches(noteId, restoredText); }
+  catch (error) { store.logScopes.sync.warn("[missing-body] 恢复后缓存重建失败:", error); }
   // Del-6：不再回写 v2 的 sync_base（已随死账本删除）。恢复后的基线一致性由下一次成功同步写
   // sync-v3/baseline.json.gz 保证；这里只需把本地行标 synced（正文 == 云端内容，无需再上传）。
   store.syncState.markSynced(noteId);

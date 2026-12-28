@@ -70,13 +70,16 @@ export class OrphanLifecycle {
     this.cleanOwnerFiles(noteId, fs.readdirSync(dir), true);
   }
 
-  /** 文档级孤儿列表（实时）：磁盘文件 − (当前正文引用 ∪ 历史 refs) */
-  listNoteOrphans(noteId: string): Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean }> {
+  /** 文档级孤儿列表（实时）：磁盘文件 − (当前正文引用 ∪ 历史 refs)。
+   *  261228：正文缺失时引用集不可判定 ⇒ bodyMissing=true，调用方必须把全部文件当作不可清理（fail-closed）。 */
+  listNoteOrphans(noteId: string): Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean; bodyMissing: boolean }> {
     const dir = this.ctx.noteAssetsDirFor(noteId);
     if (!fs.existsSync(dir)) return [];
-    const currentRefs = this.ctx.assetRepository.getCurrentContentRefs(noteId);
+    const content = this.ctx.assetRepository.readCurrentContent(noteId);
+    const bodyMissing = content === null;
+    const currentRefs = bodyMissing ? new Set<string>() : this.referencedFilenames(content ?? "");
     const historyRefs = this.ctx.assetRepository.getHistoryRefs(noteId);
-    const out: Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean }> = [];
+    const out: Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean; bodyMissing: boolean }> = [];
     for (const f of fs.readdirSync(dir)) {
       const full = path.join(dir, f);
       const st = fs.statSync(full);
@@ -84,7 +87,7 @@ export class OrphanLifecycle {
       const inCurrent = currentRefs.has(f);
       const inHistory = historyRefs.has(f);
       if (inCurrent) continue; // 当前引用不是孤儿
-      out.push({ filename: f, size: st.size, mimeType: mimeTypeForFilename(f), protectedByHistory: inHistory });
+      out.push({ filename: f, size: st.size, mimeType: mimeTypeForFilename(f), protectedByHistory: inHistory, bodyMissing });
     }
     return out;
   }
@@ -268,17 +271,23 @@ export class OrphanLifecycle {
     this.detectOrphans(noteId, content, { keepMissingRows: true });
   }
 
+  /** 有 note-assets 目录的文档 id（只扫目录，不读全库正文）。 */
+  private assetNoteIds(): string[] {
+    const assetsRoot = path.join(this.ctx.root, "note-assets");
+    try {
+      return fs.readdirSync(assetsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && isSafePathSegment(entry.name))
+        .map((entry) => entry.name);
+    } catch { return []; }
+  }
+
   /** 261228：列出前按磁盘对账所有带资产目录的文档（与 listOrphanQuickAssets 的读时对账同语义）。
    *  只遍历 note-assets 子目录（= 有资产的文档），不读全库正文；旧版本删除历史遗留的未登记孤儿
    *  也会在打开资源页时自愈为可删。正文文件缺失的文档跳过，保留原登记。 */
   private reconcileOrphanRegistry(): void {
-    const assetsRoot = path.join(this.ctx.root, "note-assets");
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(assetsRoot, { withFileTypes: true }); } catch { return; }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !isSafePathSegment(entry.name)) continue;
-      try { this.reconcileOrphansFromDisk(entry.name); }
-      catch (error) { console.warn("[store] 资源孤儿对账失败（保留原登记）:", entry.name, error); }
+    for (const noteId of this.assetNoteIds()) {
+      try { this.reconcileOrphansFromDisk(noteId); }
+      catch (error) { console.warn("[store] 资源孤儿对账失败（保留原登记）:", noteId, error); }
     }
   }
 
@@ -293,8 +302,12 @@ export class OrphanLifecycle {
     noteUpdatedAt?: string; noteSpace?: "doc" | "diary";
     /** 登记还在、磁盘文件已不在（"缺失"这一类；设置页可一键筛出来清理）。 */
     fileMissing: boolean;
+    /** 261228：所属文档正文缺失 ⇒ 引用集不可判定，按只读保护列出、不可清理。 */
+    bodyMissing?: boolean;
   }> {
     this.reconcileOrphanRegistry();
+    // 正文缺失的文档不能判定引用：其资产一律只读保护（见下方缺失正文分支），不能当可删。
+    const missingBodyIds = new Set(this.assetNoteIds().filter((noteId) => this.ctx.assetRepository.readCurrentContent(noteId) === null));
     const enriched = this.listOrphanAssets() as Array<OrphanAsset & { noteTitle: string; noteState: "active" | "trash" | "missing" }>;
     const dirOf = (noteId: string) => this.ctx.noteAssetsDirFor(noteId);
     const missingOf = (noteId: string, filename: string) => !fs.existsSync(path.join(dirOf(noteId), filename));
@@ -302,15 +315,22 @@ export class OrphanLifecycle {
       noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number;
       size: number; mimeType: string; noteTitle: string; noteState: "active" | "trash" | "missing"; detectedAt?: string;
       noteUpdatedAt?: string; noteSpace?: "doc" | "diary";
-      fileMissing: boolean;
-    }> = enriched.map((o) => ({
-      noteId: o.noteId, filename: o.filename, status: "orphan", orphanId: o.id,
-      size: o.size, mimeType: o.mimeType, noteTitle: o.noteTitle, noteState: o.noteState, detectedAt: o.detectedAt,
-      noteUpdatedAt: (o as OrphanAsset & { noteUpdatedAt?: string }).noteUpdatedAt,
-      noteSpace: (o as OrphanAsset & { noteSpace?: "doc" | "diary" }).noteSpace,
-      // 孤儿登记行来自 DB，文件可能已被外部删除 / 早期 cleaner 漏删登记 ⇒ 这里比一次磁盘
-      fileMissing: missingOf(o.noteId, o.filename),
-    }));
+      fileMissing: boolean; bodyMissing?: boolean;
+    }> = enriched.map((o) => {
+      const bodyMissing = missingBodyIds.has(o.noteId);
+      return {
+        noteId: o.noteId, filename: o.filename,
+        // 261228：缺正文时即使曾有孤儿登记，也不能当可删展示（删除侧已 fail-closed 保留）。
+        status: bodyMissing ? "history" as const : "orphan" as const,
+        orphanId: bodyMissing ? undefined : o.id,
+        size: o.size, mimeType: o.mimeType, noteTitle: o.noteTitle, noteState: o.noteState, detectedAt: o.detectedAt,
+        noteUpdatedAt: (o as OrphanAsset & { noteUpdatedAt?: string }).noteUpdatedAt,
+        noteSpace: (o as OrphanAsset & { noteSpace?: "doc" | "diary" }).noteSpace,
+        // 孤儿登记行来自 DB，文件可能已被外部删除 / 早期 cleaner 漏删登记 ⇒ 这里比一次磁盘
+        fileMissing: missingOf(o.noteId, o.filename),
+        ...(bodyMissing ? { bodyMissing: true } : {}),
+      };
+    });
     const seen = new Set(out.map((o) => o.noteId + "/" + o.filename));
     for (const noteId of this.ctx.assetRepository.listNoteIdsWithHistory()) {
       const dir = this.ctx.noteAssetsDirFor(noteId);
@@ -332,7 +352,7 @@ export class OrphanLifecycle {
           if (!stat.isFile()) continue;
           size = stat.size;
         } catch { /* 磁盘没有 ⇒ 下面标 fileMissing（归入「缺失」） */ }
-        out.push({ noteId, filename, status: "history", size, mimeType: mimeTypeForFilename(filename), noteTitle: noteId, noteState: "active", fileMissing: !disk.has(filename) });
+        out.push({ noteId, filename, status: "history", size, mimeType: mimeTypeForFilename(filename), noteTitle: noteId, noteState: "active", fileMissing: !disk.has(filename), ...(missingBodyIds.has(noteId) ? { bodyMissing: true } : {}) });
       }
     }
     // 回收站里的文档：其附件仍在磁盘上、恢复后要用 ⇒ **以「历史保护」列出**（只读、不可删）。
@@ -358,6 +378,21 @@ export class OrphanLifecycle {
         } catch { /* 磁盘没有 ⇒ 标缺失 */ }
         seen.add(key);
         out.push({ noteId: note.id, filename, status: "history", size, mimeType: mimeTypeForFilename(filename), noteTitle: note.title || "(无标题)", noteState: "trash", fileMissing: !disk.has(filename) });
+      }
+    }
+    // 261228：活跃但正文缺失的文档，引用集不可判定 ⇒ 磁盘资产只读列出（同「历史保护」）。
+    // 防止「缺正文 + 删除最后一个历史快照」后文件在 orphan / history / trash 三支里都不可见（v2.2.5 缺口残留）。
+    for (const noteId of missingBodyIds) {
+      const dir = dirOf(noteId);
+      const disk = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+      for (const filename of disk) {
+        const key = noteId + "/" + filename;
+        if (seen.has(key)) continue;
+        const full = path.join(dir, filename);
+        let size = 0;
+        try { const stat = fs.statSync(full); if (!stat.isFile()) continue; size = stat.size; } catch { continue; }
+        seen.add(key);
+        out.push({ noteId, filename, status: "history", size, mimeType: mimeTypeForFilename(filename), noteTitle: noteId, noteState: "active", fileMissing: false, bodyMissing: true });
       }
     }
     // 统一补标题/状态（历史保护文档可能不在孤儿集合里）

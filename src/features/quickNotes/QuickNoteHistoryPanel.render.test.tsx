@@ -14,6 +14,7 @@ vi.mock("../../lib/native", () => ({ native: h }));
 vi.mock("../../components/app/NoteDocPreview", () => ({ NoteDocPreview: () => null }));
 
 import { QuickNoteHistoryPanel } from "./QuickNoteHistoryPanel";
+import { bumpWorkspaceRevision } from "../../hooks/workspaceRevision";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -93,5 +94,14 @@ describe("QuickNoteHistoryPanel（261224）", () => {
     act(() => root.render(createElement(QuickNoteHistoryPanel, { noteId: "q1", onClose: vi.fn(), onRestored: vi.fn() })));
     await flush();
     expect(document.body.textContent).toContain("暂无历史快照");
+  });
+
+  it("261228：全局数据版本变化后重读历史（同步完成 / 定时清理）", async () => {
+    act(() => root.render(createElement(QuickNoteHistoryPanel, { noteId: "q1", onClose: vi.fn(), onRestored: vi.fn() })));
+    await flush();
+    const before = h.listQuickNoteHistory.mock.calls.length;
+    act(() => { bumpWorkspaceRevision(); });
+    await flush(220);
+    expect(h.listQuickNoteHistory.mock.calls.length).toBeGreaterThan(before);
   });
 });

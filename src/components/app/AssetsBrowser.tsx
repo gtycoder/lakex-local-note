@@ -30,6 +30,8 @@ import { Tooltip } from "../ui/Tooltip";
 import { SplitPane } from "../ui/SplitPane";
 import { AdaptiveSelect } from "../ui/AdaptiveSelect";
 import { useHiddenDesktopSpaces } from "../../hooks/useHiddenDesktopSpaces";
+import { useAsyncResource } from "../../hooks/useAsyncResource";
+import { useSettledWorkspaceRevision } from "../../hooks/workspaceRevision";
 
 /** 全局「被移除资源」条目（与主进程 listRemovedAssets 的返回一致）。 */
 export interface RemovedAsset {
@@ -43,6 +45,8 @@ export interface RemovedAsset {
   noteState?: "active" | "trash" | "missing";
   detectedAt?: string;
   fileMissing?: boolean;
+  /** 261228：所属文档正文缺失 ⇒ 引用集不可判定，只读保护、不可清理。 */
+  bodyMissing?: boolean;
   /** 261214：资源所属空间。缺省 = 文档 note-assets；"quickNotes" = 小记 quick-assets。 */
   space?: "quickNotes";
   /** 261214：所属条目最近变更时间（分组倒序用）与空间（文档 / 日记）。 */
@@ -163,8 +167,17 @@ function bodyRestoreFailureText(reason: "cloud-off" | "no-cloud-config" | "not-i
 /** 261228：资源页操作反馈只短暂展示（用户截图「已删除 5 个未引用资源」一直留在页面上）。 */
 const RESOURCE_MESSAGE_MS = 4000;
 
-export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDataChanged?: () => void }) {
-  const [items, setItems] = useState<RemovedAsset[]>([]);
+/** 261228：三个独立读流的初始值（必须稳定引用；hook 在 key 变化时回到它们）。 */
+const EMPTY_REMOVED_ASSETS: RemovedAsset[] = [];
+const EMPTY_MISSING_BODIES: MissingBodyDoc[] = [];
+const EMPTY_MISSING_QUICK_NOTES: MissingQuickNoteDoc[] = [];
+
+export function AssetsBrowser({ active, onDataChanged, onDocumentRestored }: {
+  active: boolean;
+  onDataChanged?: () => void;
+  /** 261228：缺正文文档从云端/历史恢复后，由宿主重载树/摘要与已打开标签（与 HistoryPanel.onRestored 同源）。 */
+  onDocumentRestored?: (noteId: string) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -184,20 +197,32 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
   const listRef = useRef<HTMLDivElement | null>(null);
   const allRef = useRef<HTMLInputElement | null>(null);
 
-  const refresh = useCallback(async () => {
-    try { setItems(await native.listRemovedAssets()); }
-    catch (error) { setMsg(getNativeErrorMessage(error)); }
-  }, []);
+  // 261228：三条独立读流（主资源列表 / 缺正文文档 / 缺正文小记）——各自持有请求版本、loading、error、loaded。
+  // 用统一原语而不是手写布尔：不会出现「未知显示成 0」「旧响应覆盖新列表」「失败后永远正在检查」。
+  const removed = useAsyncResource(active ? () => native.listRemovedAssets() : null, [active], EMPTY_REMOVED_ASSETS);
+  const bodies = useAsyncResource(active ? () => native.listMissingBodies() : null, [active], EMPTY_MISSING_BODIES);
+  const quick = useAsyncResource(active ? () => native.listMissingQuickNotes() : null, [active], EMPTY_MISSING_QUICK_NOTES);
+  const items = removed.data;
+  const missingBodies = bodies.data;
+  const missingQuickNotes = quick.data;
+  const refreshAll = useCallback(async () => {
+    await Promise.all([removed.reload(), bodies.reload(), quick.reload()]);
+  }, [removed.reload, bodies.reload, quick.reload]);
+  // 261228：同步完成 / 其它窗口或定时器改数据 ⇒ 只重拉（保留当前数据，不清空）；短时间多次由 settled 版本合并。
+  const settledRevision = useSettledWorkspaceRevision();
+  const revisionSeenRef = useRef(settledRevision);
+  useEffect(() => {
+    if (revisionSeenRef.current === settledRevision) return;
+    revisionSeenRef.current = settledRevision;
+    if (!active) return;
+    void refreshAll();
+  }, [settledRevision, active, refreshAll]);
 
   // ---- 缺正文（261023）：文档的 .lake 被手动删除后，在这里集中处置（云恢复 / 历史恢复 / 彻底删除） ----
-  const [missingBodies, setMissingBodies] = useState<MissingBodyDoc[]>([]);
-  const [bodyLoaded, setBodyLoaded] = useState(false);
   const [bodyBusy, setBodyBusy] = useState<string | null>(null);
   const [bodyMsg, setBodyMsg] = useState<string | null>(null);
   const [pendingPurge, setPendingPurge] = useState<MissingBodyDoc | null>(null);
   // ---- 缺正文小记（261023）：小记没有历史快照，只有 云端镜像 / 搜索缓存纯文本 两条恢复路径 ----
-  const [missingQuickNotes, setMissingQuickNotes] = useState<MissingQuickNoteDoc[]>([]);
-  const [quickLoaded, setQuickLoaded] = useState(false);
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
   const [quickMsg, setQuickMsg] = useState<string | null>(null);
   const [pendingPurgeQuick, setPendingPurgeQuick] = useState<MissingQuickNoteDoc | null>(null);
@@ -219,15 +244,6 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
     return () => window.clearTimeout(timer);
   }, [quickMsg]);
 
-  const loadMissingQuickNotes = useCallback(async () => {
-    try { setMissingQuickNotes(await native.listMissingQuickNotes()); setQuickLoaded(true); }
-    catch (error) { setMsg(getNativeErrorMessage(error)); }
-  }, []);
-
-  useEffect(() => {
-    if (!active) return;
-    void loadMissingQuickNotes();
-  }, [active, loadMissingQuickNotes]);
 
   const restoreQuickFromCloud = useCallback(async (doc: MissingQuickNoteDoc) => {
     setQuickBusy(doc.id);
@@ -235,26 +251,28 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       const result = await native.restoreMissingQuickNoteFromCloud(doc.id);
       if (result.ok) setQuickMsg("已从云端恢复这条小记。");
       else setQuickMsg(quickRestoreFailureText(result.reason));
-      await loadMissingQuickNotes();
+      await refreshAll();
+      if (result.ok) onDataChanged?.();
     } catch (error) {
       setQuickMsg(getNativeErrorMessage(error));
     } finally {
       setQuickBusy(null);
     }
-  }, [loadMissingQuickNotes]);
+  }, [refreshAll, onDataChanged]);
 
   const restoreQuickFromText = useCallback(async (doc: MissingQuickNoteDoc) => {
     setQuickBusy(doc.id);
     try {
       await native.restoreMissingQuickNoteFromText(doc.id);
       setQuickMsg("已用搜索缓存重建纯文本（图片与格式丢失），恢复后为待同步状态。");
-      await loadMissingQuickNotes();
+      await refreshAll();
+      onDataChanged?.();
     } catch (error) {
       setQuickMsg(getNativeErrorMessage(error));
     } finally {
       setQuickBusy(null);
     }
-  }, [loadMissingQuickNotes]);
+  }, [refreshAll, onDataChanged]);
 
   const confirmPurgeQuick = useCallback(async () => {
     if (!pendingPurgeQuick) return;
@@ -263,48 +281,36 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       await native.purgeMissingQuickNote(pendingPurgeQuick.id);
       setQuickMsg("已彻底删除这条小记（云端与其他设备也会同步删除）。");
       setPendingPurgeQuick(null);
-      await loadMissingQuickNotes();
+      await refreshAll();
+      onDataChanged?.();
     } catch (error) {
       setQuickMsg(getNativeErrorMessage(error));
     } finally {
       setQuickBusy(null);
     }
-  }, [pendingPurgeQuick, loadMissingQuickNotes]);
+  }, [pendingPurgeQuick, refreshAll, onDataChanged]);
 
 
-  const loadMissingBodies = useCallback(async () => {
-    try { setMissingBodies(await native.listMissingBodies()); setBodyLoaded(true); }
-    catch (error) { setMsg(getNativeErrorMessage(error)); }
-  }, []);
-
-  useEffect(() => { if (active) void refresh(); }, [active, refresh]);
-  useEffect(() => {
-    // 每次进入资源空间都重新检查（用户可能刚删过文件）；进入"缺正文"页签时才真正扫描（只 stat）。
-    if (!active) return;
-    setBodyLoaded(false);
-  }, [active]);
-  useEffect(() => {
-    // 进入资源页就统计一次（只 stat）：页签上的计数要从一开始就是真值，而不是点进去才变。
-    if (active) void loadMissingBodies();
-  }, [active, loadMissingBodies]);
 
   const restoreBodyFromCloud = useCallback(async (doc: MissingBodyDoc) => {
     setBodyBusy(doc.id);
     try {
       const result = await native.restoreMissingBodyFromCloud(doc.id);
       if (result.ok) {
-        setBodyMsg(`已从云端恢复《${result.title}》。若该文档正在标签页里打开，请点它的「重新读取」。`);
-        onDataChanged?.();
+        setBodyMsg(`已从云端恢复《${result.title}》，打开该文档的标签已自动重载。`);
+        await refreshAll();
+        // 261228：恢复后让宿主重载树/摘要/该文档已打开标签（不能再只 refreshTree）。
+        if (onDocumentRestored) onDocumentRestored(doc.id); else onDataChanged?.();
       } else {
         setBodyMsg(bodyRestoreFailureText(result.reason));
+        await refreshAll();
       }
-      await loadMissingBodies();
     } catch (error) {
       setBodyMsg(getNativeErrorMessage(error));
     } finally {
       setBodyBusy(null);
     }
-  }, [loadMissingBodies, onDataChanged]);
+  }, [refreshAll, onDataChanged, onDocumentRestored]);
 
   const restoreBodyLatestHistory = useCallback(async (doc: MissingBodyDoc) => {
     setBodyBusy(doc.id);
@@ -316,15 +322,15 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       } else {
         await native.restoreHistory(newest.id);
         setBodyMsg(`已从历史版本恢复《${doc.title}》（快照 ${newest.createdAt}）。`);
-        onDataChanged?.();
+        await refreshAll();
+        if (onDocumentRestored) onDocumentRestored(doc.id); else onDataChanged?.();
       }
-      await loadMissingBodies();
     } catch (error) {
       setBodyMsg(getNativeErrorMessage(error));
     } finally {
       setBodyBusy(null);
     }
-  }, [loadMissingBodies, onDataChanged]);
+  }, [refreshAll, onDataChanged, onDocumentRestored]);
 
   const confirmPurgeBody = useCallback(async () => {
     if (!pendingPurge) return;
@@ -333,31 +339,21 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       await native.purgeMissingBody(pendingPurge.id);
       setBodyMsg(`已彻底删除《${pendingPurge.title}》（云端与其他设备也会同步删除）。`);
       setPendingPurge(null);
+      await refreshAll();
       onDataChanged?.();
-      await loadMissingBodies();
     } catch (error) {
       setBodyMsg(getNativeErrorMessage(error));
     } finally {
       setBodyBusy(null);
     }
-  }, [pendingPurge, loadMissingBodies, onDataChanged]);
+  }, [pendingPurge, refreshAll, onDataChanged]);
 
   // 切分类/换类型 = 换上下文：右侧预览与勾选都清掉（否则会出现"预览还是上一个页签的文件"、
   // 以及"清理选中把看不见的条目也删了"——用户 261006 报的前者）。
   useEffect(() => {
     setFocus(null);
     setSelected(new Set());
-  }, [status, kind]);
-
-  // 列表变化后清理已失效的勾选与预览焦点（返回原引用避免多余渲染）。
-  useEffect(() => {
-    const alive = new Set(items.map(keyOf));
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((key) => alive.has(key)));
-      return next.size === prev.size ? prev : next;
-    });
-    setFocus((prev) => (prev && alive.has(prev) ? prev : null));
-  }, [items]);
+  }, [status, kind, source]);
 
   const markBroken = useCallback((key: string) => setBroken((prev) => (prev.has(key) ? prev : new Set(prev).add(key))), []);
 
@@ -415,11 +411,25 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
 
   const visibleItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const selectableItems = useMemo(() => filtered.filter((item) => item.orphanId != null), [filtered]);
-  const selectedItems = useMemo(() => items.filter((item) => selected.has(keyOf(item))), [items, selected]);
+  // 只保留当前可见且可选的条目：隐藏来源/被筛掉的项不能被「清理选中」带走（261228 审计 P0）。
+  const selectedItems = useMemo(() => selectableItems.filter((item) => selected.has(keyOf(item))), [selectableItems, selected]);
   const selectedBytes = selectedItems.reduce((sum, item) => sum + (item.size || 0), 0);
   const totalBytes = items.reduce((sum, item) => sum + (item.size || 0), 0);
   const focusItem = items.find((item) => keyOf(item) === focus) ?? null;
   const focusKey = focusItem ? keyOf(focusItem) : null;
+
+  // 可见集合变化（来源/类型/分类/数据刷新）后，勾选与预览焦点只保留仍在当前列表里的项。
+  useEffect(() => {
+    const alive = new Set(selectableItems.map(keyOf));
+    setSelected((prev) => {
+      const next = new Set([...prev].filter((key) => alive.has(key)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [selectableItems]);
+  useEffect(() => {
+    const visible = new Set(visibleItems.map(keyOf));
+    setFocus((prev) => (prev && visible.has(prev) ? prev : null));
+  }, [visibleItems]);
 
   useEffect(() => {
     const el = allRef.current;
@@ -486,20 +496,28 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
     setPendingDelete(null);
     setSelected(new Set());
     setFocus(null);
-    await refresh();
+    await refreshAll();
     setMsg(`已删除 ${deleted} 个未引用资源（释放 ${formatBytes(freed)}）${kept > 0 ? `，${kept} 个仍被引用或删除失败，已保留` : ""}`);
     setBusy(false);
   };
 
+  // 261228：未知/加载中/初始失败一律不给数字（页签显示 …）；只有当前读流 loaded 且不在 loading 才显示真实计数。
+  const itemsReady = removed.loaded && removed.status !== "loading";
+  const itemsWaiting = removed.status === "loading" || (!removed.loaded && !removed.error);
+  const bodiesReady = bodies.loaded && bodies.status !== "loading";
+  const bodiesWaiting = bodies.status === "loading" || (!bodies.loaded && !bodies.error);
+  const quickReady = quick.loaded && quick.status !== "loading";
+  const quickWaiting = quick.status === "loading" || (!quick.loaded && !quick.error);
+
   const STATUS_TABS: Array<{ id: StatusFilter; label: string; count: number | null }> = [
-    { id: "orphan", label: "可删", count: counts.orphan },
-    { id: "history", label: "历史保护", count: counts.history },
-    { id: "missing", label: "缺失", count: counts.missing },
+    { id: "orphan", label: "可删", count: itemsReady ? counts.orphan : null },
+    { id: "history", label: "历史保护", count: itemsReady ? counts.history : null },
+    { id: "missing", label: "缺失", count: itemsReady ? counts.missing : null },
     // 261023：文档正文被手动删除（.lake 不在）单独成一类 —— 可云恢复 / 仅历史 / 只能删除。
     // 未扫描完前不显示数字（不让"0"误导成"没有缺失"）。
-    { id: "body", label: "缺正文", count: bodyLoaded ? missingBodies.length : null },
+    { id: "body", label: "缺正文", count: bodiesReady ? missingBodies.length : null },
     // 261023：小记的正文文件缺失（无历史快照）。
-    { id: "qbody", label: "缺小记", count: quickLoaded ? missingQuickNotes.length : null },
+    { id: "qbody", label: "缺小记", count: quickReady ? missingQuickNotes.length : null },
   ];
 
   // 261214：顺序 = 文档 / 小记 / 日记；日记空间关闭时该页签不展示（数据仍保留，只是入口不显示）。
@@ -527,7 +545,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
               <button key={tab.id} type="button" role="tab" aria-selected={status === tab.id}
                 className={`ln-tabs__item${status === tab.id ? " is-active" : ""}`}
                 onClick={() => setStatus(tab.id)}>
-                {tab.label}{tab.count !== null && <span className="ln-tabs__count">{tab.count}</span>}
+                {tab.label}<span className="ln-tabs__count">{tab.count ?? "…"}</span>
               </button>
             ))}
           </div>
@@ -545,7 +563,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                 <button key={tab.id} type="button" role="tab" aria-selected={source === tab.id}
                   className={"ln-tabs__item" + (source === tab.id ? " is-active" : "")}
                   onClick={() => setSource(tab.id)}>
-                  {tab.label}<span className="ln-tabs__count">{sourceCounts[tab.id]}</span>
+                  {tab.label}<span className="ln-tabs__count">{itemsReady ? sourceCounts[tab.id] : "…"}</span>
                 </button>
               ))}
             </div>
@@ -556,31 +574,35 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       {status === "qbody" ? (
         <div className="asset-browser__toolbar">
           <span className="asset-browser__summary">
-            共 {missingQuickNotes.length} 条缺正文小记。缺正文小记不走历史快照恢复：能云恢复的优先云恢复，否则只能用搜索缓存重建纯文本
+            {quickReady
+              ? <>共 {missingQuickNotes.length} 条缺正文小记。缺正文小记不走历史快照恢复：能云恢复的优先云恢复，否则只能用搜索缓存重建纯文本</>
+              : quick.error ? "读取缺正文小记失败，见下方提示后重试。" : "正在检查小记文件…"}
           </span>
           <span className="ln-spacer" />
-          <Tooltip label="重新检查小记文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void loadMissingQuickNotes()}><RefreshCw size={14} /></button></Tooltip>
+          <Tooltip label="重新检查小记文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void quick.reload()}><RefreshCw size={14} /></button></Tooltip>
         </div>
       ) : status === "body" ? (
         <div className="asset-browser__toolbar">
           <span className="asset-browser__summary">
-            共 {missingBodies.length} 篇缺正文文档。云恢复需联网（关闭云同步的库不会显示为可恢复）
+            {bodiesReady
+              ? <>共 {missingBodies.length} 篇缺正文文档。云恢复需联网（关闭云同步的库不会显示为可恢复）</>
+              : bodies.error ? "读取缺正文文档失败，见下方提示后重试。" : "正在检查正文文件…"}
           </span>
           <span className="ln-spacer" />
-          <Tooltip label="重新检查正文文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void loadMissingBodies()}><RefreshCw size={14} /></button></Tooltip>
+          <Tooltip label="重新检查正文文件"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void bodies.reload()}><RefreshCw size={14} /></button></Tooltip>
         </div>
       ) : (
         <div className="asset-browser__toolbar">
           <label className="asset-browser__all">
             <input ref={allRef} type="checkbox" checked={selectableItems.length > 0 && selected.size >= selectableItems.length} onChange={toggleSelectAll} aria-label="全选可删资源" />
-            <span>全选可删（{selectableItems.length}）</span>
+            <span>全选可删（{itemsReady ? selectableItems.length : "…"}）</span>
           </label>
           <span className="ln-spacer" />
           <span className="asset-browser__summary">
             {selected.size > 0 && <strong>{selected.size} 个，{formatBytes(selectedBytes)}　</strong>}
-            共 {items.length} 个，{formatBytes(totalBytes)}，{groupList.length} 篇文档
+            {itemsReady ? <>共 {items.length} 个，{formatBytes(totalBytes)}，{groupList.length} 篇文档</> : removed.error ? "读取资源失败。" : "正在读取资源…"}
           </span>
-          <Tooltip label="刷新"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void refresh()}><RefreshCw size={14} /></button></Tooltip>
+          <Tooltip label="刷新"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="刷新" onClick={() => void removed.reload()}><RefreshCw size={14} /></button></Tooltip>
           <button className="ln-btn ln-btn--secondary ln-btn--danger-text" disabled={busy || selected.size === 0} onClick={() => setPendingDelete(selectedItems)}>
             {busy ? "清理中…" : "清理选中" + (selected.size > 0 ? "（" + selected.size + "）" : "")}
           </button>
@@ -590,12 +612,31 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
       {msg && <div className="asset-browser__msg" role="status">{msg}</div>}
       {status === "body" && bodyMsg && <div className="asset-browser__msg" role="status">{bodyMsg}</div>}
       {status === "qbody" && quickMsg && <div className="asset-browser__msg" role="status">{quickMsg}</div>}
+      {/* 261228：读流失败是持久错误（不随操作提示 4s 收起），带重试；页面不再显示假空态。 */}
+      {status === "qbody" && quick.error && (
+        <div className="asset-browser__msg" role="alert">
+          <span>读取缺正文小记失败：{quick.error}</span>
+          <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void quick.reload()}>重试</button>
+        </div>
+      )}
+      {status === "body" && bodies.error && (
+        <div className="asset-browser__msg" role="alert">
+          <span>读取缺正文文档失败：{bodies.error}</span>
+          <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void bodies.reload()}>重试</button>
+        </div>
+      )}
+      {status !== "qbody" && status !== "body" && removed.error && (
+        <div className="asset-browser__msg" role="alert">
+          <span>读取资源失败：{removed.error}</span>
+          <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void removed.reload()}>重试</button>
+        </div>
+      )}
 
       {status === "qbody" ? (
-        quickLoaded === false ? (
+        quickWaiting ? (
           <div className="ln-empty"><strong>正在检查小记文件…</strong></div>
-        ) : missingQuickNotes.length === 0 ? (
-          <div className="ln-empty"><strong>没有缺失正文的小记</strong><small>当前所有小记的正文文件都在。</small></div>
+        ) : !quick.loaded && quick.error ? null : missingQuickNotes.length === 0 ? (
+          quick.error ? null : <div className="ln-empty"><strong>没有缺失正文的小记</strong><small>当前所有小记的正文文件都在。</small></div>
         ) : (
           <div className="asset-browser__list ln-list-panel">
             {(["cloud", "text", "none"] as const).map((recovery) => {
@@ -627,10 +668,10 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
           </div>
         )
       ) : status === "body" ? (
-        bodyLoaded === false ? (
+        bodiesWaiting ? (
           <div className="ln-empty"><strong>正在检查正文文件…</strong></div>
-        ) : missingBodies.length === 0 ? (
-          <div className="ln-empty"><strong>没有缺失正文的文档</strong><small>当前所有文档的正文文件都在。</small></div>
+        ) : !bodies.loaded && bodies.error ? null : missingBodies.length === 0 ? (
+          bodies.error ? null : <div className="ln-empty"><strong>没有缺失正文的文档</strong><small>当前所有文档的正文文件都在。</small></div>
         ) : (
           <div className="asset-browser__list ln-list-panel">
             {(["cloud", "history", "none"] as const).map((recovery) => {
@@ -661,8 +702,10 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
             })}
           </div>
         )
-      ) : items.length === 0 ? (
-        <div className="ln-empty"><strong>没有被移除的资源文件</strong><small>当前所有本地资产都仍被正文或历史快照引用。</small></div>
+      ) : itemsWaiting ? (
+        <div className="ln-empty"><strong>正在读取资源…</strong></div>
+      ) : !removed.loaded && removed.error ? null : items.length === 0 ? (
+        removed.error ? null : <div className="ln-empty"><strong>没有被移除的资源文件</strong><small>当前所有本地资产都仍被正文或历史快照引用。</small></div>
       ) : (
         <>
           {/* 左 2/3 列表、右 1/3 纯预览；可左右拖动（SplitPane 原语，与回收站/历史版本同一套） */}
@@ -696,13 +739,14 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       <label className="asset-browser__pick" onClick={(event) => event.stopPropagation()}>
                         {isOrphan
                           ? <input type="checkbox" checked={selected.has(key)} onChange={() => toggleSelect(item)} aria-label={`选择 ${item.filename}`} />
-                          : <span className="asset-browser__lock" title="被历史快照引用，不可删除">锁</span>}
+                          : <span className="asset-browser__lock" title={item.bodyMissing ? "文档正文缺失，无法判断引用，已保留" : "被历史快照引用，不可删除"}>锁</span>}
                       </label>
                       {/* 行首只留类型图标：不再渲染缩略图（用户 261006：资源列表前边不用展示缩略图） */}
                       <span className="ln-row__icon asset-browser__thumb">
                         <FileKindIcon name={item.filename} size={20} />
                       </span>
                       <span className="ln-row__title" title={item.filename}>{item.filename}</span>
+                      {item.bodyMissing && <span className="badge badge--warn">正文缺失</span>}
                       {/* 分类标签不放了：三个页签已经把「可删 / 历史保护 / 缺失」分好类（用户 261006） */}
                       <span className="asset-browser__size">{formatBytes(item.size)}</span>
                       <span className="ln-row__actions asset-browser__acts">

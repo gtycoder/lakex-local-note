@@ -35,7 +35,7 @@ function makeRepository(root: string): RemoteImportRepository {
     isSafeSegment: () => true,
     reviveTombstone: () => undefined,
     detectOrphans: () => undefined,
-    ensureNoteCaches: () => true,
+    rebuildNoteCaches: () => undefined,
     logImport: () => undefined,
   });
 }

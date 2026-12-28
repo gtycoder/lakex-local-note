@@ -26,6 +26,8 @@ export interface TimerWiringDeps {
   autoSyncAllowed: boolean;
   /** 261224：小记历史快照跟文档历史共享保留设置；有就一起清（冲突归档快照有 protected_until 保护期）。 */
   quickNotes?: Pick<QuickNotesStore, "cleanupQuickNoteHistory">;
+  /** 261228：定时清理/自动过期/兜底快照等不经 IPC 的数据变更也要通知窗口（bump 资源版本 / 刷新树）。 */
+  broadcastLibraryChanged: (detail: { channel?: string; resourcesOnly?: boolean }) => void;
 }
 
 export interface TimerRestarters {
@@ -39,9 +41,11 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
   // 启动兜底：清理一次过期快照（惰性清理在创建快照后也会触发，这里是兜底）
   try {
     const r = deps.store.historyLifecycle.cleanupHistory();
-    deps.store.syncState.recordHistoryCleanup(r);
-    if (r.deletedSnapshots > 0) log.history.info(`[history] 启动兜底清理：删除 ${r.deletedSnapshots} 份过期快照`);
-    try { deps.quickNotes?.cleanupQuickNoteHistory(deps.store.settingsRepository.getHistorySettings()); } catch { /* 小记历史清理失败不阻断启动 */ }
+    let quick = { deletedSnapshots: 0, freedBytes: 0 };
+    try { quick = deps.quickNotes?.cleanupQuickNoteHistory(deps.store.settingsRepository.getHistorySettings()) ?? quick; } catch { /* 小记历史清理失败不阻断启动 */ }
+    const total = { deletedSnapshots: r.deletedSnapshots + quick.deletedSnapshots, freedBytes: r.freedBytes + quick.freedBytes };
+    deps.store.syncState.recordHistoryCleanup(total);
+    if (total.deletedSnapshots > 0) log.history.info(`[history] 启动兜底清理：删除 ${total.deletedSnapshots} 份过期快照`);
   } catch (error) { console.warn("[history] 启动兜底清理失败:", error); }
   // 定时器管理：配置变更（设置面板保存）后重启定时器
   let snapshotTimer: NodeJS.Timeout | null = null;
@@ -68,6 +72,7 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
                 + (result.failed > 0 ? "，失败 " + result.failed + " 篇（已退避）" : "")
                 + (result.bootstrap ? "，首轮游标 " + (result.cursor ?? "已完成") : "") + "）");
             }
+            if (result.created > 0) deps.broadcastLibraryChanged({ channel: "history_timer_snapshot", resourcesOnly: true });
           })
           .catch((error) => {
             // 兜底本身绝不影响启动/保存：失败只记日志，等下一个间隔。
@@ -80,9 +85,13 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
       cleanupTimer = setInterval(() => {
         try {
           const r = deps.store.historyLifecycle.cleanupHistory();
-          deps.store.syncState.recordHistoryCleanup(r);
-          if (r.deletedSnapshots > 0) log.history.info(`[history] 定期清理：删除 ${r.deletedSnapshots} 份过期快照`);
-          try { deps.quickNotes?.cleanupQuickNoteHistory(cfg); } catch { /* 小记历史清理失败不阻断清理任务 */ }
+          let quick = { deletedSnapshots: 0, freedBytes: 0 };
+          try { quick = deps.quickNotes?.cleanupQuickNoteHistory(cfg) ?? quick; } catch { /* 小记历史清理失败不阻断清理任务 */ }
+          // 261228：文档 + 小记的清理结果合并记录，统计口径与手动清理一致。
+          const total = { deletedSnapshots: r.deletedSnapshots + quick.deletedSnapshots, freedBytes: r.freedBytes + quick.freedBytes };
+          deps.store.syncState.recordHistoryCleanup(total);
+          if (total.deletedSnapshots > 0) log.history.info(`[history] 定期清理：删除 ${total.deletedSnapshots} 份过期快照`);
+          if (total.deletedSnapshots > 0) deps.broadcastLibraryChanged({ channel: "history_timer_cleanup", resourcesOnly: true });
         } catch (error) { console.warn("[history] 定期清理失败:", error); }
       }, cfg.cleanupIntervalHours * 3600 * 1000);
     }
@@ -123,6 +132,8 @@ export function startTimerWiring(deps: TimerWiringDeps): TimerRestarters {
         const { purged, skipped } = deps.store.trashLifecycle.autoPurgeExpiredTrash(days, cloudDeletedOnly);
         if (purged > 0 || skipped > 0) {
           log.trash.info(`[trash] 自动过期 purge ${purged} 项（>${days} 天）` + (skipped > 0 ? `，跳过 ${skipped} 项（日记本不可删除）` : ""));
+          // 261228：定时 purge 不经 IPC，必须自己广播（目录树/资源/已打开面板随之失效）。
+          deps.broadcastLibraryChanged({ channel: "trash_timer_purge" });
         }
       } catch (error) { console.warn("[trash] 自动过期失败:", error); }
     };

@@ -53,7 +53,7 @@ export class MissingBodyService {
              (SELECT COUNT(*) FROM note_history h WHERE h.note_id = n.id) AS history_count,
              (SELECT MAX(h.id) FROM note_history h WHERE h.note_id = n.id) AS last_history_id
       FROM notes n
-      WHERE n.deleted_at IS NULL AND n.parent_id != ?
+      WHERE n.deleted_at IS NULL AND n.parent_id != ? AND n.trashed_at IS NULL
     `).all(TRASH_NOTEBOOK_ID) as Array<{ id: string; title: string; kind: string | null; updated_at: string; parent_id: string | null; history_count: number; last_history_id: number | null }>;
     // 可云恢复 = 已配置 S3 **且**允许出网（「关闭云同步 = 完全没配置」红线：关闭时任何路径不出网）。
     // 只配置但关闭同步的库，这条判据为 false，UI 会归到"仅历史 / 无备份"，不会诱导点击后报"云同步不可用"。

@@ -141,8 +141,9 @@ describe("未引用资源浏览器", () => {
     expect(PANEL).not.toContain("config-assets");
     expect(PANEL).not.toContain("AssetsBrowser");            // 设置里没有它了
     expect(PANEL).not.toContain('"resources"');              // 分类与导航项一起删
-    expect(APP).toContain('<AssetsBrowser active={desktopWorkspace === "resources"}');
-    expect(APP).toContain('onDataChanged={() => { void refreshTree(); }}');
+    expect(APP).toContain('active={desktopWorkspace === "resources"}');
+    expect(APP).toContain('onDataChanged={() => { void refreshTree(); handleTrashChanged(); void quickNotesRef.current?.refresh(); }}');
+    expect(APP).toContain('onDocumentRestored={handleHistoryRestored}');
     expect(APP).toContain('desktopWorkspace === "resources" ? "resources-space-active"');
     expect(SCROLL).toContain(".asset-browser__list");
     expect(SCROLL).not.toContain("config-assets");

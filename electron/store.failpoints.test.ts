@@ -542,7 +542,9 @@ describe("failpoint：导入 / 新建文档（文件 + DB）", () => {
     );
     expect(fs.readFileSync(path.join(root, "notes", `${id}.lake`), "utf8")).toBe("<p>远端新正文独有词</p>");
     expect(fs.readFileSync(path.join(root, "note-assets", id, asset), "utf8")).toBe("new-asset");
-    expect(searchIds("远端旧正文独有词")).toContain(id); // 已有缓存不重算（同步更新正文走 saveSyncedNote）；这里只钉导入原子性
+    // 261228：远端导入会重建派生缓存与 FTS（旧实现只补缺失 ⇒ 旧正文继续可搜）；这里同时钉导入原子性。
+    expect(searchIds("远端旧正文独有词")).not.toContain(id);
+    expect(searchIds("远端新正文独有词")).toContain(id);
     expect(withMainDb((db) => db.prepare("SELECT title FROM notes WHERE id=?").get(id))).toEqual({ title: "远端二版" });
     expect(leftovers()).toEqual([]);
   });

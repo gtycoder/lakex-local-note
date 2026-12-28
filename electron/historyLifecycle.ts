@@ -455,8 +455,10 @@ export class HistoryLifecycle {
       this.ctx.db.transaction(() => {
         for (const e of expired) deleteRows.run(e.id);
       })();
-      // 方案 A：清理后重算该文档引用，无引用资源物理删
-      this.ctx.cleanupUnreferencedAssetsForNote(note_id);
+      // 方案 A：清理后重算该文档引用，无引用资源物理删。261228：单篇失败不阻断其余文档的保留策略清理
+      //（缺正文文档的正文读不到时由 getProtectedRefs 失败关闭保护全部文件，这里再兜一层异常）。
+      try { this.ctx.cleanupUnreferencedAssetsForNote(note_id); }
+      catch (error) { this.ctx.logScopes.history.warn(`[history] 清理后资源对账失败: ${note_id}`, error); }
     }
     this.pruneEmptyHistoryDirs();
     this.ctx.logScopes.history.info(`[perf] cleanup-history ${Date.now() - t0}ms (deleted=${result.deletedSnapshots}, freed=${result.freedBytes}B)`);

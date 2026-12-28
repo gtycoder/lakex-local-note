@@ -371,3 +371,40 @@ describe("panels.css：回收站行可读性（task-89）", () => {
     }
   });
 });
+
+describe("261228 状态流转：回收站加载态与在途预览", () => {
+  it("小记读取未返回时计数显示 … 与加载中；失败显示持久错误与重试，不显示空回收站", async () => {
+    let rejectQuick: ((reason?: unknown) => void) | undefined;
+    nativeMock.listQuickNoteTrash.mockReset().mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectQuick = reject; }));
+    nativeMock.listTrash.mockResolvedValue([]);
+    act(() => root.render(<TrashPanel open embed onClose={() => undefined} onRestored={() => undefined} />));
+    await flush();
+    const quickTab = () => [...container.querySelectorAll<HTMLButtonElement>(".ln-tabs__item")].find((b) => (b.textContent ?? "").includes("小记"))!;
+    expect(quickTab().textContent).toContain("小记…");
+    expect(quickTab().textContent).not.toContain("小记0");
+    await activate(quickTab());
+    expect(container.textContent).toContain("加载中…");
+    expect(container.textContent).not.toContain("回收站是空的");
+    await act(async () => { rejectQuick?.(new Error("quick down")); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain("quick down");
+    expect(container.textContent).toContain("重试");
+    expect(container.textContent).not.toContain("回收站是空的");
+  });
+
+  it("点不可预览项作废在途预览：先点慢文档再点目录，慢文档返回后不能覆盖目录提示", async () => {
+    let resolveRead: ((value: unknown) => void) | undefined;
+    nativeMock.readNote.mockReset().mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; }));
+    await renderPanel([
+      trashItem({ id: "slow", title: "慢文档", noteFileId: "slow" }),
+      trashItem({ id: "dir", title: "目录A", nodeType: "notebook", noteFileId: null, hasFile: false, cloudDeleted: false }),
+    ]);
+    const slowText = container.querySelector<HTMLButtonElement>('button[aria-label*="预览「慢文档」"]')!;
+    const dirRow = [...container.querySelectorAll<HTMLElement>(".trash-tree-node")].find((el) => (el.textContent ?? "").includes("目录A"))!;
+    await activate(slowText);
+    await activate(dirRow.querySelector<HTMLButtonElement>("button.trash-row-text") ?? dirRow.querySelector<HTMLElement>(".ln-row2__main"));
+    expect(container.textContent).toContain("目录没有正文可预览");
+    await act(async () => { resolveRead?.({ id: "slow", title: "慢文档", content: "<p>慢文档正文</p>", kind: "doc", cloudDeleted: true }); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain("目录没有正文可预览");
+    expect(previewCalls).toHaveLength(0);
+  });
+});

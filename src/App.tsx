@@ -273,6 +273,24 @@ export function App() {
   });
 
   /**
+   * 261228（状态流转审计 P0）：恢复历史版本 / 手动建快照前，先把该文档编辑器里的实时输入落盘。
+   *  否则「恢复前先保存当前版本」的实际来源是旧磁盘正文，恢复后还会被仍在排队的保存定时器覆盖。
+   *  先取消该文档的保存/草稿定时器 → dirty 时 persistTab（捕获实时正文、带版本守卫）；保存失败返回 false 由调用方中止。
+   */
+  const prepareForHistoryRestore = useCallback(async (noteId: string): Promise<boolean> => {
+    const saveTimer = saveTimers.current.get(noteId);
+    if (saveTimer !== undefined) { window.clearTimeout(saveTimer); saveTimers.current.delete(noteId); }
+    const draftTimer = draftTimers.current.get(noteId);
+    if (draftTimer !== undefined) { window.clearTimeout(draftTimer); draftTimers.current.delete(noteId); }
+    const tab = openTabsRef.current.find((item) => item.noteId === noteId);
+    // 未打开 / 只读缺正文 / 已 gone 的标签：没有可写的实时编辑（正文缺失时本就不能保存）。
+    if (!tab || tab.deleted || tab.bodyMissing) return true;
+    if (!tab.dirty) return true;
+    const outcome = await persistTab(noteId);
+    return outcome.ok;
+  }, [saveTimers, draftTimers, openTabsRef, persistTab]);
+
+  /**
    * Batch4-D 保存版本守卫：磁盘正文被外部/他端改过时管线返回 external_changed 并**挂起该文档的自动保存**，
    * 这里弹三选项确认（另存副本 / 覆盖磁盘 / 放弃并载入磁盘版），处理完才恢复自动保存。
    */
@@ -487,7 +505,7 @@ export function App() {
   });
   // 同步记录（顶栏浮窗 / 设置同步诊断共用）的宿主回调只在这里构造一份。
   const syncConflictHost = useSyncConflictHost({
-    openNote, quickNotesRef, handleHistoryRestored,
+    openNote, quickNotesRef, handleHistoryRestored, prepareForHistoryRestore,
     openQuickNoteHistory: openQuickNoteHistoryFromNotice,
     setHistoryNoteId, setHistoryOpen,
   });
@@ -516,6 +534,14 @@ export function App() {
     })();
   }, [refreshDraftEntries, clearNote, openTabsRef, setOpenTabs, setActiveNoteId, showNotice]);
 
+  // 261228：定时自动过期 purge 不经 IPC，只广播 library-changed(trash_timer_purge)；
+  // 监听它走同一套 handleTrashChanged，把已被物理删除的文档从标签栏摘掉（否则自动保存报「笔记不存在」）。
+  useEffect(() => {
+    return native.onLibraryChanged((detail) => {
+      if (detail?.channel === "trash_timer_purge") handleTrashChanged();
+    });
+  }, [handleTrashChanged]);
+
   // 保存管线已收拢到 useSavePipeline（persistTab 由 hook 提供）
   /** 创建副本前把涉及的 dirty 标签先落盘（同一份 persistTab，含版本守卫/冲突处理）。 */
   const flushNotesBeforeDuplicate = useCallback(async (ids: readonly string[]) => {
@@ -539,7 +565,7 @@ export function App() {
         return;
       }
       setOpenTabs((tabs) => tabs.map((tab) => tab.noteId === noteId
-        ? { ...tab, title: note.title, content: note.content, bodyMissing: false, dirty: false, reloadKey: (tab.reloadKey ?? 0) + 1 }
+        ? { ...tab, title: note.title, content: note.content, bodyMissing: false, dirty: false, reloadKey: (tab.reloadKey ?? 0) + 1, lastDigest: { title: note.title, updatedAt: note.updatedAt }, ...(note.contentHash ? { baseHash: note.contentHash } : {}) }
         : tab));
       showNotice("已重新读取正文。");
     } catch (reason) {
@@ -1080,7 +1106,11 @@ export function App() {
             <div className="tabbar-trailing">{topBarTrailingFor("resources")}</div>
           </header>
           <DesktopRecoveryBoundary scope="资源" title="资源加载失败" hidden={desktopWorkspace !== "resources"} onClose={() => void switchDesktopWorkspace("library")}>
-          <AssetsBrowser active={desktopWorkspace === "resources"} onDataChanged={() => { void refreshTree(); }} />
+          <AssetsBrowser
+            active={desktopWorkspace === "resources"}
+            onDataChanged={() => { void refreshTree(); handleTrashChanged(); void quickNotesRef.current?.refresh(); }}
+            onDocumentRestored={handleHistoryRestored}
+          />
           </DesktopRecoveryBoundary>
         </div>
         {/* P1 标签空间：只读聚合视图 + 就地标签元数据管理（不是第三个同步空间） */}
@@ -1256,6 +1286,7 @@ export function App() {
         historyNoteId={historyNoteId}
         onCloseHistory={() => setHistoryOpen(false)}
         onHistoryRestored={handleHistoryRestored}
+        onBeforeHistoryAction={prepareForHistoryRestore}
         syncToast={syncToast}
         syncProgress={sync.phase === "syncing" ? sync.progress ?? null : null}
         syncAnchorRect={syncAnchorRect}

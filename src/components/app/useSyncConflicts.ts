@@ -25,6 +25,10 @@ export interface SyncConflictsController {
   items: SyncConflictRow[];
   unacked: number;
   error: string | null;
+  /** 261228：首次读取在途（面板显示「读取中」而不是假空态）。 */
+  loading: boolean;
+  /** 是否已成功读到过账本（失败不置真）。 */
+  loaded: boolean;
   panelOpen: boolean;
   busyId: string | null;
   statusText: string | null;
@@ -42,6 +46,7 @@ interface SyncConflictsStoreState {
   busyId: string | null;
   statusText: string | null;
   loaded: boolean;
+  loading: boolean;
   loadedToken: string | null;
 }
 
@@ -52,7 +57,7 @@ interface RestoreHandlers {
 }
 
 const INITIAL_STATE: SyncConflictsStoreState = {
-  items: [], unacked: 0, error: null, busyId: null, statusText: null, loaded: false, loadedToken: null,
+  items: [], unacked: 0, error: null, busyId: null, statusText: null, loaded: false, loading: false, loadedToken: null,
 };
 
 export function createSyncConflictsStore() {
@@ -67,13 +72,18 @@ export function createSyncConflictsStore() {
   };
 
   const fetchFresh = async (token: string | null): Promise<void> => {
+    setState({ loading: true, error: null });
     const result: { snapshot: SyncConflictsSnapshot; error: string | null } = await loadSyncConflicts();
+    const ok = result.error === null;
     setState({
       items: result.snapshot.items,
       unacked: result.snapshot.unacked,
       error: result.error,
-      loaded: true,
-      loadedToken: token,
+      // 261228：读取失败不能当「已加载」—— 否则失败后同一 token 永远不再自动重试，
+      // 面板还把空 items 显示成「最近没有同步记录」。失败保留旧数据但保持 loaded 原值。
+      loaded: ok ? true : state.loaded,
+      loading: false,
+      loadedToken: ok ? token : state.loadedToken,
     });
   };
 
@@ -92,7 +102,13 @@ export function createSyncConflictsStore() {
 
   /** 消费方挂载/启用/同步完成：同一 token 只拉一次；并发调用合并为一个 IPC。 */
   const ensureLoaded = (token: string | null): Promise<void> => {
-    if (inFlight) return inFlight;
+    if (inFlight) {
+      // 261228：在途期间 token 变了不能直接丢弃 —— 等这一轮落地后，若 token 仍不匹配再补一轮。
+      const current = inFlight;
+      return current.then(() => {
+        if (!state.loaded || (token !== null && token !== state.loadedToken)) return refresh(token, false);
+      });
+    }
     if (!state.loaded) return refresh(token, false);
     if (token !== null && token !== state.loadedToken) return refresh(token, false);
     return Promise.resolve();
@@ -205,6 +221,8 @@ export function useSyncConflicts(options: {
     items: snapshot.items,
     unacked: snapshot.unacked,
     error: snapshot.error,
+    loading: snapshot.loading,
+    loaded: snapshot.loaded,
     panelOpen,
     busyId: snapshot.busyId,
     statusText: snapshot.statusText,

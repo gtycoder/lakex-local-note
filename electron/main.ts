@@ -469,6 +469,7 @@ if (!app.requestSingleInstanceLock()) {
       classifySyncError: readSyncErrorInfo,
       isSafeModeActive: () => safeModeActive,
       autoSyncAllowed,
+      broadcastLibraryChanged: (detail) => broadcastTaskProgress("library-changed", detail),
     });
     restartHistoryTimers = timers.restartHistoryTimers;
     restartSyncTimers = timers.restartSyncTimers;

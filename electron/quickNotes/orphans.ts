@@ -15,7 +15,7 @@ import type { DbLike } from "../dbLike.js";
 import { assetDirOf, type QuickNotePaths } from "./context.js";
 import { mimeTypeForFilename } from "../../src/core/assetNaming.js";
 
-export function reconcileQuickOrphans(db: DbLike, paths: QuickNotePaths, noteId: string, referenced: Iterable<string>): void {
+export function reconcileQuickOrphans(db: DbLike, paths: QuickNotePaths, noteId: string, referenced: Iterable<string>, options: { keepMissingRows?: boolean } = {}): void {
   const refs = new Set(referenced);
   try {
     const historyRows = db.prepare("SELECT refs_json FROM quick_note_history WHERE note_id=?").all(noteId) as Array<{ refs_json: string }>;
@@ -27,10 +27,12 @@ export function reconcileQuickOrphans(db: DbLike, paths: QuickNotePaths, noteId:
   const dir = assetDirOf(paths, noteId);
   let entries: fs.Dirent[] = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { entries = []; }
-  const previous = new Map(
-    (db.prepare("SELECT filename, cloud_deleted_at FROM quick_orphan_assets WHERE note_id=?").all(noteId) as Array<{ filename: string; cloud_deleted_at: string | null }>)
-      .map((row) => [row.filename, row.cloud_deleted_at] as const),
-  );
+  type PreviousRow = { filename: string; file_path: string; size: number; mime_type: string; detected_at: string; cloud_deleted_at: string | null };
+  const previousRows = db.prepare(
+    "SELECT filename, file_path, size, mime_type, detected_at, cloud_deleted_at FROM quick_orphan_assets WHERE note_id=?",
+  ).all(noteId) as PreviousRow[];
+  const previous = new Map(previousRows.map((row) => [row.filename, row] as const));
+  const diskFiles = new Set(entries.filter((entry) => entry.isFile() && !entry.name.includes(".tmp-")).map((entry) => entry.name));
   const tx = db.transaction(() => {
     db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(noteId);
     const insert = db.prepare(
@@ -47,9 +49,16 @@ export function reconcileQuickOrphans(db: DbLike, paths: QuickNotePaths, noteId:
           stat.size,
           mimeTypeForFilename(entry.name),
           stat.mtime.toISOString(),
-          previous.get(entry.name) ?? null,
+          previous.get(entry.name)?.cloud_deleted_at ?? null,
         );
       } catch { /* 读不到 stat 就跳过（下次保存再对账） */ }
+    }
+    // 261228：keepMissingRows 时保留「登记在、磁盘不在」的行（资源页「缺失」分类要靠它；与文档同口径）。
+    if (options.keepMissingRows) {
+      for (const row of previousRows) {
+        if (diskFiles.has(row.filename) || refs.has(row.filename)) continue;
+        insert.run(noteId, row.filename, row.file_path, row.size, row.mime_type, row.detected_at, row.cloud_deleted_at);
+      }
     }
   });
   tx();

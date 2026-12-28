@@ -23,7 +23,8 @@ interface RemoteImportDeps {
   /** 远端 active（非回收站）= 他端显式恢复 ⇒ 退役本地未结算墓碑；与导入 DB 写同事务（失败回滚保留墓碑）。 */
   reviveTombstone(noteId: string): void;
   detectOrphans(noteId: string, content: string): void;
-  ensureNoteCaches(noteId: string, content: string): boolean;
+  /** 261228：导入正文后无条件重建缓存/FTS（旧行为只在缓存缺失时才生成，改名/同 hash 正文变化会留下旧索引）。 */
+  rebuildNoteCaches(noteId: string, content: string): void;
   logImport(noteId: string, contentBytes: number, assetCount: number, startedAt: number): void;
 }
 
@@ -176,8 +177,8 @@ export class RemoteImportRepository {
     const text = content.toString("utf8");
     try { this.deps.detectOrphans(note.id, text); }
     catch (error) { console.warn("[store] 导入后孤儿对账失败（不影响导入）:", error); }
-    try { this.deps.ensureNoteCaches(note.id, text); }
-    catch (error) { console.warn("[store] 导入后缓存生成失败（不影响导入）:", error); }
+    try { this.deps.rebuildNoteCaches(note.id, text); }
+    catch (error) { console.warn("[store] 导入后缓存重建失败（不影响导入）:", error); }
     this.deps.logImport(note.id, content.length, assets.length, startedAt);
   }
 }

@@ -153,6 +153,9 @@ export function SearchPanel({
       return () => requestVersionRef.current.invalidate();
     }
     setSearching(true);
+    // 261228：查询已变，上一关键词的结果不能继续显示/可打开（等新结果回来再填充）。
+    setResults([]);
+    setActiveIndex(-1);
     if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(async () => {
       try {

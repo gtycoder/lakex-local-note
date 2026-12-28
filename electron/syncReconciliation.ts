@@ -136,6 +136,8 @@ export class SyncReconciliation {
 
   /** 正文 hash 相同、仅元数据变化（标题/父目录/排序/图标/回收站字段）时的对账。 */
   applyRemoteNoteMeta(note: SyncNote, expectedLocalUpdatedAt?: string): void {
+    const beforeTitle = (this.ctx.db.prepare("SELECT title FROM notes WHERE id=?").get(note.id) as { title: string } | undefined)?.title;
+    let titleApplied = false;
     const tx = this.ctx.db.transaction(() => {
       // 回收站条目：同步 trashed_at + deleted_from_parent_id；移出回收站（恢复传播）时清空。
       // 261124 A4（审计②P1-2）：trashed 且 wire 未带 dfp ⇒ **保留行上已有值**（COALESCE）——
@@ -155,9 +157,10 @@ export class SyncReconciliation {
       const noteArgs = expectedLocalUpdatedAt
         ? [note.title, note.parentId, note.sortOrder, note.updatedAt, note.isConflict ? 1 : 0, trashedAt, deletedFrom, note.id, expectedLocalUpdatedAt]
         : [note.title, note.parentId, note.sortOrder, note.updatedAt, note.isConflict ? 1 : 0, trashedAt, deletedFrom, note.id];
-      this.ctx.db.prepare(
+      const noteUpdate = this.ctx.db.prepare(
         "UPDATE notes SET title=?, parent_id=?, sort_order=?, updated_at=?, is_conflict=?, trashed_at=?, deleted_from_parent_id=" + deletedFromCol + " WHERE " + noteWhere
-      ).run(...noteArgs);
+      ).run(...noteArgs) as { changes?: number };
+      titleApplied = (noteUpdate.changes ?? 0) > 0;
       // 旧清单无 icon 字段时保留本地图标（icon=undefined 是"未声明"，null 才是"显式清除"）；
       // 否则旧客户端写出的 manifest 会把新端本地图标静默清掉（验收 #1 健壮性）。
       const treeWhere = expectedLocalUpdatedAt ? "note_file_id=? AND updated_at=?" : "note_file_id=?";
@@ -178,6 +181,11 @@ export class SyncReconciliation {
       }
     });
     tx();
+    // 261228：只改标题（内容 hash 不变）时不走正文保存；FTS 标题列必须随后更新，否则新标题搜不到、旧标题仍命中。
+    if (titleApplied && beforeTitle !== note.title) {
+      try { this.ctx.upsertSearch(note.id, note.title, null); }
+      catch (error) { console.warn("[sync] 远端标题更新后搜索索引刷新失败:", note.id, error); }
+    }
   }
 
   /** 远端把该笔记移入回收站（软删传播，删除压编辑）：本地 active → 移入回收站 + 标 local（由下载分支重新核对内容后 markSynced）。

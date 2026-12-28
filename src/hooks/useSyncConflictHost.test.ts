@@ -16,13 +16,14 @@ let api: SyncConflictHost;
 let quickNotesRef: { current: QuickNotesWorkspaceHandle | null };
 const openNote = vi.fn();
 const handleHistoryRestored = vi.fn();
+const prepareForHistoryRestore = vi.fn(async (_noteId: string) => true);
 const openQuickNoteHistory = vi.fn();
 const setHistoryNoteId = vi.fn();
 const setHistoryOpen = vi.fn();
 
 function Harness() {
   api = useSyncConflictHost({
-    openNote, quickNotesRef, handleHistoryRestored, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen,
+    openNote, quickNotesRef, handleHistoryRestored, prepareForHistoryRestore, openQuickNoteHistory, setHistoryNoteId, setHistoryOpen,
   });
   return null;
 }
@@ -31,6 +32,8 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   openNote.mockReset();
   handleHistoryRestored.mockReset();
+  prepareForHistoryRestore.mockReset();
+  prepareForHistoryRestore.mockResolvedValue(true);
   openQuickNoteHistory.mockReset();
   setHistoryNoteId.mockReset();
   setHistoryOpen.mockReset();
@@ -67,6 +70,11 @@ describe("同步记录宿主回调单一来源", () => {
     quickNotesRef.current = null;
     expect(await api.onConflictBeforeRestore(row({ space: "quickNotes" }))).toBe(true);
     expect(await api.onConflictBeforeRestore(row({ space: "lake" }))).toBe(true);
+    // 261228：Lake 文档也要先 flush 未保存编辑，保存失败必须原样阻断恢复
+    expect(prepareForHistoryRestore).toHaveBeenCalledWith("n1");
+    prepareForHistoryRestore.mockResolvedValueOnce(false);
+    expect(await api.onConflictBeforeRestore(row({ space: "lake", noteId: "n9" }))).toBe(false);
+    expect(prepareForHistoryRestore).toHaveBeenLastCalledWith("n9");
   });
 
   it("打开笔记 / 查看历史按空间路由（小记走小记历史面板，文档设 historyNoteId 并打开历史）", () => {

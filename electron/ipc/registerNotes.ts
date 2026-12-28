@@ -419,6 +419,7 @@ export function registerNotesIpc(
       noteUpdatedAt: o.noteUpdatedAt,
       noteSpace: "quick" as const,
       space: "quickNotes" as const,
+      fileMissing: o.fileMissing,
     })),
   ]);
   /**

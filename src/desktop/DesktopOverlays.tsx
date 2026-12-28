@@ -88,6 +88,8 @@ export interface DesktopOverlaysProps {
   historyNoteId: string | null;
   onCloseHistory: () => void;
   onHistoryRestored: (restoredId: string) => void;
+  /** 261228：历史恢复 / 手动快照前先 flush 当前编辑（false = 保存失败应中止）。 */
+  onBeforeHistoryAction?: (noteId: string) => boolean | Promise<boolean>;
 
   syncToast: SyncToastData | null;
   syncAnchorRect: DOMRect | null;
@@ -121,7 +123,7 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
     searchPanelOpen, searchPanelQuery, onOpenNoteFromSearch, onOpenQuickNoteFromSearch, onCloseSearch,
     searchInitialSpace, searchDiaryNoteIds, onOpenAiConversationFromSearch,
     trashOpen, onCloseTrash, onTrashChanged, onTrashRestored, trashEmbed = false,
-    historyOpen, historyNoteId, onCloseHistory, onHistoryRestored,
+    historyOpen, historyNoteId, onCloseHistory, onHistoryRestored, onBeforeHistoryAction,
     syncToast, syncAnchorRect, syncProgress, onCloseSyncToast,
     settingsOpen, settingsCategory, settings, onCloseSettings, onSettingsChange,
     onS3SettingsChanged, onSyncSettingsChanged, cloudConfigured, cloudEnabled,
@@ -187,7 +189,7 @@ export function DesktopOverlays(props: DesktopOverlaysProps) {
       )}
       {historyOpen && (
         <DesktopRecoveryBoundary overlay scope="历史记录" title="历史记录加载失败" onClose={onCloseHistory}>
-          <HistoryPanel open noteId={historyNoteId} onClose={onCloseHistory} onRestored={onHistoryRestored} />
+          <HistoryPanel open noteId={historyNoteId} onClose={onCloseHistory} onRestored={onHistoryRestored} onBeforeHistoryAction={onBeforeHistoryAction} />
         </DesktopRecoveryBoundary>
       )}
       {syncToastWithProgress && <SyncToast data={syncToastWithProgress} onClose={onCloseSyncToast} anchorRect={syncAnchorRect} />}

@@ -117,4 +117,31 @@ describe("小记历史快照（261224 冲突归档）", () => {
     quickNotes.purgeQuickNote(note.id);
     expect(quickNotes.listQuickNoteHistory(note.id)).toHaveLength(0);
   });
+
+  it("261228：删除历史快照立即重算 quick_orphan_assets；缺失行保留且可清理", async () => {
+    const draftId = crypto.randomUUID();
+    const image = await quickNotes.stageImage(draftId, { bytes: [...PNG], filename: "hist2.png" });
+    const note = quickNotes.createQuickNote({
+      text: "有图",
+      body: '<p class="ne-p"><card type="inline" name="image" value="data:' + encodeURIComponent(JSON.stringify({ src: image.url })) + '"></card></p>',
+      draftId,
+      stagedImageIds: [image.id],
+    });
+    const filename = note.content.images[0].filename;
+    const snapshotId = Number(quickNotes.archiveLocalToHistory(note.id));
+    quickNotes.updateQuickNote(note.id, { text: "无图", body: "<p>无图</p>", draftId: crypto.randomUUID(), stagedImageIds: [], retainedImageIds: [note.content.images[0].id] });
+    const countRows = () => (quickNotes.databaseHandle.prepare("SELECT COUNT(*) c FROM quick_orphan_assets WHERE note_id=? AND filename=?").get(note.id, filename) as { c: number }).c;
+    expect(countRows()).toBe(0);
+    quickNotes.deleteQuickNoteHistory(snapshotId);
+    // 不调用 listOrphanQuickAssets（读时对账）：删除快照的路径必须已重算登记表
+    expect(countRows()).toBe(1);
+    const assetPath = path.join(root, "quick-notes", "assets", note.id, filename);
+    expect(fs.existsSync(assetPath)).toBe(true);
+    // 手动删磁盘文件 ⇒ 缺失行读时仍保留（fileMissing=true）并可清理
+    fs.rmSync(assetPath);
+    const listed = quickNotes.listOrphanQuickAssets().find((o) => o.noteId === note.id && o.filename === filename);
+    expect(listed?.fileMissing).toBe(true);
+    expect(quickNotes.cleanQuickAssets(note.id, [filename]).count).toBe(1);
+    expect(countRows()).toBe(0);
+  });
 });

@@ -392,6 +392,9 @@ export function SyncStatusPopover({
         open={conflicts.panelOpen}
         items={conflicts.items}
         error={conflicts.error}
+        loading={conflicts.loading}
+        loaded={conflicts.loaded}
+        onRetry={() => { void conflicts.reload(); }}
         busyId={conflicts.busyId}
         statusText={conflicts.statusText}
         onClose={conflicts.closePanel}

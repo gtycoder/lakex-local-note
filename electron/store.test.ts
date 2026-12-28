@@ -2418,3 +2418,69 @@ describe("缺正文文档清单与彻底删除（资源页 261023）", () => {
     } finally { db.close(); }
   });
 });
+
+describe("状态流转审计修复（261228）", () => {
+  it("缺正文文档：删除最后历史快照后资源仍可见（只读）；清理入口 fail-closed 不抛不删", () => {
+    const note = store.createNote("缺正文资源");
+    const assetsDir = path.join(dir, "note-assets", note.id);
+    fs.mkdirSync(assetsDir, { recursive: true });
+    const name = "1799000000000_aa11bb22.png";
+    fs.writeFileSync(path.join(assetsDir, name), "img");
+    const bodyPath = (store as any).notePath(note.id) as string;
+    store.saveNote(note.id, "缺正文资源", '<p><img src="http://127.0.0.1:19876/' + note.id + '/' + name + '"></p>');
+    store.historyLifecycle.createHistorySnapshot(note.id);
+    store.saveNote(note.id, "缺正文资源", "<p>无图</p>");
+    // 先删正文（缺正文），再删最后的历史快照：旧逻辑会让文件在可删/历史保护/回收站三支都消失
+    fs.rmSync(bodyPath);
+    for (const h of store.historyRepository.listForNote(note.id)) store.historyLifecycle.deleteHistory(h.id);
+    const removed = store.orphanLifecycle.listRemovedAssets().find((a) => a.noteId === note.id && a.filename === name);
+    expect(removed?.status).toBe("history");
+    expect(removed?.bodyMissing).toBe(true);
+    expect(removed?.orphanId).toBeUndefined();
+    const listed = store.orphanLifecycle.listNoteOrphans(note.id).find((o) => o.filename === name);
+    expect(listed?.bodyMissing).toBe(true);
+    // 清理入口：正文不可读 ⇒ 全部受保护（不抛 ENOENT、不删文件）
+    expect(() => store.orphanLifecycle.cleanNoteOrphans(note.id, [name])).not.toThrow();
+    expect(store.orphanLifecycle.cleanNoteOrphans(note.id, [name]).count).toBe(0);
+    expect(() => store.orphanLifecycle.cleanupUnreferencedAssetsForNote(note.id)).not.toThrow();
+    expect(fs.existsSync(path.join(assetsDir, name))).toBe(true);
+  });
+
+  it("历史保留清理遇到缺正文文档不中断：其余文档的过期快照继续清理", () => {
+    const broken = store.createNote("缺正文甲");
+    const normal = store.createNote("正常乙");
+    for (const n of [broken, normal]) {
+      store.saveNote(n.id, n.title, '<p class="ne-p">内容</p>');
+      store.historyLifecycle.createHistorySnapshot(n.id);
+      (store as any).db.prepare("UPDATE note_history SET created_at='2020-01-01T00:00:00.000Z', protected_until=NULL WHERE note_id=?").run(n.id);
+    }
+    const brokenAssetDir = path.join(dir, "note-assets", broken.id);
+    fs.mkdirSync(brokenAssetDir, { recursive: true });
+    fs.writeFileSync(path.join(brokenAssetDir, "keep.png"), "img");
+    fs.rmSync((store as any).notePath(broken.id));
+    const result = store.historyLifecycle.cleanupHistory();
+    expect(() => store.historyLifecycle.cleanupHistory()).not.toThrow();
+    expect(result.deletedSnapshots).toBeGreaterThanOrEqual(2);
+    expect(store.historyRepository.listForNote(normal.id)).toHaveLength(0);
+    expect(fs.existsSync(path.join(brokenAssetDir, "keep.png"))).toBe(true);
+  });
+
+  it("缺正文清单不包含回收站子树里的文档", () => {
+    const nb = store.createNotebook("缺正文回收站本");
+    const child = store.createNoteIn(nb.id, "缺正文子文档");
+    fs.rmSync((store as any).notePath(child.id));
+    expect(store.missingBody.listMissingBodies().some((doc) => doc.id === child.id)).toBe(true);
+    store.deleteTreeNode(nb.id);
+    expect(store.missingBody.listMissingBodies().some((doc) => doc.id === child.id)).toBe(false);
+  });
+
+  it("rebuildNoteCaches：正文恢复后无条件更新旧缓存与 FTS（不是仅补缺失）", () => {
+    const note = store.createNote("缓存重建");
+    store.updateNoteCaches(note.id, "# 旧缓存", "旧词存量");
+    expect(store.searchNotes("旧词存量").some((x) => x.id === note.id)).toBe(true);
+    store.rebuildNoteCaches(note.id, "<p>新词增量</p>");
+    expect(store.readNoteCaches(note.id).plain).toContain("新词增量");
+    expect(store.searchNotes("新词增量").some((x) => x.id === note.id)).toBe(true);
+    expect(store.searchNotes("旧词存量").some((x) => x.id === note.id)).toBe(false);
+  });
+});

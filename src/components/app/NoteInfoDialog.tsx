@@ -6,7 +6,7 @@
  * 口径：正文/历史快照 viewer = 原图；所有展示用小图 = ?w= 缩略档 + token。
  * 动作复用 native.*；父级路径可点击跳转目录。
  */
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Dialog } from "../ui/Overlay";
 import { Box, ChevronDown, ChevronRight, Clock, File, FolderOpen, History, Image as ImageIcon, Paperclip, Tag as TagIcon, X } from "lucide-react";
 import { native } from "../../lib/native";
@@ -49,6 +49,8 @@ export function NoteInfoDialog({ note, onClose, onRevealNoteFile, onOpenAssetsDi
   const [copied, setCopied] = useState(false);
   const [histPreview, setHistPreview] = useState<{ id: number; kind: NoteKind; html: string } | null>(null);
   const [histLoading, setHistLoading] = useState<number | null>(null);
+  /** 261228：连续点不同快照时只有最后请求可以落地（旧实现慢响应会覆盖新选中）。 */
+  const histPreviewSeqRef = useRef(0);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
 
   /** 右下角拖拽调整弹窗大小（默认尺寸见 .note-info-dialog）。 */
@@ -104,12 +106,14 @@ export function NoteInfoDialog({ note, onClose, onRevealNoteFile, onOpenAssetsDi
   };
 
   const toggleHistory = (id: number): void => {
-    if (histPreview?.id === id) { setHistPreview(null); return; }
+    const seq = ++histPreviewSeqRef.current;
+    if (histPreview?.id === id) { setHistPreview(null); setHistLoading(null); return; }
+    setHistPreview(null);
     setHistLoading(id);
     native.previewHistorySnapshot(id)
-      .then((p) => setHistPreview(p ? { id, kind: p.kind, html: p.html } : null))
-      .catch(() => setHistPreview(null))
-      .finally(() => setHistLoading(null));
+      .then((p) => { if (histPreviewSeqRef.current === seq) setHistPreview(p ? { id, kind: p.kind, html: p.html } : null); })
+      .catch(() => { if (histPreviewSeqRef.current === seq) setHistPreview(null); })
+      .finally(() => { if (histPreviewSeqRef.current === seq) setHistLoading(null); });
   };
 
   // 内联快照预览：doc 走 <NoteDocPreview>（与回收站/历史面板/标签空间同一实现、同一排版字号；

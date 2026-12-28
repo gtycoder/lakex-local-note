@@ -11,6 +11,7 @@ import { planTabReload } from "../core/planTabReload";
 import { formatDateTime } from "../core/dateFormat";
 import { takeNotesWithMissingImages } from "../lib/assetErrorTracker";
 import { createRequestVersion } from "../core/requestVersion";
+import { bumpWorkspaceRevision } from "./workspaceRevision";
 import type { ConflictSnapshotNotice, NoteDigest, NoteSummary, SyncStatus, TreeNode } from "../lib/types";
 import type { NoticeState, OpenTab } from "../desktop/desktopTypes";
 import type { QuickNotesWorkspaceHandle } from "../features/quickNotes/QuickNotesWorkspace";
@@ -70,6 +71,7 @@ export function useSyncProgress({
       void native.listNoteSummaries().then((items) => setNotes(items)).catch(() => undefined);
       void native.listTreeNodes().then(setTreeNodes).catch(() => undefined);
       void quickNotesRef.current?.refresh();
+      bumpWorkspaceRevision();
     };
     return native.onSyncProgress((progress) => {
       // 261028 P1：失败广播带分类 —— 可重试（另一台设备在发布）走状态栏软提示，不弹红；
@@ -111,6 +113,8 @@ export function useSyncProgress({
         // `tagSpace.tagOptions`，用户不在标签页时也必须随同步变新，否则筛选项会缺/多。
         // SyncProgress 没有「标签变更」字段（也不为这个加协议字段）：done 且无错就无条件刷。
         void reloadTagSpaceRef.current?.();
+        // 261228：同步完成 ⇒ 打开中的资源/历史/回收站等 keep-alive 面板重读（统一版本号，不再逐个手加刷新点）。
+        bumpWorkspaceRevision();
         // 同步下载会更新磁盘上的 .lake；已打开且无本地未保存修改的 tab 需要重载正文，
         // 否则用户看不到另一端的最新内容（P0：自动同步后打开文档不刷新）。
         // 若本地改动被远端覆盖（已存历史），即使 tab 是 dirty 也要强制重载为远端内容。

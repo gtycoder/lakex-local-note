@@ -89,9 +89,14 @@ export class AssetRepository {
   }
 
   getProtectedRefs(noteId: string, candidates?: readonly string[]): Set<string> {
-    const refs = candidates
-      ? protectedBodyAssetRefs(fs.readFileSync(this.notePathFor(noteId), "utf8"), candidates)
-      : this.getCurrentContentRefs(noteId);
+    // 261228：正文缺失/不可读时不能判定引用集。带 candidates 的删除路径必须 fail-closed（全部受保护）：
+    // 否则原实现 readFileSync 直接抛 ENOENT，缺正文文档的孤儿清理、单条删除与定时历史清理都会中断。
+    const content = this.readCurrentContent(noteId);
+    const refs: Set<string> = content === null
+      ? new Set(candidates ?? [])
+      : candidates
+        ? protectedBodyAssetRefs(content, candidates)
+        : this.extractAssetRefs(content);
     for (const filename of this.getHistoryRefs(noteId, candidates !== undefined)) refs.add(filename);
     // 未保存草稿引用的资源同受保护。粘贴图落盘即登记孤儿、正文要等防抖保存（1s）才引用它，
     // 草稿正是这段窗口里"用户还要它"的唯一记录（审计 260918 D3/F6：崩溃/强制退出后重启，

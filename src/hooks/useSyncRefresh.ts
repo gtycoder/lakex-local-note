@@ -9,6 +9,7 @@ import type { NoteReloadGuard } from "../core/requestVersion";
 import { isTagDirectoryWrite } from "../core/quickNoteTags";
 import { isGoneNote } from "../core/syncDecisions";
 import { shouldReloadOnNoteBodyChanged } from "../core/noteBodyBroadcast";
+import { bumpWorkspaceRevision } from "./workspaceRevision";
 
 export interface UseSyncRefreshOptions {
   setPendingSummary: Dispatch<SetStateAction<SyncPendingSummary>>;
@@ -37,6 +38,10 @@ export function useSyncRefresh({
   // 其它窗口 / 浏览器端写入后：重读目录树 + 摘要（此前没有 library-changed，目录不刷新，用户 260924 报）。
   useEffect(() => {
     return native.onLibraryChanged((detail) => {
+      // 261228：任何持久化数据变更（含资源/历史写通道、定时清理）都 bump 一次全局版本，
+      // 打开中的资源/历史/回收站等面板据此重读；下面只保留原有的树/摘要刷新面。
+      bumpWorkspaceRevision();
+      if (detail?.resourcesOnly) return;
       if (isTagDirectoryWrite(detail?.channel)) return;
       void native.listTreeNodes().then(setTreeNodes).catch((error) => reportNativeActionError("刷新同步摘要", error));
       void native.listNoteSummaries().then(setNotes).catch((error) => reportNativeActionError("刷新同步摘要", error));
@@ -124,8 +129,13 @@ export function useSyncRefresh({
         const updated = await native.readNote(restoredId);
         if (!noteReloadGuardRef.current.isCurrent(token)) return;
         rlog.debug("sync-tab", "history-restore reload", { noteId: restoredId, readMs: Math.round(performance.now() - t0) });
-        setOpenTabs((tabs) => tabs.map((tab) => tab.noteId === restoredId
-          ? { ...tab, title: updated.title, content: updated.content, dirty: false, reloadKey: (tab.reloadKey ?? 0) + 1, ...(updated.contentHash ? { baseHash: updated.contentHash } : {}) }
+        // 261228：恢复前已 flush，但读取期间用户若又开始输入（dirty）则不能覆盖新编辑。
+        if (openTabsRef.current.find((tab) => tab.noteId === restoredId)?.dirty) {
+          rlog.debug("sync-tab", "history-restore reload skipped (edited during restore)", { noteId: restoredId });
+          return;
+        }
+        setOpenTabs((tabs) => tabs.map((tab) => tab.noteId === restoredId && !tab.dirty
+          ? { ...tab, title: updated.title, content: updated.content, dirty: false, reloadKey: (tab.reloadKey ?? 0) + 1, lastDigest: { title: updated.title, updatedAt: updated.updatedAt }, ...(updated.contentHash ? { baseHash: updated.contentHash } : {}) }
           : tab));
         bumpRevision(restoredId);
       } catch { /* 文档未打开或读取失败则跳过 */ }

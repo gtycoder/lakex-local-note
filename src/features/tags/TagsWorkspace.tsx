@@ -164,6 +164,8 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   const clearReturnFocus = useCallback(() => setReturnFocus(null), []);
   const [previewBody, setPreviewBody] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  /** 261228：预览请求按选择投票 —— 连续点 A/B 时旧的慢响应不能把正文写回 A。 */
+  const previewSeqRef = useRef(0);
   const [previewError, setPreviewError] = useState<string | null>(null);
   /** 正在「移除该标签」的条目 key（禁点 + 显示进行中）。 */
   const [removingKey, setRemovingKey] = useState<string | null>(null);
@@ -298,6 +300,7 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
   }, [dragId, directory, run, onReorderTags, onReload]);
 
   const openPreview = useCallback(async (item: TagAggregateItem) => {
+    const seq = ++previewSeqRef.current;
     setPreviewItem(item);
     setPreviewBody(null);
     setPreviewError(null);
@@ -310,12 +313,13 @@ export function TagsWorkspace(props: TagsWorkspaceProps) {
     setPreviewLoading(true);
     try {
       const body = await onLoadPreview(item);
+      if (previewSeqRef.current !== seq) return;
       setPreviewBody(body);
       if (body === null) setPreviewError("正文读取失败或已丢失（可回原空间打开）。");
     } catch (error) {
-      setPreviewError(getNativeErrorMessage(error));
+      if (previewSeqRef.current === seq) setPreviewError(getNativeErrorMessage(error));
     } finally {
-      setPreviewLoading(false);
+      if (previewSeqRef.current === seq) setPreviewLoading(false);
     }
   }, [onLoadPreview]);
 

@@ -355,7 +355,7 @@ export interface LakeNative {
   saveHistorySettings(settings: { maxSnapshots: number; retentionDays: number; cleanupIntervalHours: number; snapshotIntervalMinutes: number }): Promise<void>;
   getHistoryStats(): Promise<{ snapshotCount: number; totalBytes: number }>;
   getLastHistoryCleanup(): Promise<LastHistoryCleanup>;
-  listNoteOrphans(noteId: string): Promise<Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean }>>;
+  listNoteOrphans(noteId: string): Promise<Array<{ filename: string; size: number; mimeType: string; protectedByHistory: boolean; bodyMissing?: boolean }>>;
   previewHistorySnapshot(historyId: number): Promise<{
     /** 文档类型：doc 的 html 是 Lake 正文（viewer 渲染）；非 doc 是内部 JSON（结构化预览）。 */
     kind: NoteKind;
@@ -383,7 +383,7 @@ export interface LakeNative {
   cleanOrphanAssets(): Promise<CleanOrphanResult>;
   deleteOrphanAsset(payload: number | { space: "quickNotes"; noteId: string; filename: string }): Promise<{ deleted: boolean; freedBytes: number }>;
   readOrphanPreview(id: number): Promise<{ filename: string; mimeType: string; supported: boolean; dataUrl?: string }>;
-  listRemovedAssets(): Promise<Array<{ noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number; size: number; mimeType: string; noteTitle?: string; noteState?: "active" | "trash" | "missing"; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick"; fileMissing?: boolean }>>;
+  listRemovedAssets(): Promise<Array<{ noteId: string; filename: string; status: "orphan" | "history"; orphanId?: number; size: number; mimeType: string; noteTitle?: string; noteState?: "active" | "trash" | "missing"; detectedAt?: string; noteUpdatedAt?: string; noteSpace?: "doc" | "diary" | "quick"; fileMissing?: boolean; bodyMissing?: boolean }>>;
   readAssetPreview(noteId: string, filename: string): Promise<{ filename: string; mimeType: string; supported: boolean; dataUrl?: string }>;
   /** 列出某篇文档 note-assets 里的图片（多文档推理的附件源；只回 filename/size/mimeType，不算 sha）。 */
   listNoteImageAssets(noteId: string): Promise<Array<{ filename: string; size: number; mimeType: string }>>;
@@ -509,7 +509,7 @@ export interface LakeNative {
   onSyncProgress(callback: (progress: SyncProgress) => void): () => void;
   onPendingSummaryChanged(callback: (summary: import("./types").SyncPendingSummary) => void): () => void;
   /** 目录树结构变更（其它窗口/浏览器端写入后广播）→ 调用方重读目录树。 */
-  onLibraryChanged(callback: (detail: { channel?: string }) => void): () => void;
+  onLibraryChanged(callback: (detail: { channel?: string; resourcesOnly?: boolean }) => void): () => void;
   /** 正文变更（其它窗口/浏览器端保存后广播；只带 id/hash）→ 调用方按"是否打开"决定是否重读。 */
   onNoteBodyChanged(callback: (detail: import("./types").NoteBodyChangedDetail) => void): () => void;
   /** 窗口全屏（macOS 独立 Space）状态变化 → 全屏附件预览 toolbar 收口（261221 起顶栏不再消费）。 */
@@ -776,7 +776,7 @@ export const native = {
   openWebClient: () => api().openWebClient(),
   onSyncProgress: (callback: (progress: SyncProgress) => void) => api().onSyncProgress(callback),
   onPendingSummaryChanged: (callback: (summary: import("./types").SyncPendingSummary) => void) => api().onPendingSummaryChanged(callback),
-  onLibraryChanged: (callback: (detail: { channel?: string }) => void) => api().onLibraryChanged(callback),
+  onLibraryChanged: (callback: (detail: { channel?: string; resourcesOnly?: boolean }) => void) => api().onLibraryChanged(callback),
   // 老主进程 / 老 preload 没有这个通道时返回空订阅（dev HMR 期间主进程尚未重启也不会抛 TypeError）。
   onNoteBodyChanged: (callback: (detail: import("./types").NoteBodyChangedDetail) => void) => {
     const host = api();

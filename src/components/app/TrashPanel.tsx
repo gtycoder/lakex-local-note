@@ -30,6 +30,12 @@ import { cloudStateHint } from "../../core/cloudState";
 import { HistorySnapshotPreview } from "./HistorySnapshotPreview";
 import { NoteDocPreview } from "./NoteDocPreview";
 import type { NoteKind } from "../../core/noteKind";
+import { useAsyncResource } from "../../hooks/useAsyncResource";
+import { useSettledWorkspaceRevision } from "../../hooks/workspaceRevision";
+
+/** 261228：两条独立读流的初始值（稳定引用）。 */
+const EMPTY_TRASH_ITEMS: TrashItem[] = [];
+const EMPTY_QUICK_TRASH_ITEMS: QuickNoteTrashItem[] = [];
 
 /** 行的类型名（标题/时间兜底共用，单一来源）。 */
 function trashItemKindLabel(item: TrashItem): string {
@@ -179,11 +185,23 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
 }) {
   const [tab, setTab] = useState<TrashScope>("docs");
   const [clearing, setClearing] = useState(false);
-  const [items, setItems] = useState<TrashItem[]>([]);
-  const [quickItems, setQuickItems] = useState<QuickNoteTrashItem[]>([]);
-  /** hint = 不可预览时的可操作说明（task-89：目录 / 缺正文引用 / 正文文件不在本机，绝不留空白占位）。 */
+  // 261228：文档回收站与小记回收站是两条独立读流（统一 useAsyncResource：各版本/加载/错误互不干扰）。
+  const docsResource = useAsyncResource(open ? () => native.listTrash() : null, [open], EMPTY_TRASH_ITEMS);
+  const quickResource = useAsyncResource(open ? () => native.listQuickNoteTrash() : null, [open], EMPTY_QUICK_TRASH_ITEMS);
+  const items = docsResource.data;
+  const quickItems = quickResource.data;
+  const refresh = docsResource.reload;
+  const refreshQuick = quickResource.reload;
+  // 261228：同步 / 其它窗口 / 定时 purge 改数据后，打开中的回收站自动重拉（保留数据，不清空）。
+  const settledRevision = useSettledWorkspaceRevision();
+  const revisionSeenRef = useRef(settledRevision);
+  useEffect(() => {
+    if (revisionSeenRef.current === settledRevision) return;
+    revisionSeenRef.current = settledRevision;
+    if (!open) return;
+    void Promise.all([refresh(), refreshQuick()]);
+  }, [settledRevision, open, refresh, refreshQuick]);  /** hint = 不可预览时的可操作说明（task-89：目录 / 缺正文引用 / 正文文件不在本机，绝不留空白占位）。 */
   const [selected, setSelected] = useState<{ id: string; title: string; noteId: string | null; html: string; kind?: NoteKind; hint?: string } | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 恢复后的资源告警（恢复成功但有的资源没拉回来）——内联提示：回收站空间里状态栏是隐藏的，
    *  走全局 notice 会看不见（261006 实测）。 */
@@ -195,47 +213,11 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   const floating = useFloatingDialog({ id: "trash", initialSize: { w: 1000, h: 640 }, minSize: { w: 740, h: 460 } });
   /** 确认浮层（DT-02）：替代 window.confirm；弹窗与成页共用同一份 body，所以渲染在 body 里。 */
   const { confirm, confirmElement } = useConfirm();
-  const docsVersionRef = useRef(createRequestVersion());
   const previewVersionRef = useRef(createRequestVersion());
-  const quickVersionRef = useRef(createRequestVersion());
-
-  const refresh = async () => {
-    const version = docsVersionRef.current.next();
-    setLoading(true);
-    setError(null);
-    try {
-      const nextItems = await native.listTrash();
-      if (docsVersionRef.current.isCurrent(version)) setItems(nextItems);
-    } catch (e) {
-      if (docsVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(e));
-    } finally {
-      if (docsVersionRef.current.isCurrent(version)) setLoading(false);
-    }
-  };
-
-  const refreshQuick = async () => {
-    const version = quickVersionRef.current.next();
-    try {
-      const nextItems = await native.listQuickNoteTrash();
-      if (quickVersionRef.current.isCurrent(version)) setQuickItems(nextItems);
-    } catch (e) {
-      if (quickVersionRef.current.isCurrent(version)) setError(getNativeErrorMessage(e));
-    }
-  };
 
   useEffect(() => {
-    docsVersionRef.current.invalidate();
-    quickVersionRef.current.invalidate();
-    if (open) {
-      void refresh();
-      void refreshQuick();
-      void native.getS3GcSettings().then((s) => setTrashAutoPurgeDays(s.trashRetention?.pending ? null : s.trashAutoPurgeDays)).catch(() => setTrashAutoPurgeDays(null));
-    }
-    return () => {
-      docsVersionRef.current.invalidate();
-      quickVersionRef.current.invalidate();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!open) return;
+    void native.getS3GcSettings().then((s) => setTrashAutoPurgeDays(s.trashRetention?.pending ? null : s.trashAutoPurgeDays)).catch(() => setTrashAutoPurgeDays(null));
   }, [open]);
 
   useEffect(() => {
@@ -250,7 +232,13 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   const preview = async (item: TrashItem) => {
     const title = trashItemTitle(item);
     const blocked = trashPreviewHint(item);
-    if (blocked) { setSelected({ id: item.id, title, noteId: null, html: "", hint: blocked }); return; }
+    if (blocked) {
+      // 261228：不可预览项也是一个新的选择 —— 必须作废在途预览，否则旧 readNote 返回会覆盖提示。
+      previewVersionRef.current.invalidate();
+      setPreviewing(false);
+      setSelected({ id: item.id, title, noteId: null, html: "", hint: blocked });
+      return;
+    }
     const noteFileId = item.noteFileId;
     if (!noteFileId) return; // trashPreviewHint 已挡掉空引用，这里只为收窄类型
     const version = previewVersionRef.current.next();
@@ -343,6 +331,8 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
         : res?.parentTitle
           ? `已恢复到「${res.parentTitle}」。`
           : "已恢复。";
+      previewVersionRef.current.invalidate();
+      setPreviewing(false);
       setSelected(null);
       await refresh();
       onRestored(id);
@@ -373,7 +363,10 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
     }))) return;
     try {
       await native.purgeTrash(id);
-      if (selected?.id === id) setSelected(null);
+      // 261228：彻底删除父节点会级联删除子节点（选中的可能是子项）⇒ 一律撤销在途预览并清选择。
+      previewVersionRef.current.invalidate();
+      setPreviewing(false);
+      setSelected(null);
       await refresh();
       onChanged?.();
     } catch (e) {
@@ -384,6 +377,11 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
   const treeItems = useMemo(() => items.filter((item) => Boolean(item.fromDiary) === (tab === "diary")), [items, tab]);
   const diaryCount = useMemo(() => items.filter((item) => item.fromDiary).length, [items]);
   const roots = useMemo(() => trashTreeOf(treeItems), [treeItems]);
+  const docsReady = docsResource.loaded && docsResource.status !== "loading";
+  const docsWaiting = docsResource.status === "loading" || (!docsResource.loaded && !docsResource.error);
+  const quickReady = quickResource.loaded && quickResource.status !== "loading";
+  const quickWaiting = quickResource.status === "loading" || (!quickResource.loaded && !quickResource.error);
+  const activeLoadError = tab === "quick" ? quickResource.error : docsResource.error;
   const emptyLabels = { docs: "文档", quick: "小记", diary: "日记" };
   const tabLabel = emptyLabels[tab];
   const itemCount = tab === "quick" ? quickItems.length : treeItems.length;
@@ -455,13 +453,13 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
       <div className="ln-tabs trash-panel-tabs">
         <div className="ln-tabs__track" role="tablist" aria-label="回收站">
           <button type="button" role="tab" aria-selected={tab === "docs"} className={`ln-tabs__item${tab === "docs" ? " is-active" : ""}`} onClick={() => switchTab("docs")}>
-            文档<span className="ln-tabs__count">{items.length - diaryCount}</span>
+            文档<span className="ln-tabs__count">{docsReady ? items.length - diaryCount : "…"}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === "quick"} className={`ln-tabs__item${tab === "quick" ? " is-active" : ""}`} onClick={() => switchTab("quick")}>
-            小记<span className="ln-tabs__count">{quickItems.length}</span>
+            小记<span className="ln-tabs__count">{quickReady ? quickItems.length : "…"}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === "diary"} className={`ln-tabs__item${tab === "diary" ? " is-active" : ""}`} onClick={() => switchTab("diary")}>
-            日记<span className="ln-tabs__count">{diaryCount}</span>
+            日记<span className="ln-tabs__count">{docsReady ? diaryCount : "…"}</span>
           </button>
         </div>
       </div>
@@ -479,22 +477,31 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
       {restoreNotice && (
         <p className="trash-panel-notice" role="status">{restoreNotice}</p>
       )}
-      {error && <div className="trash-error">{error}</div>}
+      {(error || activeLoadError) && (
+        <div className="trash-error" role="alert">
+          {error ?? activeLoadError}
+          {activeLoadError && (
+            <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void (tab === "quick" ? quickResource.reload() : docsResource.reload())}>重试</button>
+          )}
+        </div>
+      )}
       {/* 左列 = 当前页签的数据（文档树 / 小记行），右列 = 共用预览区：小记与文档走**同一条**预览链（261124 用户点单）。 */}
       <SplitPane ariaLabel="调整回收站列表宽度" storageKey="trash" minRight={280}>
         <div className="history-list ln-list-panel ln-list-panel--background history-list-left">
           {tab !== "quick" ? (
             <>
-              {loading && <div className="ln-empty">加载中…</div>}
-              {!loading && treeItems.length === 0 && <div className="ln-empty">回收站是空的</div>}
-              {!loading && roots.map((branch) => (
+              {docsWaiting && <div className="ln-empty">加载中…</div>}
+              {!docsWaiting && docsResource.loaded && !docsResource.error && treeItems.length === 0 && <div className="ln-empty">回收站是空的</div>}
+              {!docsWaiting && docsResource.loaded && roots.map((branch) => (
                 <TrashTreeRow key={branch.row.id} branch={branch} isRoot selectedId={selected?.id ?? null}
                   trashAutoPurgeDays={trashAutoPurgeDays}
                   onSelect={(it) => void preview(it)} onRestore={(id) => void restore(id)} onPurge={(id) => void purge(id)} />
               ))}
             </>
-          ) : quickItems.length === 0 ? (
-            <div className="ln-empty">回收站是空的</div>
+          ) : quickWaiting ? (
+            <div className="ln-empty">加载中…</div>
+          ) : !quickResource.loaded && quickResource.error ? null : quickItems.length === 0 ? (
+            quickResource.error ? null : <div className="ln-empty">回收站是空的</div>
           ) : (
             // 小记行 = 文档行同一套结构与类（包 .trash-tree-node ⇒ 文本保底宽 / 徽标让位 / 按钮复位 /
             // 整行可点 / 动作浮层这些 task-89 与 task-105 的规则原样复用，不写第二份行样式）。

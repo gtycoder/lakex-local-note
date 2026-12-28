@@ -6,7 +6,7 @@ import { formatBytes } from "../../../../lib/formatBytes";
 import { formatDateTime } from "../../../../core/dateFormat";
 
 export function HistorySection({ c }: { c: SettingsPanelContext }) {
-  const { hist, histCfg, histText, lastCleanup, runCleanup, saveHistCfg, stats } = c;
+  const { hist, histCfg, histText, lastCleanup, runCleanup, saveHistCfg, stats, statsError, reloadStats } = c;
   return (
     <>
               <>
@@ -14,12 +14,18 @@ export function HistorySection({ c }: { c: SettingsPanelContext }) {
                   <Block itemId="history-stats">
                     <div className="config-stats">
                       <span>快照 <strong>{stats ? stats.snapshotCount : "—"}</strong> 份</span>
-                      <span>{stats ? formatBytes(stats.totalBytes) : "统计中…"}</span>
+                      <span>{stats ? formatBytes(stats.totalBytes) : statsError ? "统计读取失败" : "统计中…"}</span>
                       {lastCleanup && <span>上次清理 {formatDateTime(new Date(lastCleanup.at))}，{lastCleanup.deletedSnapshots} 份，{formatBytes(lastCleanup.freedBytes)}</span>}
                     </div>
                     <div className="config-block__actions">
                       <button className="ln-btn ln-btn--outlined ln-btn--danger-text" onClick={() => void runCleanup()} disabled={hist.busy}><Trash size={14} /> {hist.busy ? "清理中…" : "立即清理"}</button>
                     </div>
+                    {statsError && (
+                      <div className="block__text" role="alert">
+                        读取历史统计失败：{statsError}
+                        <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => reloadStats()}>重试</button>
+                      </div>
+                    )}
                     {histText && <div className="block__text">{histText}</div>}
                   </Block>
                   {histCfg && (

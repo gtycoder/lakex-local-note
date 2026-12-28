@@ -338,7 +338,7 @@ export class Store {
       isSafeSegment: isSafePathSegment,
       reviveTombstone: (noteId) => this.syncReconciliation.reviveTombstone(noteId),
       detectOrphans: (noteId, content) => this.orphanLifecycle.detectOrphans(noteId, content),
-      ensureNoteCaches: (noteId, content) => this.ensureNoteCaches(noteId, content),
+      rebuildNoteCaches: (noteId, content) => this.rebuildNoteCaches(noteId, content),
       logImport: (noteId, bytes, assetCount, startedAt) => this.logScopes.store.info(`[perf] importRemoteNote ${noteId} ${Date.now() - startedAt}ms (lake=${bytes}B, assets=${assetCount})`),
     });
     this.assetRepository = new AssetRepository({
@@ -1163,6 +1163,13 @@ export class Store {
    * 已有缓存时不覆盖；传 lakeContent 则用它（避免重复读盘）。
    * 返回是否写入了新缓存。
    */
+  /** 261228：正文被恢复/云端回填后**无条件**重算派生缓存与 FTS（按 kind，与 save 同一套）。
+   *  不能用 ensureNoteCaches（只补缺失）：旧缓存保留会让搜索仍命中旧正文 / 搜不到新正文。 */
+  rebuildNoteCaches(id: string, content: string): void {
+    const { markdown, plain } = this.searchTextFor(id, content);
+    this.updateNoteCaches(id, markdown, plain);
+  }
+
   ensureNoteCaches(id: string, lakeContent?: string): boolean {
     const caches = this.readNoteCaches(id);
     if (caches.markdown && caches.plain) return false;

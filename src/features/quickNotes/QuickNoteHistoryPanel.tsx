@@ -18,6 +18,7 @@ import { NoteDocPreview } from "../../components/app/NoteDocPreview";
 import { formatDateTime } from "../../core/dateFormat";
 import { pickCurrentHistorySnapshotId } from "../../core/historyCurrent";
 import type { QuickNoteHistorySummary } from "../../core/quickNoteHistory";
+import { useSettledWorkspaceRevision } from "../../hooks/workspaceRevision";
 
 export function QuickNoteHistoryPanel({ noteId, onClose, onRestored }: {
   noteId: string;
@@ -73,6 +74,16 @@ export function QuickNoteHistoryPanel({ noteId, onClose, onRestored }: {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteId]);
+
+  // 261228：同步完成 / 其它窗口 / 定时清理后重读（与 HistoryPanel 同源）；保留当前列表，短时多次合并。
+  const settledRevision = useSettledWorkspaceRevision();
+  const revisionSeenRef = useRef(settledRevision);
+  useEffect(() => {
+    if (revisionSeenRef.current === settledRevision) return;
+    revisionSeenRef.current = settledRevision;
+    void refreshHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settledRevision, noteId]);
 
   const previewHistoryInline = async (h: QuickNoteHistorySummary) => {
     const version = previewVersionRef.current.next();

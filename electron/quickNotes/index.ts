@@ -411,6 +411,11 @@ export class QuickNotesStore {
   restoreQuickNoteHistory(historyId: number): string { return restoreQuickNoteHistory(this.historyDeps, historyId); }
   deleteQuickNoteHistory(historyId: number): void { deleteQuickNoteHistory(this.historyDeps, historyId); }
   cleanupQuickNoteHistory(settings: { maxSnapshots: number; retentionDays: number }) { return cleanupQuickNoteHistory(this.historyDeps, settings); }
+  /** 261228：设置页历史统计要包含小记历史快照（与 cleanup_history 的合并口径一致）。 */
+  quickHistoryStats(): { snapshotCount: number; totalBytes: number } {
+    const row = this.db.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS bytes FROM quick_note_history").get() as { c: number; bytes: number };
+    return { snapshotCount: row.c, totalBytes: row.bytes };
+  }
   listQuickNoteHistoryRefs(noteId: string): Set<string> { return listQuickNoteHistoryRefs(this.historyDeps, noteId); }
   purgeOrphanQuickNote(id: string): void { purgeOrphanQuickNote(this.trashDeps, id); }
 
@@ -492,20 +497,17 @@ export class QuickNotesStore {
   // 继续带着它，云端永不释放，资源页也看不到（orphan_assets 只覆盖文档 note-assets）。
   // 这里只做「列 + 清」；清理后标 quick_assets_dirty，让该条小记下次发布时把声明收窄。
 
-  /** 261214：列出小记孤儿（读取时对账；正文读不到的条目不猜，保留旧行）。 */
-  listOrphanQuickAssets(): Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; detectedAt: string; noteUpdatedAt: string; cloudDeleted: boolean }> {
+  /** 261214：列出小记孤儿（读取时对账；正文读不到的条目不猜，保留旧行）。
+   *  261228：对账保留「缺失」行（keepMissingRows），并回传 fileMissing（与文档资源页同口径）。 */
+  listOrphanQuickAssets(): Array<{ noteId: string; filename: string; size: number; mimeType: string; previewText: string; detectedAt: string; noteUpdatedAt: string; cloudDeleted: boolean; fileMissing: boolean }> {
     const notes = this.db.prepare("SELECT id FROM quick_notes").all() as Array<{ id: string }>;
     for (const note of notes) {
-      const dir = assetDirOf(this.paths, note.id);
-      let names: string[] = [];
-      try { names = fs.readdirSync(dir).filter((n) => !n.includes(".tmp-")); } catch { names = []; }
-      if (names.length === 0) { this.db.prepare("DELETE FROM quick_orphan_assets WHERE note_id=?").run(note.id); continue; }
       let referenced: Set<string>;
       try {
         const raw = JSON.parse(fs.readFileSync(itemPathOf(this.paths, note.id), "utf8")) as { images?: Array<{ filename?: unknown }> };
         referenced = new Set((raw.images ?? []).map((i) => i.filename).filter((f): f is string => typeof f === "string"));
       } catch { continue; }
-      this.reconcileQuickOrphans(note.id, referenced);
+      this.reconcileQuickOrphans(note.id, referenced, { keepMissingRows: true });
     }
     const rows = this.db.prepare(
       "SELECT o.note_id AS noteId, o.filename, o.size, o.mime_type AS mimeType, o.detected_at AS detectedAt, o.cloud_deleted_at AS cloudDeletedAt, n.preview_text AS previewText, n.updated_at AS noteUpdatedAt " +
@@ -515,12 +517,13 @@ export class QuickNotesStore {
       noteId: r.noteId, filename: r.filename, size: r.size, mimeType: r.mimeType,
       // 261214：资源页标题用统一摘要（30 字），不再显示整段 preview_text。
       previewText: quickNoteSummary(r.previewText ?? ""), detectedAt: r.detectedAt, noteUpdatedAt: r.noteUpdatedAt, cloudDeleted: r.cloudDeletedAt != null,
+      fileMissing: !fs.existsSync(path.join(assetDirOf(this.paths, r.noteId), r.filename)),
     }));
   }
 
   /** 保存/导入/恢复后对账（引用集来自正文 images[]）——与文档 detectOrphans 同一套语义。 */
-  reconcileQuickOrphans(noteId: string, referenced: Iterable<string>): void {
-    reconcileQuickOrphans(this.db, this.paths, noteId, referenced);
+  reconcileQuickOrphans(noteId: string, referenced: Iterable<string>, options?: { keepMissingRows?: boolean }): void {
+    reconcileQuickOrphans(this.db, this.paths, noteId, referenced, options);
   }
 
   /** 清理小记孤儿文件（只删「正文不再引用」的磁盘文件）；删前再读正文复核，删完删行并标 dirty。 */
@@ -550,9 +553,15 @@ export class QuickNotesStore {
       if (!refs || refs.has(t.filename)) continue;
       try {
         recordOrphanRemoval(this.db, "quickNotes", t.noteId, t.filename);
-        fs.unlinkSync(path.join(assetDirOf(this.paths, t.noteId), t.filename));
+        const full = path.join(assetDirOf(this.paths, t.noteId), t.filename);
+        let size = 0;
+        // 261228：文件已不在（「缺失」行）也要能清掉登记；存在时删文件并计入释放字节。
+        if (fs.existsSync(full)) {
+          const st = fs.statSync(full);
+          if (st.isFile()) { size = st.size; fs.unlinkSync(full); }
+        }
         settleOrphanRemovals(this.db, "quickNotes", t.noteId, [t.filename]);
-        freed += t.size;
+        freed += size;
         count += 1;
       } catch { /* 删不掉：下次再列出来 */ }
     }
