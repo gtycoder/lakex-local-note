@@ -7,6 +7,13 @@
 
 ## 0. 最新交接（最近批次；更早的见 git）
 
+- 2026-12-28 **v2.2.6 已发布**：fix 提交 `84a836cd` / release 提交 `fe543018` / 注解 tag `v2.2.6` 已双推 Gitee+GitHub；GitHub Actions Release run `52278171320` 四 job（Android / macOS / Windows / Publish）全 success，2026-12-28T10:56:24Z 发布，8 资产（mac arm64/x64 dmg+zip、Windows exe、Android release apk、latest.json、release-body.md）；latest.json = version 2.2.6 / versionCode 21206（已下载核对）；release-body = RELEASE-NOTES v2.2.6 段。**本轮只修状态流转与读侧一致性，未触碰正式数据目录**。修复与根因：
+  ① **历史面板首开「未引用文件 0」**（用户截图）：旧实现只在点击页签时加载孤儿，且与历史快照共用 loading/版本 ⇒ 首开显示 0、并发请求互相作废。现打开即并行加载历史+孤儿，两流独立 version/loading/loaded/error；未就绪计数显示「…」、失败显示「!」与持久错误+重试，只有成功才显示真实计数；切换页签仅未成功/失败时重拉。
+  ② **历史恢复丢编辑（P0）**：桌面历史面板与同步记录恢复前经 `prepareForHistoryRestore` 取消该文档 save/draft 定时器并 flush 脏标签（保存失败中止恢复）；恢复后并行刷新历史/孤儿/当前 hash，tab 守卫避免脏标签被覆盖，并更新 `lastDigest/baseHash`。
+  ③ **正确性/可见性**：缺正文文档不再因删最后历史快照而让资源三处消失（`bodyMissing` 标记 + 受保护/fail-closed，清理不再 ENOENT 中断其他文档）；小记删/清历史快照立即重算孤儿、缺失行保留元数据+`fileMissing` 可清；缺正文清单排除回收站子树；缺正文云恢复/远端导入/历史恢复重建缓存与 FTS（新增 `rebuildNoteCaches`，远端导入不再只补缺失），同步仅改标题也更新 FTS 标题；手动/启动/定期清理与设置页统计合并小记历史快照并记录「上次清理」，历史统计读取失败可见可重试。
+  ④ **统一读侧状态与失效协议**：新增 `hooks/useAsyncResource`（单流独立版本/loading/loaded/error/reload）与 `hooks/workspaceRevision`（`bumpWorkspaceRevision` / `useSettledWorkspaceRevision(150ms)`）。`library-changed` 新增 `resourcesOnly`，资源/历史写通道与同步进度、启动/定期历史清理、回收站自动过期均 bump/广播；AssetsBrowser（可删/缺正文/缺小记三流）、HistoryPanel（历史/孤儿/当前 hash）、TrashPanel（文档/小记两流）与 QuickNoteHistoryPanel 自动重读；定时 purge 经 `handleTrashChanged` 摘掉已打开标签。不在加载/失败时显示假 0 或假空态；切换来源/类型/分类清掉不可见勾选，操作后刷新全部相关流（修掉「清理选中」误删隐藏项）。
+  ⑤ **同步记录/预览/搜索竞态**：同步记录首次读取有 loading，失败不再显示「最近没有同步记录」并可重试，读取期间 token 变化会补拉新一轮；历史快照/孤儿/回收站/标签预览与搜索使用最新请求守卫或立即清旧结果，慢响应不再覆盖新选择。
+  ⑥ 含 v2.2.5 的历史快照删除后资源进入「可删」、弹窗提示壳、危险按钮样式与操作提示收起修复。验证：单元 **1,348 文件 / 8,782 passed / 30 skipped**（1,334 passed + 14 skipped files）；renderer/electron/vendor tsc 0、desktop+mobile vite build、check:bundle/arch/core/mobileui/cssbaseline/themecontrast/android-release、check-release-tag-version、`git diff --check` 全过；桌面首屏 587,501/592,000B、移动首屏 338,976/340,000B。残余见 §2/§3。
 - 2026-12-28 **v2.2.5 已发布**：fix 提交 `56b0ea9b` / release 提交 `81461640` / 注解 tag `v2.2.5` 已双推 Gitee+GitHub；GitHub Actions Release run `52268328318` 四 job（macOS / Windows / Android / Publish）全 success，2026-12-28T10:01:03Z 发布，8 资产（mac arm64/x64 dmg+zip、Windows exe、Android apk、latest.json、release-body.md）；latest.json = version 2.2.5 / versionCode 21205（已下载核对）。修复与根因：
   ① **弹窗内提示气泡的「白边 + 3px 黑框」**：`Tooltip` 外层 `.ln-tooltip-layer` 在设置/历史等模态里以 `popover="manual"` 进 top layer，而 `.ln-overlay-surface[popover]` 只重置了 inset/margin，浏览器 UA 的 border/padding/background/overflow 露了出来。新增 `.ln-overlay-surface[popover].ln-tooltip-layer` 重置（overlay.css）与 CSS 护栏。深墨白字气泡本身是 261006 既定设计（纸白 `--lake-tooltip-bg #37352f` / `--lake-tooltip-fg #fbfbfa`），**不是皮肤问题**；纸白实测外层 border 0 / padding 0 / 透明底，提示壳仍 dark 64×24。
   ② **危险按钮显示成普通灰字**：`kernel-theme.css` 未分层 pin 中 `button.ln-btn--secondary` / `--ghost` 写在 `button.ln-btn--danger` / `--danger-text` 之后（同特异性），把「清理选中 / 清空 / 确认删除 / 批量删除 / 立即清理」等 `secondary|ghost + danger-text` 组合覆盖回灰字。已将 danger pin 移到 secondary/ghost 之后并加顺序单测；`ln-list-item__action--warning` 更名 `--danger`（4 个调用点：删除快照 / 清理文件 / 彻底删除 / 丢弃草稿），AssetsBrowser 行内删除、彻底删除图标加 `ln-iconbtn--danger`，HistorySection「立即清理」加 danger-text。实测启用态计算色 rgb(179,56,47)，确认框「删除」同色。
@@ -244,6 +251,8 @@
 
 ## 1. 当前基线（唯一状态来源）
 
+- 2026-12-28 v2.2.6 已发布（历史/资源/缺正文/小记孤儿/后台刷新状态一致性 + 全局失效协议）：单元 **1,348 文件 / 8,782 项通过**（1,334 passed + 14 skipped files；30 项跳过；性能/基准不进 CI，未跑）；renderer/electron/vendor tsc、双 build、check:bundle/arch/core/mobileui/cssbaseline/themecontrast/android-release、check-release-tag-version、git diff --check 全过；移动首屏 **338,976 / 340,000B**（入口 JS **44,587 / 45,000B**、CSS **136,964 / 138,000B**、preload 8/12），桌面首屏 **587,501 / 592,000B**；Release run `52278171320` 四 job success、8 资产，latest.json = 2.2.6 / 21206，release-body 与 RELEASE-NOTES v2.2.6 一致；新增状态护栏见 `src/hooks/useAsyncResource.render.test.tsx`、`HistoryPanel`/`TrashPanel`/`AssetsBrowser`/`SyncConflicts`/`quickNotesHistory`/`store` 新用例。
+
 - 2026-12-28 v2.2.5 已发布（资源历史保护/可删衔接、弹窗提示壳、危险样式、操作提示自动收起）：单元 **1,333 文件 / 8,759 项通过**（14 文件、30 项跳过；性能/基准不进 CI，未跑）；renderer/electron/vendor tsc、双 build、check:bundle/arch/core/mobileui/cssbaseline/themecontrast/android-release、check-release-tag-version、git diff --check 全过；移动首屏 **338,976 / 340,000B**（入口 JS **44,587 / 45,000B**、CSS **136,964 / 138,000B**、preload 8/12），桌面首屏 **586,215 / 592,000B**；Release run `52268328318` 四 job success、8 资产，latest.json = 2.2.5 / 21205；隔离正式库副本实测【生活记录】12 个未引用文件（3.36 MB）自动进入可删、文件未被自动删除。
 
 - 2026-12-28 v2.2.4 已发布（画板/思维导图重开修复 + 主题切换保留 paint/跟随宿主；含 v2.2.3）：单元 **1,332 文件 / 8,754 项通过**（14 文件、30 项跳过；性能/基准不进 CI，未跑）；renderer/electron/vendor tsc、双 build、check:bundle/arch/core/mobileui、check-release-tag-version、git diff --check 全过；移动首屏 **338,984 / 340,000B**（入口 JS **44,595 / 45,000B**、CSS **136,964 / 138,000B**、preload 8/12），桌面首屏 **586,101 / 592,000B**；Release run `52258815872` 四 job success、8 资产，latest.json = 2.2.4 / 21204；13 类自定义卡三态在最终构建上实测通过。v2.2.3（run `52252797490`，8 资产，latest.json 2.2.3 / 21203）同日发布后被本版快速替代。
@@ -301,6 +310,8 @@
 
 ## 2. 风险与已知不稳定（跨批次，别再踩）
 
+- **261228 状态流转审计残余（v2.2.6 未修，低优先）**：① 设置页其余读取面（同步诊断/GC 日志/AI/系统信息等）加载中或失败仍以默认值/空态展示，`useSettingsPanelScope` 与 `useTagSpaceData` 的手写读流未接版本号（P3；历史统计已补错误+重试）；② 同步记录面板用 rows 重算 unacked 与 store.unacked 的极端不一致未收口；③ `App.prepareForHistoryRestore` 与 NoteInfoDialog/TagsWorkspace/SearchPanel 的竞态修复只有代码路径与相关测试，缺各自专门的单测；④ 本轮只审计/修桌面，移动端同类读侧竞态未逐项审计。**未引用资产文件不会被自动物理删除**（只重新登记进资源页「可删」，由用户选择清理；与文档口径一致）。
+
 - **261227 最终实机验收边界**：Android 旧测试文档 `Rrggggggg` 的 DB `content_hash=f1e5…` 与 507B 正文实际 SHA-256 `70c88b…` 不一致（正文 mtime 晚于元数据），同步在 put 前复算 hash 后安全跳过；要消除该设备提示需在旧文档真实编辑保存以重建 hash。旧“复制诊断信息”仍含 `/Users/` 路径（无正文/标题/密钥）；新“导出诊断报告/复制诊断报告”走白名单脱敏。模拟器需连 AndroidWifi 并使用 `-dns-server 8.8.8.8` 才能解析域名（环境问题）；Android 附件预览（非图片）本轮未单独点验。便携包导出前强制同步不可取消、`VACUUM INTO` 不可抢占、深度清理取消不回滚已删对象等边界仍见下条。
 - **261227 第二轮长任务取消边界**：便携包导出先强制同步（暂不可取消）；备份的 `VACUUM INTO` 同步不可抢占，取消在其返回后的安全点生效，且在写小记快照前取消可能丢弃主库快照（重跑即可）；深度清理取消后 pending 保持幂等；自动备份无 UI cancel taskId。不要把「取消」当作即时中断或已回滚的承诺。
 - **261227 第二轮移动端边界**：HomePage pane 休眠仅 active=false（工作区/捕获覆盖）且空闲 10s；前台切 tab 不释放（横滑相邻页与预算取舍），AI 页任何离开立即释放并 15s 后卸载；quick 虚拟列表滚动恢复无 rAF 重试；诊断报告按隐私红线不含自由文本/标题/ID/文件名/错误 message，排障要原文需另评。Android WebView 在 `lake_mobile` 模拟器上对 `.mb-empty--enter` 的 `both` 保留层裁字（已改无 fill）；日记页 sticky 页头标题行裁切仍存在（无 DOM 遮挡，下移/放大即正常，疑似 WebView 合成层，待实体机复现）。
@@ -347,6 +358,8 @@
 - **历史编号与旧批次已失效**：旧文档/代码注释里的「HANDOFF §3#N / §4 / §7.x」是历史编号，**不对应本文**；更早的 §0 批次条目（如「第十四批」）也已删除，**只在 git 历史可查**。待办只看 §3（本节与 §3 都不编号）。
 
 ## 3. 待办（唯一待办清单）
+
+- **261228 状态流转审计残余（低优先）**：① 设置页其余读取面（同步诊断/GC 日志/AI/系统信息等）补 loading/error/retry；② `useSettingsPanelScope` / `useTagSpaceData` 读流补请求版本；③ 同步记录 unacked 计数收口与 `App.prepareForHistoryRestore`、NoteInfoDialog/TagsWorkspace/SearchPanel 竞态的专门回归测试；④ 移动端按同一口径审计读侧加载/空态/竞态。
 
 - **261224 v2.1.2 发版前 review 剩余（低优先，未修）**：数据表卡内部 MIME 剪贴板仍只有 EditorTab 的单卡通路（移动端/小记与多卡选区走 DOM 兜底）；导图根节点 underline 的 CSS 仍是整板全局；旧 data.mindMarkers 在可编辑打开时仍会迁移写一次（已去掉 undo 与只读路径）；另有少量测试缺口（viewTransition 异步时序 / virtual list 实测高度 / quickNote 历史 click 等）。
 
