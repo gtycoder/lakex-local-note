@@ -203,6 +203,14 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).not.toContain('document.querySelector<HTMLElement>(".color-select-item")');
     expect(FLOAT).toContain("!root.contains(target)");
     expect(FLOAT).toContain("placeNativeColorPickerBesideMind(live, root)");
+    expect(FLOAT).toContain('rootRef.current?.querySelector("[data-lakex-mind-text-picker]")');
+    expect(FLOAT).not.toContain('document.querySelector("[data-lakex-mind-text-picker]")');
+  });
+
+  it("261228：多画板并排时原生字号浮层同步只作用于当前画板", () => {
+    expect(CORE).toContain("if (!root || !element || !root.contains(element)) return false;");
+    expect(CORE).toContain("rootRef.current?.querySelector<HTMLInputElement>(");
+    expect(CORE).not.toContain("document.querySelector<HTMLInputElement>(");
   });
 
   it("261223：删除线渲染与中心节点继承样式（依赖最小补丁）", () => {

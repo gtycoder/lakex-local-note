@@ -543,7 +543,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     const chosen = getMindSelection(board) ?? selectionRef.current ?? pinned;
     if (!chosen || !chosen.length) return;
     // 261223：别的面板打开前把仍开着的原生 ColorPicker（含融合 T 行）用 Esc 收掉。
-    if (document.querySelector("[data-lakex-mind-text-picker]")) {
+    if (rootRef.current?.querySelector("[data-lakex-mind-text-picker]")) {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     }
     setPinned(chosen);

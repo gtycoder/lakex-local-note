@@ -2126,19 +2126,19 @@ function Pt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	}, O = (e, n) => {
 		let r = Be(t) ?? _.current ?? l;
 		if (!r || !r.length) return;
-		document.querySelector("[data-lakex-mind-text-picker]") && document.dispatchEvent(new KeyboardEvent("keydown", {
+		i.current?.querySelector("[data-lakex-mind-text-picker]") && document.dispatchEvent(new KeyboardEvent("keydown", {
 			key: "Escape",
 			bubbles: !0
 		})), u(r);
-		let i = n.currentTarget.getBoundingClientRect(), a = Math.max(8, Math.min(i.left + i.width / 2 - 104, window.innerWidth - 208 - 8)), o = Math.min(window.innerHeight - 320, i.bottom + 6);
+		let a = n.currentTarget.getBoundingClientRect(), o = Math.max(8, Math.min(a.left + a.width / 2 - 104, window.innerWidth - 208 - 8)), s = Math.min(window.innerHeight - 320, a.bottom + 6);
 		if (e === "markers") {
 			let e = kt(r), t = e ? jt(e, 208, 132) : null;
-			t && (a = t.left, o = t.top);
+			t && (o = t.left, s = t.top);
 		}
 		m({
 			view: e,
-			left: a,
-			top: o
+			left: o,
+			top: s
 		});
 	}, k = C ? He(t, C) : null, A = C ? qe(t, C) : null, j = C ? Ge(t, C) : null, M = C && s ? U(/* @__PURE__ */ H("div", {
 		className: "lakex-mind-toolbar",
@@ -4403,7 +4403,7 @@ function Sr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 		let e = T.current;
 		e && typeof window < "u" && window.setTimeout(() => {
 			window.requestAnimationFrame(() => {
-				let t = document.querySelector(".popup-font-size__input"), n = Number(t?.value);
+				let t = C.current?.querySelector(".popup-font-size__input"), n = Number(t?.value);
 				!Number.isFinite(n) || n <= 0 || (b(e).forEach((t) => {
 					let r = D(t);
 					if (!r.length) return;
@@ -4422,7 +4422,10 @@ function Sr({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, []);
 	e.useEffect(() => {
 		if (!j) return;
-		let e = (e) => !!(e instanceof Element ? e : null)?.closest(".popup-font-size, .popup-font-size__stepper-button"), t = (t) => {
+		let e = (e) => {
+			let t = C.current, n = e instanceof Element ? e : null;
+			return !t || !n || !t.contains(n) ? !1 : !!n?.closest(".popup-font-size, .popup-font-size__stepper-button");
+		}, t = (t) => {
 			e(t.target) && Ie();
 		}, n = (t) => {
 			e(t.target) && Ie();

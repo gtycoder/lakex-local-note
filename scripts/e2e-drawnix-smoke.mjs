@@ -102,7 +102,7 @@ try {
   // 261225：x64 CI / Rosetta 慢 boot 时 reload 后要 20s+ 才恢复编辑器（原来 20s 超时 → 假红）。
   await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`, 120000);
   await waitFor(`document.querySelectorAll(".drawing-board-resizer").length > 0 && document.querySelectorAll(".plait-board-container").length > 0`, 120000);
-  await wait(800);
+  await waitFor(`(() => { const b = [...document.querySelectorAll('.lakex-drawnix-core')].at(-1); return !!b && b.querySelector('svg g.root path')?.getAttribute('fill') === '#00CED1' && !document.querySelector('.ne-card-error-fallback'); })()`, 60000);
   const result = await evaluate(`JSON.stringify({
     boardResizers: document.querySelectorAll(".drawing-board-resizer").length,
     plaitBoards: document.querySelectorAll(".plait-board-container").length,
@@ -115,7 +115,7 @@ try {
   const parsed = JSON.parse(result);
   if (parsed.boardResizers < 1 || parsed.plaitBoards < 1) throw new Error("Drawnix 画板未渲染");
   // 261228：带色导图根重开后必须保留自定义 fill（不能因主题清理丢 paint / 坏节点映射）。
-  const rootFill = await evaluate(`document.querySelector('.lakex-drawnix-core svg g.root path')?.getAttribute('fill') || ''`);
+  const rootFill = await evaluate(`[...document.querySelectorAll('.lakex-drawnix-core')].at(-1)?.querySelector('svg g.root path')?.getAttribute('fill') || ''`);
   if (rootFill !== '#00CED1') throw new Error("导图根自定义填充丢失：" + rootFill);
   if (await evaluate(`document.querySelectorAll('.ne-card-error-fallback').length`)) throw new Error("画板出现卡片渲染失败");
   if (!parsed.drawnixModuleRendered) throw new Error("Drawnix 模块未渲染");
@@ -129,13 +129,18 @@ try {
   await evaluate(`window.lakeNative.setNoteLocked('welcome-note', true)`);
   await evaluate("location.reload(); true");
   await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`, 120000);
-  await waitFor(`document.querySelectorAll(".ne-viewer .plait-board-container").length > 0`, 120000);
-  await wait(800);
-  const readOnlyFill = await evaluate(`document.querySelector('.lakex-drawnix-core svg g.root path')?.getAttribute('fill') || ''`);
+  await waitFor(`(() => { const b = [...document.querySelectorAll('.ne-viewer .lakex-drawnix-core')].at(-1); return !!b && b.querySelector('svg g.root path')?.getAttribute('fill') === '#00CED1' && !document.querySelector('.ne-card-error-fallback'); })()`, 120000);
+  const readOnlyFill = await evaluate(`[...document.querySelectorAll('.ne-viewer .lakex-drawnix-core')].at(-1)?.querySelector('svg g.root path')?.getAttribute('fill') || ''`);
   if (readOnlyFill !== '#00CED1') throw new Error("只读导图根自定义填充丢失：" + readOnlyFill);
   if (await evaluate(`document.querySelectorAll('.ne-card-error-fallback').length`)) throw new Error("只读画板出现卡片渲染失败");
   if (await evaluate(`!!document.querySelector('.ne-viewer')`) !== true) throw new Error("锁定后未进入只读视图");
+  // 261228：解锁后重新回到编辑态也必须恢复画板与自定义填充。
   await evaluate(`window.lakeNative.setNoteLocked('welcome-note', false)`);
+  await evaluate("location.reload(); true");
+  await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`, 120000);
+  await waitFor(`(() => { const b = [...document.querySelectorAll('.ne-editor .lakex-drawnix-core')].at(-1); return !!b && b.querySelector('svg g.root path')?.getAttribute('fill') === '#00CED1' && !document.querySelector('.ne-card-error-fallback'); })()`, 120000);
+  if (await evaluate(`[...document.querySelectorAll('.ne-editor .lakex-drawnix-core')].at(-1)?.querySelector('svg g.root path')?.getAttribute('fill') || ''`) !== '#00CED1') throw new Error("解锁后导图根自定义填充丢失");
+  if (await evaluate(`document.querySelectorAll('.ne-card-error-fallback').length`)) throw new Error("解锁后画板出现卡片渲染失败");
   console.log(result);
   const output = process.env.LAKE_UI_EVIDENCE_DIR;
   if (output) {

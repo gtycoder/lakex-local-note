@@ -870,7 +870,7 @@ export default function DrawnixBoardCore({
 
     window.setTimeout(() => {
       window.requestAnimationFrame(() => {
-        const input = document.querySelector<HTMLInputElement>(
+        const input = rootRef.current?.querySelector<HTMLInputElement>(
           ".popup-font-size__input",
         );
         const size = Number(input?.value);
@@ -930,7 +930,10 @@ export default function DrawnixBoardCore({
     if (!board) return;
 
     const isFontSizeTarget = (target: EventTarget | null) => {
+      const root = rootRef.current;
       const element = target instanceof Element ? target : null;
+      // 261228：原生字号浮层在本画板 rootRef 内；全局监听必须先归属再处理，避免并排画板串改字号。
+      if (!root || !element || !root.contains(element)) return false;
       return !!element?.closest(
         ".popup-font-size, .popup-font-size__stepper-button",
       );
