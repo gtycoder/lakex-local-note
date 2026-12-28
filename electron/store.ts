@@ -405,6 +405,7 @@ export class Store {
       deriveSearchText: (noteId, content) => this.searchTextFor(noteId, content),
       getHistorySettings: () => this.settingsRepository.getHistorySettings(),
       cleanupUnreferencedAssetsForNote: (noteId) => this.orphanLifecycle.cleanupUnreferencedAssetsForNote(noteId),
+      reconcileOrphansForNote: (noteId) => this.orphanLifecycle.reconcileOrphansFromDisk(noteId),
     });
     this.trashLifecycle = new TrashLifecycle({
       db: this.db,

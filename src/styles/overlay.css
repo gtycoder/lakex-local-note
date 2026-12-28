@@ -141,6 +141,16 @@
    （bottom/right 从 inset:0 继承 ⇒ 元素被拉满），所以只重置这两条；表面/内距/边框仍由
    .ln-menu / .ln-popover 提供（作者样式优先于 UA 样式，不需要在这里重写）。 */
 .ln-overlay-surface[popover] { inset: auto; margin: 0; }
+/* 261228：popover 的 UA 默认样式还带 3px 黑边 / 3.5px 内距 / 白底 / overflow:auto。
+   菜单与 .ln-popover 表面自带背景/内距，但 Tooltip 的 .ln-tooltip-layer 只是定位壳（视觉全在内部
+   .ln-tip）⇒ 在设置/历史等弹窗内进入 top layer 后，浏览器默认外观露出成「白边 + 黑框」。
+   只清掉提示壳的 UA 外观，菜单表面继续用自己的背景与内距。 */
+.ln-overlay-surface[popover].ln-tooltip-layer {
+  border: none;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
 .ln-overlay-surface {
   position: fixed;
   z-index: var(--lake-z-overlay-menu);

@@ -112,7 +112,10 @@
   color: var(--lake-text-3);
 }
 .ln-list-item__action:hover { color: var(--lake-text-1); background: var(--lake-bg-hover); }
-.ln-list-item__action--warning { color: var(--lake-status-pending); }
+/* 261228 用户裁决：删除行为统一用 danger 样式（与 .ln-iconbtn--danger / .ln-btn--danger-text 同一语义色）。
+   本类当前全部用于删除快照 / 清理文件 / 彻底删除 / 丢弃草稿，均为删除动作。 */
+.ln-list-item__action--danger { color: var(--lake-status-error); }
+.ln-list-item__action--danger:hover { color: var(--lake-status-error); background: var(--lake-status-error-soft); }
 .ln-list-item--hide-action .ln-list-item__action { opacity: 0; }
 .ln-list-item:hover .ln-list-item__action,
 .ln-list-item--focus .ln-list-item__action { opacity: 1; }

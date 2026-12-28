@@ -144,7 +144,7 @@ function TrashTreeRow({ branch, isRoot, selectedId, onSelect, onRestore, onPurge
           )}
           <Tooltip label={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}>
             <button
-              className="ln-list-item__action ln-list-item__action--warning"
+              className="ln-list-item__action ln-list-item__action--danger"
               aria-label={isRoot ? "彻底删除（含全部内容）" : "彻底删除（含子项）"}
               onClick={(event) => { event.stopPropagation(); onPurge(item.id); }}
             >
@@ -526,7 +526,7 @@ export function TrashPanel({ open, embed = false, onClose, onChanged, onRestored
                     <span className="ln-spacer" />
                     <span className="trash-row-actions">
                       <Tooltip label="恢复"><button className="ln-list-item__action" aria-label="恢复" onClick={(event) => { event.stopPropagation(); void restoreQuick(item.id); }}><RotateCcw size={14} /></button></Tooltip>
-                      <Tooltip label="彻底删除"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="彻底删除" onClick={(event) => { event.stopPropagation(); void purgeQuick(item.id); }}><Trash size={14} /></button></Tooltip>
+                      <Tooltip label="彻底删除"><button className="ln-list-item__action ln-list-item__action--danger" aria-label="彻底删除" onClick={(event) => { event.stopPropagation(); void purgeQuick(item.id); }}><Trash size={14} /></button></Tooltip>
                     </span>
                   </div>
                 </div>

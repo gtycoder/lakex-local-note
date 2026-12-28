@@ -376,7 +376,7 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
                   )}
                   <span className="ln-spacer" />
                   <Tooltip label="恢复此版本"><button className="ln-list-item__action" aria-label="恢复此版本" onClick={() => void restore(h.id)}><RotateCcw size={14} /></button></Tooltip>
-                  <Tooltip label="删除快照"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="删除快照" onClick={() => void removeHistory(h.id)}><Trash size={14} /></button></Tooltip>
+                  <Tooltip label="删除快照"><button className="ln-list-item__action ln-list-item__action--danger" aria-label="删除快照" onClick={() => void removeHistory(h.id)}><Trash size={14} /></button></Tooltip>
                 </div>
               );
             })}
@@ -388,7 +388,7 @@ export function HistoryPanel({ open, noteId, onClose, onRestored }: {
                 <span className="ln-list-item__meta">{(o.size / 1024).toFixed(1)} KB</span>
                 <span className="ln-spacer" />
                 {!o.protectedByHistory && (
-                  <Tooltip label="清理该文件"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="清理该文件" onClick={() => void cleanOrphan(o.filename)}><Trash size={14} /></button></Tooltip>
+                  <Tooltip label="清理该文件"><button className="ln-list-item__action ln-list-item__action--danger" aria-label="清理该文件" onClick={() => void cleanOrphan(o.filename)}><Trash size={14} /></button></Tooltip>
                 )}
               </div>
             ))}

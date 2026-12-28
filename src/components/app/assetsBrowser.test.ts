@@ -58,6 +58,13 @@ describe("D3 提示迁移（261209）：动作按钮走 Tooltip，长文本预�
   });
 });
 
+describe("261228：删除动作统一危险样式", () => {
+  it("清理选中用 danger-text，行内删除 / 彻底删除图标用 ln-iconbtn--danger", () => {
+    expect(SRC).toContain("ln-btn ln-btn--secondary ln-btn--danger-text");
+    expect((SRC.match(/ln-iconbtn--compact ln-iconbtn--danger/g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe("未引用资源浏览器", () => {
   it("类型分桶与预览类型：MIME 优先、扩展名兜底（同一份 fileKindOf）", () => {
     expect(assetKindBucket("image")).toBe("image");

@@ -202,7 +202,7 @@ export function QuickNoteHistoryPanel({ noteId, onClose, onRestored }: {
                 )}
                 <span className="ln-spacer" />
                 <Tooltip label="恢复此版本"><button className="ln-list-item__action" aria-label="恢复此版本" disabled={busyId !== null} onClick={() => void restore(h.id)}><RotateCcw size={14} /></button></Tooltip>
-                <Tooltip label="删除快照"><button className="ln-list-item__action ln-list-item__action--warning" aria-label="删除快照" disabled={busyId !== null} onClick={() => void removeHistory(h.id)}><Trash size={14} /></button></Tooltip>
+                <Tooltip label="删除快照"><button className="ln-list-item__action ln-list-item__action--danger" aria-label="删除快照" disabled={busyId !== null} onClick={() => void removeHistory(h.id)}><Trash size={14} /></button></Tooltip>
               </div>
             );
           })}

@@ -37,6 +37,8 @@ export interface HistoryLifecycleContext {
   getHistorySettings: () => HistorySettings;
   /** 清理某文档"当前正文不引用 + 无历史快照引用"的资源（方案 A，cleanupHistory 逐文档调用） */
   cleanupUnreferencedAssetsForNote: (noteId: string) => void;
+  /** 261228：手动删除历史快照后，按当前正文重算该文档孤儿登记（解除历史保护的文件进入可删）。 */
+  reconcileOrphansForNote: (noteId: string) => void;
 }
 
 /** 账本对「未来 mtime」的容忍窗（时钟漂移）；超出才把账本收敛到 now，正常保存不受影响。 */
@@ -394,13 +396,17 @@ export class HistoryLifecycle {
   /** 手动删除单个历史快照（文件 + DB）。调用方随后刷新孤儿列表（顺序 §5）。 */
   deleteHistory(historyId: number): void {
     const t0 = Date.now();
-    const row = this.ctx.db.prepare("SELECT file_path FROM note_history WHERE id=?").get(historyId) as { file_path: string } | undefined;
+    const row = this.ctx.db.prepare("SELECT note_id, file_path FROM note_history WHERE id=?").get(historyId) as { note_id: string; file_path: string } | undefined;
     if (!row) throw new AppError("NotFound", `历史快照不存在: ${historyId}`);
     // 与 cleanupHistory 同口径：**先删文件再删行**（force 容忍不存在）。反过来的话，文件删失败/中途崩溃
     // 会留下"文件在、行没了"的未登记残留；先删文件时最坏只是"行在、文件没了"，而那条行会被
     // detectOrphans 的反向对账撤掉。
     try { fs.rmSync(path.join(this.ctx.root, row.file_path), { force: true }); } catch { /* 忽略 */ }
     this.ctx.db.prepare("DELETE FROM note_history WHERE id=?").run(historyId);
+    // 261228：手动删除不像 cleanupHistory 那样删完就清理无引用文件；必须立即按当前正文重算孤儿登记。
+    // 否则被解除历史保护的文件既不在历史保护、也不在 orphan_assets（「可删」只读登记）⇒ 两处都看不到。
+    try { this.ctx.reconcileOrphansForNote(row.note_id); }
+    catch (error) { this.ctx.logScopes.history.warn(`[history] 删除快照后资源对账失败: ${row.note_id}`, error); }
     // 若目录空则清理
     this.pruneEmptyHistoryDirs();
     this.ctx.logScopes.history.info(`[perf] delete-history ${historyId} ${Date.now() - t0}ms`);

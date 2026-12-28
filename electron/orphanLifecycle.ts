@@ -116,7 +116,7 @@ export class OrphanLifecycle {
     }
   }
 
-  detectOrphans(noteId: string, content: string): void {
+  detectOrphans(noteId: string, content: string, options: { keepMissingRows?: boolean } = {}): void {
     const dir = this.ctx.noteAssetsDirFor(noteId);
     // 目录不存在 = 该笔记已无资产文件；此时**仍要**往下走，把陈旧的登记行撤掉（见下方反向对账）。
     const diskSet = fs.existsSync(dir) ? new Set(fs.readdirSync(dir)) : new Set<string>();
@@ -146,7 +146,9 @@ export class OrphanLifecycle {
       // 反向对账：登记在、磁盘不在（外部删除 / 早期 cleaner 只删文件不撤登记）。上面那个循环按**磁盘**驱动，
       // 这类行永远进不了它的视野 ⇒ 只会在这里被撤销。据此 orphan_assets 恒等于「磁盘上未被引用的文件」，
       // diagnostics 的 orphanRowsFileMissing 应恒为 0。
-      for (const row of rows) if (!diskSet.has(row.filename)) dropRow.run(row.id);
+      // 261228：读取/删快照后的对账传 keepMissingRows，只补登记、不撤「文件已缺失」的行——
+      // 资源页「缺失」分类要靠这些行展示（否则打开资源页就会把缺失项抹掉）。
+      if (!options.keepMissingRows) for (const row of rows) if (!diskSet.has(row.filename)) dropRow.run(row.id);
     });
     tx();
   }
@@ -257,6 +259,29 @@ export class OrphanLifecycle {
     } catch { return null; }
   }
 
+  /** 261228：从磁盘正文重算该文档的孤儿登记（手动删除历史快照后调用；正文缺失则不猜引用、跳过）。
+   *  必要性：删除快照会解除历史保护，但只删 note_history 行不会经过保存时的 detectOrphans；
+   *  不重算的话文件既不在「历史保护」，也没有 orphan_assets 行 ⇒ 设置→资源→可删看不到（用户正式端）。 */
+  reconcileOrphansFromDisk(noteId: string): void {
+    const content = this.ctx.assetRepository.readCurrentContent(noteId);
+    if (content == null) return;
+    this.detectOrphans(noteId, content, { keepMissingRows: true });
+  }
+
+  /** 261228：列出前按磁盘对账所有带资产目录的文档（与 listOrphanQuickAssets 的读时对账同语义）。
+   *  只遍历 note-assets 子目录（= 有资产的文档），不读全库正文；旧版本删除历史遗留的未登记孤儿
+   *  也会在打开资源页时自愈为可删。正文文件缺失的文档跳过，保留原登记。 */
+  private reconcileOrphanRegistry(): void {
+    const assetsRoot = path.join(this.ctx.root, "note-assets");
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(assetsRoot, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isSafePathSegment(entry.name)) continue;
+      try { this.reconcileOrphansFromDisk(entry.name); }
+      catch (error) { console.warn("[store] 资源孤儿对账失败（保留原登记）:", entry.name, error); }
+    }
+  }
+
   /** 全局“未引用/被移除资源”汇总：当前正文不再引用的本地资产文件，分两类——
    *   orphan  —— 未引用且不在任何历史快照（可删除，即 orphan_assets 行）；
    *   history —— 仍被某历史快照引用（受保护：只预览不可删）。
@@ -269,6 +294,7 @@ export class OrphanLifecycle {
     /** 登记还在、磁盘文件已不在（"缺失"这一类；设置页可一键筛出来清理）。 */
     fileMissing: boolean;
   }> {
+    this.reconcileOrphanRegistry();
     const enriched = this.listOrphanAssets() as Array<OrphanAsset & { noteTitle: string; noteState: "active" | "trash" | "missing" }>;
     const dirOf = (noteId: string) => this.ctx.noteAssetsDirFor(noteId);
     const missingOf = (noteId: string, filename: string) => !fs.existsSync(path.join(dirOf(noteId), filename));

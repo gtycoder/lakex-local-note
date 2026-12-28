@@ -60,10 +60,19 @@ export class AssetRepository {
     }));
   }
 
+  /** 读当前正文；正文文件缺失返回 null（调用方不得据此猜引用）。261228：历史删除后的资源对账也会读它。 */
+  readCurrentContent(noteId: string): string | null {
+    try {
+      return fs.readFileSync(this.notePathFor(noteId), "utf8");
+    } catch {
+      return null;
+    }
+  }
+
   getCurrentContentRefs(noteId: string): Set<string> {
-    const filePath = this.notePathFor(noteId);
-    if (!fs.existsSync(filePath)) return new Set();
-    return this.extractAssetRefs(fs.readFileSync(filePath, "utf8"));
+    const content = this.readCurrentContent(noteId);
+    if (content == null) return new Set();
+    return this.extractAssetRefs(content);
   }
 
   getHistoryRefs(noteId: string, strict = false): Set<string> {

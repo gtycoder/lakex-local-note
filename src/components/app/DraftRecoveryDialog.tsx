@@ -28,7 +28,7 @@ export function DraftRecoveryDialog({ entries, onRestore, onDiscard, onClose }: 
                 <span className="ln-row2__meta">{formatDateTime(new Date(entry.updatedAt))}</span>
               </div>
               <button type="button" className="ln-list-item__action draft-recovery-restore" title="恢复这份草稿" aria-label="恢复这份草稿" onClick={() => onRestore(entry)}><RotateCcw size={14} /></button>
-              <button type="button" className="ln-list-item__action ln-list-item__action--warning draft-recovery-discard" title="丢弃这份草稿" aria-label="丢弃这份草稿" onClick={() => onDiscard(entry.noteId)}><Trash size={14} /></button>
+              <button type="button" className="ln-list-item__action ln-list-item__action--danger draft-recovery-discard" title="丢弃这份草稿" aria-label="丢弃这份草稿" onClick={() => onDiscard(entry.noteId)}><Trash size={14} /></button>
             </div>
           ))}
         </div>

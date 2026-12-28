@@ -1140,6 +1140,27 @@ describe("文档历史（快照，纯本地）", () => {
     const hist = store.historyRepository.listForNote(id);
     for (const h of hist) store.historyLifecycle.deleteHistory(h.id);
     expect(store.orphanLifecycle.listNoteOrphans(id).find((o) => o.filename === refName)?.protectedByHistory).toBe(false);
+    // 261228：删快照解除历史保护后，文件必须重新登记进 orphan_assets（可删），且文件本身不被自动删除
+    expect(fs.existsSync(path.join(assetsDir, refName))).toBe(true);
+    const released = store.orphanLifecycle.listRemovedAssets().find((a) => a.noteId === id && a.filename === refName);
+    expect(released?.status).toBe("orphan");
+    expect(released?.orphanId).toBeTruthy();
+  });
+
+  it("261228：资源列表读时对账——旧版本删除历史遗留的未登记孤儿会进入可删（不删文件）", () => {
+    const { id } = makeNote();
+    const assetsDir = path.join(dir, "note-assets", id);
+    fs.mkdirSync(assetsDir, { recursive: true });
+    const name = "1790000000000_ab12cd34.png";
+    fs.writeFileSync(path.join(assetsDir, name), "legacy-unregistered");
+    store.saveNote(id, "遗留孤儿", "<p>无图</p>");
+    // 模拟旧版本：历史快照已删，但 orphan_assets 没有这条文件（0 行）
+    (store as any).db.prepare("DELETE FROM orphan_assets WHERE note_id=?").run(id);
+    expect((store as any).db.prepare("SELECT COUNT(*) c FROM orphan_assets WHERE note_id=?").get(id).c).toBe(0);
+    const row = store.orphanLifecycle.listRemovedAssets().find((a) => a.noteId === id && a.filename === name);
+    expect(row?.status).toBe("orphan");
+    expect(row?.orphanId).toBeTruthy();
+    expect(fs.existsSync(path.join(assetsDir, name))).toBe(true);
   });
 
   // 2026-10-06 用户实测：设置·资源页 5 条未引用资源里有 2 条"文件缺失"（登记在、磁盘没了）。

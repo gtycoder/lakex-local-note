@@ -303,6 +303,7 @@ components:
 ### Shadow Vocabulary
 - **card**（`0 1px 2px rgba(16,24,40,.04), 0 6px 16px -8px rgba(16,24,40,.10)`）：抬升的小面（分段控件选中段、卡片）。
 - **popover**（`0 4px 12px -4px rgba(16,24,40,.12), 0 12px 28px -12px rgba(16,24,40,.16)`）：菜单、气泡、提示条。
+- **模态内 popover 壳的 UA 默认外观必须重置（261228）**：`Overlay` 在模态里给菜单/气泡挂 `popover="manual"` 进 top layer。自带表面的 `.ln-menu` / `.ln-popover` 不受影响，但纯定位壳 `.ln-tooltip-layer` 必须清掉浏览器的 `border / padding / background / overflow` 默认值（见 `src/styles/overlay.css`），否则提示气泡外会出现白底黑框（设置、历史等弹窗内，与皮肤无关）。新增自定义表面类时：要么自带完整表面，要么同样重置。
 - **dialog**（`0 8px 20px -8px rgba(16,24,40,.16), 0 20px 48px -20px rgba(16,24,40,.20)`）：对话框。
 
 ### Named Rules
@@ -391,6 +392,7 @@ components:
 - **Shape:** 8px 圆角，高 27（`--lake-ctl-h`），内距 `0 11px`，13px / 500；紧凑档 `.ln-btn--compact` 高 **26**（`--lake-ctl-h-sm`；261111 厚度 review：22 → 26，与标准档只差 1px，全站「薄一档」观感消失）、内距 `0 9px`。**按钮只有两档尺寸，不新增第三档**；**唯一登记例外 = AI composer 的圆形主操作 `.ln-send-circle` 32×32**（纯图标、无文字、只服务 AI 输入卡，见下节 Composer，不并入按钮梯队）；设置页表单控件仍走 `--lake-ctl-h-settings`（32，管理档）。
 - **六态（每层同一套）**：default / hover（`bg-hover`，字色升一档）/ active（`bg-press` + 0.5px 下沉 + 0.98 缩放）/ focus-visible（2px `accent` 环 + offset 0）/ is-selected（`bg-selected` + `fg-selected` + 600）/ disabled（`opacity: .45`，hover 不改底色）。
 - **primary+danger = 实心危险（红底白字）**（261125 用户裁决 7）：确认框「删除」这类破坏性主操作 = `.ln-btn--primary.ln-btn--danger`（`status-error` 实心底 + `text-on-accent` 白字），按下翻 `status-error-soft`（底/字/边三件翻转）；**两端同模型**（移动端 `mb-btn--primary.mb-btn--danger`）——是 L1 的破坏性组合，不是第五档语义。
+- **危险按钮必须实际显示 danger 色（261228）**：`--secondary + --danger-text`、`--ghost + --danger-text` 等组合不会自动变红——未分层补钉的书写顺序决定优先级，`button.ln-btn--danger` 必须排在 `button.ln-btn--secondary` / `--ghost` 之后（`src/styles/kernel-theme.css`，`kernelButtonColorPins.test.ts` 钉住）。删除类图标统一 `ln-iconbtn--danger` / `ln-list-item__action--danger`；用户裁决：有删除行为的动作都使用删除（危险）样式。
 - **基座 `.ln-btn` = L4 口径**（无框灰字）：任何裸用也有 hover，不得再出现「点了没反应」的按钮。
 - 图标钮（`.ln-iconbtn` 27 / `--compact` **26**）是**形状**不是层级：静息 `text-3` → hover `bg-hover` + `text-1` → selected `bg-selected` + `fg-selected`；`--accent` 已并入 `is-selected`。危险图标钮 `.ln-iconbtn--danger` = 与 `--danger-text` 同一套令牌口径（红字 + 红柔底只在 hover），**不是第二种危险长相**。
 - **列表勾选** `.ln-check`：20×20、绿色 `status-ok` 实心选中（用于小记卡片/列表行左槽位；与表单勾选 15×15 主色分开，不并入）。

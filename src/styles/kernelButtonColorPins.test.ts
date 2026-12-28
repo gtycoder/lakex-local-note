@@ -59,6 +59,16 @@ describe("内核按钮色补钉（kernel-theme，未分层）", () => {
     for (const [pin] of PINS) expect(kernel, "缺少未分层补钉：" + pin).toContain(pin);
   });
 
+  it("danger 补钉排在 secondary / ghost 之后（未分层同特异性，顺序即优先级）", () => {
+    const danger = kernel.indexOf("button.ln-btn--danger, button.ln-btn--danger-text");
+    const secondary = kernel.indexOf("button.ln-btn--secondary { color: var(--lake-text-2); }");
+    const ghost = kernel.indexOf("button.ln-btn--ghost { color: var(--lake-text-2); }");
+    expect(secondary).toBeGreaterThan(-1);
+    expect(ghost).toBeGreaterThan(-1);
+    expect(danger).toBeGreaterThan(secondary);
+    expect(danger).toBeGreaterThan(ghost);
+  });
+
   it("删除悬停恢复整块 danger 预览；整列/整行选区用主题淡底（261221 云端对齐）", () => {
     expect(kernel).not.toMatch(/:root \.ne-table-highlight \{ opacity: 0; \}/);
     expect(kernel).toContain(":root .ne-ui-table-selection-bg { background-color: var(--lake-bg-selected); }");

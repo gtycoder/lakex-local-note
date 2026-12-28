@@ -160,6 +160,9 @@ function bodyRestoreFailureText(reason: "cloud-off" | "no-cloud-config" | "not-i
   }
 }
 
+/** 261228：资源页操作反馈只短暂展示（用户截图「已删除 5 个未引用资源」一直留在页面上）。 */
+const RESOURCE_MESSAGE_MS = 4000;
+
 export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDataChanged?: () => void }) {
   const [items, setItems] = useState<RemovedAsset[]>([]);
   const [busy, setBusy] = useState(false);
@@ -198,6 +201,23 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
   const [quickMsg, setQuickMsg] = useState<string | null>(null);
   const [pendingPurgeQuick, setPendingPurgeQuick] = useState<MissingQuickNoteDoc | null>(null);
+
+  // 261228：操作结果（删除/复制/恢复的结果或错误）只展示 4s，随后自动收起；再次操作会重新计时。
+  useEffect(() => {
+    if (!msg) return;
+    const timer = window.setTimeout(() => setMsg(null), RESOURCE_MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [msg]);
+  useEffect(() => {
+    if (!bodyMsg) return;
+    const timer = window.setTimeout(() => setBodyMsg(null), RESOURCE_MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [bodyMsg]);
+  useEffect(() => {
+    if (!quickMsg) return;
+    const timer = window.setTimeout(() => setQuickMsg(null), RESOURCE_MESSAGE_MS);
+    return () => window.clearTimeout(timer);
+  }, [quickMsg]);
 
   const loadMissingQuickNotes = useCallback(async () => {
     try { setMissingQuickNotes(await native.listMissingQuickNotes()); setQuickLoaded(true); }
@@ -597,7 +617,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       <span className="ln-row__actions asset-browser__acts">
                         <Tooltip label={doc.recovery === "cloud" ? "从云端拉回这条小记（需联网）" : "没有可用的云端依据（未配置/未同步过）"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" disabled={doc.recovery !== "cloud" || quickBusy === doc.id} onClick={() => void restoreQuickFromCloud(doc)}><CloudDownload size={13} /></button></Tooltip>
                         <Tooltip label={doc.hasTextCache ? "用搜索缓存重建全文纯文本（图片/格式会丢）" : "没有搜索缓存"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="用缓存重建纯文本" disabled={!doc.hasTextCache || quickBusy === doc.id} onClick={() => void restoreQuickFromText(doc)}><FileText size={13} /></button></Tooltip>
-                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" disabled={quickBusy === doc.id} onClick={() => setPendingPurgeQuick(doc)}><Trash size={13} /></button></Tooltip>
+                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--danger" aria-label="彻底删除" disabled={quickBusy === doc.id} onClick={() => setPendingPurgeQuick(doc)}><Trash size={13} /></button></Tooltip>
                       </span>
                     </div>
                   ))}
@@ -632,7 +652,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                       <span className="ln-row__actions asset-browser__acts">
                         <Tooltip label={doc.recovery === "cloud" ? "从云端拉回正文（需联网）" : "没有可用的云端依据（未配置/未同步过）"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="从云端恢复" disabled={doc.recovery !== "cloud" || bodyBusy === doc.id} onClick={() => void restoreBodyFromCloud(doc)}><CloudDownload size={13} /></button></Tooltip>
                         <Tooltip label={doc.historyCount > 0 ? "从最新历史版本恢复（" + doc.historyCount + " 个快照）" : "没有历史快照"}><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="恢复最新历史" disabled={doc.historyCount === 0 || bodyBusy === doc.id} onClick={() => void restoreBodyLatestHistory(doc)}><History size={13} /></button></Tooltip>
-                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="彻底删除" disabled={bodyBusy === doc.id} onClick={() => setPendingPurge(doc)}><Trash size={13} /></button></Tooltip>
+                        <Tooltip label="彻底删除（写墓碑，云端下架且不会复活）"><button type="button" className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--danger" aria-label="彻底删除" disabled={bodyBusy === doc.id} onClick={() => setPendingPurge(doc)}><Trash size={13} /></button></Tooltip>
                       </span>
                     </div>
                   ))}
@@ -691,7 +711,7 @@ export function AssetsBrowser({ active, onDataChanged }: { active: boolean; onDa
                         <Tooltip label="在文件夹中显示"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="在文件夹中显示"
                           onClick={(event) => { event.stopPropagation(); void openFolder(item); }}><FolderOpen size={13} /></button></Tooltip>
                         {isOrphan && (
-                          <Tooltip label="删除（不可撤销）"><button type="button" className="ln-iconbtn ln-iconbtn--compact" aria-label="删除"
+                          <Tooltip label="删除（不可撤销）"><button type="button" className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--danger" aria-label="删除"
                             onClick={(event) => { event.stopPropagation(); setPendingDelete([item]); }}><Trash size={13} /></button></Tooltip>
                         )}
                       </span>

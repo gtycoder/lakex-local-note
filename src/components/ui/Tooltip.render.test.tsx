@@ -7,6 +7,8 @@
  *  ④ 气泡本体 role="tooltip"、复用 kit 的 .ln-tip 表面（不新建第二套气泡）；关闭即卸载；
  *  ⑤ 卸载时清计时器，不会再冒出一个无主气泡。
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +70,16 @@ async function advance(ms: number): Promise<void> {
 }
 
 const tip = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="tooltip"]');
+
+describe("Tooltip 由纯定位壳承载（261228）", () => {
+  it("弹窗内的 popover 壳重置浏览器默认边框/内距/白底（否则气泡外出现白边黑框）", () => {
+    const css = readFileSync(path.join(process.cwd(), "src/styles/overlay.css"), "utf8");
+    const rule = css.match(/\.ln-overlay-surface\[popover\]\.ln-tooltip-layer\s*\{([^}]*)\}/)?.[1] ?? "";
+    for (const decl of ["border: none;", "padding: 0;", "background: transparent;", "overflow: visible;"]) {
+      expect(rule, "缺少 popover 提示壳重置：" + decl).toContain(decl);
+    }
+  });
+});
 
 describe("Tooltip 延迟与显隐", () => {
   it("pointerenter 后 300ms 才出现；提前离开不出现；pointerleave 立即隐藏", async () => {

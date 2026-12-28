@@ -18,7 +18,7 @@ export function HistorySection({ c }: { c: SettingsPanelContext }) {
                       {lastCleanup && <span>上次清理 {formatDateTime(new Date(lastCleanup.at))}，{lastCleanup.deletedSnapshots} 份，{formatBytes(lastCleanup.freedBytes)}</span>}
                     </div>
                     <div className="config-block__actions">
-                      <button className="ln-btn ln-btn--outlined" onClick={() => void runCleanup()} disabled={hist.busy}><Trash size={14} /> {hist.busy ? "清理中…" : "立即清理"}</button>
+                      <button className="ln-btn ln-btn--outlined ln-btn--danger-text" onClick={() => void runCleanup()} disabled={hist.busy}><Trash size={14} /> {hist.busy ? "清理中…" : "立即清理"}</button>
                     </div>
                     {histText && <div className="block__text">{histText}</div>}
                   </Block>
