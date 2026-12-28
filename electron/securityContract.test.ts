@@ -55,7 +55,10 @@ describe("Electron 安全边界", () => {
     expect(pkg.build?.asar).toBe(true);
     expect(pkg.build?.electronFuses).toEqual({
       runAsNode: false,
-      enableCookieEncryption: true,
+      // 261228：cookie 加密必须关闭。开启会让 Chromium 启动时访问 macOS 钥匙串
+      // "<name> Safe Storage"（用户现场授权弹窗），违背 261204「密钥一律自管理、不进系统钥匙串」；
+      // 应用不依赖 Electron 的 Cookie 持久化（Web 客户端 cookie 只是本机 HTTP 会话头，不进 Chromium）。
+      enableCookieEncryption: false,
       enableNodeOptionsEnvironmentVariable: false,
       enableNodeCliInspectArguments: false,
       enableEmbeddedAsarIntegrityValidation: true,
