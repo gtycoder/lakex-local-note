@@ -45,10 +45,10 @@
 12. **兜底「未分类」笔记本 = 固定 id + 惰性创建（认 id 不认名字，261113 用户裁决）**：id 单一来源 `core/syncDecisions.FALLBACK_NOTEBOOK_ID`（`notebook-uncategorized`），跨端必须同一本（旧实现每端 uuid() ⇒ 云端累积同名分组、孤儿文档父关系来回翻）；只在「真正回落」时创建。**用户自建的笔记本（哪怕标题也叫「未分类」、哪怕本地只有这一本）一律不动** —— 笔记本名称允许重复，判据只认 id；旧版随机 id 的兜底**不做迁移/收编**（不碰用户数据，多一本同名本无害）。护栏 `electron/fallbackNotebook.test.ts`。
 13. **S3 并发上限 = 12**：传输池默认 `DEFAULT_TRANSFER_CONCURRENCY=12`（硬夹 32）、`deleteMany` 并发 12；**不得**为吞吐调到 16+（provider 限流 / 移动端内存）。
 14. **桌面 UI = 自有设计系统**（规格 `docs/DESIGN.md` + `.impeccable/design.json`）：
-    - **令牌唯一来源**：颜色/圆角/间距/字号/动效只用 `--lake-*`，定义在 `src/styles/themes/*`；**颜色字面量只允许出现在 themes/**；字号用 `--lake-font-size-*`（离档向上取档）。令牌数值以 themes 为准，**本文不抄**。
+    - **令牌唯一来源**：颜色/圆角/间距/字号/动效只用 `--lake-*`，定义在 `src/styles/themes/*` 与 `public/skins/**`；**颜色字面量只允许在 themes/ 与 public/skins/**；字号用 `--lake-font-size-*`（向上取档）。数值以 themes 为准。
     - **同一个交互语义，全仓只能有一套视觉与几何**：改前先 grep；权威单一来源 = `kit.css` 的 `ln-*`（`.ln-row` / `.ln-menu__item` / `.ln-iconbtn` / `.ln-tabs` / `.ln-input__field` / `.ln-btn` 梯队 / `.ln-ellipsis` / `.ln-imgfill` / `.ln-tip`）；浮层 = `components/ui/Overlay.tsx`（**不要手写 createPortal**）；浮层定位 = `usePopoverPosition` + `topMenuPosition.placeVertical`（**禁止估算高度自夹**）；分隔条 = `components/ui/SplitHandle.tsx`；附件/图片 = `AttachmentChipList` + `FileKindIcon`/`fileKindOf()`；表格与多维表「添加」= `.bt-add-round`；Markdown 正文 = `lib/markdown/MarkdownContent.tsx`（两端共用解析与语义组件，排版各用本端令牌）；AI 正文/落库/解析/消息模型 = `AiMessageBody` / `selectionToolbar/aiResultOps` / `electron/ai/aiContentResolver`（跨 IPC 只传引用，字节只在主进程）/ `core/aiProviders`；选色 = `core/colorPalette.ts`。判定只认 `scripts/css-audit/audit-lookalike.mjs` 与 `audit-primitives.mjs` + 实机几何。**已结案别立项**：面包屑链接 `.protyle-breadcrumb__item` 与小记行主区 `.quick-note-index-main` 是行内可点文本条目，**不并入** `.ln-row`/`.ln-input`。
     - **按钮 = 统一梯队（261110 用户定稿）**：4 语义 `--primary`（主操作实心）/ `--outlined`（主题色框+主题色字）/ `--secondary`（中性框）/ `--ghost`（无框）+ `--danger` + `--link`；尺寸只两档（默认 / `--compact`）；六态（default/hover/active/focus-visible/is-selected/disabled）；设置页按钮不再单列 `--settings` 变体。**移动端独立实现 `mb-btn` 同一模型**（UI 两端独立，不共享组件/CSS）。
-    - **层序即优先级**：`@layer vendor, legacy, tokens, kit, shell, feature, overlay, a11y`；新样式写进对应层压旧样式，**不靠特异性/!important 取胜**；`vendor` 层由 `scripts/vendorCssLayer.ts` 自动填充（**不要手写规则进 vendor**）。`!important` 桌面守允许清单（`ui-metrics.mjs` 的 `IMPORTANT_ALLOWLIST`，逐条写明压谁；清单外新增直接失败、只许降；移动端棘轮）；唯一例外 = 压内核/第三方写进 element 的 inline style 或压 legacy 的 `!important`，且必须写理由。
+    - **层序即优先级**：`@layer vendor, legacy, tokens, kit, shell, feature, overlay, skins, a11y`；新样式进对应层压旧样式，**不靠特异性/!important 取胜**；`vendor` 层由 `scripts/vendorCssLayer.ts` 自动填充。`!important` 桌面守 `ui-metrics.mjs` 的 `IMPORTANT_ALLOWLIST`（逐条写明压谁，清单外失败、只许降；移动端棘轮；`public/skins` 的 `--lakex-editor-background-*` 由 `skinAssets.test.ts` 单列）；唯一例外 = 压内核/第三方 inline style 或压 legacy 的 `!important`，须写理由。
     - **改落点**：就地改，禁止层层套覆盖；组件里不写 `style={{}}`；除**五空间图标族**（`src/lib/spaceGlyphPaths.ts`，两端共享）外，界面图标仍只用 lucide（描边 1.75），禁 emoji/系统字形。
     - **两条护栏**（改样式必跑）：`src/styles/cssLayers.test.ts`（逐文件声明数/重复组只许降）+ `node scripts/ui-metrics.mjs`。
     - **文字色阶**：`--lake-text-*` 按「实际会铺到的最浅/最深表面」标定；`--lake-text-4` 是**有意的 3:1 档，不要提亮**；文字一律 `--lake-accent-text`，`--lake-accent` 只做图形/边框/焦点环/底纹。
@@ -151,7 +151,7 @@ export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:$PATH"
 cd "$(git rev-parse --show-toplevel)"    # 仓库根（在各 clone 里直接跑即可）
 npm run setup:remotes    # 首次/新 clone：配 Gitee+GitHub 双推
 npm run setup:lakex      # 首次/新 clone：恢复闭源内核（缺归档会报错并给指引）
-npx tsc --noEmit && npm test && git diff --check   # 日常门禁（全量：test:all）
+npx tsc --noEmit && npm test && git diff --check   # 日常门禁（perf 手动不进 CI）
 npx vite build && npx vite build -c vite.mobile.config.ts # 两条构建
 node scripts/ui-metrics.mjs && npm run check:core && npm run check:mobileui && npm run check:bundle
 bash scripts/clean-dev-artifacts.sh   # 清可重建垃圾；默认 dry-run，--apply 才删

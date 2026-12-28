@@ -192,9 +192,9 @@ components:
 
 **The One Anchor Rule.** 一屏之内，主色只标记"当前在哪 / 能点什么"。它不铺底、不做装饰、不用来表达"重要"。
 
-**The Printed Ink Rule.** 颜色字面量只允许出现在 `src/styles/themes/*`。其他任何 CSS 里出现 hex/rgb 都算缺陷。
+**The Printed Ink Rule.** 颜色字面量只允许出现在 `src/styles/themes/*` 与按需皮肤 `public/skins/**`（261228 用户确认保留皮肤系统）。其他任何 CSS 里出现 hex/rgb 都算缺陷。
 
-### 皮肤（261227 用户授权）
+### 皮肤（261228 用户确认保留）
 
 - **七套内置皮肤共用一个入口**：经典四套（`light` / `dark` / `warm` / `chat`）继续使用原有 CSS 与 `data-theme`；新增 `paper`（纸白）/ `night`（墨夜）/ `proof`（校样）作为按需皮肤，登记在 `src/lib/themes.ts` 的同一注册表，桌面/移动「外观 → 皮肤」选择器共用。
 - **不改版式**：新增皮肤的样式只覆盖颜色、表面、边线、圆角、阴影、焦点与控件状态，不写布局几何属性；静态护栏见 `src/lib/skinAssets.test.ts`。
@@ -471,7 +471,7 @@ components:
 ## Do's and Don'ts
 
 ### Do:
-- **Do** 颜色只走 `--lake-*` 令牌；令牌的唯一定义处是 `src/styles/themes/*`。
+- **Do** 颜色只走 `--lake-*` 令牌；令牌的唯一定义处是 `src/styles/themes/*` 与按需皮肤 `public/skins/**`。
 - **Do** 同一种交互语义复用 kit 的 `ln-*` 原语；需要新外观时改原语，不在调用点另写一套。
 - **Do** 用表面价值（三级）表达层级，用 0.5px 边或阴影二选一。
 - **Do** 让主色只出现在焦点 / 选中 / 主操作 / 链接上。
@@ -480,3 +480,22 @@ components:
 
 ### Don't:
 - **Don't** 在组件里写内联 `style={{…}}` 表达静态视觉（动态几何例外：实测坐标、数据驱动颜色）。
+- **Don't** 新增 `!important`（桌面守 `ui-metrics.mjs` 的 `IMPORTANT_ALLOWLIST`；`public/skins` 皮肤资产压内核 inline 的两个变量在 `skinAssets.test.ts` 单列。逐条写明压谁，清单外新增直接失败、只许降）。
+- **Don't** 用单侧 >1px 色条、渐变文字、**大面积玻璃拟态或内容面透明**（固定功能层的轻材质除外，见 Colors）、为装饰而加的动效。
+- **Don't** 用 emoji 或系统字形充当图标；除**五空间图标族**（`src/lib/spaceGlyphPaths.ts`，两端共享图形数据，见 Navigation）外，界面图标仍只有 lucide 一族、描边 1.75。自绘图标的处置与边界见 `docs/icon-migration/C-PATH-PLAN.md` §3。
+- **Don't** 重新排列外壳区域——布局是冻结的（唯一登记例外：Navigation 的一级空间活动轨）。
+
+### UI 交互机制
+
+- 数字设置保留编辑草稿，失焦/Enter统一校验提交；草稿变化时标记data-escape-reset，Esc先撤回，再次Esc关闭浮层。输入法组字不触发提交或关闭。合法0不回退默认，整数步进默认1，AI温度允许小数。
+- 设置使用Overlay管理焦点、Esc和滚动锁；尺寸与拖动/缩放由useFloatingDialog负责，默认1000×660，无CSS强制宽度。
+- 子菜单触发器用原生按钮；方向键/Home/End导航，Tab/Esc回到触发器。字段名称、说明和错误与输入关联。
+- 桌面小记超过24条按视口挂载；完整模型用于筛选/选择。隐藏时暂停测量并保留已挂载条目，24条阈值两侧使用相同DOM父层与条目key，编辑实例不因切页/阈值切换卸载。媒体/输入控件保留自身按键；编辑、菜单、焦点与定位目标保留，条目用绝对top，不形成transform包含块。
+- 页面滚动锁只由lib/pageScrollLock计数管理；图片/附件预览优先接收Esc，父弹窗不跟着关闭。
+
+## 图片加载口径（261116）
+
+- **正文 = 原图**：Lake 内核/编辑器正文、只读正文 viewer（`NoteDocPreview`，回收站/历史/属性内联预览）保持原图，不加 `?w=`。
+- **其他展示用小图 = 资源服务缩略档**：属性附件网格、资源页预览、回收站孤儿图片预览、AI 选图器、小记卡片/标签详情、多维表卡片等，统一走 `localAssetHttpUrl` + `withAssetWidth` + `withAssetAccessToken`，档位由 `assetThumbWidthForCss(容器 CSS 宽)` 从 128/256/512/1024 中选；缩略失败只回落原图一次，再失败显示明确占位（不无限重试）。
+- **大图预览 = 原图**：图片 Lightbox 保持原图（或既有「先档位、后原图」两段式）。
+- **属性弹窗附件/历史版本默认收起**：收起态不渲染网格/列表、不构造缩略 URL、不发 IPC；标题摘要常显。
