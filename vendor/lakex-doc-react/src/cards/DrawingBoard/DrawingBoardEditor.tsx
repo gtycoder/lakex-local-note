@@ -29,10 +29,6 @@ class DrawingBoardEditor extends React.Component<
     const { cardValue, editor } = this.props;
     const locale =
       Doc.FrameworkInfra.Locale.getLanguage() === 'zhCN' ? 'zh-CN' : 'en-US';
-    // Theme/language are owned by Lakex. The board intentionally reads the
-    // current project value on every render instead of persisting a local mode.
-    const hostTheme = editor?.theme?.currentThemeSchema?.colorScheme === 'dark' ? 'dark' : 'light';
-    const theme = hostTheme;
     const ai = (editor as LakexDrawingBoardEditorHost | undefined)
       ?.__lakexDrawingBoardAI;
 
@@ -66,7 +62,7 @@ class DrawingBoardEditor extends React.Component<
           <DrawnixBoardCore
             value={cardValue}
             locale={locale}
-            theme={theme}
+            theme="host"
             ai={ai}
             onChange={this.handleChange}
           />

@@ -92,6 +92,7 @@ try {
     };
     const value = "data:" + encodeURIComponent(JSON.stringify(initValue));
     const card = '<p><card type="block" name="customBlock" value="' + value + '"></card></p>';
+    await window.lakeNative.setNoteLocked('welcome-note', false);
     await window.lakeNative.saveNote('welcome-note', n.title, n.content + card);
     return JSON.stringify({ title: n.title, content: n.content });
   })()`);
@@ -113,6 +114,10 @@ try {
   })`);
   const parsed = JSON.parse(result);
   if (parsed.boardResizers < 1 || parsed.plaitBoards < 1) throw new Error("Drawnix 画板未渲染");
+  // 261228：带色导图根重开后必须保留自定义 fill（不能因主题清理丢 paint / 坏节点映射）。
+  const rootFill = await evaluate(`document.querySelector('.lakex-drawnix-core svg g.root path')?.getAttribute('fill') || ''`);
+  if (rootFill !== '#00CED1') throw new Error("导图根自定义填充丢失：" + rootFill);
+  if (await evaluate(`document.querySelectorAll('.ne-card-error-fallback').length`)) throw new Error("画板出现卡片渲染失败");
   if (!parsed.drawnixModuleRendered) throw new Error("Drawnix 模块未渲染");
   // 非 http(s) 页面（打包版：A1 起是私有协议 lakexlocalnote-electron://app，此前是 file://）下 Chromium 不记录
   // JS module 的 resource timing（两者实测 drawnixJs=0），该断言只在 http(s)（vite dev/preview）下有意义；
@@ -120,6 +125,17 @@ try {
   // 懒加载/首屏体积的护栏归 scripts/check-bundle-budget.mjs，不在这里。
   if (/^https?:$/.test(parsed.protocol) && parsed.drawnixJs.length < 1) throw new Error("懒加载 Drawnix JS 未被请求");
   if (parsed.fallback) throw new Error("Drawnix 仍停留在加载占位");
+  // 261228：锁定/只读会重新挂载卡片，必须与编辑态一样保住导图节点映射和自定义填充。
+  await evaluate(`window.lakeNative.setNoteLocked('welcome-note', true)`);
+  await evaluate("location.reload(); true");
+  await waitFor(`document.readyState === "complete" && document.querySelectorAll(".lake-editor-tab").length > 0`, 120000);
+  await waitFor(`document.querySelectorAll(".ne-viewer .plait-board-container").length > 0`, 120000);
+  await wait(800);
+  const readOnlyFill = await evaluate(`document.querySelector('.lakex-drawnix-core svg g.root path')?.getAttribute('fill') || ''`);
+  if (readOnlyFill !== '#00CED1') throw new Error("只读导图根自定义填充丢失：" + readOnlyFill);
+  if (await evaluate(`document.querySelectorAll('.ne-card-error-fallback').length`)) throw new Error("只读画板出现卡片渲染失败");
+  if (await evaluate(`!!document.querySelector('.ne-viewer')`) !== true) throw new Error("锁定后未进入只读视图");
+  await evaluate(`window.lakeNative.setNoteLocked('welcome-note', false)`);
   console.log(result);
   const output = process.env.LAKE_UI_EVIDENCE_DIR;
   if (output) {
@@ -132,6 +148,7 @@ try {
   if (welcomeBackup) {
     const backup = JSON.parse(welcomeBackup);
     await evaluate(`(async()=>{
+      try { await window.lakeNative.setNoteLocked('welcome-note', false); } catch {}
       try { await window.lakeNative.saveNote('welcome-note', ${JSON.stringify(backup.title)}, ${JSON.stringify(backup.content)}); } catch {}
       try { location.reload(); } catch {}
       return true;

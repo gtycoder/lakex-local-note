@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 
 const dir = "../../../vendor/lakex-doc-react/src/cards/DrawingBoard/";
 const CORE = readFileSync(new URL(dir + "DrawnixBoardCore.tsx", import.meta.url), "utf8");
+const VIEWER = readFileSync(new URL(dir + "DrawingBoardViewer.tsx", import.meta.url), "utf8");
+const EDITOR = readFileSync(new URL(dir + "DrawingBoardEditor.tsx", import.meta.url), "utf8");
 const CSS = readFileSync(new URL(dir + "DrawnixBoardCore.css", import.meta.url), "utf8");
 const MENU = readFileSync(new URL(dir + "LakexBoardContextMenu.tsx", import.meta.url), "utf8");
 const PANEL = readFileSync(new URL(dir + "LakexMindMapMenu.tsx", import.meta.url), "utf8");
@@ -183,6 +185,24 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(CORE).toContain("BoardTransforms.updateThemeColor(boardRef.current, themeColorMode);");
     // afterInit 曾同步 updateThemeColor；@plait/mind 会清导图根 fill/stroke 并 setNode，重开必坏。
     expect((CORE.match(/BoardTransforms\.updateThemeColor/g) ?? []).length).toBe(1);
+    // 运行期切换主题仍要保留导图根自定义 paint（否则 withMind.applyTheme setNode 清空）。
+    expect(CORE).toContain("preserveMindRootPaint(board);");
+  });
+
+  it("261228：文档内画板卡编辑/只读都跟随宿主 data-theme（不再依赖未注入的 editor.theme）", () => {
+    expect(CORE).toContain("function useHostDark(enabled: boolean)");
+    expect(CORE).toContain('theme === "host" && hostDark');
+    expect(EDITOR).toContain('theme="host"');
+    expect(VIEWER).toContain('theme="host"');
+    expect(EDITOR).not.toContain("currentThemeSchema");
+    expect(VIEWER).not.toContain("currentThemeSchema");
+  });
+
+  it("261228：多画板并排时 ColorPicker 作用域只在当前画板容器内", () => {
+    expect(FLOAT).toContain('root?.querySelector<HTMLElement>(".color-select-item")');
+    expect(FLOAT).not.toContain('document.querySelector<HTMLElement>(".color-select-item")');
+    expect(FLOAT).toContain("!root.contains(target)");
+    expect(FLOAT).toContain("placeNativeColorPickerBesideMind(live, root)");
   });
 
   it("261223：删除线渲染与中心节点继承样式（依赖最小补丁）", () => {

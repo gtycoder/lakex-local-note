@@ -242,8 +242,8 @@ function chooseMindSidePosition(anchor: MindAnchor, width: number, height: numbe
 }
 
 /** 原 Drawnix ColorPicker 是 floating-ui 自定位置的；打开后按节点侧边把同一浮层 translate 过去（不改原样式）。 */
-function placeNativeColorPickerBesideMind(elements: MindElement[]): void {
-  const item = document.querySelector<HTMLElement>(".color-select-item");
+function placeNativeColorPickerBesideMind(elements: MindElement[], root: HTMLElement | null): void {
+  const item = root?.querySelector<HTMLElement>(".color-select-item");
   if (!item) return;
   const island = item.closest<HTMLElement>(".island.plait-board-attached");
   const outer = island?.parentElement;
@@ -333,6 +333,9 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
     if (!board) return;
     const rememberColorPickerSource = (event: PointerEvent) => {
       const target = event.target as Element | null;
+      const root = rootRef.current;
+      // 261228：只记录本画板内的按钮（多画板并排时不能把别的板的选择当自己的）。
+      if (!root || !(target instanceof Element) || !root.contains(target)) return;
       const button = target?.closest?.(".popup-toolbar .property-button") as HTMLElement | null;
       if (!button) return;
       const label = button.getAttribute("aria-label") ?? button.getAttribute("title") ?? "";
@@ -376,7 +379,7 @@ export default function LakexMindMapFloatingToolbar({ board, isZh, dark, rootRef
         if (popup) placeMindPopup(popup, root, live);
         syncMindFontSizeDisplay(board, live, root);
       }
-      if (live && live.length) placeNativeColorPickerBesideMind(live);
+      if (live && live.length) placeNativeColorPickerBesideMind(live, root);
       // 261223：原条「字体颜色」A → 原生 ColorPicker；若刚点的是它，把原 T 的 B/I/S/U 行 portal 进
       // 同一个 ColorPicker island 的最上方（一张卡、一体）：上边原 T，下边原 A。
       const textPicker = live && live.length && colorPickerSourceRef.current === "font"

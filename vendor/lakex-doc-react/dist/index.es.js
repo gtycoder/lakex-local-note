@@ -183439,7 +183439,7 @@ var Kn = {
 	writeHtml: (e) => e?.code ? `<div style="padding:12px;background:#fafafa;border-radius:8px;">
       <pre style="margin-top:8px;font-size:12px;color:#666;">${e.code}</pre>
     </div>` : "<div>文本绘图</div>"
-} }, tr = e.lazy(() => import("./DrawnixBoardCore-CmAdtgst.js")), nr = class extends e.Component {
+} }, tr = e.lazy(() => import("./DrawnixBoardCore-Bt0mxaiN.js")), nr = class extends e.Component {
 	constructor(...e) {
 		super(...e), this.handleChange = (e) => {
 			let { cardValue: t, updateCardValue: n } = this.props;
@@ -183452,7 +183452,7 @@ var Kn = {
 		};
 	}
 	render() {
-		let { cardValue: e, editor: n } = this.props, r = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US", i = n?.theme?.currentThemeSchema?.colorScheme === "dark" ? "dark" : "light", a = n?.__lakexDrawingBoardAI;
+		let { cardValue: e, editor: n } = this.props, r = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US", i = n?.__lakexDrawingBoardAI;
 		return /* @__PURE__ */ g(Bn, {
 			className: "drawing-board-resizer",
 			height: e?.cardHeight || 560,
@@ -183471,16 +183471,16 @@ var Kn = {
 				children: /* @__PURE__ */ g(tr, {
 					value: e,
 					locale: r,
-					theme: i,
-					ai: a,
+					theme: "host",
+					ai: i,
 					onChange: this.handleChange
 				})
 			})
 		});
 	}
-}, rr = e.lazy(() => import("./DrawnixBoardCore-CmAdtgst.js")), ir = class extends e.Component {
+}, rr = e.lazy(() => import("./DrawnixBoardCore-Bt0mxaiN.js")), ir = class extends e.Component {
 	render() {
-		let { cardValue: e, editor: n } = this.props, r = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US", i = n?.theme?.currentThemeSchema?.colorScheme === "dark" ? "dark" : "light";
+		let { cardValue: e } = this.props, n = Oe.FrameworkInfra.Locale.getLanguage() === "zhCN" ? "zh-CN" : "en-US";
 		return /* @__PURE__ */ g("div", {
 			style: {
 				width: "100%",
@@ -183490,8 +183490,8 @@ var Kn = {
 				fallback: null,
 				children: /* @__PURE__ */ g(rr, {
 					value: e,
-					locale: r,
-					theme: i,
+					locale: n,
+					theme: "host",
 					readOnly: !0
 				})
 			})
@@ -197075,6 +197075,6 @@ function Ta(e) {
 }
 // src/index.ts
 function Ea() {
-	return import("./DrawnixBoardCore-CmAdtgst.js");
+	return import("./DrawnixBoardCore-Bt0mxaiN.js");
 }
 export { mi as BlockContextMenu, aa as BlockHoverHandle, Ca as BookmarkToolbar, Bn as CardResizer, L as DeafultImageConfig, ke as DefaultAudioConfig, vr as DefaultEnvAdapterConfig, P as DefaultFileConfig, F as DefaultHeadingConfig, R as DefaultInputConfig, xr as DefaultTocConfig, Sr as DefaultViedoConfig, Oe as Doc, nr as DrawingBoardEditor, ir as DrawingBoardViewer, Cr as GetDefaultEditorConfig, br as GetDefaultSlashConfig, Ta as LakexEditor, Nr as SAFE_BLOCK_ACTIONS, fr as drawingBoardCard, Vn as findCardId, pr as flowchartBoardCard, Ea as loadDrawnixBoardCore, Un as mindMapCard, hr as mindmapBoardCard, er as textToDiagramCard, mr as umlBoardCard };

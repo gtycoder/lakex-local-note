@@ -10,16 +10,13 @@ class DrawingBoardViewer extends React.Component<
   ICardProps<IDrawingBoardCardValue>
 > {
   render() {
-    const { cardValue, editor } = this.props;
+    const { cardValue } = this.props;
     const locale =
       Doc.FrameworkInfra.Locale.getLanguage() === 'zhCN' ? 'zh-CN' : 'en-US';
-    const hostTheme = editor?.theme?.currentThemeSchema?.colorScheme === 'dark' ? 'dark' : 'light';
-    const theme = hostTheme;
-
     return (
       <div style={{ width: '100%', height: cardValue?.cardHeight || 560 }}>
         <Suspense fallback={null}>
-          <DrawnixBoardCore value={cardValue} locale={locale} theme={theme} readOnly />
+          <DrawnixBoardCore value={cardValue} locale={locale} theme="host" readOnly />
         </Suspense>
       </div>
     );

@@ -58,6 +58,7 @@ import {
 } from "./mindMapDecorations";
 import { installMindMarkerEmojiRenderer } from "./mindMapMarkerEmoji";
 import { migrateMindMarkersToEmojis } from "./mindMapMenuActions";
+import { preserveMindRootPaint } from "./mindRootPaint";
 import {
   PlaitMarkEditor,
   TextTransforms,
@@ -81,7 +82,7 @@ import type { DrawingBoardPreset, IDrawingBoardCardValue } from "./types";
 import "./DrawnixBoardCore.css";
 
 type Locale = "zh-CN" | "en-US";
-type BoardTheme = "light" | "dark" | "system";
+type BoardTheme = "light" | "dark" | "system" | "host";
 
 /** LOCAL-CHANGE #20：蓝点快创面板的「最近使用」形状（本机偏好，不进文档）。 */
 const RECENT_SHAPES_KEY = "lake-notes-v3.board-recent-shapes";
@@ -423,6 +424,24 @@ function useSystemDark(enabled: boolean) {
   return isDark;
 }
 
+/** 261228：文档内画板卡没有内核 theme 注入（editor 缺失/不随应用主题更新），直接跟随宿主
+ *  `html[data-theme]`；应用切换皮肤时即时重渲染。 */
+function useHostDark(enabled: boolean) {
+  const read = () => typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
+  const [isDark, setIsDark] = React.useState(read);
+
+  React.useEffect(() => {
+    if (!enabled || typeof document === "undefined") return;
+    const update = () => setIsDark(read());
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, [enabled]);
+
+  return isDark;
+}
+
 export default function DrawnixBoardCore({
   value,
   readOnly,
@@ -629,7 +648,8 @@ export default function DrawnixBoardCore({
     scrollTop: number;
   } | null>(null);
   const systemDark = useSystemDark(theme === "system");
-  const isDark = theme === "dark" || (theme === "system" && systemDark);
+  const hostDark = useHostDark(theme === "host");
+  const isDark = theme === "dark" || (theme === "system" && systemDark) || (theme === "host" && hostDark);
   const themeColorMode = isDark ? ThemeColorMode.dark : ThemeColorMode.default;
   const language = locale === "zh-CN" ? "zh" : "en";
   React.useEffect(
@@ -1318,6 +1338,7 @@ export default function DrawnixBoardCore({
         tutorial={false}
         afterInit={(board) => {
           boardRef.current = board;
+          preserveMindRootPaint(board);
           installMindMarkerEmojiRenderer(board);
           setBoard(board);
           board.options.readonly = !!readOnly;

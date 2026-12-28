@@ -10,7 +10,7 @@ import { type MaterialLibraryStorage } from "./LakexMaterialLibrary";
 import type { DrawingBoardAIConfig } from "../../components/lakex/types";
 import type { IDrawingBoardCardValue } from "./types";
 type Locale = "zh-CN" | "en-US";
-type BoardTheme = "light" | "dark" | "system";
+type BoardTheme = "light" | "dark" | "system" | "host";
 export interface DrawnixBoardCoreProps {
     value?: IDrawingBoardCardValue | null;
     readOnly?: boolean;
