@@ -28,7 +28,7 @@ import {
   type LakeEditorInstance,
   type LakeEditorPrefs,
 } from "./lakeRuntime";
-import { buildClipboardPayload, normalizeClipboardHtmlString, upgradePastedHtml } from "./clipboardHtml";
+import { buildClipboardPayload, normalizeClipboardHtmlString, selectionInCodeEditor, upgradePastedHtml } from "./clipboardHtml";
 import {
   DATA_TABLE_CLIPBOARD_MIME,
   dataTableClipboardHtml,
@@ -308,7 +308,8 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       // 只覆盖 14/800 段（实测），但内核选区知道完整模型选区。模型文本明显更长时用全文。
       try {
         const ed = editorRef.current;
-        if (ed?.execCommand) {
+        // 代码块编辑器内选区：模型选区是整张代码块卡，走兜底会把整块复制走（261228 现场）。
+        if (!selectionInCodeEditor(range) && ed?.execCommand) {
           const modelPlain = ed.execCommand("getSelectionContent", "text/plain");
           if (typeof modelPlain === "string" && modelPlain.length > domPayload.plain.length + 32) {
             const modelHtml = ed.execCommand("getSelectionContent", "text/html");

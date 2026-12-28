@@ -13,7 +13,7 @@
  * 不要再各写一遍 copy/cut 处理器。唯一例外 = 桌面 `EditorTab` 的独立 copy 管线（**显式契约例外**，
  * 全量接管待裁决点 C；但 cut 删除两套管线同走 deleteSelectionKernelFirst，见下）。
  */
-import { buildClipboardPayload, normalizeClipboardHtmlString } from "./clipboardHtml";
+import { buildClipboardPayload, normalizeClipboardHtmlString, selectionInCodeEditor } from "./clipboardHtml";
 import { matrixFromTableElement, payloadFromMatrix, tableIndexInHost, tableMatrixFromBody, tableMatrixFromBodyById } from "./tableClipboardModel";
 
 /** 选区里是否有 <img>（只有这时才需要我们把 127.0.0.1 资产物化成 data URL）。 */
@@ -251,7 +251,7 @@ export function attachSelectionClipboard(host: HTMLElement, options: SelectionCl
     const modelHasImage = !!modelHtml && /<img\b/i.test(modelHtml);
     if (!domHasImage && !modelHasImage) return null;
     const domPayload = buildClipboardPayload(range, document);
-    if (modelHasImage && modelHtml && typeof modelPlain === "string" && modelPlain.length > domPayload.plain.length + 32) {
+    if (!selectionInCodeEditor(range) && modelHasImage && modelHtml && typeof modelPlain === "string" && modelPlain.length > domPayload.plain.length + 32) {
       return { html: normalizeClipboardHtmlString(modelHtml, document), plain: modelPlain };
     }
     return domPayload;

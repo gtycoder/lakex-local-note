@@ -23,6 +23,10 @@ describe("小记 dirty：正文级改动不能漏（261224）", () => {
     const blank = newDraft();
     expect(isDraftBodyDirty(blank, emptyLakeBody(blank.id))).toBe(false);
     expect(isDraftBodyDirty(blank, "")).toBe(false);
-    expect(isDraftBodyDirty(blank, "<p><br></p>")).toBe(true);
+    // 内核打开空正文后会把属性改写成 data-lake-id/id（无 class）——同样不算改过（261228 现场）。
+    expect(isDraftBodyDirty(blank, `<p data-lake-id="${blank.id}-body" id="${blank.id}-body"><br></p>`)).toBe(false);
+    expect(isDraftBodyDirty(blank, "<p><br></p>")).toBe(false);
+    expect(isDraftBodyDirty({ ...blank, baseline: { ...blank.baseline, body: emptyLakeBody(blank.id) } }, `<p data-lake-id="${blank.id}-body" id="${blank.id}-body"><br></p>`)).toBe(false);
+    expect(isDraftBodyDirty(blank, '<p data-lake-id="x" id="x">字</p>')).toBe(true);
   });
 });

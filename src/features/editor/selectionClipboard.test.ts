@@ -58,4 +58,9 @@ describe("selectionClipboard（复制/剪切共享管线）", () => {
     expect(EDITOR_TAB).toContain("normalizeClipboardHtmlString(modelHtml, document)");
     expect(EDITOR_TAB).toContain("modelPlain.length > domPayload.plain.length + 32");
   });
+
+  it("代码块编辑器内选区不能走模型全文兜底（内核 getSelectionContent 此时是整张代码块卡）", () => {
+    expect(EDITOR_TAB).toContain("!selectionInCodeEditor(range) && ed?.execCommand");
+    expect(BRIDGE).toContain("!selectionInCodeEditor(range) && modelHasImage");
+  });
 });

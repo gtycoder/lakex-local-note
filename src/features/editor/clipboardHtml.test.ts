@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, beforeAll, afterAll, afterEach } from "vitest";
-import { buildAssetDataUrlRequest, buildClipboardPayload, canonicalAssetUrlForCopy, isMobileEnvironment, normalizeClipboardHtml, normalizeClipboardHtmlString, normalizeImageDataUrl, upgradePastedHtml } from "./clipboardHtml";
+import { buildAssetDataUrlRequest, buildClipboardPayload, canonicalAssetUrlForCopy, isMobileEnvironment, normalizeClipboardHtml, normalizeClipboardHtmlString, normalizeImageDataUrl, selectionInCodeEditor, upgradePastedHtml } from "./clipboardHtml";
 
 // jsdom 无 canvas 实现：mock getContext/toDataURL（仅测试 blob→png 分支的调用路径）
 const origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -515,5 +515,50 @@ describe("语雀剪贴板行内链接卡（261114 四批：bookmarkInline → yu
     expect(upgradePastedHtml(plain)).toBe(plain);
     const broken = '<meta charset=\'utf-8\'><ne-clipboard data="%7Bnot-json"></ne-clipboard>';
     expect(upgradePastedHtml(broken)).toBe(broken);
+  });
+});
+
+describe("代码块内选区复制（261228）", () => {
+  const html = [
+    '<ne-card data-card-name="codeblock"><div class="ne-codeblock"><div class="cm-editor"><div class="cm-content" contenteditable="true">',
+    '<div class="cm-line" id="l1"># 卸载 npm 全局包</div>',
+    '<div class="cm-line" id="l2">npm uninstall -g @deepseek-ai/dsh</div>',
+    '<div class="cm-line" id="l3">npm install -g @deepseek-ai/dsh@latest --registry=https://registry.npmjs.org</div>',
+    '</div></div></div></ne-card>',
+    '<p id="outside">外面文字</p>',
+  ].join("");
+  const rangeOf = (host: HTMLElement, selector: string): Range => {
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector(selector)!);
+    return range;
+  };
+
+  it("代码块编辑区（CodeMirror 6/5、ne-codeblock）内的选区判定为 true，普通正文为 false", () => {
+    const host = document.createElement("div");
+    host.innerHTML = html + '<div class="CodeMirror"><span id="cm5">旧编辑器选区</span></div><ne-codeblock><span id="old">旧代码块</span></ne-codeblock>';
+    document.body.append(host);
+    try {
+      expect(selectionInCodeEditor(rangeOf(host, "#l3"))).toBe(true);
+      expect(selectionInCodeEditor(rangeOf(host, "#outside"))).toBe(false);
+      expect(selectionInCodeEditor(rangeOf(host, "#cm5"))).toBe(true);
+      expect(selectionInCodeEditor(rangeOf(host, "#old"))).toBe(true);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("只选中最后一行时，DOM 载荷不带其它行（模型选区兜底必须跳过代码块）", () => {
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+    try {
+      const range = rangeOf(host, "#l3");
+      const payload = buildClipboardPayload(range, document);
+      expect(payload.plain).toBe("npm install -g @deepseek-ai/dsh@latest --registry=https://registry.npmjs.org");
+      expect(payload.html).not.toContain("卸载 npm 全局包");
+      expect(payload.html).not.toContain("npm uninstall");
+    } finally {
+      host.remove();
+    }
   });
 });

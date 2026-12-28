@@ -15,7 +15,7 @@ import {
 
 describe("Lake 正文写入形态（单一来源）", () => {
   it("空文档正文：纯文本级、带 noteId 标识", () => {
-    expect(emptyLakeBody("abc")).toBe('<p id="abc-body" class="ne-p"><br></p>');
+    expect(emptyLakeBody("abc")).toBe('<p data-lake-id="abc-body" id="abc-body"><br></p>');
   });
 
   it("欢迎页：桌面文档与 Android 小记共用同一份内容，含 Gitee/GitHub 使用说明链接", () => {

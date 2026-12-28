@@ -125,6 +125,18 @@ export function buildClipboardPayload(range: Range, document: Document): Clipboa
   };
 }
 
+/**
+ * 选区是否落在代码块编辑器（CodeMirror）或代码块卡内。
+ * 代码块编辑器有自己的选区；内核模型选区此时仍是整张卡片 —— getSelectionContent() 会返回整个代码块，
+ * 复制任意一行就变整块（261228 现场）。这种情况必须以 DOM 选区为准，不能走模型全文兜底。
+ */
+export function selectionInCodeEditor(range: Range): boolean {
+  return [range.startContainer, range.endContainer].some((node) => {
+    const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+    return !!element?.closest(".cm-editor, .CodeMirror, ne-codeblock, .ne-codeblock");
+  });
+}
+
 /** 内核 getSelectionContent('text/html') 得到的全量 HTML 走同一份归一化。 */
 export function normalizeClipboardHtmlString(html: string, document: Document): string {
   const template = document.createElement("template");

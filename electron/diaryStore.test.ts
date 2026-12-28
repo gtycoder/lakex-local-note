@@ -82,7 +82,7 @@ describe("diary_open_date 的存储编排", () => {
     // 正文按生产管线可读（正文路径/空正文模板都走 store 既有口径，不是测试自造）
     const doc = store.readNote(result.noteId);
     expect(doc.title).toBe("2026-11-09");
-    expect(doc.content).toContain("ne-p");
+    expect(doc.content).toContain(`${result.noteId}-body`);
 
     // 全库只有一行 space='diary'
     const db = readOnlyDb();

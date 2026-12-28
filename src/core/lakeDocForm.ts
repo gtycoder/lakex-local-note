@@ -15,9 +15,10 @@
 
 import { PROJECT_LINKS } from "./projectLinks.js";
 
-/** 新建空文档的正文。纯文本级、无媒体 —— 实测内核打开时原样保留（不重写 / 不脏 / 不上传）。 */
+/** 新建空文档的正文。纯文本级、无媒体；属性顺序与内核 getDocument('text/lake') 的序列化一致，
+ *  否则打开空文档/空小记时会被内核规范化成另一串文本，误判「有未保存改动」。 */
 export function emptyLakeBody(noteId: string): string {
-  return `<p id="${noteId}-body" class="ne-p"><br></p>`;
+  return `<p data-lake-id="${noteId}-body" id="${noteId}-body"><br></p>`;
 }
 
 /** 首启欢迎页：桌面欢迎文档与 Android 默认小记共用同一份内容（固定标题/正文块）。 */

@@ -42,7 +42,7 @@ import {
   QUICK_NOTES_LIST_WIDTH_MAX, QUICK_NOTES_LIST_WIDTH_MIN,
   clampQuickNotesListWidth, readQuickNotesListWidth, writeQuickNotesListWidth,
 } from "./quickNotesListWidth";
-import { draftOf } from "../../components/model/quickNoteDraft";
+import { draftOf, hasDraftContent } from "../../components/model/quickNoteDraft";
 
 /** 历史版本面板会带内核只读 viewer ⇒ 只在打开时加载（桌面内核 lazy 边界，禁止静态 import）。 */
 const QuickNoteHistoryPanel = lazy(() => import("./QuickNoteHistoryPanel").then((m) => ({ default: m.QuickNoteHistoryPanel })));
@@ -274,7 +274,12 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     async confirmLeave() {
       // 离开小记页同样"默认保存"（用户 260919）：空草稿/没改动它自己会放行（不写库）；保存失败则留在原地。
       // 261124 起不再用 dirty 预判：dirty 只看文本镜像，正文级改动（只改格式）会被漏掉 ⇒ 一律过闸。
-      return saveBeforeSwitch();
+      // 块状视图可以同时有「新建草稿 + 行内编辑草稿」：两份都要保存，否则没保存的那份 dirty 会永远清不掉（退出卡死）。
+      for (const draft of [editingDraft, createDraft]) {
+        if (!draft || !hasDraftContent(draft)) continue;
+        if (!(await saveDraft(draft)).ok) return false;
+      }
+      return true;
     },
   }));
 

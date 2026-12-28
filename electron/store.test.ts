@@ -114,7 +114,7 @@ describe("笔记创建 / 读取 / 保存", () => {
   it("readNote 内容一致，并记录 last_opened_note_id", () => {
     const { id } = makeNote();
     const read = store.readNote(id);
-    expect(read.content).toContain("ne-p");
+    expect(read.content).toContain(`${id}-body`);
     expect(store.bootstrap().lastOpenedNoteId).toBe(id);
   });
 

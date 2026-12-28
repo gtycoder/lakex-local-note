@@ -1,5 +1,4 @@
 import type { QuickNoteDocument, QuickNoteImage } from "../../lib/types";
-import { emptyLakeBody } from "../../core/lakeDocForm.js";
 
 export interface DraftImage {
   image: QuickNoteImage;
@@ -46,14 +45,21 @@ export const isDraftDirty = (draft: DraftState) =>
   || draft.images.length !== draft.baseline.imageCount
   || draft.tagIds.join("\u0000") !== draft.baseline.tagIds.join("\u0000");
 
+/** 只保留空段落壳（可带任意内核生成属性）时视为空正文；内核序列化空段落会改写属性（加 data-lake-id / 去 class）。 */
+const stripEmptyParagraphs = (body: string): string =>
+  body
+    .replace(/<p\b[^>]*>\s*(?:<br\s*\/?>)?\s*<\/p>/gi, "")
+    .replace(/[\s\u200B\u200C\u200D\uFEFF]/g, "");
+
 /**
  * 261224：正文级改动（加粗/标题等）只改 body、不改 text 镜像 ⇒ 只看 isDraftDirty 会漏。
  * liveBody = QuickNoteEditor 的 getBody()（取不到时传 draft.body 即可）。
- * 新建空草稿的占位正文 emptyLakeBody(id) 等同于空基线，不能算脏。
+ * 两边都只有空段落时（新建空草稿 / 内核规范化后的空正文）不算脏 —— 否则一进小记页就永远「有未保存改动」，
+ * beforeunload 一直拦退出，保存闸又没有内容可写，最终只能强制退出（261228 现场）。
  */
 export function isDraftBodyDirty(draft: DraftState, liveBody: string): boolean {
   if (liveBody === draft.baseline.body) return false;
-  return !(draft.baseline.body === "" && liveBody === emptyLakeBody(draft.id));
+  return !(stripEmptyParagraphs(liveBody) === "" && stripEmptyParagraphs(draft.baseline.body) === "");
 }
 
 /**

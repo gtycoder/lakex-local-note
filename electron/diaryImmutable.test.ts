@@ -211,7 +211,7 @@ describe("两个单篇出口（回归，别误伤）", () => {
     expect(moved.parentId).toBe(target.id);
     // 未删除、未进回收站
     expect(store.trashRepository.list().some((item) => item.id === opened.noteId)).toBe(false);
-    expect(store.readNote(opened.noteId).content).toContain("ne-p");
+    expect(store.readNote(opened.noteId).content).toContain(`${opened.noteId}-body`);
     const db = new Database(dbPath(), { readonly: true });
     try {
       const note = db.prepare("SELECT parent_id,trashed_at FROM notes WHERE id=?").get(opened.noteId) as { parent_id: string; trashed_at: string | null };
@@ -246,7 +246,7 @@ describe("两个单篇出口（回归，别误伤）", () => {
     const restored = store.listTreeNodes().find((n) => n.id === opened.noteId)!;
     expect(restored.parentId).toBe(month.id);
     expect(spaceOf(notebook.id)).toBe("diary");
-    expect(store.readNote(opened.noteId).content).toContain("ne-p");
+    expect(store.readNote(opened.noteId).content).toContain(`${opened.noteId}-body`);
   });
 });
 

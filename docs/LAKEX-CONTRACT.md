@@ -2765,3 +2765,8 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 - **修**：`lakeRuntime` 在 `deepMerge` 后把 `mergedOptions.image.miniToolbar` 覆写为 `() => null`（保留 `showMiniToolbarWhen: "never"`，只把“关闭”从数组改成内核可调用的函数）。没有改 vendor pin，也不改桌面图片工具条配置。
 - **验证**：`src/features/editor/imageMiniToolbarGuard.test.ts` 2 例（钉住覆写发生在 deepMerge 之后 + vendor 仍是数组）；`tableMiniToolbar.test.ts` 2 例通过。Android 重装 debug 包后真实点按图片：lightbox 正常打开、`localStorage` 崩溃日志为空；修复前同一操作必现。
 - **备注**：桌面窗口错误走 `rlog.error("window", …)`，不进移动端 `localStorage` 崩溃缓冲；若日后升级 vendor 把该字段改成函数，`imageMiniToolbarGuard.test.ts` 会提醒移除兜底。
+
+## 5.103 261228：内核两处序列化 / 选区实测（空正文规范化；代码块内 getSelectionContent = 整卡）
+
+- **空正文**：用 `editor.setDocument("text/lake", '<p id="x-body" class="ne-p"><br></p>')` 打开空文档后，`getDocument("text/lake")` 返回 `<p data-lake-id="x-body" id="x-body"><br></p>`（补 `data-lake-id`、去 `class`、属性顺序变化）；小记编辑器与文档编辑器共用这一序列化。→ `emptyLakeBody` 已对齐该输出；判断「打开后是否被改过」时必须把只有空段落的两种壳视为等价，否则空小记一进页面就常脏并卡死退出。
+- **代码块内复制**：CodeMirror 编辑区（`.cm-editor` / `.CodeMirror`）内的 DOM 选区不会同步成内核模型选区；此时 `editor.execCommand("getSelectionContent", "text/plain" | "text/html")` 返回整张 `codeblock` 卡内容（模型选区仍是卡片）。→ 选区任一端点在代码块编辑器 / 代码块卡内时，复制必须用 DOM Range（`clipboardHtml.selectionInCodeEditor`），不能套用虚拟渲染的模型全文兜底，否则任意部分选区 ⌘C 都复制整块。

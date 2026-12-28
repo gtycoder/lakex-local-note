@@ -82,8 +82,10 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
     const liveBody = draftEditorsRef.current.get(draft.id)?.getBody();
     return liveBody !== undefined && isDraftBodyDirty(draft, liveBody);
   };
-  const dirty = isDraftDirty(createDraft) || (editingDraft !== null && isDraftDirty(editingDraft))
-    || hasBodyEdit(createDraft) || (editingDraft !== null && hasBodyEdit(editingDraft));
+  // 有正文级改动才算脏的草稿必须真的「有内容可保存」（空草稿的正文差异/格式壳不可保存，也不应该卡住退出）。
+  const isDirty = (draft: DraftState): boolean =>
+    isDraftDirty(draft) || (hasDraftContent(draft) && hasBodyEdit(draft));
+  const dirty = isDirty(createDraft) || (editingDraft !== null && isDirty(editingDraft));
 
 
 
