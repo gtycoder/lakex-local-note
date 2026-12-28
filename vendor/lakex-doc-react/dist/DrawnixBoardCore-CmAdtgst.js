@@ -174,7 +174,7 @@ function Ae(e) {
 		value: r
 	};
 }
-function G(e) {
+function je(e) {
 	let t = e?.data, n = t?.mindMarkers, r = {};
 	if (n && typeof n == "object") for (let e of Ee) {
 		let t = n[e];
@@ -186,15 +186,15 @@ function G(e) {
 	}
 	return r;
 }
-function je(e) {
-	let t = G(e);
+function Me(e) {
+	let t = je(e);
 	return Ee.some((e) => t[e] !== void 0);
 }
-function Me(e, t) {
-	let n = G(e), r = Ee.filter((e) => n[e] !== void 0).length;
+function Ne(e, t) {
+	let n = je(e), r = Ee.filter((e) => n[e] !== void 0).length;
 	return r ? t ? `${r} 个` : `${r} set` : t ? "无" : "None";
 }
-function Ne(e, t, n) {
+function Pe(e, t, n) {
 	if (e === "priority") return n ? `优先级 ${t}` : `Priority ${t}`;
 	if (e === "progress") {
 		let e = Ce[Math.max(0, Math.min(Ce.length - 1, t - 1))];
@@ -204,24 +204,24 @@ function Ne(e, t, n) {
 	return n ? `旗帜 ${r}` : `Flag ${r}`;
 }
 // src/cards/DrawingBoard/mindMapMarkerEmoji.ts
-var Pe = "http://www.w3.org/2000/svg";
-function K(e, t = {}) {
-	let n = document.createElementNS(Pe, e);
+var Fe = "http://www.w3.org/2000/svg";
+function G(e, t = {}) {
+	let n = document.createElementNS(Fe, e);
 	for (let [e, r] of Object.entries(t)) n.setAttribute(e, String(r));
 	return n;
 }
-function Fe(e) {
-	let t = K("g", {
+function Ie(e) {
+	let t = G("g", {
 		"data-mind-marker": "priority",
 		"data-value": e
 	});
-	t.append(K("circle", {
+	t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 8,
 		fill: be[e] ?? "#8a929c"
 	}));
-	let n = K("text", {
+	let n = G("text", {
 		x: 8,
 		y: 8.2,
 		"text-anchor": "middle",
@@ -232,17 +232,17 @@ function Fe(e) {
 	});
 	return n.textContent = String(e), t.append(n), t;
 }
-function Ie(e) {
-	let t = K("g", {
+function Le(e) {
+	let t = G("g", {
 		"data-mind-marker": "progress",
 		"data-value": e
 	});
-	if (e <= 1) return t.append(K("circle", {
+	if (e <= 1) return t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 8,
 		fill: "#989fa8"
-	})), t.append(K("path", {
+	})), t.append(G("path", {
 		d: "M8 4.6 V8 L10.6 9.6",
 		fill: "none",
 		stroke: "#fff",
@@ -250,12 +250,12 @@ function Ie(e) {
 		"stroke-linecap": "round",
 		"stroke-linejoin": "round"
 	})), t;
-	if (e >= 7) return t.append(K("circle", {
+	if (e >= 7) return t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 8,
 		fill: "#1fa55e"
-	})), t.append(K("path", {
+	})), t.append(G("path", {
 		d: "M4.6 8.3 L7.1 10.7 L11.5 5.8",
 		fill: "none",
 		stroke: "#fff",
@@ -264,14 +264,14 @@ function Ie(e) {
 		"stroke-linejoin": "round"
 	})), t;
 	let n = we[e - 1] ?? .5;
-	return t.append(K("circle", {
+	return t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 6.4,
 		fill: "none",
 		stroke: "#cfd5dc",
 		"stroke-width": 2.4
-	})), t.append(K("circle", {
+	})), t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 6.4,
@@ -284,17 +284,17 @@ function Ie(e) {
 		transform: "rotate(-90 8 8)"
 	})), t;
 }
-function Le(e) {
-	let t = K("g", {
+function Re(e) {
+	let t = G("g", {
 		"data-mind-marker": "flag",
 		"data-value": e
 	});
-	return t.append(K("circle", {
+	return t.append(G("circle", {
 		cx: 8,
 		cy: 8,
 		r: 8,
 		fill: xe[e] ?? "#8a929c"
-	})), t.append(K("path", {
+	})), t.append(G("path", {
 		d: "M5.1 4.2 V11.8 M5.1 4.4 C6.7 3.2 8.1 5.2 10.7 4.1 V8.2 C8.1 9.3 6.7 7.3 5.1 8.5",
 		fill: "none",
 		stroke: "#fff",
@@ -303,17 +303,17 @@ function Le(e) {
 		"stroke-linejoin": "round"
 	})), t;
 }
-function Re(e, t) {
-	let n = K("svg", {
+function ze(e, t) {
+	let n = G("svg", {
 		viewBox: "0 0 16 16",
 		width: 16,
 		height: 16,
 		"aria-hidden": "true",
 		focusable: "false"
 	});
-	return n.append(e === "priority" ? Fe(t) : e === "progress" ? Ie(t) : Le(t)), n;
+	return n.append(e === "priority" ? Ie(t) : e === "progress" ? Le(t) : Re(t)), n;
 }
-function ze(e) {
+function Be(e) {
 	let t = e;
 	if (t.__lakexMindMarkerEmojiInstalled) return;
 	let n = t.renderEmoji;
@@ -324,7 +324,7 @@ function ze(e) {
 			throw Error("No implementation for renderEmoji method.");
 		}
 		let a = document.createElement("span");
-		a.className = "lakex-mind-marker-emoji", a.dataset.mindMarker = i.kind, a.dataset.value = String(i.value), a.setAttribute("aria-label", Ne(i.kind, i.value, !0)), a.style.display = "inline-flex", a.style.width = `${r.fontSize}px`, a.style.height = `${r.fontSize}px`, a.style.flex = `0 0 ${r.fontSize}px`, a.append(Re(i.kind, i.value));
+		a.className = "lakex-mind-marker-emoji", a.dataset.mindMarker = i.kind, a.dataset.value = String(i.value), a.setAttribute("aria-label", Pe(i.kind, i.value, !0)), a.style.display = "inline-flex", a.style.width = `${r.fontSize}px`, a.style.height = `${r.fontSize}px`, a.style.flex = `0 0 ${r.fontSize}px`, a.append(ze(i.kind, i.value));
 		let o = (e) => e.stopPropagation(), s = (t) => {
 			t.preventDefault(), t.stopPropagation();
 			let n = a.getBoundingClientRect();
@@ -342,7 +342,7 @@ function ze(e) {
 	};
 }
 // src/cards/DrawingBoard/mindMapMenuActions.ts
-function Be(e) {
+function K(e) {
 	let t = b(e);
 	if (!t.length) return null;
 	let n = ce(e, t);
@@ -409,7 +409,7 @@ function Je(e, t, n) {
 }
 function Ye(e, t) {
 	if (!e.length) return null;
-	let n = e.map((e) => G(e)[t]);
+	let n = e.map((e) => je(e)[t]);
 	return n[0] === void 0 ? null : n.every((e) => e === n[0]) ? n[0] : null;
 }
 function Xe(e, t) {
@@ -424,12 +424,12 @@ function Xe(e, t) {
 	}), [...n, ...r];
 }
 function Ze(e, t, n, r) {
-	let i = t.length > 0 && t.every((e) => G(e)[n] === r);
+	let i = t.length > 0 && t.every((e) => je(e)[n] === r);
 	Ve(e, t);
 	let o = t.map((t) => a.findPath(e, t));
 	s.withNewBatch(e, () => {
 		t.forEach((t, a) => {
-			let s = { ...G(t) };
+			let s = { ...je(t) };
 			i ? delete s[n] : s[n] = r;
 			let c = { ...t.data };
 			Object.keys(s).length ? c.mindMarkers = s : delete c.mindMarkers;
@@ -456,7 +456,7 @@ function $e(e) {
 			let r = i;
 			if (r && typeof r == "object") {
 				if (B.isMind(r)) {
-					let n = G(r), i = r.data, o = (Array.isArray(i.emojis) ? i.emojis : []).some((e) => !!Ae(e?.name));
+					let n = je(r), i = r.data, o = (Array.isArray(i.emojis) ? i.emojis : []).some((e) => !!Ae(e?.name));
 					Object.keys(n).length && !o && t.push({
 						path: a.findPath(e, r),
 						data: {
@@ -1619,7 +1619,7 @@ function vt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 		addAbstract: "Add summary",
 		clearMarkers: "Clear markers",
 		current: "Current"
-	}, l = He(t, n), u = Ue(t, n), d = qe(t, n), f = Ge(t, n), p = et(n), m = n.some((e) => je(e)), h = ge.find((e) => e.key === l), g = _e.find((e) => e.key === d), _ = ve.find((e) => e.key === f);
+	}, l = He(t, n), u = Ue(t, n), d = qe(t, n), f = Ge(t, n), p = et(n), m = n.some((e) => Me(e)), h = ge.find((e) => e.key === l), g = _e.find((e) => e.key === d), _ = ve.find((e) => e.key === f);
 	return o === "layout" ? /* @__PURE__ */ U(V, { children: [/* @__PURE__ */ H("div", {
 		className: "lakex-mind-menu__heading",
 		children: c.structure
@@ -1704,8 +1704,8 @@ function vt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 						type: "button",
 						role: "menuitemcheckbox",
 						"aria-checked": s,
-						"aria-label": Ne(e.kind, i, r),
-						title: Ne(e.kind, i, r),
+						"aria-label": Pe(e.kind, i, r),
+						title: Pe(e.kind, i, r),
 						"data-mind-marker-kind": e.kind,
 						"data-mind-marker-value": i,
 						"data-active": s ? "true" : void 0,
@@ -1755,7 +1755,7 @@ function vt({ board: t, elements: n, isZh: r, initialView: i = "root", onClose: 
 			role: "menuitem",
 			"data-mind-nav": "markers",
 			onClick: () => s("markers"),
-			children: [/* @__PURE__ */ H("span", { children: c.markers }), /* @__PURE__ */ U("kbd", { children: [Me(n[0], r), " ›"] })]
+			children: [/* @__PURE__ */ H("span", { children: c.markers }), /* @__PURE__ */ U("kbd", { children: [Ne(n[0], r), " ›"] })]
 		}),
 		/* @__PURE__ */ H("div", { className: "lakex-board-context-menu__divider" }),
 		/* @__PURE__ */ H("button", {
@@ -1869,7 +1869,7 @@ function Ct(e) {
 }
 function wt(e, t) {
 	if (t.key !== "Enter" || t.isComposing || t.keyCode === 229 || !a.hasBeenTextEditing(e) || t.altKey) return !1;
-	let n = (Be(e) ?? []).flatMap((e) => O(e)).find((e) => e.isEditing);
+	let n = (K(e) ?? []).flatMap((e) => O(e)).find((e) => e.isEditing);
 	return n ? t.metaKey || t.ctrlKey ? (t.preventDefault(), t.stopPropagation(), n.editor.insertBreak(), !0) : !t.shiftKey && (t.preventDefault(), t.stopPropagation(), n.exitCallback?.(), !0) : !1;
 }
 function Tt(e, t) {
@@ -1988,7 +1988,7 @@ function Nt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	_.current = a;
 	let [v, y] = e.useState(null), b = e.useRef(null), x = e.useCallback(() => {
 		if (!t) return;
-		let e = Be(t);
+		let e = K(t);
 		if (e) {
 			let n = Tt(t, e);
 			n.changed && (p(t), f(t, n.elements), e = n.elements);
@@ -2007,7 +2007,7 @@ function Nt({ board: t, isZh: n, dark: r, rootRef: i }) {
 	}, [t]), e.useEffect(() => {
 		if (!t) return;
 		let e = null, n = () => {
-			let n = Be(t);
+			let n = K(t);
 			if (n) {
 				let e = Tt(t, n);
 				e.changed && (p(t), f(t, e.elements), n = e.elements);
@@ -2050,7 +2050,7 @@ function Nt({ board: t, isZh: n, dark: r, rootRef: i }) {
 		let e = (e) => {
 			if (e.target?.closest?.(".lakex-mind-toolbar, .lakex-mind-toolbar-panel, .lakex-mind-textstyle, .lakex-mind-marker-edit, .popup-toolbar-more-options-menu")) {
 				if (e.type === "pointerdown" || e.type === "mousedown") {
-					let e = Be(t);
+					let e = K(t);
 					e && e.length && u(e);
 				}
 				e.stopPropagation();
@@ -2112,10 +2112,10 @@ function Nt({ board: t, isZh: n, dark: r, rootRef: i }) {
 		return window.addEventListener("keydown", e, !0), () => window.removeEventListener("keydown", e, !0);
 	}, [t]), !t) return null;
 	let C = a && a.length ? a : null, w = l ?? C, T = (e, t) => n ? e : t, E = et(C ?? []), D = () => {
-		let e = Be(t);
+		let e = K(t);
 		e && e.length && u(e);
 	}, O = (e, n) => {
-		let r = Be(t) ?? _.current ?? l;
+		let r = K(t) ?? _.current ?? l;
 		if (!r || !r.length) return;
 		document.querySelector("[data-lakex-mind-text-picker]") && document.dispatchEvent(new KeyboardEvent("keydown", {
 			key: "Escape",
@@ -2223,8 +2223,8 @@ function Nt({ board: t, isZh: n, dark: r, rootRef: i }) {
 					className: "lakex-mind-marker-edit__choice",
 					role: "menuitemradio",
 					"aria-checked": r,
-					"aria-label": Ne(h.kind, e, n),
-					title: Ne(h.kind, e, n),
+					"aria-label": Pe(h.kind, e, n),
+					title: Pe(h.kind, e, n),
 					"data-mind-marker-edit-value": e,
 					"data-active": r ? "true" : void 0,
 					onClick: () => {
@@ -4319,8 +4319,10 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	}, []), ge = e.useRef(!1), _e = e.useRef(null), ve = e.useRef(0), ye = e.useRef(null), be = e.useRef(null), xe = e.useRef(null), Se = e.useRef(null), Ce = yr(d === "system"), we = d === "dark" || d === "system" && Ce, Te = we ? l.dark : l.default, Ee = o === "zh-CN" ? "zh" : "en";
 	e.useEffect(() => () => {
 		xe.current?.(), xe.current = null;
-	}, []), e.useEffect(() => {
-		T.current && i.updateThemeColor(T.current, Te);
+	}, []);
+	let De = e.useRef(Te);
+	e.useEffect(() => {
+		De.current !== Te && (De.current = Te, T.current && i.updateThemeColor(T.current, Te));
 	}, [Te]), e.useEffect(() => {
 		if (!j || r || typeof window > "u") return;
 		let e = (e) => {
@@ -4340,21 +4342,21 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 			bubbles: !0
 		}));
 	}, [I]);
-	let De = n?.plaitValue || [], Oe = JSON.stringify(De), [ke, Ae] = e.useState(De), G = e.useRef(Oe), je = e.useRef(/* @__PURE__ */ new Set()), Me = n?.plaitViewport;
+	let Oe = n?.plaitValue || [], ke = JSON.stringify(Oe), [Ae, je] = e.useState(Oe), Me = e.useRef(ke), Ne = e.useRef(/* @__PURE__ */ new Set()), Pe = n?.plaitViewport;
 	e.useEffect(() => {
-		Oe !== G.current && (je.current.delete(Oe) || (G.current = Oe, Ae(De)));
-	}, [De, Oe]), e.useEffect(() => {
+		ke !== Me.current && (Ne.current.delete(ke) || (Me.current = ke, je(Oe)));
+	}, [Oe, ke]), e.useEffect(() => {
 		if (!j) return;
 		let e = C.current;
 		if (!e) return;
 		let t = window.requestAnimationFrame(() => me(j, e));
 		return () => window.cancelAnimationFrame(t);
-	}, [j, ke]), e.useEffect(() => {
+	}, [j, Ae]), e.useEffect(() => {
 		if (!j) return;
 		let e = C.current;
 		if (e) return he(j, e);
 	}, [j]);
-	let Ne = e.useCallback((e) => {
+	let Fe = e.useCallback((e) => {
 		if (!h || typeof window > "u") return;
 		_e.current !== null && window.clearTimeout(_e.current);
 		let t = ++ve.current;
@@ -4367,7 +4369,7 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	e.useEffect(() => () => {
 		_e.current !== null && window.clearTimeout(_e.current), ye.current !== null && window.cancelAnimationFrame(ye.current), be.current !== null && window.cancelAnimationFrame(be.current);
 	}, []);
-	let Pe = (e) => {
+	let G = (e) => {
 		ge.current || (ge.current = !0, window.setTimeout(() => {
 			ge.current = !1;
 			for (let t of e.children) {
@@ -4375,7 +4377,7 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 				n.shape === M.text && n.autoSize !== !0 && u.setNode(e, { autoSize: !0 }, a.findPath(e, t));
 			}
 		}, 0));
-	}, K = e.useCallback(() => {
+	}, Ie = e.useCallback(() => {
 		let e = T.current;
 		e && typeof window < "u" && window.setTimeout(() => {
 			window.requestAnimationFrame(() => {
@@ -4399,45 +4401,45 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 	e.useEffect(() => {
 		if (!j) return;
 		let e = (e) => !!(e instanceof Element ? e : null)?.closest(".popup-font-size, .popup-font-size__stepper-button"), t = (t) => {
-			e(t.target) && K();
+			e(t.target) && Ie();
 		}, n = (t) => {
-			e(t.target) && K();
+			e(t.target) && Ie();
 		}, r = (t) => {
-			t.key === "Enter" && e(t.target) && K();
+			t.key === "Enter" && e(t.target) && Ie();
 		};
 		return document.addEventListener("pointerup", t, !0), document.addEventListener("blur", n, !0), document.addEventListener("keydown", r, !0), () => {
 			document.removeEventListener("pointerup", t, !0), document.removeEventListener("blur", n, !0), document.removeEventListener("keydown", r, !0);
 		};
-	}, [j, K]);
-	let Fe = (e) => {
+	}, [j, Ie]);
+	let Le = (e) => {
 		let t = (e instanceof Element ? e : null)?.closest(".draw-toolbar [title]");
 		return t?.getAttribute("title") === "形状" || t?.getAttribute("title") === "Shape";
-	}, Ie = (e) => {
+	}, Re = (e) => {
 		let t = e instanceof Element ? e : e instanceof Node ? e.parentElement : null;
 		return t?.closest(".plait-board-container") ? !t.closest(".draw-toolbar, .plait-board-attached, [role=dialog], [data-lakex-shape-catalog]") : !1;
-	}, Le = (e, t) => {
+	}, ze = (e, t) => {
 		let n = T.current;
 		if (!n) return null;
 		let r = a.getBoardContainer(n).getBoundingClientRect(), i = x(n) ?? [0, 0], o = n.viewport.zoom || 1;
 		return [i[0] + (e - r.left) / o, i[1] + (t - r.top) / o];
-	}, Re = () => ee ? Le(ee.x, ee.y) : null, Be = () => {
-		let e = T.current, t = Re();
+	}, K = () => ee ? ze(ee.x, ee.y) : null, Ve = () => {
+		let e = T.current, t = K();
 		e && t && N.insertText(e, t, o === "zh-CN" ? "文本" : "Text");
-	}, Ve = () => {
-		let e = T.current, t = Re();
-		e && t && N.insertGeometry(e, [t, [t[0] + 160, t[1] + 88]], M.roundRectangle);
 	}, He = () => {
-		let e = T.current, t = Re();
+		let e = T.current, t = K();
+		e && t && N.insertGeometry(e, [t, [t[0] + 160, t[1] + 88]], M.roundRectangle);
+	}, Ue = () => {
+		let e = T.current, t = K();
 		e && t && dr(e, t, [t[0] + 180, t[1]]);
-	}, Ue = (e, t) => {
-		let n = T.current, r = Le(e, t);
+	}, We = (e, t) => {
+		let n = T.current, r = ze(e, t);
 		if (!n || !r) return !1;
 		if (!b(n).length) {
 			let e = v(n, r);
 			e && (p(n), f(n, e));
 		}
 		return E.current?.captureSelection() ?? b(n).length > 0;
-	}, We = e.useCallback((e, t) => {
+	}, Ge = e.useCallback((e, t) => {
 		let n = T.current;
 		if (!n || !e.length) return;
 		let r = t === "append" ? ur(n, e) : e;
@@ -4458,11 +4460,11 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 		"data-theme": we ? "dark" : "light",
 		"data-prevent-swipe": !0,
 		onPointerDownCapture: (e) => {
-			if (e.button === 2 && Ie(e.target)) {
-				e.preventDefault(), e.stopPropagation(), Ue(e.clientX, e.clientY);
+			if (e.button === 2 && Re(e.target)) {
+				e.preventDefault(), e.stopPropagation(), We(e.clientX, e.clientY);
 				return;
 			}
-			if (Fe(e.target)) {
+			if (Le(e.target)) {
 				e.preventDefault(), e.stopPropagation(), T.current && (u.setSelection(T.current, null), k(T.current, w.drawing), i.updatePointerType(T.current, M.rectangle)), L((e) => !e);
 				return;
 			}
@@ -4470,10 +4472,10 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 			I && !t?.closest("[data-lakex-shape-catalog]") && L(!1);
 		},
 		onClickCapture: (e) => {
-			Fe(e.target) && (e.preventDefault(), e.stopPropagation());
+			Le(e.target) && (e.preventDefault(), e.stopPropagation());
 		},
 		onContextMenuCapture: (e) => {
-			Ie(e.target) && (e.preventDefault(), e.stopPropagation(), A.current = !0, B(Ue(e.clientX, e.clientY)), L(!1), te({
+			Re(e.target) && (e.preventDefault(), e.stopPropagation(), A.current = !0, B(We(e.clientX, e.clientY)), L(!1), te({
 				x: e.clientX,
 				y: e.clientY
 			}));
@@ -4535,14 +4537,14 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 		},
 		children: [
 			/* @__PURE__ */ H(t, {
-				value: ke,
-				viewport: Me,
+				value: Ae,
+				viewport: Pe,
 				theme: { themeColorMode: Te },
 				initialLanguage: Ee,
 				initialToolState: { pointer: c.selection },
 				tutorial: !1,
 				afterInit: (e) => {
-					T.current = e, ze(e), P(e), e.options.readonly = !!r, i.updateThemeColor(e, Te);
+					T.current = e, Be(e), P(e), e.options.readonly = !!r;
 					let t = n?.preset;
 					!r && t && t !== "drawing" && !n?.presetInitialized && e.children.length === 0 ? ye.current = window.requestAnimationFrame(() => {
 						ye.current = null, T.current !== e || e.children.length > 0 || (vr(e, t, o), h?.({ presetInitialized: !0 }), be.current = window.requestAnimationFrame(() => {
@@ -4550,20 +4552,20 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 						}));
 					}) : _ && n?.plaitViewport == null && e.children.length > 0 && (be.current = window.requestAnimationFrame(() => {
 						be.current = null, T.current === e && e.children.length > 0 && i.fitViewport(e);
-					})), Pe(e), Ne(e);
+					})), G(e), Fe(e);
 				},
 				onChange: () => {
-					T.current && Pe(T.current);
+					T.current && G(T.current);
 				},
 				onValueChange: (e) => {
 					let t = JSON.stringify(e);
-					G.current = t;
-					let n = je.current;
+					Me.current = t;
+					let n = Ne.current;
 					if (n.add(t), n.size > 50) {
 						let e = n.values().next().value;
 						e && n.delete(e);
 					}
-					Ae(e), T.current && (Pe(T.current), Ne(T.current)), h?.({
+					je(e), T.current && (G(T.current), Fe(T.current)), h?.({
 						version: 2,
 						engine: "drawnix",
 						plaitValue: e
@@ -4608,7 +4610,7 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					toolbarHost: C.current?.querySelector(".draw-toolbar .stack_horizontal") ?? null,
 					overlayHost: C.current,
 					onOpen: () => L(!1),
-					onApply: We
+					onApply: Ge
 				}),
 				/* @__PURE__ */ H(ut, {
 					board: j,
@@ -4624,9 +4626,9 @@ function br({ value: n, readOnly: r, locale: o, theme: d, ai: m, onChange: h, on
 					onClose: () => {
 						te(null), B(!1);
 					},
-					onAddText: Be,
-					onAddShape: Ve,
-					onAddLine: He,
+					onAddText: Ve,
+					onAddShape: He,
+					onAddLine: Ue,
 					onAddToMaterialLibrary: () => E.current?.addSelectionToLibrary() ?? !1
 				}),
 				ie && /* @__PURE__ */ H(nr, {

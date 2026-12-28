@@ -639,7 +639,14 @@ export default function DrawnixBoardCore({
     },
     [],
   );
+  // 261228：board 建板时已带当前 theme（见 Drawnix lT 的 a && (o.theme=a)），首帧不能再
+  // updateThemeColor：@plait/mind 的 withMind.applyTheme 会清导图根的 fill/stroke 并
+  // Transforms.setNode；afterInit/挂载时节点映射 MIND_ELEMENT_TO_NODE 尚未建立，重开或
+  // 只读会整卡抛 `can not get node from …`。只在主题真的变化时更新（此时节点已挂载）。
+  const appliedThemeRef = React.useRef(themeColorMode);
   React.useEffect(() => {
+    if (appliedThemeRef.current === themeColorMode) return;
+    appliedThemeRef.current = themeColorMode;
     if (boardRef.current) {
       BoardTransforms.updateThemeColor(boardRef.current, themeColorMode);
     }
@@ -1314,7 +1321,6 @@ export default function DrawnixBoardCore({
           installMindMarkerEmojiRenderer(board);
           setBoard(board);
           board.options.readonly = !!readOnly;
-          BoardTransforms.updateThemeColor(board, themeColorMode);
           const preset = value?.preset;
           const shouldCreatePreset =
             !readOnly &&

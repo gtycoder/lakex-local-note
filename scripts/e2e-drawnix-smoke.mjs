@@ -64,13 +64,29 @@ try {
   // 1) 读取「欢迎」笔记并把 drawing-board 卡追加进去（返回备份用于还原）
   welcomeBackup = await evaluate(`(async()=>{
     const n = await window.lakeNative.readNote('welcome-note');
+    // 261228：导图根带旧「外观」遗留的 fill/strokeColor，重开时不能坏掉节点映射。
+    const plaitValue = [{
+      id: "e2e-legacy-mind",
+      type: "mind",
+      layout: "right",
+      data: { topic: { children: [{ text: "中心主题", color: "#FF4500ff" }], type: "paragraph" } },
+      children: [{
+        id: "e2e-legacy-mind-child",
+        type: "mind_child",
+        data: { topic: { children: [{ text: "子节点" }], type: "paragraph" } },
+        children: [],
+      }],
+      points: [[0, 0]],
+      strokeColor: "#808080",
+      fill: "#00CED1",
+    }];
     const initValue = {
       $name: "drawing-board",
       $htmlStr: "",
       version: 2,
       engine: "drawnix",
       preset: "drawing",
-      plaitValue: [],
+      plaitValue,
       plaitViewport: { x: 0, y: 0, zoom: 1 },
       cardHeight: 560,
     };

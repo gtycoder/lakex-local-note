@@ -177,6 +177,14 @@ describe("画板思维导图菜单接线（261222 重做 + 261222 B2 语雀式�
     expect(FLOAT).toContain("findElementG");
   });
 
+  it("261228：主题只在真正变化时更新，首帧不清导图根 paint（避免丢 MIND_ELEMENT_TO_NODE）", () => {
+    expect(CORE).toContain("const appliedThemeRef = React.useRef(themeColorMode);");
+    expect(CORE).toContain("if (appliedThemeRef.current === themeColorMode) return;");
+    expect(CORE).toContain("BoardTransforms.updateThemeColor(boardRef.current, themeColorMode);");
+    // afterInit 曾同步 updateThemeColor；@plait/mind 会清导图根 fill/stroke 并 setNode，重开必坏。
+    expect((CORE.match(/BoardTransforms\.updateThemeColor/g) ?? []).length).toBe(1);
+  });
+
   it("261223：删除线渲染与中心节点继承样式（依赖最小补丁）", () => {
     const reactText = readFileSync(new URL("../../../node_modules/lakex-drawnix-react-text/index.mjs", import.meta.url), "utf8");
     expect(reactText).toContain('t.strike && (e = /* @__PURE__ */ p("s", { children: e }))');

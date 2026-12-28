@@ -2770,3 +2770,11 @@ DOM 文本节点扫描（移动端文档 `disableVirtualRendering:true`，整篇
 
 - **空正文**：用 `editor.setDocument("text/lake", '<p id="x-body" class="ne-p"><br></p>')` 打开空文档后，`getDocument("text/lake")` 返回 `<p data-lake-id="x-body" id="x-body"><br></p>`（补 `data-lake-id`、去 `class`、属性顺序变化）；小记编辑器与文档编辑器共用这一序列化。→ `emptyLakeBody` 已对齐该输出；判断「打开后是否被改过」时必须把只有空段落的两种壳视为等价，否则空小记一进页面就常脏并卡死退出。
 - **代码块内复制**：CodeMirror 编辑区（`.cm-editor` / `.CodeMirror`）内的 DOM 选区不会同步成内核模型选区；此时 `editor.execCommand("getSelectionContent", "text/plain" | "text/html")` 返回整张 `codeblock` 卡内容（模型选区仍是卡片）。→ 选区任一端点在代码块编辑器 / 代码块卡内时，复制必须用 DOM Range（`clipboardHtml.selectionInCodeEditor`），不能套用虚拟渲染的模型全文兜底，否则任意部分选区 ⌘C 都复制整块。
+
+## 5.104 261228：画板/导图卡重开与只读报 `can not get node from`
+
+- **现象**：包含思维导图的画板卡（`drawing-board`）在只读、解锁后或重启应用后可能整卡显示「卡片渲染失败（drawing-board） / can not get node from {id,type:"mind",…}」；导图根节点带有 `fill` / `strokeColor`（边框、填充色）。
+- **复现**：用户卡片的 `plaitValue` = 带 `fill:"#00CED1"`、`strokeColor:"#808080"` 的导图根 + 一个 geometry；`e2e-drawnix-smoke` 的带色导图夹具在修复前稳定复现。只去掉根节点这两个字段即可正常，说明 geometry 不是原因。
+- **根因**：`DrawnixBoardCore` 在 `afterInit` 同步调用 `BoardTransforms.updateThemeColor`（挂载时主题 effect 也会执行一次）。`@plait/mind` 的 `withMind.applyTheme` 对带 `fill`/`strokeColor`/`branchColor` 的导图根调用 `Transforms.setNode` 清这些属性；此时 `MIND_ELEMENT_TO_NODE` 节点映射 / 导图节点尚未挂载，随后的 `board.getRectangle` 调 `MindElement.getNode` 抛错（日志先有 `mind element has not been mounted`；编辑态还会先报 `Cannot find a descendant at path [3]` / `Unable to find the path for Plait node`）。只读/解锁只是重新挂载触发同一路径。
+- **修复**：Drawnix `lT` 建板时已把当前 `theme` 写入 `board.theme`，首帧不需要再清一次；删除 `afterInit` 的同步 `updateThemeColor`，主题 effect 用 `appliedThemeRef` 只在 `themeColorMode` 真正变化时调用（此时导图已挂载）。保留导图根的 fill/strokeColor，不再把打开卡片变成一次清理写盘。
+- **验证**：隔离 Electron（本地 scheme 构建）创建干净笔记注入用户完整卡片（mind + geometry）：修复前整卡错误；修复后编辑器 / 只读 viewer / 解锁回来均正常，DOM 根填充 `#00CED1`、描边 `#808080` 保持，`readNote` 中根字段未被抹；`e2e-drawnix-smoke.mjs` 增加带色导图夹具并通过。护栏：`mindMapDecorations.test.ts` 的「主题只在真正变化时更新」+ `e2e-drawnix-smoke.mjs`。
