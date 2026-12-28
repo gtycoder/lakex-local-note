@@ -288,6 +288,17 @@ export interface LakeNative {
   onDuplicateProgress(callback: (progress: import("./types").DuplicateNotesProgressShape) => void): () => void;
   /** 261106 Markdown 导入：多选 .md 文件（取消 → 空数组；正文由主进程读取，>20MB 标记 tooLarge）。 */
   pickMarkdownFiles(): Promise<import("./types").MarkdownPickedFileShape[]>;
+  /** 261228 本地 Markdown 编辑器：独立文件服务（目录 id / 临时文件 id 授权；不接应用数据）。 */
+  localMdGetState(): Promise<import("../core/localMarkdown").LocalMarkdownState>;
+  localMdListDirectory(): Promise<import("../core/localMarkdown").LocalMarkdownTreeNode[]>;
+  localMdCloseDirectory(): Promise<import("../core/localMarkdown").LocalMarkdownState>;
+  localMdOpenDirectoryDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenDirectoryResult | null>;
+  localMdOpenTempFilesDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenTempResult | null>;
+  localMdCreateFile(directoryId: string, parentRelPath: string, name: string): Promise<import("../core/localMarkdown").LocalMarkdownCreateResult>;
+  localMdRemoveTempFile(tempFileId: string): Promise<import("../core/localMarkdown").LocalMarkdownState>;
+  localMdReadFile(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<import("../core/localMarkdown").LocalMarkdownReadResult>;
+  localMdWriteFile(target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null): Promise<import("../core/localMarkdown").LocalMarkdownWriteResult>;
+  localMdReadAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, url: string): Promise<import("../core/localMarkdown").LocalMarkdownAssetResult>;
   /** 261108 多选导入：按类型过滤（缺省 all）；taskId = 可选跨 IPC 取消标识。 */
   pickImportFiles(kind?: import("./types").ImportPickerKind, taskId?: string): Promise<import("./types").ImportPickedFileShape[]>;
   /** 261227：取消长任务（taskId 随任务调用传入；无此任务/已结束返回 false）。 */
@@ -630,6 +641,16 @@ export const native = {
   cancelDuplicateNotes: (requestId: string) => api().cancelDuplicateNotes(requestId),
   onDuplicateProgress: (callback: (progress: import("./types").DuplicateNotesProgressShape) => void) => api().onDuplicateProgress(callback),
   pickMarkdownFiles: () => api().pickMarkdownFiles(),
+  localMdGetState: () => api().localMdGetState(),
+  localMdListDirectory: () => api().localMdListDirectory(),
+  localMdCloseDirectory: () => api().localMdCloseDirectory(),
+  localMdOpenDirectoryDialog: () => api().localMdOpenDirectoryDialog(),
+  localMdOpenTempFilesDialog: () => api().localMdOpenTempFilesDialog(),
+  localMdCreateFile: (directoryId: string, parentRelPath: string, name: string) => api().localMdCreateFile(directoryId, parentRelPath, name),
+  localMdRemoveTempFile: (tempFileId: string) => api().localMdRemoveTempFile(tempFileId),
+  localMdReadFile: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdReadFile(target),
+  localMdWriteFile: (target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null) => api().localMdWriteFile(target, content, expectedSha256),
+  localMdReadAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, url: string) => api().localMdReadAsset(target, url),
   pickImportFiles: (kind?: import("./types").ImportPickerKind, taskId?: string) => taskId === undefined ? api().pickImportFiles(kind) : api().pickImportFiles(kind, taskId),
   cancelTask: (taskId: string) => api().cancelTask(taskId),
   readImportImage: (filePath: string) => api().readImportImage(filePath),

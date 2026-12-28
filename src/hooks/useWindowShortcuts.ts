@@ -5,6 +5,8 @@ export interface WindowShortcutHandlers {
   /** 壳层命令处理函数（键位与展示文案由 registry 单一来源提供）。 */
   run: Partial<Record<ShellCommandId, () => void>>;
   onEscape: () => void;
+  /** 261228：本地 Markdown 编辑器等大模态打开时挂起壳层快捷键（让编辑器自己的键位生效）。 */
+  suspended?: boolean;
 }
 
 /**
@@ -22,6 +24,7 @@ export function useWindowShortcuts(handlers: WindowShortcutHandlers): void {
   useEffect(() => {
     const platform = detectPlatform();
     const onKeyDown = (event: KeyboardEvent) => {
+      if (latest.current.suspended) return;
       if (event.key === "Escape") {
         latest.current.onEscape();
         return;

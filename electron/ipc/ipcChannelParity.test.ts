@@ -183,8 +183,9 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 206（261224：小记历史快照 list/preview/restore/delete_quick_note_history）。
     // → 207（261227：export_local_diagnostics —— 隐私安全本地诊断 JSON 导出）。
     // → 208（261227 长任务统一取消：cancel_task —— taskId → 主进程 AbortController；其余进度走事件频道不计通道）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(208);
-    expect(preloadChannels().size).toBe(208);
-    expect(Object.keys(WEB_METHODS).length).toBe(208);
+    // → 218（261228 本地 Markdown 编辑器：独立文件服务 local_md_* 10 通道；不接 Lake store/同步/DB）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(218);
+    expect(preloadChannels().size).toBe(218);
+    expect(Object.keys(WEB_METHODS).length).toBe(218);
   });
 });

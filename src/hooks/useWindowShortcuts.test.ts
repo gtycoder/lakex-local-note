@@ -76,4 +76,19 @@ describe("useWindowShortcuts", () => {
     const event = press({ key: "F9", code: "F9" });
     expect(event.defaultPrevented).toBe(false);
   });
+
+  it("261228：suspended（本地 Markdown 全屏编辑器打开）时整组壳层快捷键不响应", () => {
+    const onSearch = vi.fn();
+    const onEscape = vi.fn();
+    render({ run: { "global-search": onSearch }, onEscape, suspended: true });
+    const search = press({ key: "p", code: "KeyP", metaKey: true });
+    const esc = press({ key: "Escape", code: "Escape" });
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(search.defaultPrevented).toBe(false);
+    expect(esc.defaultPrevented).toBe(false);
+    render({ run: { "global-search": onSearch }, onEscape, suspended: false });
+    press({ key: "p", code: "KeyP", metaKey: true });
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
 });

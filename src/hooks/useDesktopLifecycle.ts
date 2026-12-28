@@ -41,6 +41,8 @@ export interface UseDesktopLifecycleOptions {
   isSaveFailed?: (noteId: string) => boolean;
   /** ⌘1–4 切空间（S1+A；261109 收敛为一张表）；不传则不注册 */
   onSwitchDesktopWorkspace?: (workspace: "library" | "quick-notes" | "diary" | "ai-writing" | "tags") => void;
+  /** 261228：本地 Markdown 编辑器打开时挂起空间快捷键/⌘⇧F（编辑器内 ⌘1–6 是标题快捷键）。 */
+  shortcutsSuspended?: boolean;
   /** 退出闸：把小记的未保存草稿走同一份「离开前默认保存」（QuickNotesWorkspace.confirmLeave）。
    *  返回 false = 保存失败/被中止，本轮不续退出（用户能看到错误提示并处理）。 */
   saveQuickNotesBeforeQuit?: () => Promise<boolean>;
@@ -52,8 +54,10 @@ export function useDesktopLifecycle({
   setActiveHistoryCount, openTabs, setPinnedNoteIds, theme, setSettings,
   setSearchPanelQuery, setSearchPanelOpen, flushTimers, openTabsRef, draftTimers, saveTimers,
   layoutWidthsRef, quickNotesDirty, persistTab, captureContent, isSaveFailed, onSwitchDesktopWorkspace,
-  saveQuickNotesBeforeQuit,
+  shortcutsSuspended, saveQuickNotesBeforeQuit,
 }: UseDesktopLifecycleOptions) {
+  const shortcutsSuspendedRef = useRef(shortcutsSuspended);
+  shortcutsSuspendedRef.current = shortcutsSuspended;
   useEffect(() => {
     if (!syncToast) { setSyncAnchorRect(null); return; }
     setSyncAnchorRect(syncBtnRef.current?.getBoundingClientRect() ?? null);
@@ -137,6 +141,7 @@ export function useDesktopLifecycle({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (shortcutsSuspendedRef.current) return;
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setSearchPanelQuery("");

@@ -48,6 +48,19 @@ function numberArg(args: unknown[], index: number, label: string): void {
   if (typeof value !== "number" || !Number.isFinite(value)) fail(label + "格式无效");
 }
 
+/** 本地 Markdown 文件目标：{ kind:"directory", directoryId, relPath } | { kind:"temp", tempFileId }。 */
+function localMarkdownTargetArg(args: unknown[], index: number): void {
+  const target = recordArg(args, index, "文件目标");
+  if (target.kind === "directory") {
+    requiredStringField(target, "directoryId", "目录 id", 500);
+    requiredStringField(target, "relPath", "相对路径", 20_000);
+  } else if (target.kind === "temp") {
+    requiredStringField(target, "tempFileId", "临时文件 id", 500);
+  } else {
+    fail("文件目标格式无效");
+  }
+}
+
 function field(obj: Record<string, unknown>, key: string): unknown { return obj[key]; }
 
 function optionalStringField(obj: Record<string, unknown>, key: string, label: string, maxLength = MAX_ID_LENGTH): void {
@@ -487,6 +500,20 @@ const RULES: Record<string, Validator> = {
   export_bitable_zip: (args) => { stringArg(args, 0, "文档 id"); optionalStringArg(args, 1, "导出目录", 10_000); },
   reveal_note_file: idOnly(),
   reveal_data_folder: (args) => { stringArg(args, 0, "目录类型", 100); },
+  // 261228 本地 Markdown 编辑器（独立文件服务）。
+  local_md_create_file: (args) => {
+    stringArg(args, 0, "目录 id", 500);
+    optionalStringArg(args, 1, "父目录", 20_000);
+    stringArg(args, 2, "文件名", 500);
+  },
+  local_md_remove_temp_file: (args) => { stringArg(args, 0, "临时文件 id", 500); },
+  local_md_read_file: (args) => { localMarkdownTargetArg(args, 0); },
+  local_md_write_file: (args) => {
+    localMarkdownTargetArg(args, 0);
+    if (typeof args[1] !== "string" || args[1].length > 60_000_000) fail("文件内容格式无效");
+    optionalStringArg(args, 2, "文件哈希", 128);
+  },
+  local_md_read_asset: (args) => { localMarkdownTargetArg(args, 0); stringArg(args, 1, "图片地址", 20_000); },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */

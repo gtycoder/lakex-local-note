@@ -30,6 +30,7 @@ import { portableExportAvailability, portableExportCloudActive, type PortableExp
 import { createIpcRegistrar } from "../ipc/registrar.js";
 import { registerBatchExportIpc } from "../ipc/registerBatchExport.js";
 import { registerMarkdownImportIpc } from "../ipc/registerMarkdownImport.js";
+import { registerLocalMarkdownIpc } from "../ipc/registerLocalMarkdown.js";
 import { registerDuplicateNotesIpc } from "../ipc/registerDuplicateNotes.js";
 import { registerBatchNotesIpc } from "../ipc/registerBatchNotes.js";
 import { registerNotesIpc } from "../ipc/registerNotes.js";
@@ -189,6 +190,8 @@ export function registerIpc(deps: IpcWiringDeps): ReadonlyMap<string, (args: unk
   registerBatchExportIpc(ipc, { store });
   // 261106 Markdown 导入：文件选择/目录扫描/图片字节（转换与落盘在 renderer 管线，见 src/features/import/）。
   registerMarkdownImportIpc(ipc);
+  // 261228 本地 Markdown 编辑器（独立文件服务；不接 store/同步/索引）。
+  registerLocalMarkdownIpc(ipc, { stateFile: path.join(app.getPath("userData"), "local-markdown.json") });
   // 261106 批量操作（A 方案）：core 编排 + 主进程单事务（lake 主库 / quickNotes 小记库）。
   // 删除语义只有"移入回收站"；purge/物理删除仍只在回收站入口（purgeTrashItem / 清空回收站）。
   // 261106 文档「创建副本」：逐条新 id + 新建管线（正文/资源全量复制 + URL 重写），逐条结果。
