@@ -60,10 +60,20 @@
 
 ## 解析层与版本策略（261229）
 
-解析器用 `@mnaoumov/obsidian-markdown-parser` 的 `/lezer` 子入口：配置集中在 `src/features/localMarkdown/markdownLanguage.ts`，在 `@codemirror/lang-markdown` 的 CommonMark 基础上叠加 `obsidianMarkdown`（该扩展自带 GFM 的表格/删除线/自动链接/任务列表，以及 Obsidian 的 wikilink、嵌入、callout、高亮、标签、注释、脚注、公式、块 id、frontmatter）。解析树保留 `StrongEmphasis`/`Emphasis`/`Strikethrough`/`InlineCode` 等既有节点名，`inlineStyles.ts` 与 `livePreview.ts` 的现有处理不受影响；新增的 Obsidian 节点目前只解析，尚未接渲染与格式命令。
+解析器用 `@mnaoumov/obsidian-markdown-parser` 的 `/lezer` 子入口：配置集中在 `src/features/localMarkdown/markdownLanguage.ts`，在 `@codemirror/lang-markdown` 的 CommonMark 基础上叠加 `obsidianMarkdown`（该扩展自带 GFM 的表格/删除线/自动链接/任务列表，以及 Obsidian 的 wikilink、嵌入、callout、高亮、标签、注释、脚注、公式、块 id、frontmatter）。解析树保留 `StrongEmphasis`/`Emphasis`/`Strikethrough`/`InlineCode` 等既有节点名，标准 Markdown 的渲染与行内样式测试通过；新增的 Obsidian 节点目前只解析，尚未接渲染与格式命令。切换解析器对旧语法偶然渲染、样式命令与新节点配合的影响见下方「接入对比（261229）」。
 
 - **只引子入口**：不引包根（会带入 micromark、markdown-it、CodeMirror 5 等全部适配器），也不引 `/editor`（依赖 `node:module`，浏览器打包失败）。以后用 metadata 时单引 `/metadata`，并与主包锁同一版本。
 - **版本在 package.json 精确锁定**（`1.2.1`，不用 `^`/`~`），lockfile 入库。
 - **升级是显式判断，不自动升级**：依赖机器人或人工发现新版本只作为候选，不自动合并；升级单独一次提交，并过 `npx tsc --noEmit`、`src/features/localMarkdown` 测试、受影响语法的渲染冒烟、`git diff --check`。节点名或 metadata 形状有变化时，同步调整 livePreview/命令层和本文件。
 - **只在有理由时升级**：安全修复、我们实际使用的语法修复、目标 Obsidian 版本变更、CodeMirror/Lezer 兼容问题、大版本。其余 release 不追。本机 Obsidian 1.15.1 是语法行为的对照基线。
 - **来源合规**：MIT；但作者披露部分规则来自阅读 Obsidian 的闭源打包 JS（非 clean-room，仓库声明不含 Obsidian 代码）。正式对外发布前需单独做合规判断。
+
+## 接入对比（261229）
+
+与 `feat/local-md-editor` 的修复提交 `bb0b1cc1`（仅修复、无解析器）做差分对比；本分支 = `bb0b1cc1` + 本次解析器接入：
+
+- **通过项**：`src/features/localMarkdown` 123 项测试（含 9 项行内样式端到端在新解析器下重跑）、`npx tsc --noEmit`、`npx vite build`、`npm run check:bundle` 均通过；标准 Markdown（粗/斜/删/行内代码/链接/图片/HTML/标题/列表/引用/表格/frontmatter/围栏代码）的渲染 DOM 对比无差异。
+- **体积**：懒加载 `LocalMarkdownWorkspace` chunk 从 615,090 raw / 204,635 gzip 增至 631,216 raw / 209,922 gzip（+16.1KB raw / +5.3KB gzip）；首屏 gzip 基本不变（588,249 → 588,235）。
+- **旧解析器的偶然渲染会消失**：旧解析器把 callout 当普通引用（有 `cm-lp-quote` 线类）、把 `[[…]]` 与脚注引用当链接渲染；新解析器把前两者正确识别为 `Callout`/`InternalLink`/`FootnoteReference`，但 `livePreview` 尚未处理，因此这些偶然样式暂时消失（callout 的 `[!tip]` 语法会露出来）。自定义任务状态（`- [/]` 等）则从纯文本变为复选框。
+- **行内样式引擎仍不认识新节点**：`inlineStyles.ts` 仍用旧 `markdownLanguage` 做分析/校验（与编辑器实际解析器不同）。探针结果：`- [/] 任务` 全选加粗得到 `- **[/] 任务**`（破坏自定义任务标记）、`[[笔记|别名]]` 的别名内加粗得到 `[[笔记|**别名**]]`、`$x^2$` 内加粗得到 `$**x**^2$`。接入样式命令前必须先统一解析器并为这些新节点建模。
+- **结论**：先不合并解析器分支；`feat/local-md-editor`（`bb0b1cc1`）作为当前发布主线。本分支保留为嵌入与 Properties 等 Obsidian 语法的实验分支；合并前需通过来源合规判断，并补齐上述节点适配和测试。
