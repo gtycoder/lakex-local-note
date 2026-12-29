@@ -501,6 +501,8 @@ const RULES: Record<string, Validator> = {
   reveal_note_file: idOnly(),
   reveal_data_folder: (args) => { stringArg(args, 0, "目录类型", 100); },
   // 261228 本地 Markdown 编辑器（独立文件服务）。
+  local_md_list_directory: (args) => { stringArg(args, 0, "目录 id", 500); },
+  local_md_close_directory: (args) => { stringArg(args, 0, "目录 id", 500); },
   local_md_create_file: (args) => {
     stringArg(args, 0, "目录 id", 500);
     optionalStringArg(args, 1, "父目录", 20_000);

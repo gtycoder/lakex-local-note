@@ -26,8 +26,18 @@ export const VENDOR_HOST_SELECTORS = [
 /** 第三方样式前缀：用于兜住宿主内部更深一层的 vendor 组件（univer-* / ne-* / lakex-* / plait-*）。 */
 export const VENDOR_CLASS_PREFIXES = ["univer-", "ne-", "lakex-", "plait-"] as const;
 
+/** 自有界面但复用 Lakex `.ne-*` 类的表面（本地 Markdown 工具栏 / 浮栏 / 插入面板 / 块菜单）：
+ *  焦点视觉由 `localMarkdown.css` 自己画，不算第三方宿主；否则键盘聚焦会被探针误报。 */
+export const FIRST_PARTY_LAKEX_CLASS_SELECTORS = [
+  ".mdstudio-lakex-toolbar",
+  ".mdstudio-float-toolbar",
+  ".mdstudio-insert-menu",
+  ".mdstudio-block-menu",
+] as const;
+
 /** 往上找最近的一个「第三方宿主」元素；找不到 = 我们自有 DOM。 */
 export function vendorHostAncestor(el: Element | null): Element | null {
+  if (el?.closest?.(FIRST_PARTY_LAKEX_CLASS_SELECTORS.join(","))) return null;
   const hostSelector = VENDOR_HOST_SELECTORS.join(",");
   for (let node: Element | null = el; node; node = node.parentElement) {
     if (node.matches?.(hostSelector)) return node;

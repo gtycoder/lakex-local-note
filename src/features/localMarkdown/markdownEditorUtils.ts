@@ -21,3 +21,17 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * 渲染态文档变更通知闸（261229）：
+ * - 打开后内容仍等于初始内容 ⇒ 不通知（打开不标脏）；
+ * - 一旦离开初始内容，之后每次 markdownUpdated 都通知（包括撤销回初始内容）；
+ *   是否真的脏由工作区按「当前内容 vs 已保存内容」重新判定，撤销回已保存状态即可恢复「已保存」。
+ */
+export function createDocChangeGate(initialContent: string): (markdown: string) => boolean {
+  let edited = false;
+  return (markdown) => {
+    if (markdown !== initialContent) edited = true;
+    return edited;
+  };
+}

@@ -5,13 +5,15 @@
  * - 文档统一走 preserveSource：未编辑的内容保存时逐字节保留，只重写真正改动的块；
  * - 只负责编辑体验，文件读写/保存策略仍由 LocalMarkdownWorkspace 负责。
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type ForwardedRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ForwardedRef } from "react";
 import { Crepe, type CrepeLocale } from "@milkdown/crepe";
+import type { Editor } from "@milkdown/kit/core";
 import "./crepe-vendor.css";
 import { SourceMarkdownEditor, type SourceMarkdownEditorHandle } from "./SourceMarkdownEditor";
-import { countMarkdownStats, errorMessage, readFileAsDataUrl, type LocalMarkdownStats } from "./markdownEditorUtils";
+import { countMarkdownStats, createDocChangeGate, errorMessage, readFileAsDataUrl, type LocalMarkdownStats } from "./markdownEditorUtils";
 import { calloutBlock } from "./calloutBlock";
-import { buildLocalMarkdownToolbar, buildLocalMarkdownTopBar } from "./editorToolbar";
+import { LocalMarkdownFloatingToolbar, LocalMarkdownTopBar } from "./LocalMarkdownToolbar";
+import { configureLocalMdBlockHandle } from "./LocalMarkdownBlockHandle";
 import { inlineFormatMarks } from "./inlineFormatMarks";
 import { obsidianSyntax, restoreObsidianSource } from "./obsidianSyntax";
 
@@ -142,6 +144,8 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
   const onErrorRef = useRef(props.onError);
   const statsTimerRef = useRef<number | null>(null);
   const focusPendingRef = useRef(false);
+  const [toolbarEditor, setToolbarEditor] = useState<Editor | null>(null);
+  const [toolbarVersion, setToolbarVersion] = useState(0);
   resolveImageRef.current = props.resolveImage;
   importImageRef.current = props.importImage;
   onDocChangeRef.current = props.onDocChange;
@@ -187,15 +191,16 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
           ariaLabel: "Markdown 编辑器",
           locale: CREPE_LOCALE_ZH,
           features: {
-            [Crepe.Feature.TopBar]: true,
-            [Crepe.Feature.Cursor]: false,
+            // 顶部/浮动工具栏由 LocalMarkdownToolbar 自绘（样式与顺序对齐 Lakex）。
+            [Crepe.Feature.TopBar]: false,
+            [Crepe.Feature.Toolbar]: false,
+            // 保留 gapcursor / drop indicator：块拖拽时显示落点线；virtual 光标关闭，不改变现有输入观感。
+            [Crepe.Feature.Cursor]: true,
             [Crepe.Feature.Mermaid]: false,
             [Crepe.Feature.AI]: false,
             [Crepe.Feature.Mdx]: false,
           },
           featureConfigs: {
-            [Crepe.Feature.TopBar]: { buildTopBar: buildLocalMarkdownTopBar },
-            [Crepe.Feature.Toolbar]: { buildToolbar: buildLocalMarkdownToolbar },
             [Crepe.Feature.ImageBlock]: {
               proxyDomURL: async (url: string) => {
                 if (!url) return url;
@@ -210,12 +215,16 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
               },
             },
             [Crepe.Feature.Placeholder]: { text: "开始写点什么…" },
+            [Crepe.Feature.Cursor]: { virtual: false, width: 2, color: "var(--lake-accent)" },
           },
         });
         crepeRef.current = crepe;
         // 顺序：Obsidian 文本语法 → 行内格式（颜色/下划线/上下标）→ Callout 块；
         // Callout 放最后，避免 inlineFormatMarks 把 Callout 的子块当行内兄弟处理。
         crepe.editor.use([...obsidianSyntax, ...inlineFormatMarks, ...calloutBlock]);
+        // 覆盖 Crepe BlockEdit 自带句柄：保留 plugin-block 的悬停/选中/拖拽与 slash 菜单，
+        // 句柄 UI 与块菜单换成 Lakex 风格 + quiet-md 交互（config 后于 feature 生效）。
+        crepe.editor.config(configureLocalMdBlockHandle);
         await crepe.create();
         if (disposedRef.current) {
           try { await crepe.destroy(); } catch { /* 已卸载 */ }
@@ -223,13 +232,23 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
         }
         readyRef.current = true;
         latestRef.current = initialContentRef.current;
+        const shouldNotifyDocChange = createDocChangeGate(initialContentRef.current);
+        if (!disposedRef.current) {
+          setToolbarEditor(crepe.editor);
+          setToolbarVersion((value) => value + 1);
+        }
         crepe.on((listener) => {
           listener.markdownUpdated((_ctx, markdown) => {
             if (disposedRef.current) return;
             latestRef.current = markdown;
-            if (markdown !== initialContentRef.current) onDocChangeRef.current?.();
+            if (shouldNotifyDocChange(markdown)) onDocChangeRef.current?.();
             scheduleStats(markdown);
           });
+          const bumpToolbar = () => { if (!disposedRef.current) setToolbarVersion((value) => value + 1); };
+          listener.updated(bumpToolbar);
+          listener.selectionUpdated(bumpToolbar);
+          listener.focus(bumpToolbar);
+          listener.blur(bumpToolbar);
         });
         onStatsRef.current?.(countMarkdownStats(initialContentRef.current));
         if (focusPendingRef.current) {
@@ -243,6 +262,7 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
     return () => {
       disposedRef.current = true;
       readyRef.current = false;
+      setToolbarEditor(null);
       if (statsTimerRef.current !== null) { window.clearTimeout(statsTimerRef.current); statsTimerRef.current = null; }
       const current = crepe;
       if (crepeRef.current === current) crepeRef.current = null;
@@ -250,7 +270,13 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
     };
   }, [scheduleStats]);
 
-  return <div ref={hostRef} className="mdstudio-wysiwyg" data-testid="md-wysiwyg" />;
+  return (
+    <div className="mdstudio-wysiwyg-shell">
+      <LocalMarkdownTopBar editor={toolbarEditor} version={toolbarVersion} hostRef={hostRef} />
+      <div ref={hostRef} className="mdstudio-wysiwyg" data-testid="md-wysiwyg" />
+      <LocalMarkdownFloatingToolbar editor={toolbarEditor} version={toolbarVersion} hostRef={hostRef} />
+    </div>
+  );
 });
 
 export const LocalMarkdownEditor = forwardRef<LocalMarkdownEditorHandle, LocalMarkdownEditorProps>(function LocalMarkdownEditor(props, ref) {

@@ -156,6 +156,11 @@ describe("IPC 入参运行时校验", () => {
 
   it("本地 Markdown 图片导入：校验目标/文件名/字节类型与大小（261229）", () => {
     const target = { kind: "directory", directoryId: "dir1", relPath: "a.md" };
+    expect(() => validateIpcArgs("local_md_list_directory", ["dir1"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_list_directory", [42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_list_directory", [])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_close_directory", ["dir1"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_close_directory", [""])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new Uint8Array([1, 2, 3])])).not.toThrow();
     expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new ArrayBuffer(4)])).not.toThrow();
     expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", "base64"])).toThrow(IpcInputError);

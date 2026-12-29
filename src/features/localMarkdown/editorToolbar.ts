@@ -1,15 +1,12 @@
 /**
- * 本地 Markdown 编辑器工具栏扩展（261229）。
+ * 本地 Markdown 工具栏命令与状态（261229；261229 晚改为 Lakex 工具栏对齐）。
  *
- * 在 Crepe 默认 TopBar / 选区浮栏的基础上，补 Lakex 文档里也有、Markdown/Obsidian 能较好支持的编辑能力：
- * - 撤销 / 重做（Crepe 默认只有快捷键，这里补按钮）；
- * - 下划线（<u>）、上标（<sup>）、下标（<sub>）；
- * - 文字颜色：从应用统一字色板 QUICK_TEXT_COLORS 选色，落盘 <span style="color:#rrggbb">；
- * - 高亮 / 背景色：使用 Obsidian 原生六色高亮（==🔴文字==），落盘仍是 Obsidian 语法，不在 md 里写自定义底色；
- * - 高亮块 / Callout：Obsidian `> [!type]` 语法，按当前选区插入或改类型、移除高亮块。
+ * 工具栏 UI 在 LocalMarkdownToolbar.tsx（DOM/图标/顺序对齐 Lakex），本文件只放：
+ * - 工具栏状态读取（active / disabled / 当前标题、颜色、高亮、Callout）；
+ * - 命令执行（Markdown/Obsidian 能承载的 Lakex 工具项：撤销重做、格式刷、清除格式、标题、加粗/斜体/删除线/下划线/上下标/行内代码、字号、文字色、高亮、列表/待办/引用/链接/分割线、图片/表格/代码块/公式/高亮块）；
+ * - 格式刷（记录选区格式 → 下一次选区应用，Lakex 两步式同口径，只复制行内 marks + 段落样式）。
  *
- * 本模块只负责把命令接到 Crepe 的 UI 配置上；解析/序列化/命令实现分别在
- * obsidianSyntax.ts、inlineFormatMarks.ts、calloutBlock.ts。
+ * 不引入 Lakex 内核：图标走本地抽取的 Lakex sprite（lakexToolbarIcons.ts），样式复用全局 Lakex CSS 类。
  */
 import type { Ctx } from "@milkdown/kit/ctx";
 import { commandsCtx, editorViewCtx } from "@milkdown/kit/core";
@@ -18,27 +15,58 @@ import { isMarkActive } from "@milkdown/kit/prose";
 import { redoDepth, undoDepth } from "@milkdown/kit/prose/history";
 import type { Mark, MarkType } from "@milkdown/kit/prose/model";
 import { NodeSelection, type EditorState } from "@milkdown/kit/prose/state";
-import type { TopBarFeatureConfig } from "@milkdown/crepe/feature/top-bar";
-import type { ToolbarFeatureConfig } from "@milkdown/crepe/feature/toolbar";
+import { imageBlockSchema } from "@milkdown/kit/component/image-block";
+import { toggleLinkCommand } from "@milkdown/kit/component/link-tooltip";
+import {
+  addBlockTypeCommand,
+  blockquoteSchema,
+  codeBlockSchema,
+  headingSchema,
+  hrSchema,
+  inlineCodeSchema,
+  linkSchema,
+  paragraphSchema,
+  selectTextNearPosCommand,
+  setBlockTypeCommand,
+  toggleBlockquoteCommand,
+  toggleBulletListCommand,
+  toggleEmphasisCommand,
+  toggleInlineCodeCommand,
+  toggleOrderedListCommand,
+  toggleStrongCommand,
+} from "@milkdown/kit/preset/commonmark";
+import {
+  createTable,
+  getGfmFormat,
+  insertFootnoteCommand,
+  toggleStrikethroughCommand,
+  toggleTaskListCommand,
+} from "@milkdown/kit/preset/gfm";
 import { QUICK_TEXT_COLORS } from "../../core/colorPalette";
 import {
   CALLOUT_TYPES,
+  CALLOUT_NODE_NAME,
+  calloutTypeLabel,
   getCalloutAtSelection,
   insertCalloutCommand,
   setCalloutTypeCommand,
   unwrapCalloutCommand,
 } from "./calloutBlock";
 import {
-  normalizeInlineColor,
-  setTextColorCommand,
   clearTextColorCommand,
+  clearFontSizeCommand,
+  normalizeInlineColor,
+  normalizeInlineFontSize,
+  fontSizeSchema,
+  setTextColorCommand,
+  setFontSizeCommand,
+  subscriptSchema,
+  superscriptSchema,
   textColorSchema,
   toggleSubscriptCommand,
   toggleSuperscriptCommand,
   toggleUnderlineCommand,
   underlineSchema,
-  superscriptSchema,
-  subscriptSchema,
 } from "./inlineFormatMarks";
 import {
   HIGHLIGHT_COLOR_EMOJI,
@@ -47,23 +75,6 @@ import {
   highlightSchema,
   type HighlightColorId,
 } from "./obsidianSyntax";
-
-/* -------------------------------------------------------------------------- */
-/* 图标（lucide，描边 1.75，与全仓图标口径一致；不新增依赖）                       */
-/* -------------------------------------------------------------------------- */
-
-function lucideIcon(body: string): string {
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + "</svg>";
-}
-
-export const LOCAL_MD_TOOLBAR_ICONS = {
-  undo: lucideIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/>'),
-  redo: lucideIcon('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/>'),
-  underline: lucideIcon('<path d="M6 4v6a6 6 0 0 0 12 0V4"/><line x1="4" x2="20" y1="20" y2="20"/>'),
-  superscript: lucideIcon('<path d="m4 19 8-8"/><path d="m12 19-8-8"/><path d="M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06"/>'),
-  subscript: lucideIcon('<path d="m4 5 8 8"/><path d="m12 5-8 8"/><path d="M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07"/>'),
-  highlighter: lucideIcon('<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'),
-} as const;
 
 /* -------------------------------------------------------------------------- */
 /* 色板 / 文案常量                                                             */
@@ -86,6 +97,10 @@ export const LOCAL_MD_HIGHLIGHT_COLORS: readonly { readonly id: HighlightColorId
 }));
 
 export const LOCAL_MD_TEXT_COLOR_LABEL = "文字颜色";
+/** 字号档位与 Lakex 字体大小插件一致（px）；默认 15px 对应编辑器正文字号，选择它等价于清除行内字号。 */
+export const LOCAL_MD_FONT_SIZES = [12, 13, 14, 15, 16, 19, 22, 24, 29, 32, 40, 48] as const;
+export const LOCAL_MD_DEFAULT_FONT_SIZE = 15;
+export const LOCAL_MD_FONT_SIZE_LABEL = "字号";
 export const LOCAL_MD_HIGHLIGHT_LABEL = "高亮";
 export const LOCAL_MD_CALLOUT_LABEL = "高亮块";
 export const LOCAL_MD_DEFAULT_COLOR_LABEL = "默认颜色";
@@ -94,7 +109,7 @@ export const LOCAL_MD_CLEAR_HIGHLIGHT_LABEL = "清除高亮";
 export const LOCAL_MD_REMOVE_CALLOUT_LABEL = "移除高亮块";
 
 /* -------------------------------------------------------------------------- */
-/* 选区 / 状态辅助                                                             */
+/* 状态辅助                                                                   */
 /* -------------------------------------------------------------------------- */
 
 function stateOf(ctx: Ctx): EditorState {
@@ -139,6 +154,23 @@ function activeTextColorLabel(state: EditorState, markType: MarkType): string | 
   if (!color) return null;
   const option = LOCAL_MD_TEXT_COLORS.find((item) => normalizeInlineColor(item.color) === color);
   return option ? option.label : "自定义";
+}
+
+/** 当前文字色 hex（无则 null）。 */
+function activeTextColorHex(state: EditorState, markType: MarkType): string | null {
+  const mark = findActiveMark(state, markType);
+  if (!mark) return null;
+  return normalizeInlineColor(mark.attrs.color);
+}
+
+/** 当前行内字号（px；无则 null 表示使用默认 15px）。 */
+function activeFontSizePx(state: EditorState, markType: MarkType): number | null {
+  const mark = findActiveMark(state, markType);
+  if (!mark) return null;
+  const size = normalizeInlineFontSize(mark.attrs.size);
+  if (!size) return null;
+  const px = Number.parseFloat(size);
+  return Number.isFinite(px) ? px : null;
 }
 
 /** 当前高亮颜色（默认高亮返回 null）；未激活高亮返回 undefined。 */
@@ -191,161 +223,274 @@ export function setHighlightAtSelection(ctx: Ctx, choice: HighlightChoice): bool
 }
 
 /* -------------------------------------------------------------------------- */
-/* TopBar                                                                     */
+/* 工具栏状态                                                                 */
 /* -------------------------------------------------------------------------- */
 
-type BuildTopBar = NonNullable<TopBarFeatureConfig["buildTopBar"]>;
-type BuildToolbar = NonNullable<ToolbarFeatureConfig["buildToolbar"]>;
-
-function isUndoDisabled(ctx: Ctx): boolean {
-  return undoDepth(stateOf(ctx)) === 0;
+export interface LocalMdToolbarState {
+  canUndo: boolean;
+  canRedo: boolean;
+  headingLevel: number | null;
+  bold: boolean;
+  italic: boolean;
+  strikethrough: boolean;
+  underline: boolean;
+  inlineCode: boolean;
+  superscript: boolean;
+  subscript: boolean;
+  unorderedList: boolean;
+  orderedList: boolean;
+  taskList: boolean;
+  quote: boolean;
+  link: boolean;
+  textColor: string | null;
+  textColorLabel: string | null;
+  fontSize: number | null;
+  highlight: HighlightColorId | null | undefined;
+  calloutLabel: string | null;
+  calloutType: string | null;
+  inFrontmatter: boolean;
+  touchesFrontmatter: boolean;
 }
 
-function isRedoDisabled(ctx: Ctx): boolean {
-  return redoDepth(stateOf(ctx)) === 0;
+export function readLocalMdToolbarState(ctx: Ctx): LocalMdToolbarState {
+  const state = stateOf(ctx);
+  const format = getGfmFormat(ctx);
+  const parent = state.selection.$from.parent;
+  // 块句柄点击后选区是块级 NodeSelection（整块高亮）：块级状态从选中块读，行内状态仍按选区读。
+  const selectedBlock = state.selection instanceof NodeSelection ? state.selection.node : null;
+  const blockParent = selectedBlock ?? parent;
+  const headingLevel = blockParent.type.name === "heading" ? Number(blockParent.attrs.level) || 1 : null;
+  const selectedListTask = selectedBlock?.type.name === "bullet_list" && (() => {
+    let task = false;
+    selectedBlock.forEach((item) => { if (typeof (item.attrs as { checked?: unknown }).checked === "boolean") task = true; });
+    return task;
+  })();
+  const callout = getCalloutAtSelection(state);
+  const selectedCallout = selectedBlock?.type.name === CALLOUT_NODE_NAME ? selectedBlock : null;
+  const textColorMark = textColorSchema.type(ctx);
+  return {
+    canUndo: undoDepth(state) > 0,
+    canRedo: redoDepth(state) > 0,
+    headingLevel,
+    bold: format.strong,
+    italic: format.emphasis,
+    strikethrough: format.strikethrough,
+    underline: isMarkActive(state, underlineSchema.type(ctx)),
+    inlineCode: format.inlineCode,
+    superscript: isMarkActive(state, superscriptSchema.type(ctx)),
+    subscript: isMarkActive(state, subscriptSchema.type(ctx)),
+    unorderedList: selectedBlock ? selectedBlock.type.name === "bullet_list" && !selectedListTask : format.list === "bullet",
+    orderedList: selectedBlock ? selectedBlock.type.name === "ordered_list" : format.list === "ordered",
+    taskList: selectedBlock ? selectedListTask : format.list === "task",
+    quote: selectedBlock ? selectedBlock.type.name === "blockquote" : format.blockquote,
+    link: isMarkActive(state, linkSchema.type(ctx)),
+    textColor: activeTextColorHex(state, textColorMark),
+    textColorLabel: activeTextColorLabel(state, textColorMark),
+    fontSize: activeFontSizePx(state, fontSizeSchema.type(ctx)),
+    highlight: activeHighlightColor(state, highlightSchema.type(ctx)),
+    calloutLabel: callout ? callout.label : selectedCallout ? calloutTypeLabel(selectedCallout.attrs.type) : null,
+    calloutType: callout ? callout.type : selectedCallout ? (typeof selectedCallout.attrs.type === "string" ? selectedCallout.attrs.type : null) : null,
+    inFrontmatter: selectionInFrontmatter(ctx),
+    touchesFrontmatter: selectionTouchesFrontmatter(ctx),
+  };
 }
 
-export const buildLocalMarkdownTopBar: BuildTopBar = (builder) => {
-  // 标题组：标题选择器 + 撤销 / 重做（Crepe 默认只有快捷键）。
-  const heading = builder.getGroup("heading");
-  heading.addItem("undo", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.undo,
-    label: "撤销",
-    active: () => false,
-    disabled: isUndoDisabled,
-    onRun: (ctx) => { ctx.get(commandsCtx).call(undoCommand.key); },
-  });
-  heading.addItem("redo", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.redo,
-    label: "重做",
-    active: () => false,
-    disabled: isRedoDisabled,
-    onRun: (ctx) => { ctx.get(commandsCtx).call(redoCommand.key); },
-  });
-
-  // 格式组：原有 加粗/斜体/删除线/行内代码 + 下划线/上下标/文字颜色/高亮。
-  const formatting = builder.getGroup("formatting");
-  formatting.addItem("underline", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.underline,
-    label: "下划线",
-    active: (ctx) => isMarkActive(stateOf(ctx), underlineSchema.type(ctx)),
-    disabled: selectionInFrontmatter,
-    onRun: (ctx) => { ctx.get(commandsCtx).call(toggleUnderlineCommand.key); },
-  });
-  formatting.addItem("superscript", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.superscript,
-    label: "上标",
-    active: (ctx) => isMarkActive(stateOf(ctx), superscriptSchema.type(ctx)),
-    disabled: selectionInFrontmatter,
-    onRun: (ctx) => { ctx.get(commandsCtx).call(toggleSuperscriptCommand.key); },
-  });
-  formatting.addItem("subscript", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.subscript,
-    label: "下标",
-    active: (ctx) => isMarkActive(stateOf(ctx), subscriptSchema.type(ctx)),
-    disabled: selectionInFrontmatter,
-    onRun: (ctx) => { ctx.get(commandsCtx).call(toggleSubscriptCommand.key); },
-  });
-  formatting.addItem("text-color", {
-    icon: "",
-    label: LOCAL_MD_TEXT_COLOR_LABEL,
-    active: (ctx) => isMarkActive(stateOf(ctx), textColorSchema.type(ctx)),
-    disabled: selectionInFrontmatter,
-    selector: {
-      activeLabel: (ctx) => activeTextColorLabel(stateOf(ctx), textColorSchema.type(ctx)) ?? LOCAL_MD_TEXT_COLOR_LABEL,
-      options: [
-        {
-          label: LOCAL_MD_DEFAULT_COLOR_LABEL,
-          onSelect: (ctx) => { ctx.get(commandsCtx).call(clearTextColorCommand.key); },
-        },
-        ...LOCAL_MD_TEXT_COLORS.map((item) => ({
-          label: item.label,
-          onSelect: (ctx: Ctx) => { ctx.get(commandsCtx).call(setTextColorCommand.key, item.color); },
-        })),
-      ],
-    },
-  });
-  formatting.addItem("highlight", {
-    icon: "",
-    label: LOCAL_MD_HIGHLIGHT_LABEL,
-    active: (ctx) => isMarkActive(stateOf(ctx), highlightSchema.type(ctx)),
-    disabled: selectionInFrontmatter,
-    selector: {
-      activeLabel: (ctx) => {
-        const color = activeHighlightColor(stateOf(ctx), highlightSchema.type(ctx));
-        if (color === undefined || color === null) return LOCAL_MD_HIGHLIGHT_LABEL;
-        return HIGHLIGHT_COLOR_LABELS[color] + "高亮";
-      },
-      options: [
-        {
-          label: LOCAL_MD_DEFAULT_HIGHLIGHT_LABEL,
-          onSelect: (ctx) => { setHighlightAtSelection(ctx, "default"); },
-        },
-        ...LOCAL_MD_HIGHLIGHT_COLORS.map((item) => ({
-          label: item.label,
-          onSelect: (ctx: Ctx) => { setHighlightAtSelection(ctx, item.id); },
-        })),
-        {
-          label: LOCAL_MD_CLEAR_HIGHLIGHT_LABEL,
-          onSelect: (ctx) => { setHighlightAtSelection(ctx, "clear"); },
-        },
-      ],
-    },
-  });
-
-  // 插入组：原有 链接/图片/表格/脚注 + 高亮块（Callout）。
-  const insert = builder.getGroup("insert");
-  insert.addItem("callout", {
-    icon: "",
-    label: LOCAL_MD_CALLOUT_LABEL,
-    active: (ctx) => Boolean(getCalloutAtSelection(stateOf(ctx))),
-    disabled: selectionTouchesFrontmatter,
-    selector: {
-      activeLabel: (ctx) => {
-        const info = getCalloutAtSelection(stateOf(ctx));
-        return info ? info.label + LOCAL_MD_CALLOUT_LABEL : LOCAL_MD_CALLOUT_LABEL;
-      },
-      options: [
-        ...CALLOUT_TYPES.map((type) => ({
-          label: type.label,
-          onSelect: (ctx: Ctx) => {
-            const commands = ctx.get(commandsCtx);
-            if (getCalloutAtSelection(stateOf(ctx))) commands.call(setCalloutTypeCommand.key, type.id);
-            else commands.call(insertCalloutCommand.key, { type: type.id });
-          },
-        })),
-        {
-          label: LOCAL_MD_REMOVE_CALLOUT_LABEL,
-          onSelect: (ctx) => {
-            if (!getCalloutAtSelection(stateOf(ctx))) return;
-            ctx.get(commandsCtx).call(unwrapCalloutCommand.key);
-          },
-        },
-      ],
-    },
-  });
-};
-
 /* -------------------------------------------------------------------------- */
-/* 选区浮栏                                                                    */
+/* 命令执行                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export const buildLocalMarkdownToolbar: BuildToolbar = (builder) => {
-  const formatting = builder.getGroup("formatting");
-  formatting.addItem("underline", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.underline,
-    label: "下划线",
-    active: (ctx) => isMarkActive(stateOf(ctx), underlineSchema.type(ctx)),
-    onRun: (ctx) => { ctx.get(commandsCtx).call(toggleUnderlineCommand.key); },
-  });
-  formatting.addItem("highlight", {
-    icon: LOCAL_MD_TOOLBAR_ICONS.highlighter,
-    label: "高亮",
-    active: (ctx) => isMarkActive(stateOf(ctx), highlightSchema.type(ctx)),
-    onRun: (ctx) => {
-      const state = stateOf(ctx);
-      const active = isMarkActive(state, highlightSchema.type(ctx));
-      setHighlightAtSelection(ctx, active ? "clear" : "default");
-    },
-  });
-};
+export type LocalMdCommand =
+  | "undo" | "redo"
+  | "bold" | "italic" | "strikethrough" | "underline" | "inlineCode" | "superscript" | "subscript"
+  | "clearFormat"
+  | "unorderedList" | "orderedList" | "taskList" | "quote" | "link" | "hr"
+  | "image" | "table" | "codeBlock" | "mathBlock" | "footnote";
+
+/** 清除选区行内格式（Lakex clearFormat 同口径：只清行内 marks，不动块级样式）；空选区清 storedMarks。 */
+export function clearFormatAtSelection(ctx: Ctx): boolean {
+  const view = ctx.get(editorViewCtx);
+  const { state } = view;
+  const { selection, storedMarks, schema } = state;
+  if (selection.empty) {
+    const tr = state.tr;
+    const marks = storedMarks ?? selection.$from.marks();
+    for (const mark of marks) tr.removeStoredMark(mark.type);
+    if (marks.length === 0) return true;
+    view.dispatch(tr);
+    view.focus();
+    return true;
+  }
+  const tr = state.tr;
+  for (const range of selection.ranges) tr.removeMark(range.$from.pos, range.$to.pos);
+  // 清理空 storedMarks（避免下一次输入沿用旧格式）。
+  if (tr.storedMarks) tr.setStoredMarks([]);
+  void schema;
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
+/** 设置段落样式（level=null → 正文；1–6 → 标题）。 */
+export function setHeadingAtSelection(ctx: Ctx, level: number | null): boolean {
+  const commands = ctx.get(commandsCtx);
+  if (level === null) commands.call(setBlockTypeCommand.key, { nodeType: paragraphSchema.type(ctx) });
+  else commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level } });
+  ctx.get(editorViewCtx).focus();
+  return true;
+}
+
+/** 执行 Lakex 工具栏同名的 Markdown/Obsidian 可承载命令。 */
+export function runLocalMdCommand(ctx: Ctx, command: LocalMdCommand): boolean {
+  const commands = ctx.get(commandsCtx);
+  switch (command) {
+    case "undo": commands.call(undoCommand.key); return true;
+    case "redo": commands.call(redoCommand.key); return true;
+    case "bold": commands.call(toggleStrongCommand.key); return true;
+    case "italic": commands.call(toggleEmphasisCommand.key); return true;
+    case "strikethrough": commands.call(toggleStrikethroughCommand.key); return true;
+    case "underline": commands.call(toggleUnderlineCommand.key); return true;
+    case "inlineCode": commands.call(toggleInlineCodeCommand.key); return true;
+    case "superscript": commands.call(toggleSuperscriptCommand.key); return true;
+    case "subscript": commands.call(toggleSubscriptCommand.key); return true;
+    case "clearFormat": return clearFormatAtSelection(ctx);
+    case "unorderedList": commands.call(toggleBulletListCommand.key); return true;
+    case "orderedList": commands.call(toggleOrderedListCommand.key); return true;
+    case "taskList": commands.call(toggleTaskListCommand.key); return true;
+    case "quote": commands.call(toggleBlockquoteCommand.key); return true;
+    case "link": commands.call(toggleLinkCommand.key); return true;
+    case "hr": commands.call(addBlockTypeCommand.key, { nodeType: hrSchema.type(ctx) }); return true;
+    case "image": commands.call(addBlockTypeCommand.key, { nodeType: imageBlockSchema.type(ctx) }); return true;
+    case "table": {
+      const view = ctx.get(editorViewCtx);
+      const { from } = view.state.selection;
+      commands.call(addBlockTypeCommand.key, { nodeType: createTable(ctx, 3, 3) });
+      commands.call(selectTextNearPosCommand.key, { pos: from });
+      return true;
+    }
+    case "codeBlock": commands.call(setBlockTypeCommand.key, { nodeType: codeBlockSchema.type(ctx) }); return true;
+    case "mathBlock": commands.call(addBlockTypeCommand.key, { nodeType: codeBlockSchema.type(ctx), attrs: { language: "LaTeX" } }); return true;
+    case "footnote": commands.call(insertFootnoteCommand.key); return true;
+    default: return false;
+  }
+}
+
+/** 应用文字色（null = 清除）。 */
+export function applyTextColorAtSelection(ctx: Ctx, color: string | null): boolean {
+  const commands = ctx.get(commandsCtx);
+  if (color) commands.call(setTextColorCommand.key, color);
+  else commands.call(clearTextColorCommand.key);
+  ctx.get(editorViewCtx).focus();
+  return true;
+}
+
+/** 应用字号（px）；null 或默认 15px 清除行内字号（Lakex 同口径：选默认档 = 清除属性）。 */
+export function applyFontSizeAtSelection(ctx: Ctx, size: number | null): boolean {
+  const commands = ctx.get(commandsCtx);
+  if (size === null || size === LOCAL_MD_DEFAULT_FONT_SIZE) {
+    commands.call(clearFontSizeCommand.key);
+  } else {
+    const normalized = normalizeInlineFontSize(size);
+    if (!normalized) return false;
+    commands.call(setFontSizeCommand.key, normalized);
+  }
+  ctx.get(editorViewCtx).focus();
+  return true;
+}
+
+/** 高亮块：已有则改类型，无则插入指定类型；`null` 表示移除。 */
+export function applyCalloutType(ctx: Ctx, typeId: string | null): boolean {
+  const commands = ctx.get(commandsCtx);
+  const state = stateOf(ctx);
+  if (typeId === null) {
+    if (getCalloutAtSelection(state)) commands.call(unwrapCalloutCommand.key);
+    return true;
+  }
+  if (getCalloutAtSelection(state)) commands.call(setCalloutTypeCommand.key, typeId);
+  else if (CALLOUT_TYPES.some((type) => type.id === typeId)) commands.call(insertCalloutCommand.key, { type: typeId });
+  return true;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 格式刷                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export interface LocalMdPainterFormat {
+  /** 行内 marks（不含 link；Lakex 格式刷复制的是文本样式）。 */
+  marks: readonly { type: MarkType; attrs: Record<string, unknown> }[];
+  /** 段落样式：标题级别；null = 正文；undefined = 来源既不是标题也不是正文（不复制块级）。 */
+  headingLevel: number | null | undefined;
+}
+
+/** 记录当前选区（或光标处）的格式：行内 marks + 段落样式（标题/正文）。 */
+export function captureFormatPainterFormat(ctx: Ctx): LocalMdPainterFormat {
+  const state = stateOf(ctx);
+  const { selection } = state;
+  let marks: readonly Mark[] = [];
+  if (selection.empty) {
+    marks = state.storedMarks ?? selection.$from.marks();
+  } else {
+    let found = false;
+    state.doc.nodesBetween(selection.from, selection.to, (node) => {
+      if (node.isText) { marks = node.marks; found = true; return false; }
+      return !found;
+    });
+    if (!found) marks = selection.$from.marks();
+  }
+  const copyMarks = marks
+    .filter((mark) => mark.type.name !== "link")
+    .map((mark) => ({ type: mark.type, attrs: { ...mark.attrs } }));
+  const parent = selection.$from.parent;
+  let headingLevel: number | null | undefined;
+  if (parent.type.name === "heading") headingLevel = Number(parent.attrs.level) || 1;
+  else if (parent.type.name === "paragraph") headingLevel = null;
+  return { marks: copyMarks, headingLevel };
+}
+
+/** 把记录的格式应用到当前选区（空选区写 storedMarks）。 */
+export function applyFormatPainterFormat(ctx: Ctx, format: LocalMdPainterFormat): boolean {
+  const view = ctx.get(editorViewCtx);
+  const { state } = view;
+  const { selection } = state;
+  const tr = state.tr;
+  if (selection.empty) {
+    for (const markType of Object.values(state.schema.marks)) tr.removeStoredMark(markType);
+    for (const mark of format.marks) {
+      const type = state.schema.marks[mark.type.name] ?? mark.type;
+      tr.addStoredMark(type.create(mark.attrs));
+    }
+    view.dispatch(tr);
+  } else {
+    for (const range of selection.ranges) {
+      tr.removeMark(range.$from.pos, range.$to.pos);
+      for (const mark of format.marks) {
+        const type = state.schema.marks[mark.type.name] ?? mark.type;
+        tr.addMark(range.$from.pos, range.$to.pos, type.create(mark.attrs));
+      }
+    }
+    view.dispatch(tr);
+  }
+  if (format.headingLevel !== undefined) setHeadingAtSelection(ctx, format.headingLevel);
+  view.focus();
+  return true;
+}
+
+/** 供测试/浮栏使用：color 是否在快捷色板内。 */
+export function textColorLabel(color: string | null): string {
+  if (!color) return LOCAL_MD_TEXT_COLOR_LABEL;
+  const option = LOCAL_MD_TEXT_COLORS.find((item) => normalizeInlineColor(item.color) === color);
+  return option ? option.label : "自定义颜色";
+}
+
+/** 供浮栏格式下拉使用：当前块类型图标（与 Lakex 浮栏一致，按当前生效块类型取图标）。 */
+export function activeBlockIcon(state: LocalMdToolbarState): string {
+  if (state.headingLevel !== null) return "editor-h" + state.headingLevel;
+  if (state.unorderedList) return "editor-unorderedList";
+  if (state.orderedList) return "editor-orderedList";
+  if (state.taskList) return "editor-taskList";
+  if (state.quote) return "editor-quote";
+  if (state.inlineCode) return "t-code";
+  return "editor-paragraph";
+}
+
+/** 未使用但保留：blockquote/codeBlock schema 供未来扩展判定引用。 */
+export const LOCAL_MD_BLOCK_SCHEMAS = { blockquoteSchema, codeBlockSchema, hrSchema, paragraphSchema, linkSchema, inlineCodeSchema };

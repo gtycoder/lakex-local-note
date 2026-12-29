@@ -290,8 +290,8 @@ export interface LakeNative {
   pickMarkdownFiles(): Promise<import("./types").MarkdownPickedFileShape[]>;
   /** 261228 本地 Markdown 编辑器：独立文件服务（目录 id / 临时文件 id 授权；不接应用数据）。 */
   localMdGetState(): Promise<import("../core/localMarkdown").LocalMarkdownState>;
-  localMdListDirectory(): Promise<import("../core/localMarkdown").LocalMarkdownTreeNode[]>;
-  localMdCloseDirectory(): Promise<import("../core/localMarkdown").LocalMarkdownState>;
+  localMdListDirectory(directoryId: string): Promise<import("../core/localMarkdown").LocalMarkdownTreeNode[]>;
+  localMdCloseDirectory(directoryId: string): Promise<import("../core/localMarkdown").LocalMarkdownState>;
   localMdOpenDirectoryDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenDirectoryResult | null>;
   localMdOpenTempFilesDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenTempResult | null>;
   localMdCreateFile(directoryId: string, parentRelPath: string, name: string): Promise<import("../core/localMarkdown").LocalMarkdownCreateResult>;
@@ -643,8 +643,8 @@ export const native = {
   onDuplicateProgress: (callback: (progress: import("./types").DuplicateNotesProgressShape) => void) => api().onDuplicateProgress(callback),
   pickMarkdownFiles: () => api().pickMarkdownFiles(),
   localMdGetState: () => api().localMdGetState(),
-  localMdListDirectory: () => api().localMdListDirectory(),
-  localMdCloseDirectory: () => api().localMdCloseDirectory(),
+  localMdListDirectory: (directoryId: string) => api().localMdListDirectory(directoryId),
+  localMdCloseDirectory: (directoryId: string) => api().localMdCloseDirectory(directoryId),
   localMdOpenDirectoryDialog: () => api().localMdOpenDirectoryDialog(),
   localMdOpenTempFilesDialog: () => api().localMdOpenTempFilesDialog(),
   localMdCreateFile: (directoryId: string, parentRelPath: string, name: string) => api().localMdCreateFile(directoryId, parentRelPath, name),

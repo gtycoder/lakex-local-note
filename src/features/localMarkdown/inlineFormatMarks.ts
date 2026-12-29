@@ -1,5 +1,5 @@
 /**
- * 本地 Markdown 行内格式扩展（261229）：文字颜色、背景色、下划线、上标、下标。
+ * 本地 Markdown 行内格式扩展（261229）：文字颜色、字号、背景色、下划线、上标、下标。
  *
  * 设计：
  * - 解析：remark 插件把段落（含标题、列表项、引用、表格单元格、强调内部）里成对的行内
@@ -15,13 +15,16 @@
  *
  * 落盘语法（canonical）：
  *   文字颜色：<span style="color:#rrggbb">text</span>
+ *   字号：    <span style="font-size:18px">text</span>（整数 px，8–96；工具栏用 Lakex 12–48 档位，默认 15px 不写标签）
  *   背景色：  <mark style="background-color:#rrggbb">text</mark>
  *   下划线：  <u>text</u>
  *   上标：    <sup>text</sup>
  *   下标：    <sub>text</sub>
  * 输入兼容：<font color="red">、<span style="background-color:#ff0">、<mark style="background-color:#ff0">、
- *   <span style="color:#f00; background-color:#ff0">（一个 span 同时两种颜色）；同类颜色嵌套时
- *   按最内层优先拆分为相邻的 mark（ProseMirror 的 mark 不能同类嵌套）。
+ *   <span style="color:#f00; background-color:#ff0">（一个 span 同时多种声明）、
+ *   <span style="color:#f00; font-size:18px">、<span style="font-size:18px"><u>text</u></span>；
+ *   同类颜色/字号嵌套时按最内层优先拆分为相邻的 mark（ProseMirror 的 mark 不能同类嵌套）。
+ *   字号只接受整数 px（8–96）：em/rem/%/pt 等其它单位与非整数 px 不做转换，保留原始 HTML 节点。
  *
  * 宿主接入：
  *   import { callCommand } from "@milkdown/kit/utils";
@@ -30,12 +33,15 @@
  *   editor.action(callCommand(setTextColorCommand.key, "#FF4D4F"));
  *   editor.action(callCommand(setBackgroundColorCommand.key, "#FFEC3D"));
  *   editor.action(callCommand(setTextColorCommand.key, null)); // 清除文字色
+ *   editor.action(callCommand(setFontSizeCommand.key, 20)); // 字号 20px
+ *   editor.action(callCommand(clearFontSizeCommand.key)); // 清除字号（回到默认）
  *   editor.action(callCommand(toggleUnderlineCommand.key));
  *   editor.action(callCommand(toggleSuperscriptCommand.key));
  *   editor.action(callCommand(toggleSubscriptCommand.key));
- *   editor.action(callCommand(clearInlineFormatCommand.key)); // 清本扩展 5 种 mark
+ *   editor.action(callCommand(clearInlineFormatCommand.key)); // 清本扩展 6 种 mark
  * 读取当前状态：isMarkActive(state, textColorSchema.type(ctx))；取当前颜色可对
  *   getMarkRange(state.selection.$from, textColorSchema.type(ctx))?.mark.attrs.color 做规范化。
+ *   字号同理读 fontSizeSchema.type(ctx) 的 mark.attrs.size。
  */
 import { commandsCtx } from "@milkdown/kit/core";
 import { toggleMark } from "@milkdown/kit/prose/commands";
@@ -48,6 +54,7 @@ import { $command, $markSchema, $remark, $useKeymap } from "@milkdown/kit/utils"
 export const INLINE_MARK_IDS = {
   backgroundColor: "inline_background_color",
   textColor: "inline_text_color",
+  fontSize: "inline_font_size",
   underline: "inline_underline",
   superscript: "inline_superscript",
   subscript: "inline_subscript",
@@ -59,6 +66,7 @@ export type InlineMarkId = (typeof INLINE_MARK_IDS)[keyof typeof INLINE_MARK_IDS
 const MARK_ORDER: readonly InlineMarkId[] = [
   INLINE_MARK_IDS.backgroundColor,
   INLINE_MARK_IDS.textColor,
+  INLINE_MARK_IDS.fontSize,
   INLINE_MARK_IDS.underline,
   INLINE_MARK_IDS.superscript,
   INLINE_MARK_IDS.subscript,
@@ -74,6 +82,7 @@ const MARK_ORDER: readonly InlineMarkId[] = [
 const MARK_PRIORITY: Record<InlineMarkId, number> = {
   [INLINE_MARK_IDS.backgroundColor]: 30,
   [INLINE_MARK_IDS.textColor]: 35,
+  [INLINE_MARK_IDS.fontSize]: 38,
   [INLINE_MARK_IDS.underline]: 40,
   [INLINE_MARK_IDS.superscript]: 45,
   [INLINE_MARK_IDS.subscript]: 45,
@@ -187,6 +196,35 @@ export function isValidInlineColor(value: unknown): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 字号                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export const INLINE_FONT_SIZE_MIN = 8;
+export const INLINE_FONT_SIZE_MAX = 96;
+const INLINE_FONT_SIZE_PX = /^(\d{1,3})px$/i;
+
+/**
+ * 把字号规范化为「整数 px」：接受 18 / "18" / "18px" / "18 PX"，范围 8–96；
+ * 其它单位（em/rem/%/pt）、小数、0、负数、CSS 表达式一律返回 null（保留原始 HTML，不进入 mark）。
+ */
+export function normalizeInlineFontSize(value: unknown): string | null {
+  const raw = typeof value === "number"
+    ? Number.isInteger(value) ? `${value}px` : ""
+    : typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!raw) return null;
+  const match = INLINE_FONT_SIZE_PX.exec(raw);
+  if (!match) return null;
+  const px = Number(match[1]);
+  if (!Number.isInteger(px) || px < INLINE_FONT_SIZE_MIN || px > INLINE_FONT_SIZE_MAX) return null;
+  return `${px}px`;
+}
+
+/** 该值能否作为行内字号写入文档（规范化后非空）。 */
+export function isValidInlineFontSize(value: unknown): boolean {
+  return normalizeInlineFontSize(value) !== null;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 行内 HTML 标签解析（严格；非目标一律返回 null 并保留原始 html 节点）          */
 /* -------------------------------------------------------------------------- */
 
@@ -204,9 +242,10 @@ interface ParsedTag {
 interface InlineStyleColors {
   color?: string;
   backgroundColor?: string;
+  fontSize?: string;
 }
 
-/** 解析只由 color / background-color 声明组成的 style；有其它声明或非法颜色则整体放弃。 */
+/** 解析只由 color / background-color / font-size 声明组成的 style；有其它声明或非法值则整体放弃。 */
 function parseInlineStyle(style: string): InlineStyleColors | null {
   const colors: InlineStyleColors = {};
   for (const part of style.split(";")) {
@@ -215,13 +254,20 @@ function parseInlineStyle(style: string): InlineStyleColors | null {
     const colon = declaration.indexOf(":");
     if (colon < 0) return null;
     const property = declaration.slice(0, colon).trim().toLowerCase();
-    if (property !== "color" && property !== "background-color") return null;
-    const color = normalizeInlineColor(declaration.slice(colon + 1));
-    if (!color) return null;
-    if (property === "color") colors.color = color;
-    else colors.backgroundColor = color;
+    if (property === "color" || property === "background-color") {
+      const color = normalizeInlineColor(declaration.slice(colon + 1));
+      if (!color) return null;
+      if (property === "color") colors.color = color;
+      else colors.backgroundColor = color;
+    } else if (property === "font-size") {
+      const size = normalizeInlineFontSize(declaration.slice(colon + 1));
+      if (!size) return null;
+      colors.fontSize = size;
+    } else {
+      return null;
+    }
   }
-  return colors.color || colors.backgroundColor ? colors : null;
+  return colors.color || colors.backgroundColor || colors.fontSize ? colors : null;
 }
 
 /** 只有一个完整 HTML 标签（无包围文本）时返回解析结果；注释/声明/多标签/畸形返回 null。 */
@@ -305,13 +351,17 @@ interface BackgroundColorMark {
   readonly type: typeof INLINE_MARK_IDS.backgroundColor;
   readonly color: string;
 }
+interface FontSizeMark {
+  readonly type: typeof INLINE_MARK_IDS.fontSize;
+  readonly size: string;
+}
 interface PlainMark {
   readonly type:
     | typeof INLINE_MARK_IDS.underline
     | typeof INLINE_MARK_IDS.superscript
     | typeof INLINE_MARK_IDS.subscript;
 }
-type ParsedMark = TextColorMark | BackgroundColorMark | PlainMark;
+type ParsedMark = TextColorMark | BackgroundColorMark | FontSizeMark | PlainMark;
 
 interface OpenTarget {
   readonly family: TargetTagName;
@@ -325,6 +375,7 @@ function marksOfColors(colors: InlineStyleColors): ParsedMark[] {
   const marks: ParsedMark[] = [];
   if (colors.backgroundColor) marks.push({ type: INLINE_MARK_IDS.backgroundColor, color: colors.backgroundColor });
   if (colors.color) marks.push({ type: INLINE_MARK_IDS.textColor, color: colors.color });
+  if (colors.fontSize) marks.push({ type: INLINE_MARK_IDS.fontSize, size: colors.fontSize });
   return marks;
 }
 
@@ -393,7 +444,9 @@ function resolveEffectiveMarks(frames: readonly (readonly ParsedMark[])[]): Pars
 }
 
 function markKey(mark: ParsedMark): string {
-  return "color" in mark ? mark.type + ":" + mark.color : mark.type;
+  if ("color" in mark) return mark.type + ":" + mark.color;
+  if ("size" in mark) return mark.type + ":" + mark.size;
+  return mark.type;
 }
 
 interface MdastNode {
@@ -500,7 +553,9 @@ function transformChildren(children: MdastNode[]): MdastNode[] {
       const wrapper: MdastNode =
         "color" in mark
           ? { type: mark.type, color: mark.color, children: [] }
-          : { type: mark.type, children: [] };
+          : "size" in mark
+            ? { type: mark.type, size: mark.size, children: [] }
+            : { type: mark.type, children: [] };
       append(wrapper);
       wrappers.push({ mark, node: wrapper });
     }
@@ -557,6 +612,10 @@ function markTags(node: MdastNode): { open: string; close: string } | null {
       const color = normalizeInlineColor(node.color);
       return color ? { open: '<span style="color:' + color + '">', close: "</span>" } : null;
     }
+    case INLINE_MARK_IDS.fontSize: {
+      const size = normalizeInlineFontSize(node.size);
+      return size ? { open: '<span style="font-size:' + size + '">', close: "</span>" } : null;
+    }
     case INLINE_MARK_IDS.backgroundColor: {
       const color = normalizeInlineColor(node.color);
       return color ? { open: '<mark style="background-color:' + color + '">', close: "</mark>" } : null;
@@ -584,6 +643,7 @@ handleInlineMark.peek = () => "<";
 
 const inlineMarkdownHandlers: Record<string, InlineMarkHandler> = {
   [INLINE_MARK_IDS.textColor]: handleInlineMark,
+  [INLINE_MARK_IDS.fontSize]: handleInlineMark,
   [INLINE_MARK_IDS.backgroundColor]: handleInlineMark,
   [INLINE_MARK_IDS.underline]: handleInlineMark,
   [INLINE_MARK_IDS.superscript]: handleInlineMark,
@@ -635,6 +695,18 @@ function parsePlainMarkdown(state: ParserState, node: MarkdownNode, markType: Ma
   state.closeMark(markType);
 }
 
+function parseFontSizeMarkdown(state: ParserState, node: MarkdownNode, markType: MarkType): void {
+  const children = (node.children ?? []) as MarkdownNode[];
+  const size = normalizeInlineFontSize(node.size);
+  if (!size || state.hasMark(markType)) {
+    state.next(children);
+    return;
+  }
+  state.openMark(markType, { size });
+  state.next(children);
+  state.closeMark(markType);
+}
+
 function serializeColorMark(state: SerializerState, mark: Mark, type: InlineMarkId): void {
   const color = normalizeInlineColor(mark.attrs.color);
   // 非法颜色绝不写进 Markdown；退化为只输出子内容。
@@ -644,6 +716,13 @@ function serializeColorMark(state: SerializerState, mark: Mark, type: InlineMark
 
 function serializePlainMark(state: SerializerState, mark: Mark, type: InlineMarkId): void {
   state.withMark(mark, type);
+}
+
+function serializeFontSizeMark(state: SerializerState, mark: Mark, type: InlineMarkId): void {
+  const size = normalizeInlineFontSize(mark.attrs.size);
+  // 非法字号绝不写进 Markdown；退化为只输出子内容。
+  if (!size) return;
+  state.withMark(mark, type, undefined, { size });
 }
 
 function parseSpanColor(dom: unknown, key: keyof InlineStyleColors): { color: string } | false {
@@ -716,6 +795,47 @@ export const textColorSchema = $markSchema(INLINE_MARK_IDS.textColor, () => ({
   toMarkdown: {
     match: (mark) => mark.type.name === INLINE_MARK_IDS.textColor,
     runner: (state, mark) => serializeColorMark(state, mark, INLINE_MARK_IDS.textColor),
+  },
+}));
+
+export const fontSizeSchema = $markSchema(INLINE_MARK_IDS.fontSize, () => ({
+  priority: MARK_PRIORITY[INLINE_MARK_IDS.fontSize],
+  attrs: { size: { default: "" } },
+  parseDOM: [
+    {
+      // 浏览器 CSSOM 把内联 font-size 规范成 px 字符串；normalizeInlineFontSize 做范围与整数校验。
+      style: "font-size",
+      getAttrs: (value) => {
+        const size = normalizeInlineFontSize(value);
+        return size ? { size } : false;
+      },
+    },
+    {
+      // 兼容从其它 HTML/页面粘贴进来的 span（style 里同时带 color/background 等其它声明时也能识别字号）。
+      tag: "span[style]",
+      getAttrs: (dom) => {
+        if (typeof dom === "string" || !dom || typeof dom !== "object") return false;
+        const style = (dom as { getAttribute?: (name: string) => string | null }).getAttribute?.("style");
+        if (!style) return false;
+        const match = /(?:^|;)\s*font-size\s*:\s*([^;]+)/i.exec(style);
+        const size = match ? normalizeInlineFontSize(match[1]) : null;
+        return size ? { size } : false;
+      },
+    },
+  ],
+  toDOM: (mark) => {
+    const size = normalizeInlineFontSize(mark.attrs.size);
+    return size
+      ? ["span", { class: "mdstudio-inline-font-size", style: "font-size:" + size }, 0]
+      : ["span", 0];
+  },
+  parseMarkdown: {
+    match: (node) => node.type === INLINE_MARK_IDS.fontSize,
+    runner: (state, node, markType) => parseFontSizeMarkdown(state, node, markType),
+  },
+  toMarkdown: {
+    match: (mark) => mark.type.name === INLINE_MARK_IDS.fontSize,
+    runner: (state, mark) => serializeFontSizeMark(state, mark, INLINE_MARK_IDS.fontSize),
   },
 }));
 
@@ -826,6 +946,53 @@ export const clearBackgroundColorCommand = $command("ClearInlineBackgroundColor"
   colorCommand(backgroundColorSchema.type(ctx), null)
 );
 
+function fontSizeCommand(markType: MarkType, payload: string | number | null | undefined): Command {
+  return (state, dispatch) => {
+    const clearing = payload == null;
+    let attrs: { size: string } | null = null;
+    if (!clearing) {
+      const size = normalizeInlineFontSize(payload);
+      if (!size) return false;
+      attrs = { size };
+    }
+    const { selection, tr } = state;
+    if (selection.empty) {
+      if (!selection.$from.parent.type.allowsMarkType(markType)) return false;
+      if (!dispatch) return true;
+      if (attrs) tr.addStoredMark(markType.create(attrs));
+      else tr.removeStoredMark(markType);
+      dispatch(tr);
+      return true;
+    }
+    if (attrs) {
+      for (const range of selection.ranges) {
+        tr.addMark(range.$from.pos, range.$to.pos, markType.create(attrs));
+      }
+      dispatch?.(tr.scrollIntoView());
+      return true;
+    }
+    let changed = false;
+    for (const range of selection.ranges) {
+      if (state.doc.rangeHasMark(range.$from.pos, range.$to.pos, markType)) {
+        tr.removeMark(range.$from.pos, range.$to.pos, markType);
+        changed = true;
+      }
+    }
+    if (changed) dispatch?.(tr.scrollIntoView());
+    return true;
+  };
+}
+
+/** 设置行内字号（整数 px，8–96）；payload 为 null/undefined 时清除。非法字号返回 false 且不改文档。 */
+export const setFontSizeCommand = $command<string | number | null, "SetInlineFontSize">("SetInlineFontSize", (ctx) => (size) =>
+  fontSizeCommand(fontSizeSchema.type(ctx), size)
+);
+
+/** 清除行内字号（无 payload）。 */
+export const clearFontSizeCommand = $command("ClearInlineFontSize", (ctx) => () =>
+  fontSizeCommand(fontSizeSchema.type(ctx), null)
+);
+
 export const toggleUnderlineCommand = $command("ToggleInlineUnderline", (ctx) => () =>
   toggleMark(underlineSchema.type(ctx))
 );
@@ -838,11 +1005,12 @@ export const toggleSubscriptCommand = $command("ToggleInlineSubscript", (ctx) =>
   toggleMark(subscriptSchema.type(ctx))
 );
 
-/** 清除选区上的五种行内格式（空光标时清 stored marks）。 */
+/** 清除选区上的六种行内格式（颜色 / 字号 / 背景 / 下划线 / 上标 / 下标；空光标时清 stored marks）。 */
 export const clearInlineFormatCommand = $command("ClearInlineFormat", (ctx) => () => (state, dispatch) => {
   const types = [
     textColorSchema.type(ctx),
     backgroundColorSchema.type(ctx),
+    fontSizeSchema.type(ctx),
     underlineSchema.type(ctx),
     superscriptSchema.type(ctx),
     subscriptSchema.type(ctx),
@@ -905,11 +1073,12 @@ export const inlineFormatKeymap = $useKeymap("inlineFormatKeymap", {
 /* 导出插件数组                                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** 不含默认键位的插件集：remark 解析/序列化、5 个 mark schema、8 个命令。 */
+/** 不含默认键位的插件集：remark 解析/序列化、6 个 mark schema、10 个命令。 */
 export const inlineFormatMarksWithoutKeymap = [
   ...inlineFormatRemark,
   ...backgroundColorSchema,
   ...textColorSchema,
+  ...fontSizeSchema,
   ...underlineSchema,
   ...superscriptSchema,
   ...subscriptSchema,
@@ -917,6 +1086,8 @@ export const inlineFormatMarksWithoutKeymap = [
   setBackgroundColorCommand,
   clearTextColorCommand,
   clearBackgroundColorCommand,
+  setFontSizeCommand,
+  clearFontSizeCommand,
   toggleUnderlineCommand,
   toggleSuperscriptCommand,
   toggleSubscriptCommand,

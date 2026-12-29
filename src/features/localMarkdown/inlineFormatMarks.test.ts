@@ -1,7 +1,7 @@
 /**
  * 行内格式 marks 纯逻辑测试（261229）：
  * 用无头 Milkdown（enableView(false)）跑真实 remark 解析 + mark 解析 + serializer 往返，
- * 并覆盖颜色合法性、嵌套/同类覆盖、非目标与畸形 HTML 保留、preserveSource 块级保留、命令语义、
+ * 并覆盖颜色/字号合法性、嵌套/同类覆盖、非目标与畸形 HTML 保留、preserveSource 块级保留、命令语义、
  * DOM（剪贴板）parseDOM/toDOM 映射，以及与 obsidianSyntax 的共存。
  */
 import {
@@ -26,12 +26,16 @@ import { obsidianSyntax } from "./obsidianSyntax";
 import {
   INLINE_MARK_IDS,
   clearBackgroundColorCommand,
+  clearFontSizeCommand,
   clearInlineFormatCommand,
   clearTextColorCommand,
+  isValidInlineFontSize,
   inlineFormatMarks,
   isValidInlineColor,
   normalizeInlineColor,
+  normalizeInlineFontSize,
   setBackgroundColorCommand,
+  setFontSizeCommand,
   setTextColorCommand,
   toggleSubscriptCommand,
   toggleSuperscriptCommand,
@@ -106,6 +110,8 @@ function markSummary(mark: { type: { name: string }; attrs: Record<string, unkno
   switch (mark.type.name) {
     case INLINE_MARK_IDS.textColor:
       return "textColor:" + String(mark.attrs.color);
+    case INLINE_MARK_IDS.fontSize:
+      return "fontSize:" + String(mark.attrs.size);
     case INLINE_MARK_IDS.backgroundColor:
       return "backgroundColor:" + String(mark.attrs.color);
     case INLINE_MARK_IDS.underline:
@@ -221,6 +227,46 @@ describe("normalizeInlineColor / isValidInlineColor 颜色合法性", () => {
   ])("拒绝非法颜色 %j", (input) => {
     expect(normalizeInlineColor(input)).toBeNull();
     expect(isValidInlineColor(input)).toBe(false);
+  });
+});
+
+describe("normalizeInlineFontSize / isValidInlineFontSize 字号合法性", () => {
+  it.each([
+    [18, "18px"],
+    ["22px", "22px"],
+    [" 29PX ", "29px"],
+    ["8px", "8px"],
+    ["48px", "48px"],
+    ["96px", "96px"],
+    ["018px", "18px"],
+  ])("规范化 %j → %s", (input, expected) => {
+    expect(normalizeInlineFontSize(input)).toBe(expected);
+    expect(isValidInlineFontSize(input)).toBe(true);
+  });
+
+  it.each([
+    "",
+    "   ",
+    null,
+    undefined,
+    18.5,
+    "7px",
+    "97px",
+    "0px",
+    "-12px",
+    "18.5px",
+    "1.2em",
+    "120%",
+    "12pt",
+    "18",
+    "abc",
+    "12px; color:red",
+    "font-size:18px",
+    "18px !important",
+    "var(--x)",
+  ])("拒绝非法字号 %j", (input) => {
+    expect(normalizeInlineFontSize(input)).toBeNull();
+    expect(isValidInlineFontSize(input)).toBe(false);
   });
 });
 
@@ -392,6 +438,62 @@ const ROUND_TRIPS: RoundTripCase[] = [
       { text: "b", marks: ["textColor:#00ff00"] },
     ],
   },
+  {
+    name: "span 字号（px 规范化）",
+    input: '<span style="font-size:18px">big</span>',
+    output: '<span style="font-size:18px">big</span>',
+    runs: [{ text: "big", marks: ["fontSize:18px"] }],
+  },
+  {
+    name: "字号标签 / 属性 / 单位大小写不敏感",
+    input: '<SPAN STYLE="FONT-SIZE: 22PX">x</SPAN>',
+    output: '<span style="font-size:22px">x</span>',
+    runs: [{ text: "x", marks: ["fontSize:22px"] }],
+  },
+  {
+    name: "同一 span 同时设置文字色与字号",
+    input: '<span style="color:#F00; font-size:22px">both</span>',
+    output: '<span style="color:#ff0000"><span style="font-size:22px">both</span></span>',
+    runs: [{ text: "both", marks: ["fontSize:22px", "textColor:#ff0000"] }],
+  },
+  {
+    name: "嵌套 span：颜色在外、字号在内（Obsidian 可识别的内联 HTML）",
+    input: '<span style="color:#f00"><span style="font-size:18px">x</span></span>',
+    output: '<span style="color:#ff0000"><span style="font-size:18px">x</span></span>',
+    runs: [{ text: "x", marks: ["fontSize:18px", "textColor:#ff0000"] }],
+  },
+  {
+    name: "同一 span 同时设置背景色 / 文字色 / 字号",
+    input: '<span style="color:#f00; font-size:22px; background-color:#ff0">both</span>',
+    output: '<mark style="background-color:#ffff00"><span style="color:#ff0000"><span style="font-size:22px">both</span></span></mark>',
+    runs: [{ text: "both", marks: ["backgroundColor:#ffff00", "fontSize:22px", "textColor:#ff0000"] }],
+  },
+  {
+    name: "字号 + 下划线 + 粗体（nested 顺序稳定）",
+    input: '<span style="font-size:24px"><u>**big**</u></span>',
+    output: '<span style="font-size:24px"><u>**big**</u></span>',
+    runs: [{ text: "big", marks: ["fontSize:24px", "strong", "underline"] }],
+  },
+  {
+    name: "同类字号嵌套按最内层拆分为相邻 span",
+    input: '<span style="font-size:18px">a<span style="font-size:22px">b</span>c</span>',
+    output: '<span style="font-size:18px">a</span><span style="font-size:22px">b</span><span style="font-size:18px">c</span>',
+    runs: [
+      { text: "a", marks: ["fontSize:18px"] },
+      { text: "b", marks: ["fontSize:22px"] },
+      { text: "c", marks: ["fontSize:18px"] },
+    ],
+  },
+  {
+    name: "字号包住 Markdown 粗体",
+    input: '<span style="font-size:18px">a **b** c</span>',
+    output: '<span style="font-size:18px">a **b** c</span>',
+    runs: [
+      { text: "a ", marks: ["fontSize:18px"] },
+      { text: "b", marks: ["fontSize:18px", "strong"] },
+      { text: " c", marks: ["fontSize:18px"] },
+    ],
+  },
 ];
 
 describe("Markdown 解析 + canonical 序列化往返", () => {
@@ -421,6 +523,13 @@ const RAW_HTML_CASES: Array<{ name: string; input: string }> = [
   { name: "font 带额外属性", input: '<font color="red" face="Arial">x</font>' },
   { name: "span 带额外属性", input: '<span data-x="1" style="color:#f00">x</span>' },
   { name: "span 带额外样式声明", input: '<span style="color:#f00; font-weight:bold">x</span>' },
+  { name: "字号使用非整数 px", input: '<span style="font-size:18.5px">x</span>' },
+  { name: "字号使用 em", input: '<span style="font-size:1.2em">x</span>' },
+  { name: "字号使用百分比", input: '<span style="font-size:120%">x</span>' },
+  { name: "字号越界", input: '<span style="font-size:200px">x</span>' },
+  { name: "字号为零", input: '<span style="font-size:0">x</span>' },
+  { name: "字号带额外样式声明", input: '<span style="font-size:18px; font-weight:bold">x</span>' },
+  { name: "font size 标签属性", input: '<font size="5">x</font>' },
   { name: "span 使用 background 简写", input: '<span style="color: #f00; background: #0f0">x</span>' },
   { name: "mark 使用 background 简写", input: '<mark style="background:#ff0">x</mark>' },
   { name: "css 注入值", input: '<span style="color:url(javascript:alert(1))">x</span>' },
@@ -455,6 +564,8 @@ describe("非目标 / 畸形标签保持原样，不产生 mark", () => {
       ['<span class="x"><span style="color:#f00">a</span></span>', '<span class="x"><span style="color:#ff0000">a</span></span>'],
       ['<span style="color:#f00"><span class="x">a</span></span>', '<span style="color:#ff0000"><span class="x">a</span></span>'],
       ['<span class="x">a <span style="color:#f00">b</span> c</span>', '<span class="x">a <span style="color:#ff0000">b</span> c</span>'],
+      ['<span style="font-size:1.2em"><span style="color:#f00">x</span></span>', '<span style="font-size:1.2em"><span style="color:#ff0000">x</span></span>'],
+      ['<span style="font-size:18.5px">a <span style="font-size:22px">b</span> c</span>', '<span style="font-size:18.5px">a <span style="font-size:22px">b</span> c</span>'],
       ["<u><i>a</i></u>", "<u><i>a</i></u>"],
       ['<span style="color:#f00">a <em>b</em> c</span>', '<span style="color:#ff0000">a <em>b</em> c</span>'],
     ];
@@ -611,6 +722,45 @@ describe("命令：颜色 / 背景色 / 下划线 / 上下标", () => {
     expect(serializeState(result.state)).toBe('hello <span style="color:#00ff00">world</span>');
   });
 
+  it("设置/清除字号：整数 px、与颜色/下划线独立共存；非法字号拒绝", () => {
+    let state = stateWithSelection("hello world", "world");
+    let result = runCommand(state, commands().get(setFontSizeCommand.key)(22));
+    expect(result.ok).toBe(true);
+    expect(serializeState(result.state)).toBe('hello <span style="font-size:22px">world</span>');
+    expect(inlineRuns(result.state.doc)[1]).toEqual({ text: "world", marks: ["fontSize:22px"] });
+
+    // 颜色在外、字号在内；再设置字号替换旧字号而不是叠加。
+    state = runCommand(result.state, commands().get(setTextColorCommand.key)("#f00")).state;
+    expect(serializeState(state)).toBe('hello <span style="color:#ff0000"><span style="font-size:22px">world</span></span>');
+    state = runCommand(state, commands().get(setFontSizeCommand.key)("29px")).state;
+    expect(serializeState(state)).toBe('hello <span style="color:#ff0000"><span style="font-size:29px">world</span></span>');
+    expect(inlineRuns(state.doc)[1]).toEqual({ text: "world", marks: ["fontSize:29px", "textColor:#ff0000"] });
+
+    // 清除颜色保留字号；再设置颜色后清除字号，保留颜色。
+    state = runCommand(state, commands().get(clearTextColorCommand.key)()).state;
+    expect(serializeState(state)).toBe('hello <span style="font-size:29px">world</span>');
+    state = runCommand(state, commands().get(setTextColorCommand.key)("#0f0")).state;
+    state = runCommand(state, commands().get(clearFontSizeCommand.key)()).state;
+    expect(serializeState(state)).toBe('hello <span style="color:#00ff00">world</span>');
+
+    // 字号与下划线互不影响；清除字号后下划线仍在。
+    state = runCommand(state, commands().get(setFontSizeCommand.key)("18px")).state;
+    state = runCommand(state, commands().get(toggleUnderlineCommand.key)()).state;
+    expect(serializeState(state)).toBe('hello <span style="color:#00ff00"><span style="font-size:18px"><u>world</u></span></span>');
+    state = runCommand(state, commands().get(setFontSizeCommand.key)(null)).state;
+    expect(serializeState(state)).toBe('hello <span style="color:#00ff00"><u>world</u></span>');
+  });
+
+  it("非法字号返回 false，不派发事务、不改文档", () => {
+    const state = stateWithSelection("hello world", "world");
+    for (const bad of [200, 7, "18.5px", "1.2em", "120%", "abc", "12px; color:red"]) {
+      const result = runCommand(state, commands().get(setFontSizeCommand.key)(bad));
+      expect(result.ok).toBe(false);
+      expect(result.dispatched).toBe(false);
+      expect(result.state.doc.eq(state.doc)).toBe(true);
+    }
+  });
+
   it("toggleMark 下划线可反复切换，且不影响颜色", () => {
     let state = stateWithSelection("hello world", "world");
     state = runCommand(state, commands().get(setTextColorCommand.key)("#f00")).state;
@@ -643,9 +793,11 @@ describe("命令：颜色 / 背景色 / 下划线 / 上下标", () => {
     let state = stateWithSelection("hello world", "world");
     state = runCommand(state, commands().get(setTextColorCommand.key)("#f00")).state;
     state = runCommand(state, commands().get(setBackgroundColorCommand.key)("#ff0")).state;
+    state = runCommand(state, commands().get(setFontSizeCommand.key)(22)).state;
     state = runCommand(state, commands().get(toggleUnderlineCommand.key)()).state;
     expect(inlineRuns(state.doc)[1].marks).toEqual([
       "backgroundColor:#ffff00",
+      "fontSize:22px",
       "textColor:#ff0000",
       "underline",
     ]);
@@ -653,27 +805,34 @@ describe("命令：颜色 / 背景色 / 下划线 / 上下标", () => {
     // clearTextColorCommand
     let result = runCommand(state, commands().get(clearTextColorCommand.key)());
     expect(result.ok).toBe(true);
-    expect(inlineRuns(result.state.doc)[1].marks).toEqual(["backgroundColor:#ffff00", "underline"]);
+    expect(inlineRuns(result.state.doc)[1].marks).toEqual(["backgroundColor:#ffff00", "fontSize:22px", "underline"]);
 
     // setTextColorCommand(null) 等价于清除
     state = runCommand(result.state, commands().get(setTextColorCommand.key)("#0f0")).state;
     state = runCommand(state, commands().get(setTextColorCommand.key)(null)).state;
-    expect(inlineRuns(state.doc)[1].marks).toEqual(["backgroundColor:#ffff00", "underline"]);
+    expect(inlineRuns(state.doc)[1].marks).toEqual(["backgroundColor:#ffff00", "fontSize:22px", "underline"]);
 
     // clearBackgroundColorCommand
     state = runCommand(state, commands().get(clearBackgroundColorCommand.key)()).state;
+    expect(inlineRuns(state.doc)[1].marks).toEqual(["fontSize:22px", "underline"]);
+    expect(serializeState(state)).toBe('hello <span style="font-size:22px"><u>world</u></span>');
+
+    // clearFontSizeCommand
+    state = runCommand(state, commands().get(clearFontSizeCommand.key)()).state;
     expect(inlineRuns(state.doc)[1].marks).toEqual(["underline"]);
     expect(serializeState(state)).toBe("hello <u>world</u>");
   });
 
-  it("clearInlineFormatCommand 清除选区上的全部五种格式", () => {
+  it("clearInlineFormatCommand 清除选区上的全部六种格式（含字号）", () => {
     let state = stateWithSelection("hello world", "world");
     state = runCommand(state, commands().get(setTextColorCommand.key)("#f00")).state;
     state = runCommand(state, commands().get(setBackgroundColorCommand.key)("#ff0")).state;
+    state = runCommand(state, commands().get(setFontSizeCommand.key)(32)).state;
     state = runCommand(state, commands().get(toggleUnderlineCommand.key)()).state;
     state = runCommand(state, commands().get(toggleSuperscriptCommand.key)()).state;
     expect(inlineRuns(state.doc)[1].marks).toEqual([
       "backgroundColor:#ffff00",
+      "fontSize:32px",
       "superscript",
       "textColor:#ff0000",
       "underline",
@@ -702,12 +861,32 @@ describe("命令：颜色 / 背景色 / 下划线 / 上下标", () => {
     expect(storedMarkLabels(cleared.state)).toEqual([]);
   });
 
+  it("空选区：字号写入 storedMarks，后续输入生效；清除文字色保留字号", () => {
+    const caret = stateWithSelection("hello world", "");
+    const setColor = runCommand(caret, commands().get(setTextColorCommand.key)("#f00"));
+    const setSize = runCommand(setColor.state, commands().get(setFontSizeCommand.key)(24));
+    expect(setSize.ok).toBe(true);
+    expect(storedMarkLabels(setSize.state)).toEqual(["fontSize:24px", "textColor:#ff0000"]);
+
+    const typed = setSize.state.apply(setSize.state.tr.insertText("X", 1));
+    expect(inlineRuns(typed.doc)).toEqual([
+      { text: "X", marks: ["fontSize:24px", "textColor:#ff0000"] },
+      { text: "hello world", marks: [] },
+    ]);
+
+    const colorCleared = runCommand(setSize.state, commands().get(clearTextColorCommand.key)());
+    expect(storedMarkLabels(colorCleared.state)).toEqual(["fontSize:24px"]);
+    const sizeCleared = runCommand(colorCleared.state, commands().get(clearFontSizeCommand.key)());
+    expect(storedMarkLabels(sizeCleared.state)).toEqual([]);
+  });
+
   it("空选区：上标/下标 stored marks 互斥，clearInlineFormat 清空全部", () => {
     let state = stateWithSelection("hello world", "");
+    state = runCommand(state, commands().get(setFontSizeCommand.key)(22)).state;
     state = runCommand(state, commands().get(toggleSuperscriptCommand.key)()).state;
-    expect(storedMarkLabels(state)).toEqual(["superscript"]);
+    expect(storedMarkLabels(state)).toEqual(["fontSize:22px", "superscript"]);
     state = runCommand(state, commands().get(toggleSubscriptCommand.key)()).state;
-    expect(storedMarkLabels(state)).toEqual(["subscript"]);
+    expect(storedMarkLabels(state)).toEqual(["fontSize:22px", "subscript"]);
     state = runCommand(state, commands().get(clearInlineFormatCommand.key)()).state;
     expect(storedMarkLabels(state)).toEqual([]);
   });
@@ -755,6 +934,26 @@ describe("DOM 映射（复制粘贴 parseDOM / toDOM）", () => {
     expect(spec.toDOM?.(markOf(INLINE_MARK_IDS.textColor, { color: "#FF0000" }))).toEqual([
       "span",
       { class: "mdstudio-inline-text-color", style: "color:#ff0000" },
+      0,
+    ]);
+  });
+
+  it("字号：识别 style font-size 与 span[style]，toDOM 输出 span style font-size", () => {
+    const spec = markSpec(INLINE_MARK_IDS.fontSize);
+    const styleRule = spec.parseDOM?.find((rule) => rule.style === "font-size");
+    expect(styleRule?.getAttrs?.("22px")).toEqual({ size: "22px" });
+    expect(styleRule?.getAttrs?.("18.5px")).toBe(false);
+    expect(styleRule?.getAttrs?.("1.2em")).toBe(false);
+    expect(styleRule?.getAttrs?.("200px")).toBe(false);
+
+    const spanRule = spec.parseDOM?.find((rule) => rule.tag === "span[style]");
+    expect(spanRule?.getAttrs?.(fakeElement({ style: "color:#f00; font-size: 22px; font-weight:bold" }))).toEqual({ size: "22px" });
+    expect(spanRule?.getAttrs?.(fakeElement({ style: "color:#f00" }))).toBe(false);
+    expect(spanRule?.getAttrs?.(fakeElement({ style: "font-size: 1.2em" }))).toBe(false);
+
+    expect(spec.toDOM?.(markOf(INLINE_MARK_IDS.fontSize, { size: "22px" }))).toEqual([
+      "span",
+      { class: "mdstudio-inline-font-size", style: "font-size:22px" },
       0,
     ]);
   });
@@ -814,6 +1013,21 @@ describe("与 obsidianSyntax 共存", () => {
         expect(out).toBe(
           '==高亮== <span style="color:#ff0000">**红**</span> [[笔记|别名]] <mark style="background-color:#ffff00">HTML高亮</mark> <u>下划线</u>'
         );
+        const reparsed = editor.ctx.get(parserCtx)(out);
+        expect(editor.ctx.get(serializerCtx)(reparsed).trimEnd()).toBe(out);
+      },
+      { plugins: [obsidianSyntax] }
+    );
+  });
+
+  it("Obsidian 可识别的内联 HTML 字号：与高亮 / wikilink / 颜色嵌套共存", async () => {
+    const source = '==高亮== <span style="font-size:18px">大字</span> <span style="color:#f00"><span style="font-size:22px">红大</span></span> [[笔记]]';
+    const expected = '==高亮== <span style="font-size:18px">大字</span> <span style="color:#ff0000"><span style="font-size:22px">红大</span></span> [[笔记]]';
+    await withEditor(
+      source,
+      (editor) => {
+        const out = editor.ctx.get(serializerCtx)(editor.ctx.get(parserCtx)(source)).trimEnd();
+        expect(out).toBe(expected);
         const reparsed = editor.ctx.get(parserCtx)(out);
         expect(editor.ctx.get(serializerCtx)(reparsed).trimEnd()).toBe(out);
       },

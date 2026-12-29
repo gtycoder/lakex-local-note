@@ -20,7 +20,8 @@ export interface LocalMarkdownTempFileInfo {
 }
 
 export interface LocalMarkdownState {
-  directory: LocalMarkdownDirectoryInfo | null;
+  /** 已登记的本地目录（多个；顺序 = 打开顺序，侧栏按笔记本根展示）。 */
+  directories: LocalMarkdownDirectoryInfo[];
   tempFiles: LocalMarkdownTempFileInfo[];
 }
 
@@ -66,6 +67,8 @@ export type LocalMarkdownTarget =
 
 export interface LocalMarkdownOpenDirectoryResult {
   state: LocalMarkdownState;
+  /** 本次打开/复用的目录 id。 */
+  directoryId: string;
   tree: LocalMarkdownTreeNode[];
 }
 
@@ -75,6 +78,7 @@ export interface LocalMarkdownOpenTempResult {
 }
 
 export interface LocalMarkdownCreateResult {
+  directoryId: string;
   tree: LocalMarkdownTreeNode[];
   relPath: string;
   name: string;

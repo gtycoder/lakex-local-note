@@ -44,6 +44,17 @@
   color: var(--lake-text-1);
   font-size: var(--lake-font-size-body);
 }
+/* 高亮六色 + 默认高亮的实际底色：正文渲染、工具栏反显图标、高亮色板色块共用同一来源。 */
+.mdstudio-space,
+.mdstudio-toolbar-popover {
+  --mdstudio-highlight-default: var(--lake-bg-selected);
+  --mdstudio-highlight-red: var(--lake-label-color0-bg);
+  --mdstudio-highlight-orange: color-mix(in srgb, var(--lake-label-color0-bg) 35%, var(--lake-label-color1-bg));
+  --mdstudio-highlight-yellow: var(--lake-label-color1-bg);
+  --mdstudio-highlight-green: var(--lake-label-color2-bg);
+  --mdstudio-highlight-blue: var(--lake-label-color4-bg);
+  --mdstudio-highlight-purple: var(--lake-label-color5-bg);
+}
 .mdstudio {
   flex: 1 1 auto;
   min-height: 0;
@@ -51,115 +62,50 @@
   display: flex;
   background: var(--lake-bg-canvas);
 }
+/* 侧栏 = 文档目录栏同款：canvas 底 + 34px 工具行 + 复用 .note-list/.tree-list/.tree-row 行样式。 */
 .mdstudio-sidebar {
-  flex: 0 0 300px;
+  flex: 0 0 var(--sidebar-width, 260px);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  overflow-y: auto;
-  padding: var(--lake-space-lg) 0 var(--lake-space-md);
-  border-right: 0.5px solid var(--lake-border-2);
-  background: var(--lake-bg-panel);
-}
-.mdstudio-sidebar-head { padding: 0 var(--lake-space-md) var(--lake-space-xs); }
-.mdstudio-sidebar-title {
-  display: flex;
-  align-items: center;
-  gap: var(--lake-space-xs);
-  color: var(--lake-text-1);
-  font-size: var(--lake-font-size-body);
-  font-weight: var(--lake-font-weight-semibold);
-}
-.mdstudio-sidebar-head-meta {
-  display: block;
-  margin-top: 3px;
-  color: var(--lake-text-4);
-  font-size: var(--lake-font-size-tiny);
-}
-.mdstudio-sidebar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lake-space-xs);
-  padding: var(--lake-space-xs) var(--lake-space-md) var(--lake-space-sm);
-}
-.mdstudio-section { padding: var(--lake-space-xs) 0 0; }
-.mdstudio-section + .mdstudio-section {
-  margin-top: var(--lake-space-sm);
-  padding-top: var(--lake-space-sm);
-  border-top: 0.5px solid var(--lake-border-2);
-}
-.mdstudio-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--lake-space-xs);
-  padding: 2px var(--lake-space-md);
-}
-.mdstudio-dir-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--lake-space-xs);
-  min-width: 0;
-  color: var(--lake-text-2);
-  font-size: var(--lake-font-size-small);
-  font-weight: var(--lake-font-weight-medium);
-}
-.mdstudio-count { margin-left: var(--lake-space-xs); color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); font-weight: 400; }
-.mdstudio-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdstudio-tree-wrap { padding: 2px 6px 0; }
-.mdstudio-tree, .mdstudio-temp-list { list-style: none; margin: 0; padding: 0; }
-.mdstudio-tree .mdstudio-tree { padding-left: 14px; }
-.mdstudio-tree-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.mdstudio-tree-label, .mdstudio-tree-file {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  flex: 1 1 auto;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--lake-radius-xs);
-  background: transparent;
-  color: var(--lake-text-1);
-  font-family: inherit;
-  font-size: var(--lake-font-size-small);
-  line-height: 1.5;
-  text-align: left;
-  cursor: pointer;
-}
-.mdstudio-tree-file { padding-left: 23px; }
-.mdstudio-tree-label:hover, .mdstudio-tree-file:hover { background: var(--lake-bg-hover); }
-.mdstudio-tree-file.is-active { background: var(--lake-bg-selected); color: var(--lake-accent-text); }
-.mdstudio-tree-label svg, .mdstudio-tree-file svg, .mdstudio-tree-action svg { flex: none; color: var(--lake-text-3); }
-.mdstudio-tree-file.is-active svg { color: var(--lake-accent-text); }
-.mdstudio-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdstudio-tree-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
+  overflow: hidden;
   padding: 0;
-  border: 0;
-  border-radius: var(--lake-radius-xs);
-  background: transparent;
-  color: var(--lake-text-3);
-  cursor: pointer;
+  border-right: 0.5px solid var(--lake-border-2);
+  background: var(--lake-bg-canvas);
 }
-.mdstudio-tree-action:hover { background: var(--lake-bg-hover); color: var(--lake-text-1); }
-.mdstudio-tree-action:disabled { opacity: 0.45; cursor: default; }
-.mdstudio-tree-label:focus-visible, .mdstudio-tree-file:focus-visible, .mdstudio-tree-action:focus-visible {
-  outline: 2px solid var(--lake-accent);
-  outline-offset: -2px;
+.mdstudio-sidebar .mdstudio-sidebar-toolbar { flex: 0 0 34px; min-height: 34px; }
+.mdstudio-sidebar-note { color: var(--lake-text-4); font-weight: 400; }
+.mdstudio-sidebar:hover .sidebar-toolbar-row .list-heading,
+.mdstudio-sidebar .sidebar-toolbar-row:focus-within .list-heading { opacity: 1; }
+/* 打开目录 / 打开文件 = 工具行下方的独立一行主操作（放大一档，等宽铺满）。 */
+.mdstudio-open-actions {
+  display: flex;
+  gap: var(--lake-space-xs);
+  flex: 0 0 auto;
+  padding: var(--lake-space-xs) var(--lake-space-sm) var(--lake-space-sm);
 }
+.mdstudio-open-action {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  gap: 3px;
+  padding: 0 4px;
+  font-size: var(--lake-font-size-tiny);
+  white-space: nowrap;
+}
+.mdstudio-tree-list { padding: 0 5px 4px; }
+.mdstudio-count { margin-left: var(--lake-space-xs); color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); font-weight: 400; }
 .mdstudio-sidebar-hint {
   margin: 0;
   padding: var(--lake-space-xs) var(--lake-space-md);
   color: var(--lake-text-3);
   font-size: var(--lake-font-size-small);
   line-height: var(--lake-line-height-normal);
+}
+.mdstudio-tree-empty {
+  padding: 4px 8px;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-tiny);
 }
 .mdstudio-sidebar-error {
   margin: var(--lake-space-xs) var(--lake-space-md);
@@ -265,12 +211,13 @@
 .mdstudio-center p { max-width: 440px; margin: 0; font-size: var(--lake-font-size-body); line-height: var(--lake-line-height-normal); }
 .mdstudio-center-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: var(--lake-space-sm); }
 @media (max-width: 900px) {
-  .mdstudio-sidebar { flex-basis: 240px; }
+  .mdstudio-sidebar { flex-basis: 200px; }
   .mdstudio-filepath { display: none; }
 }
 
 /* 编辑器宿主：WYSIWYG 自己滚动；源码模式由 CodeMirror 滚动。 */
 .mdstudio-editor-host { display: flex; flex-direction: column; }
+.mdstudio-wysiwyg-shell { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .mdstudio-wysiwyg { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; background: var(--lake-bg-canvas); }
 .mdstudio-source-editor { flex: 1 1 auto; min-height: 0; height: 100%; }
 
@@ -305,7 +252,8 @@
   max-width: 900px;
   min-height: 100%;
   margin: 0 auto;
-  padding: 32px 48px 160px;
+  /* 顶部多留一点：首行选区上方要放得下浮动工具栏（Lakex 浮栏只在上方），不压固定工具栏。 */
+  padding: 56px 48px 160px;
   font-family: var(--lake-font-family);
   font-size: var(--lake-font-size-bodyMd);
   line-height: var(--lake-line-height-reading);
@@ -333,15 +281,15 @@
 .mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight {
   padding: 0 2px;
   border-radius: var(--lake-radius-2xs);
-  background: var(--lake-bg-selected);
+  background: var(--mdstudio-highlight-default);
   color: inherit;
 }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--red { background: var(--lake-label-color0-bg, var(--lake-bg-selected)); }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--orange { background: color-mix(in srgb, var(--lake-label-color0-bg, var(--lake-bg-selected)) 35%, var(--lake-label-color1-bg, var(--lake-bg-selected))); }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--yellow { background: var(--lake-label-color1-bg, var(--lake-bg-selected)); }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--green { background: var(--lake-label-color2-bg, var(--lake-bg-selected)); }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--blue { background: var(--lake-label-color4-bg, var(--lake-bg-selected)); }
-.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--purple { background: var(--lake-label-color5-bg, var(--lake-bg-selected)); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--red { background: var(--mdstudio-highlight-red); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--orange { background: var(--mdstudio-highlight-orange); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--yellow { background: var(--mdstudio-highlight-yellow); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--green { background: var(--mdstudio-highlight-green); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--blue { background: var(--mdstudio-highlight-blue); }
+.mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight--purple { background: var(--mdstudio-highlight-purple); }
 .mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-wikilink {
   display: inline;
   padding: 0 2px;
@@ -405,27 +353,339 @@
 }
 .mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-callout-fold-icon { flex: none; }
 
-/* 顶栏：与本地文件工作区 46px 顶栏贴合，不抢编辑器正文。 */
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar {
-  min-height: 40px;
-  padding: 0 var(--lake-space-md);
-  background: var(--lake-bg-canvas);
-  border-bottom: 0.5px solid var(--lake-border-2);
-  z-index: 3;
+/* Lakex 工具栏：变量映射 + 复用内核 .ne-ui-toolbar / .ne-ui-toolbar-* / .ne-icon 类与图标 sprite。 */
+.lakex-default-theme.mdstudio-lakex-toolbar,
+.lakex-default-theme.mdstudio-float-toolbar,
+.lakex-default-theme.mdstudio-toolbar-popover {
+  --lakex-editor-background: var(--lake-bg-canvas);
+  --lakex-editor-background-primary: var(--lake-bg-panel);
+  --lakex-editor-background-primary-hover: var(--lake-bg-hover);
+  --lakex-editor-background-primary-hover-light: var(--lake-bg-hover);
+  --lakex-editor-background-secondary: var(--lake-bg-block);
+  --lakex-editor-background-tertiary: var(--lake-bg-block);
+  --lakex-editor-background-foreground: var(--lake-bg-panel);
+  --lakex-editor-background-focus: var(--lake-bg-block);
+  --lakex-editor-overlay-background-tertiary: var(--lake-bg-hover);
+  --lakex-editor-border-primary: var(--lake-border-1);
+  --lakex-editor-border-secondary: var(--lake-border-2);
+  --lakex-editor-border-light: var(--lake-border-2);
+  --lakex-editor-text-color: var(--lake-text-1);
+  --lakex-editor-text-body: var(--lake-text-1);
+  --lakex-editor-text-caption: var(--lake-text-3);
+  --lakex-editor-text-disable: var(--lake-text-4);
+  --lakex-editor-text-link: var(--lake-accent);
+  --lakex-editor-icon-primary: var(--lake-text-2);
+  --lakex-editor-icon-secondary: var(--lake-text-3);
+  --lakex-editor-color-theme: var(--lake-accent);
+  --lakex-editor-color-theme-light: var(--lake-accent-tint);
 }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-inner { gap: 1px; }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-heading-selector { padding: 4px 2px; }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-heading-button { height: 30px; padding: 2px 2px 2px 8px; border-radius: var(--lake-radius-sm); }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-heading-label { font-family: var(--lake-font-family); font-size: var(--lake-font-size-small); min-width: 64px; }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-item { width: 29px; height: 29px; margin: 4px 1px; padding: 5px; border-radius: var(--lake-radius-sm); }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-item svg { width: 18px; height: 18px; }
-.mdstudio-wysiwyg .milkdown .milkdown-top-bar .top-bar-divider { height: 18px; margin: 0 5px; }
-.mdstudio-wysiwyg .milkdown .milkdown-toolbar { border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-md); }
-.mdstudio-wysiwyg .milkdown .milkdown-toolbar .toolbar-item { width: 29px; height: 29px; margin: 4px; padding: 5px; border-radius: var(--lake-radius-sm); }
-.mdstudio-wysiwyg .milkdown .milkdown-toolbar .toolbar-item svg { width: 18px; height: 18px; }
+.mdstudio-lakex-topbar {
+  flex: 0 0 auto;
+  border-bottom: 0.5px solid var(--lake-border-2);
+  background: var(--lake-bg-canvas);
+}
+.mdstudio-lakex-toolbar {
+  width: 100%;
+  min-width: 0;
+}
+.mdstudio-lakex-toolbar .ne-ui-inner-toolbar { width: 100%; height: 100%; }
+.mdstudio-lakex-toolbar .ne-ui-toolbar-content { width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 4px; }
+.mdstudio-lakex-toolbar .ne-ui-toolbar-content::-webkit-scrollbar { display: none; }
+.mdstudio-lakex-toolbar .ne-ui-toolbar-select-value { width: auto; min-width: 32px; }
+.mdstudio-lakex-toolbar .ne-ui-toolbar-fontsize .ne-ui-toolbar-select-value { width: 42px; font-variant-numeric: tabular-nums; }
+.mdstudio-lakex-icon--18 { font-size: var(--lake-font-size-title); }
+/* + 插入按钮：对齐 Lakex 参考图的浅主题色激活底（菜单打开 / 悬停）。 */
+.mdstudio-lakex-toolbar .ne-ui-toolbar-card-select-button:hover,
+.mdstudio-lakex-toolbar .ne-ui-toolbar-card-select-button.ne-ui-menu-open { background: var(--lake-accent-tint); }
+.mdstudio-lakex-toolbar .ne-ui-toolbar-arrow-down,
+.mdstudio-float-toolbar .ne-ui-toolbar-arrow-down,
+.mdstudio-color-caret {
+  background-image: url("/vendor/lakex/alipay/d5fce5b0-cd60-43b0-a351-9463486be4d2.svg");
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.mdstudio-color-caret { display: inline-block; width: 16px; height: 16px; }
+
+/* 选区浮动工具栏：与 Lakex 浮栏（selection-toolbar）同几何，按钮复用 Lakex 类。 */
+.mdstudio-float-toolbar {
+  position: fixed;
+  z-index: var(--lake-z-dropdown);
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 4px 4px;
+  border: 0.5px solid var(--lake-border-2);
+  border-radius: var(--lake-radius-md);
+  background: var(--lake-bg-panel);
+  box-shadow: var(--lake-shadow-popover);
+  color: var(--lake-text-1);
+}
+.mdstudio-float-toolbar__sep { width: 1px; height: 18px; margin: 0 2px; background: var(--lake-border-2); }
+.mdstudio-float-toolbar .ne-ui-t-button { color: var(--lake-text-2); }
+.mdstudio-float-toolbar .ne-icon { color: var(--lake-text-2); }
+.mdstudio-float-toolbar__fmtbtn { width: auto; min-width: 0; height: 26px; padding: 0 4px; gap: 4px; }
+.mdstudio-float-toolbar__fontbtn .ne-ui-toolbar-select-value { width: auto; min-width: 30px; font-variant-numeric: tabular-nums; }
+.mdstudio-color-split--float { display: inline-flex; align-items: center; }
+.mdstudio-color-split--float .ne-ui-toolbar-color-show-button { width: 25px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; }
+.mdstudio-color-split--float .ne-ui-toolbar-color-dropdown-button { width: 16px; height: 25px; padding: 0; border: 0; background: transparent; }
+.mdstudio-color-split--float button:hover { background: var(--lake-bg-hover); }
+/* 文字颜色 / 高亮图标反显：A 下划线 / 高亮条用当前生效色；高亮条与正文、色板共用 --mdstudio-highlight-* 实际底色。 */
+.mdstudio-color-glyph { display: block; width: 18px; height: 18px; color: var(--lake-text-2); }
+.mdstudio-color-glyph[data-color-glyph="bg"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-yellow); }
+.mdstudio-color-glyph[data-highlight="default"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-default); }
+.mdstudio-color-glyph[data-highlight="red"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-red); }
+.mdstudio-color-glyph[data-highlight="orange"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-orange); }
+.mdstudio-color-glyph[data-highlight="yellow"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-yellow); }
+.mdstudio-color-glyph[data-highlight="green"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-green); }
+.mdstudio-color-glyph[data-highlight="blue"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-blue); }
+.mdstudio-color-glyph[data-highlight="purple"] .mdstudio-color-glyph__tone { fill: var(--mdstudio-highlight-purple); }
+/* 打开态：Lakex 是整组颜色按钮垫一层浅底（而不是单个按钮各自变灰）；浮栏补上同款。 */
+.mdstudio-color-split--float { border-radius: var(--lake-radius-xs); }
+.mdstudio-color-split--float.ne-ui-dropdown-open { background: var(--lake-bg-block); }
+.mdstudio-color-split--float.ne-ui-dropdown-open button:hover { background: var(--lake-bg-hover); }
+
+/* 工具栏弹层：菜单 / 插入面板 / 调色板。 */
+.mdstudio-toolbar-popover {
+  padding: 4px;
+  border: 0.5px solid var(--lake-border-2);
+  border-radius: var(--lake-radius-md);
+  background: var(--lake-bg-panel);
+  color: var(--lake-text-1);
+  box-shadow: var(--lake-shadow-popover);
+}
+.mdstudio-toolbar-menu {
+  min-width: 150px;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  list-style: none;
+}
+.mdstudio-toolbar-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 2px 8px 2px 6px;
+  line-height: 26px;
+  border-radius: var(--lake-radius-xs);
+  cursor: pointer;
+}
+.mdstudio-toolbar-menu__item:hover { background: var(--lake-bg-hover); }
+.mdstudio-toolbar-menu__item--disabled { opacity: 0.45; cursor: default; }
+.mdstudio-toolbar-menu__item--disabled:hover { background: transparent; }
+.mdstudio-toolbar-menu__check { display: inline-flex; width: 16px; justify-content: center; color: var(--lake-accent-text); }
+.mdstudio-toolbar-menu__icon { display: inline-flex; color: var(--lake-text-2); }
+.mdstudio-toolbar-menu__label { flex: 1 1 auto; min-width: 0; font-size: var(--lake-font-size-small); white-space: nowrap; }
+.mdstudio-toolbar-menu__divider { margin: 4px 6px; }
+.mdstudio-toolbar-popover--fontsize .mdstudio-toolbar-menu { min-width: 96px; }
+/* `+` 插入面板（Lakex SearchCardMenu 同构）：外层 popover 无内边距，内部沿用 Lakex 卡片菜单几何与 .ne-menu-item-* 结构。 */
+.mdstudio-toolbar-popover--insert {
+  width: 292px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--lake-radius-sm);
+}
+.mdstudio-insert-menu.ne-ui-search-card-menu {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--lake-text-1);
+}
+.mdstudio-insert-menu .ne-ui-card-menu-content {
+  max-height: min(560px, 72vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lake-border-2) transparent;
+}
+.mdstudio-insert-menu .ne-ui-card-menu-content::-webkit-scrollbar { width: 8px; }
+.mdstudio-insert-menu .ne-ui-card-menu-content::-webkit-scrollbar-thumb { border-radius: var(--lake-radius-pill); background: var(--lake-border-2); }
+.mdstudio-insert-menu .ne-ui-card-menu-content::-webkit-scrollbar-track { background: transparent; }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-group { min-width: 0; }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-group-title { margin-top: var(--lake-space-lg); margin-bottom: var(--lake-space-xs); }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-group:first-child .ne-menu-item-group-title { margin-top: 0; }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-ui-card-menu-group-title { color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); line-height: 20px; }
+/* 条目是原生 button：清掉 UA 的边框/灰底/居中，几何与排版沿用 Lakex 的 .ne-menu-item-*。 */
+.mdstudio-insert-menu .ne-menu-item-container {
+  appearance: none;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--lake-text-1);
+  font: inherit;
+  text-align: left;
+}
+/* 原生 button 不会像 div 那样在 flex 里自动撑满：单列扣掉 Lakex 的左右 14px 外边距，两列由 max-width 126 约束。 */
+.mdstudio-insert-menu .ne-menu-item-group.normal .ne-menu-item-container { width: calc(100% - 28px); }
+.mdstudio-insert-menu .ne-menu-item-group.two-column .ne-menu-item-container { width: 100%; }
+/* localMarkdown.css 未分层，会压过 @layer legacy 里的 Lakex hover/selected：这里用同一组令牌补齐。 */
+.mdstudio-insert-menu.show-hover .ne-menu-item-container:hover:not(:disabled),
+.mdstudio-insert-menu.show-selected .ne-menu-item-container.selected { background-color: var(--lake-bg-hover); border-radius: var(--lake-radius-xs); cursor: pointer; }
+.mdstudio-insert-menu .ne-menu-item-group.label .ne-menu-item-group-content .mdstudio-insert-recent { background-color: var(--lake-bg-block); }
+.mdstudio-insert-menu.show-hover .ne-menu-item-group.label .ne-menu-item-group-content .mdstudio-insert-recent:hover:not(:disabled),
+.mdstudio-insert-menu.show-selected .ne-menu-item-group.label .ne-menu-item-group-content .mdstudio-insert-recent.selected { background-color: var(--lake-border-2); border-radius: var(--lake-radius-2xs); }
+/* 右侧提示是真实 Markdown 语法（不是 Lakex 私有 /xx 指令），用等宽更易读。 */
+.mdstudio-insert-menu .ne-menu-item-container-key { font-family: var(--lake-font-family-mono); }
+.mdstudio-insert-search.ne-menu-search {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  height: 34px;
+  margin: var(--lake-space-lg) var(--lake-space-xxl);
+  padding: 0 var(--lake-space-md) 0 var(--lake-space-lg);
+  border: 0.5px solid var(--lake-border-2);
+  border-radius: var(--lake-radius-sm);
+  background: transparent;
+  color: var(--lake-text-3);
+}
+.mdstudio-insert-search.ne-menu-search:focus-within { border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-accent-tint); }
+.mdstudio-insert-search__icon { display: inline-flex; flex: none; color: var(--lake-text-4); }
+.mdstudio-insert-search__icon .ne-icon { font-size: var(--lake-font-size-preview); }
+.mdstudio-insert-search__input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--lake-text-1); font: inherit; font-size: var(--lake-font-size-body); line-height: 20px; outline: none; }
+.mdstudio-insert-search__input::placeholder { color: var(--lake-text-4); }
+.mdstudio-insert-subheader { display: flex; align-items: center; padding: var(--lake-space-md) var(--lake-space-sm) 0; }
+.mdstudio-insert-backbtn { display: inline-flex; align-items: center; gap: var(--lake-space-xs); height: 30px; padding: 0 var(--lake-space-sm); appearance: none; box-sizing: border-box; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-2); font: inherit; font-size: var(--lake-font-size-body); cursor: pointer; }
+.mdstudio-insert-backbtn:hover { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.mdstudio-insert-backbtn .ne-icon { font-size: var(--lake-font-size-preview); }
+.mdstudio-insert-menu .mdstudio-insert-recent { appearance: none; border: 0; font: inherit; color: var(--lake-text-1); }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-container:disabled { cursor: default; opacity: 0.5; }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-container:disabled:hover { background-color: transparent; }
+.mdstudio-insert-menu.ne-ui-search-card-menu .ne-menu-item-group.label .ne-menu-item-group-content .mdstudio-insert-recent:disabled:hover { background-color: var(--lake-bg-block); }
+.mdstudio-insert-menu .ne-menu-item-container:focus-visible,
+.mdstudio-insert-menu .mdstudio-insert-backbtn:focus-visible,
+.mdstudio-insert-menu .mdstudio-insert-remove:focus-visible { outline: 2px solid var(--lake-accent); outline-offset: -2px; }
+.mdstudio-insert-callout-group { margin-top: var(--lake-space-xs); }
+.mdstudio-insert-menu .mdstudio-insert-callout-row .ne-menu-item-container-icon { background: var(--mdstudio-callout-soft, var(--lake-accent-tint)); color: var(--mdstudio-callout-ink, var(--lake-accent-text)); }
+.mdstudio-insert-menu .mdstudio-insert-callout-row .ne-menu-item-container-icon div.ne-icon { font-size: var(--lake-font-size-display); }
+.mdstudio-insert-callout-row[data-callout-id="tip"],
+.mdstudio-insert-callout-row[data-callout-id="success"],
+.mdstudio-insert-callout-row[data-callout-id="example"] { --mdstudio-callout-ink: var(--lake-status-ok); --mdstudio-callout-soft: var(--lake-status-ok-soft); }
+.mdstudio-insert-callout-row[data-callout-id="abstract"],
+.mdstudio-insert-callout-row[data-callout-id="question"],
+.mdstudio-insert-callout-row[data-callout-id="warning"] { --mdstudio-callout-ink: var(--lake-status-pending); --mdstudio-callout-soft: var(--lake-status-pending-soft); }
+.mdstudio-insert-callout-row[data-callout-id="failure"],
+.mdstudio-insert-callout-row[data-callout-id="danger"],
+.mdstudio-insert-callout-row[data-callout-id="bug"] { --mdstudio-callout-ink: var(--lake-status-error); --mdstudio-callout-soft: var(--lake-status-error-soft); }
+.mdstudio-insert-callout-row[data-callout-id="quote"] { --mdstudio-callout-ink: var(--lake-text-2); --mdstudio-callout-soft: var(--lake-bg-subtle); }
+.mdstudio-insert-menu .mdstudio-insert-callout-row.is-active.ne-menu-item-container { background: var(--lake-accent-tint); }
+.mdstudio-insert-menu .mdstudio-insert-callout-row.is-active .ne-menu-item-container-title { color: var(--lake-accent-text); }
+.mdstudio-insert-callout-check { display: inline-flex; margin-right: var(--lake-space-xs); vertical-align: -2px; color: var(--lake-accent-text); }
+.mdstudio-insert-callout-check .ne-icon { font-size: var(--lake-font-size-body); }
+.mdstudio-insert-remove { display: flex; align-items: center; gap: var(--lake-space-md); width: calc(100% - 2 * var(--lake-space-lg)); margin: var(--lake-space-xs) var(--lake-space-lg) var(--lake-space-sm); padding: var(--lake-space-sm); appearance: none; box-sizing: border-box; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-status-error); font: inherit; font-size: var(--lake-font-size-body); cursor: pointer; text-align: left; }
+.mdstudio-insert-remove:hover:not(:disabled) { background: var(--lake-status-error-soft); }
+.mdstudio-insert-remove:disabled { opacity: 0.5; cursor: default; }
+.mdstudio-insert-remove .ne-icon { font-size: var(--lake-font-size-preview); }
+.mdstudio-insert-menu .ne-ui-card-search-empty.mdstudio-insert-empty { padding: var(--lake-space-huge) 0 var(--lake-space-giant); }
+.mdstudio-insert-menu .mdstudio-insert-empty .empty-result-text { color: var(--lake-text-3); font-size: var(--lake-font-size-body); line-height: 22px; }
+
+/* 块菜单「在下方添加」的紧凑网格（与顶部 `+` 面板分开，保留 quiet-md 风格的小图标行）。 */
+.mdstudio-insert-quick__btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 28px; padding: 0; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-2); cursor: pointer; }
+.mdstudio-insert-quick__btn:hover:not(:disabled) { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.mdstudio-insert-quick__btn:disabled { opacity: 0.45; cursor: default; }
+.mdstudio-insert-quick__btn .ne-icon { font-size: var(--lake-font-size-preview); }
+.mdstudio-insert-group + .mdstudio-insert-group { margin-top: 4px; }
+.mdstudio-insert-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px 0 4px; }
+.mdstudio-insert-item { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-1); font: inherit; font-size: var(--lake-font-size-small); cursor: pointer; text-align: left; }
+.mdstudio-insert-item:hover:not(:disabled) { background: var(--lake-bg-hover); }
+.mdstudio-insert-item:disabled { opacity: 0.45; cursor: default; }
+.mdstudio-insert-item__icon { display: inline-flex; color: var(--lake-text-2); }
+.mdstudio-insert-item__label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mdstudio-insert-item__arrow { color: var(--lake-text-3); font-size: var(--lake-font-size-body); line-height: 1; }
+.mdstudio-insert-back { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-3); font: inherit; font-size: var(--lake-font-size-tiny); cursor: pointer; }
+.mdstudio-insert-back:hover { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.mdstudio-insert-row { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 30px; padding: 2px 8px; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-1); font: inherit; font-size: var(--lake-font-size-small); cursor: pointer; text-align: left; }
+.mdstudio-insert-row:hover { background: var(--lake-bg-hover); }
+.mdstudio-insert-row.is-active { color: var(--lake-accent-text); font-weight: var(--lake-font-weight-semibold); }
+.mdstudio-insert-row--danger { color: var(--lake-status-error); }
+.mdstudio-color-palette { display: flex; flex-direction: column; gap: 6px; padding: 6px; min-width: 168px; }
+.mdstudio-color-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 4px; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-1); font: inherit; font-size: var(--lake-font-size-small); cursor: pointer; text-align: left; }
+.mdstudio-color-row:hover { background: var(--lake-bg-hover); }
+.mdstudio-color-grid { display: grid; grid-template-columns: repeat(6, 22px); gap: 4px; padding: 2px 4px; }
+.mdstudio-color-swatch-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--lake-radius-xs); background: transparent; cursor: pointer; }
+.mdstudio-color-swatch-btn:hover { background: var(--lake-bg-hover); }
+.mdstudio-color-swatch-btn[aria-pressed="true"],
+.mdstudio-color-swatch-btn[aria-pressed="true"]:hover { background: var(--lake-accent-tint); }
+.mdstudio-color-row.is-active { color: var(--lake-accent-text); }
+.mdstudio-color-option__swatch { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; background: var(--mdstudio-highlight-default); border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-xs); }
+.mdstudio-color-option__swatch--highlight-red { background: var(--mdstudio-highlight-red); }
+.mdstudio-color-option__swatch--highlight-orange { background: var(--mdstudio-highlight-orange); }
+.mdstudio-color-option__swatch--highlight-yellow { background: var(--mdstudio-highlight-yellow); }
+.mdstudio-color-option__swatch--highlight-green { background: var(--mdstudio-highlight-green); }
+.mdstudio-color-option__swatch--highlight-blue { background: var(--mdstudio-highlight-blue); }
+.mdstudio-color-option__swatch--highlight-purple { background: var(--mdstudio-highlight-purple); }
+.mdstudio-color-highlight-check { position: absolute; top: -4px; right: -4px; display: inline-flex; align-items: center; justify-content: center; width: 13px; height: 13px; border-radius: var(--lake-radius-pill); background: var(--lake-accent); color: var(--lake-bg-panel); }
+.mdstudio-color-highlight-check .ne-icon { font-size: var(--lake-font-size-nano); }
+
+/* 块编辑句柄（自绘，替换 Crepe 默认双按钮句柄）：左侧拖点，点击/右键开块菜单；空行显示 +。 */
+.mdstudio-wysiwyg .mdstudio-block-handle {
+  position: absolute;
+  z-index: var(--lake-z-block-handle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mdstudio-wysiwyg .mdstudio-block-handle[data-show="true"] { opacity: 1; visibility: visible; pointer-events: auto; }
+.mdstudio-block-handle__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  border-radius: var(--lake-radius-xs);
+  background: transparent;
+  color: var(--lake-text-3);
+  cursor: grab;
+  outline: none;
+}
+.mdstudio-block-handle__btn:hover,
+.mdstudio-block-handle__btn:focus-visible,
+.mdstudio-block-handle.is-menu-open .mdstudio-block-handle__btn { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.mdstudio-block-handle__btn:focus-visible { outline: 2px solid var(--lake-accent); outline-offset: 1px; }
+.mdstudio-block-handle__btn:active { cursor: grabbing; }
+.mdstudio-block-handle__btn .ne-icon { font-size: var(--lake-font-size-preview); }
+
+/* 块菜单：Lakex 菜单表面 + quiet-md 风格的转化为网格 / 在下方添加 / 副本 / 删除。 */
+.mdstudio-block-menu { width: 236px; max-width: calc(100vw - 24px); padding: 4px; }
+.mdstudio-block-menu__inner { display: flex; flex-direction: column; gap: 2px; outline: none; }
+.mdstudio-block-menu__heading { padding: 4px 6px 2px; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); line-height: 18px; }
+.mdstudio-block-turn { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 0 2px 6px; }
+.mdstudio-block-turn__btn { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-2); cursor: pointer; }
+.mdstudio-block-turn__btn:hover { background: var(--lake-bg-hover); color: var(--lake-text-1); }
+.mdstudio-block-turn__btn.is-active { background: var(--lake-bg-selected); color: var(--lake-accent-text); }
+.mdstudio-block-turn__btn:focus-visible { outline: 2px solid var(--lake-accent); outline-offset: -2px; }
+.mdstudio-block-turn__btn .ne-icon { font-size: var(--lake-font-size-preview); }
+.mdstudio-block-menu__rows { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; padding-top: 2px; border-top: 0.5px solid var(--lake-border-2); }
+.mdstudio-block-menu__row { width: 100%; border: 0; background: transparent; color: var(--lake-text-1); font: inherit; text-align: left; }
+.mdstudio-block-menu__row--danger { color: var(--lake-status-error); }
+.mdstudio-block-menu__row--danger .mdstudio-toolbar-menu__icon { color: var(--lake-status-error); }
+.mdstudio-block-menu__arrow { display: inline-flex; color: var(--lake-text-3); }
+.mdstudio-block-menu__arrow .ne-icon { font-size: var(--lake-font-size-body); }
+.mdstudio-block-menu .mdstudio-block-insert-quick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 2px 2px 8px; margin-bottom: 2px; border-bottom: 0.5px solid var(--lake-border-2); }
+.mdstudio-block-menu .mdstudio-insert-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mdstudio-block-menu .mdstudio-insert-group .ne-ui-card-menu-group-title { padding: 6px 6px 2px; }
+.mdstudio-block-menu .mdstudio-insert-back { margin-bottom: 2px; }
+.mdstudio-block-menu .mdstudio-insert-row { width: 100%; }
+
+/* 块拖拽落点线（Crepe Cursor 的 drop indicator，改用 Lakex 主题色）。 */
+.mdstudio-wysiwyg .crepe-drop-cursor { background-color: var(--lake-accent); border-radius: var(--lake-radius-pill); opacity: 0.55; }
 
 /* 源码模式：沿用 CodeMirror 主题（--text / --editor-bg 等来自 .mdstudio-space）。 */
 .mdstudio-source-editor .cm-editor { height: 100%; }
 @media (max-width: 900px) {
   .mdstudio-wysiwyg .milkdown .ProseMirror { padding: 24px 24px 120px; }
+  .mdstudio-wysiwyg .mdstudio-block-handle { display: none; }
 }

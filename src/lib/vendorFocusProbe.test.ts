@@ -42,6 +42,16 @@ describe("第三方控件焦点环（261023：表格输入框两层边框的根�
     kernel.appendChild(kernelInput);
     document.body.appendChild(kernel);
     expect(vendorHostAncestor(kernelInput)).toBe(kernel);
+
+    // 本地 Markdown 的 `+` 面板/工具栏复用 Lakex .ne-* 类名，但属于自有界面：焦点环不由探针管辖。
+    const insertMenu = document.createElement("div");
+    insertMenu.className = "ne-ui-search-card-menu mdstudio-insert-menu";
+    const insertButton = document.createElement("button");
+    insertButton.className = "ne-menu-item-container";
+    insertMenu.appendChild(insertButton);
+    document.body.appendChild(insertMenu);
+    expect(vendorHostAncestor(insertButton)).toBeNull();
+    expect(isStackedFocusRing(insertButton, { style: "solid", width: "2px" })).toBe(false);
   });
 
   it("只对「第三方宿主 + 仍带 outline」的控件判为叠层（否则会误报自有控件）", () => {

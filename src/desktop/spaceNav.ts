@@ -5,6 +5,7 @@
  * 资源 / 回收站 / 设置不再占轨道：它们改由左上工作区菜单进入。
  * ⌘1–5 → 空间的映射也在这里（useDesktopLifecycle 只 import 它注册 keydown，轨只显示提示）。
  * 可关闭空间（AI 写作 / 日记）由 spaceVisibility 的判据过滤，不在这里另立名单。
+ * 轨分上下两区（上区贴顶、下区贴底，中间弹性留白）：可跨区拖动 / ⌥↑⌥↓ 把图标放到下方，默认下区为空。
  */
 import type { SpaceGlyphId } from "../lib/spaceGlyphPaths";
 import type { DesktopPrimarySpace } from "./spaceVisibility";
@@ -38,8 +39,18 @@ export const DESKTOP_RAIL_ITEMS: readonly DesktopNavItem[] = [
 
 export type DesktopRailItemMeta = DesktopNavItem;
 
-/** 默认平铺顺序（也是唯一顺序）。 */
+/** 默认平铺顺序（上区默认项；兼容/展示用）。 */
 export const DEFAULT_RAIL_ORDER: readonly DesktopRailItemId[] = DESKTOP_RAIL_ITEMS.map((item) => item.id);
+
+/** 活动轨的两个区（上区贴顶、下区贴底）；元素可跨区移动。 */
+export type DesktopRailZone = "top" | "bottom";
+export interface DesktopRailZones {
+  top: DesktopRailItemId[];
+  bottom: DesktopRailItemId[];
+}
+
+/** 默认两区：全部一级空间排在上区，下区为空（用户可把任意图标拖/移到下方）。 */
+export const DEFAULT_RAIL_ZONES: DesktopRailZones = { top: [...DEFAULT_RAIL_ORDER], bottom: [] };
 
 /** ⌘1–5 → 一级空间（单一来源；固定映射，不随轨道视觉顺序变化）。 */
 export const DESKTOP_SPACE_SHORTCUTS: Readonly<Record<string, DesktopPrimarySpace>> = {
@@ -62,36 +73,60 @@ function collectRailIds(raw: unknown, into: DesktopRailItemId[], seen: Set<Deskt
 }
 
 /**
- * 规范化设备本地保存的轨道顺序：未知 id 丢弃、重复去掉、缺的按默认顺序补回。
- * 旧版两区形状 `{ top, bottom }` 仍按 top → bottom 展开后取一级空间，工具项 id 随之丢弃。
+ * 规范化设备本地保存的两区顺序：未知 id（含已迁走的工具/设置项）丢弃、重复去掉；
+ * 缺的按默认顺序补回上区；旧平铺数组按当前顺序整体归入上区（保留现行版本的自定义顺序）。
  */
-export function normalizeRailOrder(raw: unknown): DesktopRailItemId[] {
+export function normalizeRailZones(raw: unknown): DesktopRailZones {
   const known = new Set<DesktopRailItemId>(DEFAULT_RAIL_ORDER);
   const seen = new Set<DesktopRailItemId>();
-  const next: DesktopRailItemId[] = [];
+  const top: DesktopRailItemId[] = [];
+  const bottom: DesktopRailItemId[] = [];
   if (Array.isArray(raw)) {
-    collectRailIds(raw, next, seen, known);
+    collectRailIds(raw, top, seen, known);
   } else if (raw && typeof raw === "object") {
     const value = raw as { top?: unknown; bottom?: unknown };
-    collectRailIds(value.top, next, seen, known);
-    collectRailIds(value.bottom, next, seen, known);
+    collectRailIds(value.top, top, seen, known);
+    collectRailIds(value.bottom, bottom, seen, known);
   }
-  for (const id of DEFAULT_RAIL_ORDER) if (!seen.has(id)) next.push(id);
-  return next;
+  for (const id of DEFAULT_RAIL_ORDER) if (!seen.has(id)) top.push(id);
+  return { top, bottom };
+}
+
+/** id 当前在哪个区（不在任何区 ⇒ null）。 */
+export function railZoneOf(zones: DesktopRailZones, id: DesktopRailItemId): DesktopRailZone | null {
+  if (zones.top.includes(id)) return "top";
+  if (zones.bottom.includes(id)) return "bottom";
+  return null;
+}
+
+/** 从两区里移除某 id（不改入参）。 */
+export function removeRailItem(zones: DesktopRailZones, id: DesktopRailItemId): DesktopRailZones {
+  return {
+    top: zones.top.filter((item) => item !== id),
+    bottom: zones.bottom.filter((item) => item !== id),
+  };
 }
 
 /**
- * 把 id 移到 insertBeforeId 之前（同区换位；null = 移到末尾）。
- * 返回新数组，不改入参。
+ * 把 id 移到目标区：insertBeforeId 为同区锚点（移到它之前），null = 该区末尾。
+ * 已在该区时等价于区内换位；跨区时自动从原区移除。纯函数，返回新对象。
  */
-export function moveRailItem(order: readonly DesktopRailItemId[], id: DesktopRailItemId, insertBeforeId: DesktopRailItemId | null): DesktopRailItemId[] {
-  const next = order.filter((item) => item !== id);
-  const index = insertBeforeId ? next.indexOf(insertBeforeId) : -1;
-  if (index >= 0) next.splice(index, 0, id);
-  else next.push(id);
+export function moveRailItemInZones(
+  zones: DesktopRailZones,
+  id: DesktopRailItemId,
+  targetZone: DesktopRailZone,
+  insertBeforeId: DesktopRailItemId | null,
+): DesktopRailZones {
+  const next = removeRailItem(zones, id);
+  const target = targetZone === "top" ? next.top : next.bottom;
+  const index = insertBeforeId ? target.indexOf(insertBeforeId) : -1;
+  if (index >= 0) target.splice(index, 0, id);
+  else target.push(id);
   return next;
 }
 
-export function sameRailOrder(a: readonly DesktopRailItemId[], b: readonly DesktopRailItemId[]): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
+export function sameRailZones(a: DesktopRailZones, b: DesktopRailZones): boolean {
+  return a.top.length === b.top.length && a.bottom.length === b.bottom.length
+    && a.top.every((id, index) => id === b.top[index])
+    && a.bottom.every((id, index) => id === b.bottom[index]);
 }

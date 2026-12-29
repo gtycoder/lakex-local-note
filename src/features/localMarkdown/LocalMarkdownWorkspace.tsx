@@ -1,5 +1,6 @@
 /**
  * 本地 Markdown 工作区（261228；261229 改为左侧「本地文件」独立空间的内嵌页面）：左侧本地目录 + 临时文件，右侧 CodeMirror 编辑器。
+ * 261229：侧栏改为文档目录栏同一套树行样式（笔记本根 = 已打开的多个本地目录；临时文件区默认置底）。
  *
  * 边界：
  * - 嵌入桌面工作区的独立空间页（不再是覆盖全窗的浮层），不进入 Lake 标签/工作区/同步/数据库/搜索/历史；
@@ -8,8 +9,8 @@
  * - 磁盘被外部修改：保存时返回冲突 → 横幅提供「重新载入 / 覆盖磁盘版本」；
  * - 渲染模式用 MDnotes 同款 CodeMirror 实时预览（MIT，保留署名）；所有图标/浮层走本仓设计系统。
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Plus, RefreshCw, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { ChevronRight, ChevronsDownUp, FilePlus, FileText, Files, Folder, FolderOpen, Plus, RefreshCw, X } from "lucide-react";
 import { NativeDialog } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { NamePromptDialog } from "../../components/app/NamePromptDialog";
@@ -17,6 +18,7 @@ import { useConfirm } from "../../hooks/useConfirm";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import type {
+  LocalMarkdownDirectoryInfo,
   LocalMarkdownState,
   LocalMarkdownTarget,
   LocalMarkdownTempFileInfo,
@@ -29,6 +31,9 @@ import "./localMarkdown.css";
 
 const SOURCE_MODE_KEY = "lakex.localMarkdown.sourceMode";
 const EMPTY_PINNED: ReadonlySet<string> = new Set();
+const ROOT_TEMP_KEY = "root:temp";
+const rootKey = (directoryId: string) => "root:" + directoryId;
+const dirNodeKey = (directoryId: string, relPath: string) => directoryId + ":" + relPath;
 
 type ActiveFile =
   | { kind: "directory"; key: string; name: string; displayPath: string; directoryId: string; relPath: string }
@@ -65,8 +70,6 @@ export interface LocalMarkdownWorkspaceProps {
   onClose: () => void;
   /** 当前是否是活动空间（keep-alive 隐藏时不响应 ⌘S/⌘⇧M 等编辑器快捷键）。 */
   visible?: boolean;
-  /** 从左侧空间入口进入时：若没有已保存的当前目录，直接弹目录选择框。 */
-  pickDirectoryOnMount?: boolean;
   /** 应用级顶栏左右槽（与其它空间同一份工作区菜单/同步/搜索）。 */
   topbarLeading?: ReactNode;
   topbarTrailing?: ReactNode;
@@ -76,9 +79,10 @@ export interface LocalMarkdownWorkspaceProps {
   registerSaveBeforeQuit?: (saver: (() => Promise<boolean>) | null) => void;
 }
 
-export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDirectoryOnMount = false, topbarLeading, topbarTrailing, onDirtyChange, registerSaveBeforeQuit }: LocalMarkdownWorkspaceProps) {
+export default function LocalMarkdownWorkspace({ onClose, visible = true, topbarLeading, topbarTrailing, onDirtyChange, registerSaveBeforeQuit }: LocalMarkdownWorkspaceProps) {
   const [state, setState] = useState<LocalMarkdownState | null>(null);
-  const [tree, setTree] = useState<LocalMarkdownTreeNode[]>([]);
+  /** 每个已打开目录的树（键 = directoryId）；目录之间互不影响。 */
+  const [trees, setTrees] = useState<Record<string, LocalMarkdownTreeNode[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<ActiveFile | null>(null);
   /** 已打开的本地文件标签（顺序即标签条顺序）；只保存文件引用，内容以磁盘为准。 */
@@ -101,7 +105,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const [refreshingTree, setRefreshingTree] = useState(false);
   const [sourceMode, setSourceMode] = useState<boolean>(readSourceMode);
   const [stats, setStats] = useState<LocalMarkdownStats>({ chars: 0, words: 0, lines: 1 });
-  const [createPrompt, setCreatePrompt] = useState<{ parentRel: string; parentLabel: string } | null>(null);
+  const [createPrompt, setCreatePrompt] = useState<{ directoryId: string; parentRel: string; parentLabel: string } | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [closePromptOpen, setClosePromptOpen] = useState(false);
@@ -117,11 +121,9 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const saveBeforeQuitRef = useRef<() => Promise<boolean>>(async () => true);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  const openDirectoryRef = useRef<() => Promise<void>>(async () => {});
   const openTempFilesRef = useRef<() => Promise<void>>(async () => {});
   const toggleSourceModeRef = useRef<() => void>(() => {});
   const openSeqRef = useRef(0);
-  const pickerStartedRef = useRef(false);
   const imageCacheRef = useRef(new Map<string, Promise<string | null>>());
   const { confirm, confirmElement } = useConfirm();
 
@@ -150,6 +152,21 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   function commitActive(next: ActiveFile | null): void {
     activeRef.current = next;
     setActive(next);
+  }
+
+  function toggleExpanded(key: string): void {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function onTreeRowKeyDown(event: ReactKeyboardEvent<HTMLDivElement>, action: () => void): void {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    action();
   }
 
   function applySavedContent(value: string): void {
@@ -258,32 +275,18 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
 
   async function openDirectoryInternal(): Promise<void> {
     if (!(await saveCurrent())) return;
-    const seq = openSeqRef.current;
     try {
       const res = await native.localMdOpenDirectoryDialog();
       if (!res) return;
       setState(res.state);
-      setTree(res.tree);
+      setTrees((prev) => ({ ...prev, [res.directoryId]: res.tree }));
       setTreeError(null);
-      setExpanded(new Set());
-      const nextDirectoryId = res.state.directory?.id ?? null;
-      const currentActive = activeRef.current;
-      // 换目录：旧目录的标签全部关闭（临时文件标签保留）；活动标签被关时切到剩余标签。
-      updateTabs((prev) => {
-        const next = prev.filter((tab) => tab.kind !== "directory" || tab.directoryId === nextDirectoryId);
-        return next.length === prev.length ? prev : next;
-      });
-      if (currentActive && currentActive.kind === "directory" && currentActive.directoryId !== nextDirectoryId && seq === openSeqRef.current) {
-        const fallback = fileTabsRef.current[0] ?? null;
-        if (fallback) await loadFile(fallback, { skipSave: true });
-        else resetActive();
-      }
+      // 多个目录并存：新目录作为笔记本根追加，已有目录的标签与活动文件保持不动。
+      setExpanded((current) => new Set([...current, rootKey(res.directoryId)]));
     } catch (error) {
       setTreeError(getNativeErrorMessage(error));
     }
   }
-  openDirectoryRef.current = openDirectoryInternal;
-
   async function openTempFilesInternal(): Promise<void> {
     if (!(await saveCurrent())) return;
     try {
@@ -313,16 +316,25 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   toggleSourceModeRef.current = toggleSourceMode;
 
   async function refreshTree(): Promise<void> {
-    if (!state?.directory) return;
+    const directories = state?.directories ?? [];
+    if (directories.length === 0) return;
     setRefreshingTree(true);
     try {
-      const next = await native.localMdListDirectory();
-      setTree(next);
-      setTreeError(null);
+      const results = await Promise.all(directories.map(async (directory) => ({
+        directoryId: directory.id,
+        tree: await native.localMdListDirectory(directory.id),
+      })));
+      const next: Record<string, LocalMarkdownTreeNode[]> = {};
       const alive = new Set<string>();
-      const walk = (nodes: LocalMarkdownTreeNode[]) => { for (const node of nodes) { if (node.type === "directory") { alive.add(node.relPath); walk(node.children ?? []); } } };
-      walk(next);
-      setExpanded((current) => new Set([...current].filter((rel) => alive.has(rel))));
+      const walk = (directoryId: string, nodes: LocalMarkdownTreeNode[]) => {
+        for (const node of nodes) {
+          if (node.type === "directory") { alive.add(dirNodeKey(directoryId, node.relPath)); walk(directoryId, node.children ?? []); }
+        }
+      };
+      for (const { directoryId, tree } of results) { next[directoryId] = tree; walk(directoryId, tree); }
+      setTrees(next);
+      setTreeError(null);
+      setExpanded((current) => new Set([...current].filter((key) => key === ROOT_TEMP_KEY || key.startsWith("root:") || alive.has(key))));
     } catch (error) {
       setTreeError(getNativeErrorMessage(error));
     } finally {
@@ -330,16 +342,50 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
     }
   }
 
-  async function openDirectoryNode(node: LocalMarkdownTreeNode): Promise<void> {
-    if (!state?.directory) return;
+  async function openDirectoryNode(directoryId: string, node: LocalMarkdownTreeNode): Promise<void> {
     await loadFile({
       kind: "directory",
-      key: "dir:" + state.directory.id + ":" + node.relPath,
+      key: "dir:" + directoryId + ":" + node.relPath,
       name: node.name,
       displayPath: node.relPath,
-      directoryId: state.directory.id,
+      directoryId,
       relPath: node.relPath,
     });
+  }
+
+  /** 从列表移除一个本地目录（不删除磁盘文件）：保存其下活动文件后关闭相关标签并清理树状态。 */
+  async function removeDirectory(directoryId: string): Promise<void> {
+    const currentActive = activeRef.current;
+    if (currentActive?.kind === "directory" && currentActive.directoryId === directoryId) {
+      const current = editorRef.current?.getContent() ?? savedContent;
+      if (dirty || current !== savedContent) {
+        if (!(await saveCurrent())) return;
+      }
+    }
+    try {
+      const next = await native.localMdCloseDirectory(directoryId);
+      setState(next);
+      setTrees((prev) => {
+        const copy = { ...prev };
+        delete copy[directoryId];
+        return copy;
+      });
+      setExpanded((current) => new Set([...current].filter((key) => key !== rootKey(directoryId) && !key.startsWith(directoryId + ":"))));
+      setTreeError(null);
+      const tabsBefore = fileTabsRef.current;
+      const activeNow = activeRef.current;
+      const removingKeys = new Set(tabsBefore.filter((tab) => tab.kind === "directory" && tab.directoryId === directoryId).map((tab) => tab.key));
+      const remaining = tabsBefore.filter((tab) => !removingKeys.has(tab.key));
+      const activeIndex = activeNow ? tabsBefore.findIndex((tab) => tab.key === activeNow.key) : -1;
+      commitTabs(remaining);
+      if (activeNow && removingKeys.has(activeNow.key)) {
+        const fallback = remaining[Math.min(Math.max(activeIndex, 0), remaining.length - 1)] ?? null;
+        if (fallback) await loadFile(fallback, { skipSave: true });
+        else resetActive();
+      }
+    } catch (error) {
+      setTreeError(getNativeErrorMessage(error));
+    }
   }
 
   async function openTempNode(item: LocalMarkdownTempFileInfo): Promise<void> {
@@ -428,22 +474,26 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   }
 
   async function submitCreate(name: string): Promise<void> {
-    if (!state?.directory || !createPrompt) return;
+    if (!createPrompt) return;
     if (!(await saveCurrent())) { setCreateError("当前文件保存失败，未创建新文件"); return; }
     setCreateBusy(true);
     setCreateError(null);
+    const directoryId = createPrompt.directoryId;
     try {
-      const res = await native.localMdCreateFile(state.directory.id, createPrompt.parentRel, name);
-      setTree(res.tree);
-      setExpanded((current) => new Set([...current, ...ancestorsOf(res.relPath)]));
-      const directoryId = state.directory.id;
+      const res = await native.localMdCreateFile(directoryId, createPrompt.parentRel, name);
+      setTrees((prev) => ({ ...prev, [res.directoryId]: res.tree }));
+      setExpanded((current) => new Set([
+        ...current,
+        rootKey(directoryId),
+        ...ancestorsOf(res.relPath).map((relPath) => dirNodeKey(directoryId, relPath)),
+      ]));
       setCreatePrompt(null);
       await loadFile({
         kind: "directory",
-        key: "dir:" + directoryId + ":" + res.relPath,
+        key: "dir:" + res.directoryId + ":" + res.relPath,
         name: res.name,
         displayPath: res.relPath,
-        directoryId,
+        directoryId: res.directoryId,
         relPath: res.relPath,
       }, { skipSave: true });
     } catch (error) {
@@ -548,20 +598,26 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
         const initial = await native.localMdGetState();
         if (!alive) return;
         setState(initial);
-        if (initial.directory) {
+        const initialExpanded = new Set<string>([ROOT_TEMP_KEY]);
+        for (const directory of initial.directories) initialExpanded.add(rootKey(directory.id));
+        setExpanded(initialExpanded);
+        const loaded = await Promise.all(initial.directories.map(async (directory) => {
           try {
-            const nextTree = await native.localMdListDirectory();
-            if (alive) setTree(nextTree);
+            return { directoryId: directory.id, tree: await native.localMdListDirectory(directory.id), error: null as string | null };
           } catch (error) {
-            if (alive) setTreeError(getNativeErrorMessage(error));
+            return { directoryId: directory.id, tree: [] as LocalMarkdownTreeNode[], error: getNativeErrorMessage(error) };
           }
-        }
+        }));
         if (!alive) return;
-        setLoading(false);
-        if (pickDirectoryOnMount && !initial.directory && !pickerStartedRef.current) {
-          pickerStartedRef.current = true;
-          await openDirectoryRef.current();
+        const nextTrees: Record<string, LocalMarkdownTreeNode[]> = {};
+        let firstTreeError: string | null = null;
+        for (const item of loaded) {
+          nextTrees[item.directoryId] = item.tree;
+          if (item.error && !firstTreeError) firstTreeError = item.error;
         }
+        setTrees(nextTrees);
+        if (firstTreeError) setTreeError(firstTreeError);
+        setLoading(false);
       } catch (error) {
         if (alive) {
           setLoadError(getNativeErrorMessage(error));
@@ -596,54 +652,205 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
     return () => window.removeEventListener("keydown", onKey);
   }, [visible]);
 
-  const renderTree = (nodes: LocalMarkdownTreeNode[]) => (
-    <ul className="mdstudio-tree">
-      {nodes.map((node) => node.type === "directory" ? (
-        <li key={node.relPath}>
-          <div className="mdstudio-tree-row">
-            <button
-              type="button"
-              className="mdstudio-tree-label"
-              aria-expanded={expanded.has(node.relPath)}
-              onClick={() => setExpanded((current) => {
-                const next = new Set(current);
-                if (next.has(node.relPath)) next.delete(node.relPath); else next.add(node.relPath);
-                return next;
-              })}
+  const directories = state?.directories ?? [];
+  const tempFiles = state?.tempFiles ?? [];
+
+  function openCreatePrompt(directoryId: string, parentRel: string, parentLabel: string): void {
+    setCreateError(null);
+    setCreatePrompt({ directoryId, parentRel, parentLabel });
+  }
+
+  const isDirectoryFileActive = (directoryId: string, relPath: string): boolean =>
+    active?.kind === "directory" && active.directoryId === directoryId && active.relPath === relPath;
+
+  /** 目录内子节点（文件夹 / 文件）：与文档目录栏共用 .tree-item / .tree-row / .tree-children 行样式。 */
+  const renderNodes = (directoryId: string, nodes: LocalMarkdownTreeNode[]): ReactNode => (
+    <>
+      {nodes.map((node) => {
+        if (node.type === "directory") {
+          const key = dirNodeKey(directoryId, node.relPath);
+          const open = expanded.has(key);
+          return (
+            <div className="tree-item" key={key}>
+              <div
+                role="treeitem"
+                tabIndex={0}
+                aria-expanded={open}
+                className="note-row tree-row type-group"
+                onClick={() => toggleExpanded(key)}
+                onKeyDown={(event) => onTreeRowKeyDown(event, () => toggleExpanded(key))}
+              >
+                <button type="button" className={"tree-chevron" + (open ? " open" : "")} aria-label={open ? "收起" : "展开"} onClick={(event) => { event.stopPropagation(); toggleExpanded(key); }}><ChevronRight size={14} aria-hidden="true" /></button>
+                <span className="tree-row-icon">{open ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}</span>
+                <span className="note-row-copy"><strong>{node.name}</strong></span>
+                <span className="tree-row-lock" aria-hidden="true" />
+                <span className="tree-row-actions">
+                  <Tooltip label={"在「" + node.name + "」中新建 Markdown"}>
+                    <button
+                      type="button"
+                      className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+                      aria-label={"在「" + node.name + "」中新建 Markdown"}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => { event.stopPropagation(); openCreatePrompt(directoryId, node.relPath, node.name); }}
+                    ><Plus size={15} aria-hidden="true" /></button>
+                  </Tooltip>
+                </span>
+              </div>
+              {open && (
+                <div className="tree-children" role="group">
+                  {node.children && node.children.length > 0
+                    ? renderNodes(directoryId, node.children)
+                    : <p className="mdstudio-sidebar-hint mdstudio-tree-empty">空目录，可点「新建」创建</p>}
+                </div>
+              )}
+            </div>
+          );
+        }
+        const activeNode = isDirectoryFileActive(directoryId, node.relPath);
+        return (
+          <div className="tree-item" key={directoryId + ":" + node.relPath}>
+            <div
+              role="treeitem"
+              tabIndex={0}
+              aria-current={activeNode ? "page" : undefined}
+              className={"note-row tree-row type-note mdstudio-tree-file" + (activeNode ? " active" : "")}
+              onClick={() => void openDirectoryNode(directoryId, node)}
+              onKeyDown={(event) => onTreeRowKeyDown(event, () => void openDirectoryNode(directoryId, node))}
             >
-              {expanded.has(node.relPath) ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-              {expanded.has(node.relPath) ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}
-              <span className="mdstudio-tree-name">{node.name}</span>
-            </button>
-            <Tooltip label={"在「" + node.name + "」中新建 Markdown"}>
-              <button
-                type="button"
-                className="mdstudio-tree-action"
-                aria-label={"在「" + node.name + "」中新建 Markdown"}
-                onClick={() => { setCreateError(null); setCreatePrompt({ parentRel: node.relPath, parentLabel: node.name }); }}
-              ><Plus size={14} aria-hidden="true" /></button>
-            </Tooltip>
+              <button type="button" className="tree-chevron" disabled aria-hidden="true" tabIndex={-1} />
+              <span className="tree-row-icon"><FileText size={15} aria-hidden="true" /></span>
+              <span className="note-row-copy"><strong>{node.name}</strong></span>
+              <span className="tree-row-lock" aria-hidden="true" />
+              <span className="tree-row-actions" />
+            </div>
           </div>
-          {expanded.has(node.relPath) && node.children && renderTree(node.children)}
-        </li>
-      ) : (
-        <li key={node.relPath}>
-          <button
-            type="button"
-            className={"mdstudio-tree-file" + (active?.kind === "directory" && active.relPath === node.relPath ? " is-active" : "")}
-            aria-current={active?.kind === "directory" && active.relPath === node.relPath ? "page" : undefined}
-            onClick={() => void openDirectoryNode(node)}
-          >
-            <FileText size={15} aria-hidden="true" />
-            <span className="mdstudio-tree-name">{node.name}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+        );
+      })}
+    </>
   );
 
-  const directory = state?.directory ?? null;
-  const tempFiles = state?.tempFiles ?? [];
+  /** 已打开目录 = 笔记本根行（可折叠 / 可移除 / 可新建）；多个目录依次排列。 */
+  const renderDirectoryRoot = (directory: LocalMarkdownDirectoryInfo): ReactNode => {
+    const key = rootKey(directory.id);
+    const open = expanded.has(key);
+    const tree = trees[directory.id] ?? [];
+    return (
+      <div className="tree-item" key={directory.id}>
+        <div
+          role="treeitem"
+          tabIndex={0}
+          aria-expanded={open}
+          className={"note-row tree-row type-notebook mdstudio-dir-row" + (open ? " is-open" : "")}
+          onClick={() => toggleExpanded(key)}
+          onKeyDown={(event) => onTreeRowKeyDown(event, () => toggleExpanded(key))}
+        >
+          <button type="button" className={"tree-chevron" + (open ? " open" : "")} aria-label={open ? "收起" : "展开"} onClick={(event) => { event.stopPropagation(); toggleExpanded(key); }}><ChevronRight size={14} aria-hidden="true" /></button>
+          <Tooltip label={directory.path}>
+            <span className="tree-row-icon">{open ? <FolderOpen size={15} aria-hidden="true" /> : <Folder size={15} aria-hidden="true" />}</span>
+          </Tooltip>
+          <span className="note-row-copy"><strong>{directory.name}</strong></span>
+          <span className="tree-row-lock" aria-hidden="true" />
+          <span className="tree-row-actions">
+            <Tooltip label="移除目录（不删文件）">
+              <button
+                type="button"
+                className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+                aria-label={"移除目录 " + directory.name}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => { event.stopPropagation(); void removeDirectory(directory.id); }}
+              ><X size={15} aria-hidden="true" /></button>
+            </Tooltip>
+            <Tooltip label="新建 Markdown 文件">
+              <button
+                type="button"
+                className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+                aria-label={"在「" + directory.name + "」中新建 Markdown"}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => { event.stopPropagation(); openCreatePrompt(directory.id, "", directory.name); }}
+              ><Plus size={15} aria-hidden="true" /></button>
+            </Tooltip>
+          </span>
+        </div>
+        {open && (
+          <div className="tree-children" role="group">
+            {tree.length === 0
+              ? <p className="mdstudio-sidebar-hint mdstudio-tree-empty">空目录，可点「新建」创建</p>
+              : renderNodes(directory.id, tree)}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /** 临时文件 = 置底的可折叠根行（与目录根同款笔记本样式）。 */
+  const renderTempRoot = (): ReactNode => {
+    const open = expanded.has(ROOT_TEMP_KEY);
+    return (
+      <div className="tree-item" key="temp-root">
+        <div
+          role="treeitem"
+          tabIndex={0}
+          aria-expanded={open}
+          className={"note-row tree-row type-notebook mdstudio-temp-row" + (open ? " is-open" : "")}
+          onClick={() => toggleExpanded(ROOT_TEMP_KEY)}
+          onKeyDown={(event) => onTreeRowKeyDown(event, () => toggleExpanded(ROOT_TEMP_KEY))}
+        >
+          <button type="button" className={"tree-chevron" + (open ? " open" : "")} aria-label={open ? "收起" : "展开"} onClick={(event) => { event.stopPropagation(); toggleExpanded(ROOT_TEMP_KEY); }}><ChevronRight size={14} aria-hidden="true" /></button>
+          <span className="tree-row-icon"><Files size={15} aria-hidden="true" /></span>
+          <span className="note-row-copy"><strong>临时文件<span className="mdstudio-count">{tempFiles.length}</span></strong></span>
+          <span className="tree-row-lock" aria-hidden="true" />
+          <span className="tree-row-actions">
+            <Tooltip label="打开 Markdown 文件">
+              <button
+                type="button"
+                className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+                aria-label="打开文件"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => { event.stopPropagation(); void openTempFilesInternal(); }}
+              ><FilePlus size={15} aria-hidden="true" /></button>
+            </Tooltip>
+          </span>
+        </div>
+        {open && (
+          <div className="tree-children" role="group">
+            {tempFiles.length === 0
+              ? <p className="mdstudio-sidebar-hint mdstudio-tree-empty">通过「打开文件」添加</p>
+              : tempFiles.map((item) => {
+                const isActive = active?.kind === "temp" && active.tempFileId === item.id;
+                return (
+                  <div className="tree-item" key={item.id}>
+                    <div
+                      role="treeitem"
+                      tabIndex={0}
+                      aria-current={isActive ? "page" : undefined}
+                      className={"note-row tree-row type-note mdstudio-tree-file mdstudio-temp-file" + (isActive ? " active" : "")}
+                      onClick={() => void openTempNode(item)}
+                      onKeyDown={(event) => onTreeRowKeyDown(event, () => void openTempNode(item))}
+                    >
+                      <button type="button" className="tree-chevron" disabled aria-hidden="true" tabIndex={-1} />
+                      <span className="tree-row-icon"><FileText size={15} aria-hidden="true" /></span>
+                      <span className="note-row-copy"><strong>{item.name}</strong></span>
+                      <span className="tree-row-lock" aria-hidden="true" />
+                      <span className="tree-row-actions">
+                        <Tooltip label="移除记录（不删文件）">
+                          <button
+                            type="button"
+                            className="tree-row-action ln-iconbtn ln-iconbtn--compact"
+                            aria-label={"移除临时记录 " + item.name}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => { event.stopPropagation(); void removeTempFile(item.id); }}
+                          ><X size={15} aria-hidden="true" /></button>
+                        </Tooltip>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
+      </div>
+    );
+  };
   const activeContentDirty = dirty;
   const stripTabs = fileTabs.map((tab) => ({
     noteId: tab.key,
@@ -673,78 +880,31 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
       />
       <section className="mdstudio-space" aria-label="本地文件" data-mdstudio-space={visible ? "active" : "idle"}>
       <div className="mdstudio">
-        <aside className="mdstudio-sidebar">
-          <header className="mdstudio-sidebar-head">
-            <span className="mdstudio-sidebar-title"><FileText size={16} aria-hidden="true" />本地 Markdown</span>
-            <span className="mdstudio-sidebar-head-meta">独立文件，不进入知识库与同步</span>
-          </header>
-          <div className="mdstudio-sidebar-actions">
-            <Tooltip label="打开本地 Markdown 目录">
-              <button type="button" className="ln-btn ln-btn--outlined ln-btn--compact" onClick={() => void openDirectoryInternal()}><FolderOpen size={14} aria-hidden="true" />打开目录</button>
-            </Tooltip>
-            <Tooltip label="打开本地 Markdown 文件（登记到临时文件，不移动原文件）">
-              <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void openTempFilesInternal()}><FileText size={14} aria-hidden="true" />打开文件</button>
-            </Tooltip>
-            <Tooltip label={directory ? "在当前目录新建 Markdown 文件" : "先打开本地目录"}>
-              <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" disabled={!directory} onClick={() => { setCreateError(null); setCreatePrompt({ parentRel: "", parentLabel: directory?.name ?? "" }); }}><Plus size={14} aria-hidden="true" />新建</button>
-            </Tooltip>
+        <aside className="mdstudio-sidebar" aria-label="本地文件目录">
+          <div className="sidebar-toolbar-row mdstudio-sidebar-toolbar">
+            <span className="sidebar-toolbar-title">本地文件<span className="mdstudio-sidebar-note">（不同步）</span></span>
+            <div className="list-heading">
+              <Tooltip label="刷新目录">
+                <button type="button" className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent" aria-label="刷新目录" disabled={directories.length === 0 || refreshingTree} onClick={() => void refreshTree()}><RefreshCw size={14} className={refreshingTree ? "spin" : undefined} aria-hidden="true" /></button>
+              </Tooltip>
+              <Tooltip label="全部收起">
+                <button type="button" className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent" aria-label="全部收起" disabled={expanded.size === 0} onClick={() => setExpanded(new Set())}><ChevronsDownUp size={14} aria-hidden="true" /></button>
+              </Tooltip>
+            </div>
+          </div>
+          <div className="mdstudio-open-actions">
+            <button type="button" className="ln-btn ln-btn--outlined mdstudio-open-action" onClick={() => void openDirectoryInternal()}><FolderOpen size={17} aria-hidden="true" />打开目录</button>
+            <button type="button" className="ln-btn ln-btn--secondary mdstudio-open-action" onClick={() => void openTempFilesInternal()}><FilePlus size={17} aria-hidden="true" />打开文件</button>
           </div>
           {loading ? (
             <p className="mdstudio-sidebar-hint" role="status">正在读取本地 Markdown…</p>
           ) : (
             <>
-              {directory ? (
-                <section className="mdstudio-section" aria-label="本地目录">
-                  <div className="mdstudio-section-head">
-                    <Tooltip label={directory.path}>
-                      <span className="mdstudio-dir-name"><FolderOpen size={14} aria-hidden="true" /><span className="mdstudio-ellipsis">{directory.name}</span></span>
-                    </Tooltip>
-                    <Tooltip label="刷新目录">
-                      <button type="button" className="mdstudio-tree-action" aria-label="刷新目录" disabled={refreshingTree} onClick={() => void refreshTree()}><RefreshCw size={14} className={refreshingTree ? "spin" : undefined} aria-hidden="true" /></button>
-                    </Tooltip>
-                  </div>
-                  <div className="mdstudio-tree-wrap">
-                    {tree.length === 0 ? <p className="mdstudio-sidebar-hint">这个目录里还没有 Markdown 文件。可以点「新建」创建。</p> : renderTree(tree)}
-                  </div>
-                </section>
-              ) : (
-                <p className="mdstudio-sidebar-hint">还没有打开本地目录。可以打开一个目录，或直接打开单个 Markdown 文件。</p>
-              )}
-              <section className="mdstudio-section mdstudio-section--temp" aria-label="临时文件">
-                <div className="mdstudio-section-head">
-                  <span className="mdstudio-dir-name">临时文件<span className="mdstudio-count">{tempFiles.length}</span></span>
-                </div>
-                {tempFiles.length === 0 ? (
-                  <p className="mdstudio-sidebar-hint">「打开文件」选择的 Markdown 文件会列在这里，原文件位置不变。</p>
-                ) : (
-                  <ul className="mdstudio-temp-list">
-                    {tempFiles.map((item) => {
-                      const isActive = active?.kind === "temp" && active.tempFileId === item.id;
-                      return (
-                        <li key={item.id}>
-                          <div className="mdstudio-tree-row">
-                            <Tooltip label={item.path}>
-                              <button
-                                type="button"
-                                className={"mdstudio-tree-file" + (isActive ? " is-active" : "")}
-                                aria-current={isActive ? "page" : undefined}
-                                aria-label={"打开 " + item.name}
-                                onClick={() => void openTempNode(item)}
-                              >
-                                <FileText size={15} aria-hidden="true" />
-                                <span className="mdstudio-tree-name">{item.name}</span>
-                              </button>
-                            </Tooltip>
-                            <Tooltip label="从临时列表移除（不删除磁盘文件）">
-                              <button type="button" className="mdstudio-tree-action" aria-label={"移除临时记录 " + item.name} onClick={() => void removeTempFile(item.id)}><X size={13} aria-hidden="true" /></button>
-                            </Tooltip>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+              <nav className="note-list tree-list mdstudio-tree-list" role="tree" aria-label="本地目录与临时文件">
+                {directories.map(renderDirectoryRoot)}
+                {/* 临时文件 = 常驻且固定置底的笔记本根（即使没有目录/没有临时文件也一直存在）。 */}
+                {renderTempRoot()}
+              </nav>
               {treeError && <div className="mdstudio-sidebar-error" role="alert">{treeError}</div>}
             </>
           )}
@@ -835,20 +995,16 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
                 <span>{stats.words} 字</span>
                 <span>{stats.chars} 字符</span>
                 <span>{stats.lines} 行</span>
-                <span className="mdstudio-statusbar-hint">所见即所得编辑；要改原始 Markdown 请切到「源码」</span>
+                <span className="mdstudio-statusbar-hint">所见即所得编辑，可切「源码」</span>
               </footer>
             </>
           ) : (
             <div className="mdstudio-center">
               <FileText size={32} aria-hidden="true" />
               <h3>选择或新建一个 Markdown 文件</h3>
-              <p>{directory ? "从左侧目录选择文件，或点击「新建」创建 Markdown 文件。" : "打开一个本地目录，或直接打开单个 Markdown 文件开始编辑。"}</p>
+              <p>{directories.length > 0 ? "从左侧选择文件，或点目录行的 + 新建" : "从左侧打开目录或文件"}</p>
               <div className="mdstudio-center-actions">
-                {directory ? (
-                  <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => { setCreateError(null); setCreatePrompt({ parentRel: "", parentLabel: directory.name }); }}><Plus size={14} aria-hidden="true" />新建 Markdown 文件</button>
-                ) : (
-                  <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" onClick={() => void openDirectoryInternal()}><FolderOpen size={14} aria-hidden="true" />打开本地目录</button>
-                )}
+                <button type="button" className="ln-btn ln-btn--primary ln-btn--compact" onClick={() => void openDirectoryInternal()}><FolderOpen size={14} aria-hidden="true" />打开本地目录</button>
                 <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" onClick={() => void openTempFilesInternal()}><FileText size={14} aria-hidden="true" />打开 Markdown 文件</button>
               </div>
             </div>
@@ -858,12 +1014,12 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
 
       {createPrompt && (
         <NamePromptDialog
-          key={createPrompt.parentRel || "root"}
+          key={createPrompt.directoryId + ":" + createPrompt.parentRel}
           open
           title="新建 Markdown 文件"
           inputLabel="文件名"
-          placeholder="例如：读书笔记.md"
-          initialValue="未命名.md"
+          placeholder="例如：读书笔记"
+          initialValue="未命名"
           submitText="创建并打开"
           busy={createBusy}
           error={createError}

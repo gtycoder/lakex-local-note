@@ -112,8 +112,8 @@ contextBridge.exposeInMainWorld("lakeNative", {
   readImportImage: (filePath) => invoke("read_import_image", filePath),
   // 261228 本地 Markdown 编辑器（独立文件服务，不接 store / 同步 / 索引）。
   localMdGetState: () => invoke("local_md_get_state"),
-  localMdListDirectory: () => invoke("local_md_list_directory"),
-  localMdCloseDirectory: () => invoke("local_md_close_directory"),
+  localMdListDirectory: (directoryId) => invoke("local_md_list_directory", directoryId),
+  localMdCloseDirectory: (directoryId) => invoke("local_md_close_directory", directoryId),
   localMdOpenDirectoryDialog: () => invoke("local_md_open_directory_dialog"),
   localMdOpenTempFilesDialog: () => invoke("local_md_open_temp_files_dialog"),
   localMdCreateFile: (directoryId, parentRelPath, name) => invoke("local_md_create_file", directoryId, parentRelPath, name),

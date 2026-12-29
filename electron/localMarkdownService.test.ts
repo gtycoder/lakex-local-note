@@ -33,13 +33,13 @@ afterEach(() => {
 
 describe("LocalMarkdownService（261228 本地 Markdown 文件服务）", () => {
   it("目录树只列 .md 与含 .md 的目录，忽略隐藏目录/非 md 文件；状态落盘可恢复", () => {
-    const tree = service.listDirectory();
+    const tree = service.listDirectory(directoryId);
     expect(tree.map((n) => n.name)).toEqual(["docs", "README.md"]);
     expect(tree[0].children?.map((n) => n.name)).toEqual(["deep", "note.md"]);
     expect(tree[0].children?.[0].children?.[0].relPath).toBe("docs/deep/child.md");
     const reloaded = new LocalMarkdownService(stateFile);
-    expect(reloaded.getState().directory?.id).toBe(directoryId);
-    expect(reloaded.listDirectory()).toHaveLength(2);
+    expect(reloaded.getState().directories[0]?.id).toBe(directoryId);
+    expect(reloaded.listDirectory(directoryId)).toHaveLength(2);
   });
 
   it("创建 md：自动补 .md、同名拒绝、路径分隔符拒绝、可建在子目录", () => {
@@ -74,7 +74,8 @@ describe("LocalMarkdownService（261228 本地 Markdown 文件服务）", () => 
   });
 
   it("安全：目录 id 不匹配、越界路径、非 md 文件都拒绝", () => {
-    expect(() => service.readFile({ kind: "directory", directoryId: "other", relPath: "README.md" })).toThrow(/已切换/);
+    expect(() => service.readFile({ kind: "directory", directoryId: "other", relPath: "README.md" })).toThrow(/已移除/);
+    expect(() => service.listDirectory("other")).toThrow(/已移除/);
     expect(() => service.readFile(dirTarget("../outside.md"))).toThrow(/越界/);
     expect(() => service.readFile(dirTarget("docs/note.txt"))).toThrow(/Markdown/);
     expect(() => service.createFile(directoryId, "../escape", "x.md")).toThrow(/越界/);
@@ -112,6 +113,38 @@ describe("LocalMarkdownService（261228 本地 Markdown 文件服务）", () => 
     reloaded.removeTempFile(first.added[0].id);
     expect(reloaded.getState().tempFiles).toEqual([]);
     expect(fs.existsSync(loose)).toBe(true);
+  });
+
+  it("多目录：可同时打开多个目录，树/新建/读写按 directoryId 隔离；按 id 移除只删登记不删文件", () => {
+    const secondRoot = path.join(base, "notes-two");
+    fs.mkdirSync(path.join(secondRoot, "journal"), { recursive: true });
+    fs.writeFileSync(path.join(secondRoot, "b.md"), "# b\n");
+    fs.writeFileSync(path.join(secondRoot, "journal", "c.md"), "# c\n");
+    const second = service.openDirectory(secondRoot);
+    expect(service.getState().directories.map((d) => d.id)).toEqual([directoryId, second.id]);
+    // 重复打开同一路径复用原 id，不新增条目。
+    expect(service.openDirectory(secondRoot).id).toBe(second.id);
+    expect(service.getState().directories).toHaveLength(2);
+    // 两棵树互不串：各自只列自己的文件。
+    expect(service.listDirectory(directoryId).map((n) => n.name)).toEqual(["docs", "README.md"]);
+    expect(service.listDirectory(second.id).map((n) => n.name)).toEqual(["journal", "b.md"]);
+    // 按 id 新建/读写只落在对应目录。
+    const created = service.createFile(second.id, "journal", "new");
+    expect(created.directoryId).toBe(second.id);
+    expect(created.relPath).toBe("journal/new.md");
+    expect(fs.existsSync(path.join(secondRoot, "journal", "new.md"))).toBe(true);
+    expect(fs.existsSync(path.join(root, "journal", "new.md"))).toBe(false);
+    expect(service.readFile({ kind: "directory", directoryId: second.id, relPath: "b.md" }).content).toBe("# b\n");
+    // 重启后多目录与临时文件都保留。
+    const reloaded = new LocalMarkdownService(stateFile);
+    expect(reloaded.getState().directories.map((d) => d.id)).toEqual([directoryId, second.id]);
+    expect(reloaded.listDirectory(second.id)).toHaveLength(2);
+    // 移除第二个目录：只去掉登记，磁盘文件保留；第一个目录不受影响。
+    const afterClose = service.closeDirectory(second.id);
+    expect(afterClose.directories.map((d) => d.id)).toEqual([directoryId]);
+    expect(fs.readFileSync(path.join(secondRoot, "b.md"), "utf8")).toBe("# b\n");
+    expect(() => service.readFile({ kind: "directory", directoryId: second.id, relPath: "b.md" })).toThrow(/已移除/);
+    expect(service.readFile(dirTarget("README.md")).content).toBe("# root\n");
   });
 
   it("临时文件保存同样原子写、保留行尾，冲突返回 conflict", () => {

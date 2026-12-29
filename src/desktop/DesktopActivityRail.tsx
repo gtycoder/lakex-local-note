@@ -1,38 +1,42 @@
 /**
- * 左侧常驻活动轨（261213 用户定稿；261221 资源/回收站/设置迁入左上工作区菜单）。
+ * 左侧常驻活动轨（261213 用户定稿；261221 资源/回收站/设置迁入左上工作区菜单；261229 恢复上下两区）。
  *
- * 形态：34px 图标轨（`--lake-rail-width`），只列一级空间；底部不再放工具入口。
- *  · 默认 = 小记 / 知识库 / 标签 / AI 写作 / 日记 + 本地文件（仅本机文件系统可用时）；
- *    可关闭的两个空间由 spaceVisibility 过滤。
- *  · 顺序**设备本地自定义**：拖动换位、⌥↑⌥↓；落 localStorage。
+ * 形态：34px 图标轨（`--lake-rail-width`），**分上下两区**：上区贴顶、下区贴底（中间弹性留白）。
+ *  · 默认上区 = 小记 / 知识库 / 标签 / AI 写作 / 日记 / 本地文件（仅本机文件系统可用时）；默认下区为空。
+ *  · 可关闭的两个空间由 spaceVisibility 过滤（仍保留分区里的位置）；本地文件不可用时隐藏。
+ *  · 顺序**设备本地自定义**：区内拖动换位、**跨区拖动交换**、⌥↑⌥↓（可在边界跨区）；落 localStorage。
  *  · 文档空间（知识库）里整条轨 = 目录浮层召唤区（宿主传 hover handlers）。
  * 交互：单击切空间；选中态 = --lake-bg-selected 淡底 + --lake-fg-selected 图标 + 0.5px 主色内描边 +
  *       aria-current（261218 用户改口：要着重变色；底部指示线已按用户要求撤回）；提示 = Tooltip（含快捷键）。
  * 拖动：按下后移动 ≥6px 进入拖动态（window 监听，不用 setPointerCapture）；指针处渲染跟手幽灵，
- *      原按钮留主题色占位；指针越过元素中点即插入；重排用 FLIP（--lake-motion-panel / --lake-ease-standard）平滑让位；
- *      拖动期间取消召唤、松手吞掉随后那次 click（仅真换位时）。
- * 判据单一来源 = spaceNav（元素/默认顺序/归一化/移动）+ railOrderStore（设备本地存储）。
+ *      原按钮留主题色占位；指针越过元素中点即插入、跨过两区中线即换区；重排用 FLIP（--lake-motion-panel /
+ *      --lake-ease-standard）平滑让位；拖动期间取消召唤、松手吞掉随后那次 click（仅真换位时）。
+ * 判据单一来源 = spaceNav（元素/默认两区/归一化/移动）+ railOrderStore（设备本地存储）。
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Tooltip } from "../components/ui/Tooltip";
 import { SpaceGlyph } from "./SpaceGlyph";
 import { useHiddenDesktopSpaces } from "../hooks/useHiddenDesktopSpaces";
-import { useRailOrder } from "../hooks/useRailOrder";
-import { getRailOrder, setRailOrder } from "../lib/railOrderStore";
+import { useRailZones } from "../hooks/useRailOrder";
+import { getRailZones, setRailZones } from "../lib/railOrderStore";
 import type { DesktopWorkspace } from "./desktopTypes";
 import {
   DESKTOP_RAIL_ITEMS,
-  moveRailItem,
-  normalizeRailOrder,
-  sameRailOrder,
+  moveRailItemInZones,
+  normalizeRailZones,
+  railZoneOf,
+  sameRailZones,
   type DesktopRailItemId,
   type DesktopRailItemMeta,
+  type DesktopRailZone,
 } from "./spaceNav";
 import { isDesktopHideableSpace } from "./spaceVisibility";
 
 /** 拖动判定阈值（px）：小于它仍算点击（切空间）。 */
 const DRAG_THRESHOLD_PX = 6;
+/** 轨容器拿不到几何时的兜底边界宽度（某区为空时，另一区末项外多少像素算进入空区）。 */
+const ZONE_GAP_HIT_PX = 24;
 
 function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -58,11 +62,11 @@ export interface DesktopActivityRailProps {
 }
 
 export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover, onReorderStart, localFilesAvailable = true }: DesktopActivityRailProps) {
-  const order = useRailOrder();
+  const zones = useRailZones();
   const { isVisible } = useHiddenDesktopSpaces();
-  const visibleItems = useMemo(() => {
+  const toVisibleItems = useCallback((ids: DesktopRailItemId[]): DesktopRailItemMeta[] => {
     const list: DesktopRailItemMeta[] = [];
-    for (const id of order) {
+    for (const id of ids) {
       if (id === "local-files") {
         if (!localFilesAvailable) continue;
       } else if (isDesktopHideableSpace(id) && !isVisible(id)) continue;
@@ -70,11 +74,16 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
       if (meta) list.push(meta);
     }
     return list;
-  }, [isVisible, localFilesAvailable, order]);
+  }, [isVisible, localFilesAvailable]);
+  const topItems = useMemo(() => toVisibleItems(zones.top), [toVisibleItems, zones.top]);
+  const bottomItems = useMemo(() => toVisibleItems(zones.bottom), [toVisibleItems, zones.bottom]);
 
+  const railRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef(new Map<DesktopRailItemId, HTMLButtonElement>());
-  const visibleIdsRef = useRef<DesktopRailItemId[]>([]);
-  visibleIdsRef.current = visibleItems.map((item) => item.id);
+  const topIdsRef = useRef<DesktopRailItemId[]>([]);
+  const bottomIdsRef = useRef<DesktopRailItemId[]>([]);
+  topIdsRef.current = topItems.map((item) => item.id);
+  bottomIdsRef.current = bottomItems.map((item) => item.id);
   const onReorderStartRef = useRef(onReorderStart);
   onReorderStartRef.current = onReorderStart;
 
@@ -103,20 +112,39 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
   }, []);
 
   /** 返回 true = 顺序真的变了（拖动结束据此决定是否吞掉 click）。 */
-  const commitOrder = useCallback((id: DesktopRailItemId, insertBeforeId: DesktopRailItemId | null): boolean => {
-    // 直接读存储里的当前顺序：拖动中顺序每帧都在变，不能依赖闭包里的旧值。
-    const current = normalizeRailOrder(getRailOrder());
-    const next = moveRailItem(current, id, insertBeforeId);
-    if (sameRailOrder(current, next)) return false;
+  const commitZones = useCallback((id: DesktopRailItemId, targetZone: DesktopRailZone, insertBeforeId: DesktopRailItemId | null): boolean => {
+    // 直接读存储里的当前分区：拖动中顺序每帧都在变，不能依赖闭包里的旧值。
+    const current = normalizeRailZones(getRailZones());
+    const next = moveRailItemInZones(current, id, targetZone, insertBeforeId);
+    if (sameRailZones(current, next)) return false;
     const tops = new Map<DesktopRailItemId, number>();
     itemRefs.current.forEach((el, itemId) => tops.set(itemId, el.getBoundingClientRect().top));
     flipTopsRef.current = tops;
-    setRailOrder(next);
+    setRailZones(next);
     return true;
   }, []);
 
   function rectOf(id: DesktopRailItemId): DOMRect | null {
     return itemRefs.current.get(id)?.getBoundingClientRect() ?? null;
+  }
+
+  /** 两区中线的 y：两区都有项时取留白中点；某区为空时以轨容器贴边为锚点（拖到下半区即落到底部）。 */
+  function zoneBoundaryY(): number {
+    const topIds = topIdsRef.current;
+    const bottomIds = bottomIdsRef.current;
+    const lastTop = topIds.length > 0 ? rectOf(topIds[topIds.length - 1]) : null;
+    const firstBottom = bottomIds.length > 0 ? rectOf(bottomIds[0]) : null;
+    if (lastTop && firstBottom) return (lastTop.bottom + firstBottom.top) / 2;
+    const railRect = railRef.current?.getBoundingClientRect() ?? null;
+    if (lastTop) {
+      const bottomAnchor = railRect && railRect.bottom > lastTop.bottom ? railRect.bottom : lastTop.bottom + ZONE_GAP_HIT_PX * 2;
+      return (lastTop.bottom + bottomAnchor) / 2;
+    }
+    if (firstBottom) {
+      const topAnchor = railRect && railRect.top < firstBottom.top ? railRect.top : firstBottom.top - ZONE_GAP_HIT_PX * 2;
+      return (topAnchor + firstBottom.top) / 2;
+    }
+    return Number.POSITIVE_INFINITY;
   }
 
   function onDragMove(event: PointerEvent) {
@@ -132,14 +160,16 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
       onReorderStartRef.current?.();
     }
     placeGhost();
+    const targetZone: DesktopRailZone = event.clientY < zoneBoundaryY() ? "top" : "bottom";
+    const zoneIds = targetZone === "top" ? topIdsRef.current : bottomIdsRef.current;
     let insertBeforeId: DesktopRailItemId | null = null;
-    for (const id of visibleIdsRef.current) {
+    for (const id of zoneIds) {
       if (id === drag.id) continue;
       const rect = rectOf(id);
       if (!rect) continue;
       if (event.clientY < rect.top + rect.height / 2) { insertBeforeId = id; break; }
     }
-    if (commitOrder(drag.id, insertBeforeId)) reorderedRef.current = true;
+    if (commitZones(drag.id, targetZone, insertBeforeId)) reorderedRef.current = true;
   }
 
   function onDragEnd() {
@@ -175,7 +205,7 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
         { duration, easing },
       );
     });
-  }, [visibleItems]);
+  }, [topItems, bottomItems]);
 
   const onItemPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, id: DesktopRailItemId) => {
     if (event.button !== 0) return;
@@ -196,18 +226,19 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
   const onItemKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>, id: DesktopRailItemId) => {
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
-    const ids = visibleIdsRef.current;
-    const index = ids.indexOf(id);
-    if (index < 0) return;
-    if (event.key === "ArrowUp") {
-      if (index === 0) return;
-      commitOrder(id, ids[index - 1]);
-      return;
-    }
-    if (index >= ids.length - 1) return;
-    // 向下 = 移到「下一项之后」（insertBefore 下一项的下一项；null = 末尾）。
-    commitOrder(id, ids[index + 2] ?? null);
-  }, [commitOrder]);
+    const current = normalizeRailZones(getRailZones());
+    const zone = railZoneOf(current, id);
+    if (!zone) return;
+    const up = event.key === "ArrowUp";
+    const zoneIds = zone === "top" ? topIdsRef.current : bottomIdsRef.current;
+    const index = zoneIds.indexOf(id);
+    // 区内换位优先；到边界才跨区（下区首项↑ → 上区末尾；上区末项↓ → 下区开头）。
+    if (up && index > 0) { commitZones(id, zone, zoneIds[index - 1]); return; }
+    // 向下 = 移到「下一项之后」（insertBefore 下一项的下一项；null = 本区末尾），否则会原地不动。
+    if (!up && index >= 0 && index < zoneIds.length - 1) { commitZones(id, zone, zoneIds[index + 2] ?? null); return; }
+    if (up && zone === "bottom") { commitZones(id, "top", null); return; }
+    if (!up && zone === "top") { commitZones(id, "bottom", bottomIdsRef.current[0] ?? null); }
+  }, [commitZones]);
 
   const renderItem = (item: DesktopRailItemMeta) => {
     const active = item.id === desktopWorkspace;
@@ -241,6 +272,7 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
 
   return (
     <nav
+      ref={railRef}
       className="activity-rail"
       aria-label="一级空间"
       data-dragging={draggingId ? "true" : undefined}
@@ -249,7 +281,9 @@ export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover
       onPointerCancel={hover?.onPointerCancel}
       onPointerDown={hover?.onPointerDown}
     >
-      {visibleItems.map(renderItem)}
+      {topItems.map(renderItem)}
+      <div className="activity-rail__spacer" aria-hidden="true" />
+      {bottomItems.map(renderItem)}
       {draggingItem && (
         <div ref={ghostRef} className="activity-rail__ghost" aria-hidden="true">
           <SpaceGlyph name={draggingItem.glyph} size={17} />

@@ -1182,7 +1182,6 @@ export function App() {
               <LocalMarkdownWorkspace
                 visible={desktopWorkspace === "local-files"}
                 onClose={() => { setLocalFilesKeepAlive(false); void switchDesktopWorkspace("library"); }}
-                pickDirectoryOnMount
                 topbarLeading={topBarLeadingFor("local-files")}
                 topbarTrailing={topBarTrailingFor("local-files")}
                 onDirtyChange={handleLocalMarkdownDirtyChange}

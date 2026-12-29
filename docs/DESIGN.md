@@ -273,15 +273,15 @@ components:
 空间节奏由 `--lake-space-*`（2/4/6/8/12/16/20/24/32/40）承担；
 控件高度由 `--lake-ctl-h`（27）与 `--lake-ctl-h-sm`（22）两个令牌统一，**字段类在多维表表单场景可放宽到 30**。
 
-### Navigation（一级空间活动轨 + 左上工作区菜单，261213 / 261221 用户裁决）
+### Navigation（一级空间活动轨 + 左上工作区菜单，261213 / 261221 / 261229 用户裁决）
 
-左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。261221 用户裁决：轨道只列五个一级空间（小记 / 知识库 / 标签 / AI 写作 / 日记；设置里关闭的空间不渲染），资源 / 回收站 / 设置移入左上工作区菜单。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**261218 用户改口：选中 = 主题色图标 + `--lake-bg-selected` 淡底 + 0.5px 极浅主色内描边（同文档树 `.note-row.active` 的选中态口径；不学思源重色块）**；工作区菜单中的 资源 / 回收站 / 设置 用 lucide 图标。提示 = `.ln-tip`（含 ⌘ 提示）。⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，固定映射不随顺序变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
+左侧**常驻 34px 图标轨**（宽 = `--lake-rail-width`，261215 用户要求再收窄：38 → 34px；材料/层级沿用壳层 `.activity-rail`）。261221 用户裁决：轨道只列一级空间（小记 / 知识库 / 标签 / AI 写作 / 日记 + 本机可用的本地文件；设置里关闭的空间不渲染），资源 / 回收站 / 设置移入左上工作区菜单。**261229 恢复上下两区**：上区贴顶、下区贴底、中间弹性留白；默认全部在上区、下区为空，可把上边图标拖/`⌥↓` 到下方区域。按钮 = `.ln-iconbtn`；**五空间图标 = 自有图形族**（`src/lib/spaceGlyphPaths.ts`，桌面 `SpaceGlyph` / 移动 `SpaceIcon` 两端渲染）：知识库/标签/AI/日记取思源 litheness 原路径，小记取语雀页面 `Note` SVG 原路径；**261218 用户改口：选中 = 主题色图标 + `--lake-bg-selected` 淡底 + 0.5px 极浅主色内描边（同文档树 `.note-row.active` 的选中态口径；不学思源重色块）**；工作区菜单中的 资源 / 回收站 / 设置 用 lucide 图标。提示 = `.ln-tip`（含 ⌘ 提示）。⌘1–5 映射与轨上提示同源 = `src/desktop/spaceNav.ts`（⌘1 知识库 / ⌘2 小记 / ⌘3 标签 / ⌘4 AI 写作 / ⌘5 日记，固定映射不随顺序变化）。**轨元素悬停气泡**（复用 `.ln-tip` 原语）：标题 + ⌘ 提示 + 两行说明（单击切换空间 / 拖动或 ⌥↑⌥↓ 调整位置），按下即收起。专注模式（⌘⇧Enter）隐藏活动轨；目录栏的 docked/floating/collapsed 与轨解耦。
 
 **活动轨选中态（261218 用户改口，推翻 261213「不垫色块」）**：当前空间 = `.activity-rail .activity-rail__btn.is-selected` 走文档选中态三件套 —— `--lake-bg-selected` 底 + `--lake-fg-selected` 图标 + `box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--lake-accent) 30%, transparent)` 极浅主色内描边。选中再 hover 用 `--lake-bg-selected-hover`；未选中 hover 仍是 `--lake-accent-tint`（内描边把「选中」与「悬停淡底」分开）。只改桌面 activity rail，移动 Dock 不动。
 
 **顶栏（261221 用户裁决；同日二改）**：左上 = `Lakex ▾` 工作区菜单 + 云同步 / 磁盘状态，紧挨为一组；`Lakex` 入口按思源两态：无光标时透明纯文本（无框无底），hover 才浮出 `--lake-bg-hover` 轻块底；展开用 `--lake-bg-selected` 淡底。七个空间共享 `DesktopTopBarLeading` 一个渲染点，`DesktopWorkspaceSlotProvider` 只包 leading 槽（只有活动副本接管 `syncBtnRef`）。菜单一级平铺：资源 → 回收站 → 分隔线 → 设置（⌘,）。未配置 S3 或关闭云同步 = 磁盘图标（`isCloudActive` 判据，文案「当前仅本地」）；开启才显示云状态。右上只剩 全文搜索（知识库再加 分屏）。原先「云在搜索右侧」「顶栏左侧无菜单」作废。
 
-**轨道顺序（261221 单列表）**：五个一级空间单列、设备本地自定义；区内拖动换位 / `⌥↑⌥↓` 列表内换位（到边界停住），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = 平铺 id 数组；旧 `{ top, bottom }` 读入时按 top→bottom 过滤掉工具 id，不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 250ms `ease-out` 让位（时长/曲线读 `--lake-motion-panel` / `--lake-ease-standard`）；`prefers-reduced-motion` 下关闭补间。
+**轨道分区与顺序（261229 恢复两区）**：上区贴顶、下区贴底，设备本地自定义；区内拖动换位、跨过两区中线换区、`⌥↑⌥↓` 区内换位并在边界跨区（上区末项 ↓ → 下区开头；下区首项 ↑ → 上区末尾），落 `localStorage` 键 `lakex-local-notes-v3.rail-order`（值 = `{ top, bottom }`；旧平铺数组按当前顺序整体归入上区，旧两区值保留分区并过滤掉工具/设置 id，不进 S3）。**拖动跟手（261213 用户定稿）**：指针处渲染幽灵图标、原按钮留主题色占位，其余图标用 FLIP 250ms `ease-out` 让位（时长/曲线读 `--lake-motion-panel` / `--lake-ease-standard`）；`prefers-reduced-motion` 下关闭补间。
 
 **标签页状态（261221–261222 用户三轮定稿）**：选中 = `.tab-item.active` 更深一档 accent 淡底（`--lake-bg-selected-hover`）+ accent 58% 描边 + accent-text 600；**无底部横线**（261222 用户否定），hover 再加深；不是实心深底反白。钉住 = `.tab-item.pinned` 浅一档 `--lake-bg-selected` 底 + accent 48% 描边 + accent-text 600 + 12px 线性图钉 `.tab-pin`（accent-text 68%，当前页签内 95%，无圆章底色）。261222 末轮定稿：去掉圆形色章，用「普通透明 → 钉住浅底 → 当前深底」三层底色 + 小线性图钉区分，避免独立色块太突兀。未选中普通态维持 medium。
 

@@ -8,6 +8,7 @@
 @import "@milkdown/kit/prose/view/style/prosemirror.css" layer(vendor);
 @import "@milkdown/crepe/theme/common/reset.css" layer(vendor);
 @import "@milkdown/crepe/theme/common/block-edit.css" layer(vendor);
+@import "@milkdown/kit/prose/gapcursor/style/gapcursor.css" layer(vendor);
 @import "@milkdown/crepe/theme/common/code-mirror.css" layer(vendor);
 @import "@milkdown/crepe/theme/common/image-block.css" layer(vendor);
 @import "@milkdown/crepe/theme/common/link-tooltip.css" layer(vendor);

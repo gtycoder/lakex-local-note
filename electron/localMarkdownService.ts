@@ -2,7 +2,7 @@
  * 本地 Markdown 文件服务（261228）：独立于 Lake store / 同步 / SQLite 的纯文件编辑后端。
  *
  * 边界：
- * - 只操作通过系统选择框登记过的单个本地目录（目录 id → 绝对路径），或用户显式打开的 .md 临时条目；
+ * - 只操作通过系统选择框登记过的本地目录（多个；目录 id → 绝对路径），或用户显式打开的 .md 临时条目；
  * - 目录内只用 id + 相对路径（posix），拒绝绝对路径 / .. 越界 / 符号链接逃逸；
  * - 临时条目是「原地引用」而非物理移动/复制：不搬动原文件，只登记路径供编辑器打开；
  * - 不写正文数据库、不做历史/索引/同步；状态只记目录与临时文件清单（userData 下一个 JSON）；
@@ -39,12 +39,12 @@ const COLLATOR = new Intl.Collator("zh-Hans-CN", { numeric: true });
 const IGNORED_DIR = (name: string) => name.startsWith(".") || name === "node_modules";
 
 interface PersistedLocalMarkdownState {
-  version: 1;
-  directory: LocalMarkdownDirectoryInfo | null;
+  version: 2;
+  directories: LocalMarkdownDirectoryInfo[];
   tempFiles: LocalMarkdownTempFileInfo[];
 }
 
-const EMPTY_PERSISTED: PersistedLocalMarkdownState = { version: 1, directory: null, tempFiles: [] };
+const EMPTY_PERSISTED: PersistedLocalMarkdownState = { version: 2, directories: [], tempFiles: [] };
 
 function sha256(bytes: Uint8Array): string {
   return crypto.createHash("sha256").update(bytes).digest("hex");
@@ -125,14 +125,17 @@ export class LocalMarkdownService {
   private loadState(): PersistedLocalMarkdownState {
     try {
       const raw = JSON.parse(fs.readFileSync(this.stateFile, "utf8")) as Partial<PersistedLocalMarkdownState>;
-      const directory = raw.directory && typeof raw.directory.id === "string" && typeof raw.directory.path === "string"
-        ? { id: raw.directory.id, name: String(raw.directory.name ?? ""), path: raw.directory.path, addedAt: Number(raw.directory.addedAt) || 0 }
-        : null;
+      // 只认 v2 形状（多目录）；旧单目录状态不做兼容迁移（登记信息可重建）。
+      const directories = raw.version === 2 && Array.isArray(raw.directories)
+        ? raw.directories
+          .filter((item): item is LocalMarkdownDirectoryInfo => !!item && typeof item.id === "string" && typeof item.path === "string")
+          .map((item) => ({ id: item.id, name: String(item.name ?? ""), path: item.path, addedAt: Number(item.addedAt) || 0 }))
+        : [];
       const tempFiles = Array.isArray(raw.tempFiles)
         ? raw.tempFiles.filter((item): item is LocalMarkdownTempFileInfo => !!item && typeof item.id === "string" && typeof item.path === "string")
           .map((item) => ({ id: item.id, name: String(item.name ?? path.basename(item.path)), path: item.path, addedAt: Number(item.addedAt) || 0 }))
         : [];
-      return { version: 1, directory, tempFiles };
+      return { version: 2, directories, tempFiles };
     } catch {
       return { ...EMPTY_PERSISTED, tempFiles: [] };
     }
@@ -140,15 +143,19 @@ export class LocalMarkdownService {
 
   private pruneState(): boolean {
     let changed = false;
-    if (this.state.directory) {
+    const keptDirectories: LocalMarkdownDirectoryInfo[] = [];
+    const seenPaths = new Set<string>();
+    for (const directory of this.state.directories) {
       try {
-        if (!fs.statSync(this.state.directory.path).isDirectory()) { this.state.directory = null; changed = true; }
-        else {
-          const real = fs.realpathSync(this.state.directory.path);
-          if (real !== this.state.directory.path) { this.state.directory.path = real; changed = true; }
-        }
-      } catch { this.state.directory = null; changed = true; }
+        if (!fs.statSync(directory.path).isDirectory()) { changed = true; continue; }
+        const real = fs.realpathSync(directory.path);
+        if (real !== directory.path) { directory.path = real; changed = true; }
+        if (seenPaths.has(real)) { changed = true; continue; }
+        seenPaths.add(real);
+        keptDirectories.push(directory);
+      } catch { changed = true; }
     }
+    if (keptDirectories.length !== this.state.directories.length) { this.state.directories = keptDirectories; changed = true; }
     const kept = this.state.tempFiles.filter((item) => {
       try { return fs.statSync(item.path).isFile(); } catch { changed = true; return false; }
     });
@@ -171,7 +178,7 @@ export class LocalMarkdownService {
 
   private publicState(): LocalMarkdownState {
     return {
-      directory: this.state.directory ? { ...this.state.directory } : null,
+      directories: this.state.directories.map((directory) => ({ ...directory })),
       tempFiles: this.state.tempFiles.map((item) => ({ ...item })),
     };
   }
@@ -184,26 +191,30 @@ export class LocalMarkdownService {
     let real: string;
     try { real = fs.realpathSync(dirPath); } catch { throw new Error("目录不存在或无法访问"); }
     if (!fs.statSync(real).isDirectory()) throw new Error("请选择一个目录");
-    const same = this.state.directory?.path === real;
+    const existing = this.state.directories.find((directory) => directory.path === real);
+    if (existing) return { ...existing };
     const info: LocalMarkdownDirectoryInfo = {
-      id: same ? this.state.directory!.id : crypto.randomUUID(),
+      id: crypto.randomUUID(),
       name: path.basename(real) || real,
       path: real,
       addedAt: Date.now(),
     };
-    this.state.directory = info;
+    this.state.directories.push(info);
     this.persistState();
     return { ...info };
   }
 
-  closeDirectory(): LocalMarkdownState {
-    if (this.state.directory) { this.state.directory = null; this.persistState(); }
+  closeDirectory(directoryId: string): LocalMarkdownState {
+    const next = this.state.directories.filter((directory) => directory.id !== directoryId);
+    if (next.length !== this.state.directories.length) {
+      this.state.directories = next;
+      this.persistState();
+    }
     return this.publicState();
   }
 
-  listDirectory(): LocalMarkdownTreeNode[] {
-    const directory = this.state.directory;
-    if (!directory) return [];
+  listDirectory(directoryId: string): LocalMarkdownTreeNode[] {
+    const directory = this.requireDirectory(directoryId);
     const root = directory.path;
     const walk = (absDir: string, relDir: string): LocalMarkdownTreeNode[] => {
       let entries: fs.Dirent[];
@@ -228,9 +239,8 @@ export class LocalMarkdownService {
   }
 
   private requireDirectory(directoryId: string): LocalMarkdownDirectoryInfo {
-    const directory = this.state.directory;
-    if (!directory) throw new Error("尚未打开本地目录");
-    if (directory.id !== directoryId) throw new Error("本地目录已切换，请重新打开");
+    const directory = this.state.directories.find((item) => item.id === directoryId);
+    if (!directory) throw new Error("本地目录已移除，请重新打开");
     return directory;
   }
 
@@ -354,7 +364,7 @@ export class LocalMarkdownService {
       throw new Error("创建文件失败：" + errorMessage(error));
     }
     const relPath = toPosix(path.relative(directory.path, abs));
-    return { tree: this.listDirectory(), relPath, name };
+    return { directoryId, tree: this.listDirectory(directoryId), relPath, name };
   }
 
   registerTempFiles(filePaths: readonly string[]): { state: LocalMarkdownState; added: LocalMarkdownTempFileInfo[] } {

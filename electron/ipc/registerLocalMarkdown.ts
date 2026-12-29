@@ -38,8 +38,8 @@ export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownI
   const showOpenDialog = deps.showOpenDialog ?? dialog.showOpenDialog;
 
   ipc.handle("local_md_get_state", (): LocalMarkdownState => service.getState());
-  ipc.handle("local_md_list_directory", (): LocalMarkdownTreeNode[] => service.listDirectory());
-  ipc.handle("local_md_close_directory", (): LocalMarkdownState => service.closeDirectory());
+  ipc.handle("local_md_list_directory", (directoryId: string): LocalMarkdownTreeNode[] => service.listDirectory(directoryId));
+  ipc.handle("local_md_close_directory", (directoryId: string): LocalMarkdownState => service.closeDirectory(directoryId));
 
   ipc.handle("local_md_open_directory_dialog", async (): Promise<LocalMarkdownOpenDirectoryResult | null> => {
     const result = await showDialog(showOpenDialog, {
@@ -48,8 +48,8 @@ export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownI
       properties: ["openDirectory"],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    service.openDirectory(result.filePaths[0]);
-    return { state: service.getState(), tree: service.listDirectory() };
+    const info = service.openDirectory(result.filePaths[0]);
+    return { state: service.getState(), directoryId: info.id, tree: service.listDirectory(info.id) };
   });
 
   ipc.handle("local_md_open_temp_files_dialog", async (): Promise<LocalMarkdownOpenTempResult | null> => {
