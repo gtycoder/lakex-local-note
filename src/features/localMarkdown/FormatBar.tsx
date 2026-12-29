@@ -4,11 +4,12 @@
  */
 import { useState, type ReactNode } from "react";
 import {
-  Bold, ChevronDown, Code, Heading, Highlighter, IndentDecrease, IndentIncrease, Italic, Link,
-  List, ListChecks, ListOrdered, Minus, Quote, Redo2, Strikethrough, Table2, Undo2,
+  Baseline, Bold, ChevronDown, Code, Heading, Highlighter, IndentDecrease, IndentIncrease, Italic, Link,
+  List, ListChecks, ListOrdered, Minus, Quote, Redo2, Strikethrough, Subscript, Superscript, Table2, Underline, Undo2,
 } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
+import { ColorPalette } from "../../components/ui/ColorPalette";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useHeldValue } from "../../hooks/useHeldValue";
 import { HIGHLIGHT_COLORS, type HighlightColorId } from "./highlightColors";
@@ -86,13 +87,49 @@ function ToolbarMenu({ label, icon, hint, items, onFormat }: {
             onClick={() => { setAnchor(null); if (item.cmd) onFormat(item.cmd); }}
           >
             <span className="mdstudio-fmt-menu-main">
-              {item.swatch && <span className="mdstudio-fmt-swatch" style={{ backgroundColor: item.swatch }} aria-hidden="true" />}
+              {item.swatch && (
+                <svg className="mdstudio-fmt-swatch" viewBox="0 0 12 12" aria-hidden="true">
+                  <circle cx="6" cy="6" r="5.75" fill={item.swatch} />
+                </svg>
+              )}
               <span>{item.label}</span>
             </span>
             {item.key && <span className="mdstudio-menu-key">{item.key}</span>}
           </button>
         ))}
       </Menu>
+    </>
+  );
+}
+
+function TextColorButton({ onFormat }: { onFormat: (command: FormatCommand) => void }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <Tooltip label="文字颜色">
+        <button
+          type="button"
+          className="mdstudio-fmt-btn"
+          aria-label="文字颜色"
+          aria-haspopup="dialog"
+          aria-expanded={anchor !== null}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => setAnchor((current) => (current ? null : e.currentTarget))}
+        >
+          <Baseline size={15} aria-hidden="true" />
+        </button>
+      </Tooltip>
+      {anchor && (
+        <ColorPalette
+          anchor={anchor}
+          recentKey="local-markdown-text-color"
+          onPick={(color) => { onFormat(`textColor:${color}`); }}
+          onClose={() => setAnchor(null)}
+          onDefault={() => { onFormat("textColor:none"); }}
+          defaultLabel="默认颜色"
+          defaultKind="text"
+        />
+      )}
     </>
   );
 }
@@ -144,6 +181,7 @@ export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => 
       <div className="mdstudio-fmt-group">
         {btn("bold", "加粗（Ctrl/⌘+B）", <Bold size={15} aria-hidden="true" />)}
         {btn("italic", "斜体（Ctrl/⌘+I）", <Italic size={15} aria-hidden="true" />)}
+        {btn("underline", "下划线", <Underline size={15} aria-hidden="true" />)}
         {btn("strike", "删除线（Ctrl/⌘+Shift+X）", <Strikethrough size={15} aria-hidden="true" />)}
         <ToolbarMenu
           label="高亮"
@@ -152,6 +190,9 @@ export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => 
           onFormat={onFormat}
           items={HIGHLIGHT_ITEMS}
         />
+        <TextColorButton onFormat={onFormat} />
+        {btn("superscript", "上标", <Superscript size={15} aria-hidden="true" />)}
+        {btn("subscript", "下标", <Subscript size={15} aria-hidden="true" />)}
         {btn("inlineCode", "行内代码（Ctrl/⌘+E）", <Code size={15} aria-hidden="true" />)}
         {btn("link", "链接（Ctrl/⌘+K）", <Link size={15} aria-hidden="true" />)}
       </div>

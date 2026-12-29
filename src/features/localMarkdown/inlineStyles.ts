@@ -993,7 +993,7 @@ function computeStyleRewrite(
 }
 
 /** 以事件（删除区间 + 插入标记）构造单次替换，并提供旧→新位置映射。 */
-class EditBuilder {
+export class EditBuilder {
   private readonly deletes: DeleteRange[] = [];
   private readonly inserts: MarkerInsert[] = [];
 

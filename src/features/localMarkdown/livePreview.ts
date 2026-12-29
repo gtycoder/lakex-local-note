@@ -15,6 +15,7 @@ import {
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { highlightColorAt } from './highlightColors';
+import { collectHtmlInlineStyles } from './htmlInlineStyles';
 
 export type LivePreviewResolver = (url: string) => Promise<string | null>;
 
@@ -989,6 +990,22 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
         }
       },
     });
+  }
+
+  // Obsidian 接受的 sanitized inline HTML：下划线 / 上标 / 下标 / 文字颜色。
+  // 只隐藏受支持标签、在内容上叠加样式；不支持的 HTML 保持原样显示。
+  for (const span of collectHtmlInlineStyles(doc.toString())) {
+    hide(span.openFrom, span.openTo);
+    hide(span.closeFrom, span.closeTo);
+    if (span.style === 'underline') {
+      mark(span.contentFrom, span.contentTo, 'cm-lp-underline');
+    } else if (span.style === 'superscript') {
+      mark(span.contentFrom, span.contentTo, 'cm-lp-sup');
+    } else if (span.style === 'subscript') {
+      mark(span.contentFrom, span.contentTo, 'cm-lp-sub');
+    } else if (span.color) {
+      mark(span.contentFrom, span.contentTo, 'cm-lp-color', { style: 'color:' + span.color });
+    }
   }
 
   return Decoration.set(decos, true);

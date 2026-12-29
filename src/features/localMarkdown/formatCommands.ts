@@ -5,10 +5,13 @@ import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
 import { planHighlightColor, planInlineToggle, type HighlightColorChoice, type InlineStyleId, type InlineTogglePlan } from './inlineStyles';
+import { planHtmlInlineToggle, planHtmlTextColor } from './htmlInlineStyles';
 
 export type FormatCommand =
   | 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'headingUp' | 'headingDown'
   | 'bold' | 'italic' | 'strike' | 'highlight' | 'inlineCode' | 'codeblock' | 'quote'
+  | 'underline' | 'superscript' | 'subscript'
+  | `textColor:${string}`
   | 'highlightDefault' | 'highlightRed' | 'highlightOrange' | 'highlightYellow' | 'highlightGreen' | 'highlightBlue' | 'highlightPurple' | 'highlightRemove'
   | 'ul' | 'ol' | 'todo' | 'link' | 'hr' | 'indent' | 'outdent' | 'undo' | 'redo'
   | 'tableInsert' | 'tableRowAbove' | 'tableRowBelow' | 'tableColLeft' | 'tableColRight'
@@ -225,7 +228,8 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
      * 行内样式切换统一走底层引擎（261229）：范围感知、语法树校验、嵌套/交叉/拆分/选区映射。
      * 一次事务写入，userEvent = input.format，避免和普通输入合并成同一步撤销。
      */
-    const dispatchInlinePlan = (plan: InlineTogglePlan | null) => {
+    type InlineDispatchPlan = Pick<InlineTogglePlan, 'from' | 'to' | 'insert' | 'anchor' | 'head'>;
+    const dispatchInlinePlan = (plan: InlineDispatchPlan | null) => {
       if (!plan) {
         view.focus();
         return;
@@ -250,8 +254,22 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
       dispatchInlinePlan(planHighlightColor(doc.toString(), { anchor: sel.anchor, head: sel.head }, color));
     };
 
+    const applyHtmlToggle = (style: 'underline' | 'superscript' | 'subscript') => {
+      dispatchInlinePlan(planHtmlInlineToggle(doc.toString(), { anchor: sel.anchor, head: sel.head }, style));
+    };
+
+    const applyHtmlTextColor = (color: string | null) => {
+      dispatchInlinePlan(planHtmlTextColor(doc.toString(), { anchor: sel.anchor, head: sel.head }, color));
+    };
+
     if (command.startsWith('highlight') && command !== 'highlight' && Object.prototype.hasOwnProperty.call(HIGHLIGHT_COLOR_COMMANDS, command)) {
       applyHighlightColor(HIGHLIGHT_COLOR_COMMANDS[command] ?? null);
+      return;
+    }
+
+    if (command.startsWith('textColor:')) {
+      const color = command.slice('textColor:'.length);
+      applyHtmlTextColor(color === 'none' ? null : color);
       return;
     }
 
@@ -292,6 +310,15 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
         return;
       case 'inlineCode':
         applyInlineStyle('inlineCode');
+        return;
+      case 'underline':
+        applyHtmlToggle('underline');
+        return;
+      case 'superscript':
+        applyHtmlToggle('superscript');
+        return;
+      case 'subscript':
+        applyHtmlToggle('subscript');
         return;
       case 'paragraph':
         mapLines((text, lineFrom) => {
