@@ -18,17 +18,19 @@
  * 写入前调用方可用 verifyInlineToggle 重新解析校验（见文件尾部）。
  */
 import { localMarkdownSyntax } from './parsing';
+import { highlightColorAt } from './highlightColors';
 import type { SyntaxNode } from '@lezer/common';
 
-export type InlineStyleId = 'bold' | 'italic' | 'strike' | 'inlineCode';
+export type InlineStyleId = 'bold' | 'italic' | 'strike' | 'highlight' | 'inlineCode';
 
-export const INLINE_STYLE_IDS: readonly InlineStyleId[] = ['bold', 'italic', 'strike', 'inlineCode'];
+export const INLINE_STYLE_IDS: readonly InlineStyleId[] = ['bold', 'italic', 'strike', 'highlight', 'inlineCode'];
 
 /** 生成 Markdown 时使用的定界符（解析时 _ / __ 也会被识别为同类样式，但重写统一用 * 号）。 */
 export const INLINE_STYLE_MARKER: Readonly<Record<InlineStyleId, string>> = {
   bold: '**',
   italic: '*',
   strike: '~~',
+  highlight: '==',
   inlineCode: '`',
 };
 
@@ -36,6 +38,7 @@ const STYLE_NODE_NAMES: Readonly<Record<InlineStyleId, string>> = {
   bold: 'StrongEmphasis',
   italic: 'Emphasis',
   strike: 'Strikethrough',
+  highlight: 'Highlight',
   inlineCode: 'InlineCode',
 };
 
@@ -43,6 +46,7 @@ const STYLE_MARK_NAMES: Readonly<Record<InlineStyleId, string>> = {
   bold: 'EmphasisMark',
   italic: 'EmphasisMark',
   strike: 'StrikethroughMark',
+  highlight: 'HighlightMark',
   inlineCode: 'CodeMark',
 };
 
@@ -298,13 +302,22 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
           const last = markNodes[markNodes.length - 1];
           if (first.to <= last.from) {
             const markers = markNodes.map((m) => ({ from: m.from, to: m.to }));
+            let contentFrom = first.to;
+            if (style === 'highlight') {
+              const color = highlightColorAt(source, contentFrom);
+              if (color) {
+                // 颜色 emoji 是起始标记的一部分，不算可见内容。
+                markers.splice(1, 0, { from: contentFrom, to: contentFrom + color.emoji.length });
+                contentFrom += color.emoji.length;
+              }
+            }
             spans.push({
               style,
               nodeFrom: ref.from,
               nodeTo: ref.to,
               outerFrom: ref.from,
               outerTo: ref.to,
-              contentFrom: first.to,
+              contentFrom,
               contentTo: last.from,
               openFrom: first.from,
               openTo: first.to,
@@ -559,7 +572,7 @@ interface DeleteRange {
   to: number;
 }
 
-const STYLE_ORDER: readonly InlineStyleId[] = ['bold', 'italic', 'strike', 'inlineCode'];
+const STYLE_ORDER: readonly InlineStyleId[] = ['bold', 'italic', 'strike', 'highlight', 'inlineCode'];
 const OPEN_TAG = 'open';
 const CLOSE_TAG = 'close';
 
@@ -1168,6 +1181,7 @@ function markerPairsFor(style: InlineStyleId): MarkerPair[] {
   if (style === 'bold') return [{ open: '**', close: '**' }, { open: '__', close: '__' }];
   if (style === 'italic') return [{ open: '*', close: '*' }, { open: '_', close: '_' }];
   if (style === 'strike') return [{ open: '~~', close: '~~' }];
+  if (style === 'highlight') return [{ open: '==', close: '==' }];
   return [{ open: '`', close: '`' }];
 }
 
@@ -1404,7 +1418,7 @@ function verifyCodeRemove(analysis: InlineAnalysis, plan: InlineTogglePlan, rang
   return candidate === expected;
 }
 
-function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'strike', pos: number): InlineTogglePlan | null {
+function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'strike' | 'highlight', pos: number): InlineTogglePlan | null {
   // 1) 光标正好落在目标样式的空标记对中间：删除这一对。
   const emptyPair = emptyPairAround(analysis, pos, style);
   if (emptyPair) {
@@ -1461,7 +1475,7 @@ function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'str
 
 function planMarkToggle(
   analysis: InlineAnalysis,
-  style: 'bold' | 'italic' | 'strike',
+  style: 'bold' | 'italic' | 'strike' | 'highlight',
   selection: InlineSelection,
 ): InlineTogglePlan | null {
   const from = Math.min(selection.anchor, selection.head);

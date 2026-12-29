@@ -14,6 +14,7 @@ import {
 } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
+import { highlightColorAt } from './highlightColors';
 
 export type LivePreviewResolver = (url: string) => Promise<string | null>;
 
@@ -861,6 +862,26 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
           case 'QuoteMark': {
             hideWithSpace(fromPos, toPos);
             return false;
+          }
+          case 'Highlight': {
+            const marks = directChildren(node).filter((c) => c.name === 'HighlightMark');
+            if (marks.length >= 2 && marks[0].to <= marks[marks.length - 1].from) {
+              const first = marks[0];
+              const last = marks[marks.length - 1];
+              let contentFrom = first.to;
+              let attrs: Record<string, string> | undefined;
+              const color = highlightColorAt(doc.sliceString(contentFrom, last.from), 0);
+              if (color && contentFrom + color.emoji.length <= last.from) {
+                hide(contentFrom, contentFrom + color.emoji.length);
+                contentFrom += color.emoji.length;
+                attrs = { style: 'background-color: color-mix(in srgb, ' + color.color + ' 32%, transparent)' };
+              }
+              mark(contentFrom, last.from, 'cm-lp-highlight', attrs);
+              hide(first.from, first.to);
+              hide(last.from, last.to);
+            }
+            // 继续下钻，渲染高亮内部的粗体/斜体/行内代码等。
+            return;
           }
           case 'StrongEmphasis': {
             handleWrap(node, 'cm-lp-strong', 'EmphasisMark');

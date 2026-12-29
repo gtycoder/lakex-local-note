@@ -4,7 +4,7 @@
  */
 import { useState, type ReactNode } from "react";
 import {
-  Bold, ChevronDown, Code, Heading, IndentDecrease, IndentIncrease, Italic, Link,
+  Bold, ChevronDown, Code, Heading, Highlighter, IndentDecrease, IndentIncrease, Italic, Link,
   List, ListChecks, ListOrdered, Minus, Quote, Redo2, Strikethrough, Table2, Undo2,
 } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
@@ -121,6 +121,7 @@ export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => 
         {btn("bold", "加粗（Ctrl/⌘+B）", <Bold size={15} aria-hidden="true" />)}
         {btn("italic", "斜体（Ctrl/⌘+I）", <Italic size={15} aria-hidden="true" />)}
         {btn("strike", "删除线（Ctrl/⌘+Shift+X）", <Strikethrough size={15} aria-hidden="true" />)}
+        {btn("highlight", "高亮", <Highlighter size={15} aria-hidden="true" />)}
         {btn("inlineCode", "行内代码（Ctrl/⌘+E）", <Code size={15} aria-hidden="true" />)}
         {btn("link", "链接（Ctrl/⌘+K）", <Link size={15} aria-hidden="true" />)}
       </div>

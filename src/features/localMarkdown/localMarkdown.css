@@ -371,6 +371,10 @@
   text-decoration: line-through;
   color: var(--text-muted);
 }
+.cm-lp-highlight {
+  background-color: var(--selection-match);
+  border-radius: var(--lake-radius-2xs);
+}
 .cm-lp-code-inline {
   font-family: var(--lake-font-family-mono);
   font-size: 0.9em;

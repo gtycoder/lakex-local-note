@@ -8,7 +8,7 @@ import { planInlineToggle, type InlineStyleId } from './inlineStyles';
 
 export type FormatCommand =
   | 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'headingUp' | 'headingDown'
-  | 'bold' | 'italic' | 'strike' | 'inlineCode' | 'codeblock' | 'quote'
+  | 'bold' | 'italic' | 'strike' | 'highlight' | 'inlineCode' | 'codeblock' | 'quote'
   | 'ul' | 'ol' | 'todo' | 'link' | 'hr' | 'indent' | 'outdent' | 'undo' | 'redo'
   | 'tableInsert' | 'tableRowAbove' | 'tableRowBelow' | 'tableColLeft' | 'tableColRight'
   | 'tableDelRow' | 'tableDelCol' | 'tableDelete';
@@ -262,6 +262,9 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
         return;
       case 'strike':
         applyInlineStyle('strike');
+        return;
+      case 'highlight':
+        applyInlineStyle('highlight');
         return;
       case 'inlineCode':
         applyInlineStyle('inlineCode');
