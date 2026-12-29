@@ -11,14 +11,35 @@ import { Menu } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useHeldValue } from "../../hooks/useHeldValue";
+import { HIGHLIGHT_COLORS, type HighlightColorId } from "./highlightColors";
 import type { FormatCommand } from "./formatCommands";
 
 interface MenuItem {
   label?: string;
   cmd?: FormatCommand;
   key?: string;
+  /** 菜单项前的色块（颜色由内容色板提供，不新造色值）。 */
+  swatch?: string;
   divider?: boolean;
 }
+
+const HIGHLIGHT_COLOR_COMMANDS: Record<HighlightColorId, FormatCommand> = {
+  red: "highlightRed",
+  orange: "highlightOrange",
+  yellow: "highlightYellow",
+  green: "highlightGreen",
+  blue: "highlightBlue",
+  purple: "highlightPurple",
+};
+
+const HIGHLIGHT_ITEMS: MenuItem[] = [
+  { label: "切换高亮", cmd: "highlight" },
+  { divider: true },
+  { label: "默认（无颜色）", cmd: "highlightDefault" },
+  ...HIGHLIGHT_COLORS.map((color) => ({ label: color.label, cmd: HIGHLIGHT_COLOR_COMMANDS[color.id], swatch: color.color })),
+  { divider: true },
+  { label: "清除高亮", cmd: "highlightRemove" },
+];
 
 function ToolbarMenu({ label, icon, hint, items, onFormat }: {
   label: string;
@@ -64,7 +85,10 @@ function ToolbarMenu({ label, icon, hint, items, onFormat }: {
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { setAnchor(null); if (item.cmd) onFormat(item.cmd); }}
           >
-            <span>{item.label}</span>
+            <span className="mdstudio-fmt-menu-main">
+              {item.swatch && <span className="mdstudio-fmt-swatch" style={{ backgroundColor: item.swatch }} aria-hidden="true" />}
+              <span>{item.label}</span>
+            </span>
             {item.key && <span className="mdstudio-menu-key">{item.key}</span>}
           </button>
         ))}
@@ -121,7 +145,13 @@ export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => 
         {btn("bold", "加粗（Ctrl/⌘+B）", <Bold size={15} aria-hidden="true" />)}
         {btn("italic", "斜体（Ctrl/⌘+I）", <Italic size={15} aria-hidden="true" />)}
         {btn("strike", "删除线（Ctrl/⌘+Shift+X）", <Strikethrough size={15} aria-hidden="true" />)}
-        {btn("highlight", "高亮", <Highlighter size={15} aria-hidden="true" />)}
+        <ToolbarMenu
+          label="高亮"
+          icon={<Highlighter size={15} aria-hidden="true" />}
+          hint="高亮（Obsidian == 语法，可选六色）"
+          onFormat={onFormat}
+          items={HIGHLIGHT_ITEMS}
+        />
         {btn("inlineCode", "行内代码（Ctrl/⌘+E）", <Code size={15} aria-hidden="true" />)}
         {btn("link", "链接（Ctrl/⌘+K）", <Link size={15} aria-hidden="true" />)}
       </div>

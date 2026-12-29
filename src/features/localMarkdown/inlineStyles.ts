@@ -18,7 +18,7 @@
  * 写入前调用方可用 verifyInlineToggle 重新解析校验（见文件尾部）。
  */
 import { localMarkdownSyntax } from './parsing';
-import { highlightColorAt } from './highlightColors';
+import { highlightColorAt, highlightEmoji, type HighlightColorId } from './highlightColors';
 import type { SyntaxNode } from '@lezer/common';
 
 export type InlineStyleId = 'bold' | 'italic' | 'strike' | 'highlight' | 'inlineCode';
@@ -93,8 +93,10 @@ export interface StyleSpan {
   /** 尾定界符范围 */
   closeFrom: number;
   closeTo: number;
-  /** 本样式全部定界符范围（通常两项） */
+  /** 本样式全部定界符范围（通常两项；高亮含颜色 emoji 时含三项） */
   markers: { from: number; to: number }[];
+  /** 仅高亮：颜色 id；缺省 = 默认高亮（无颜色 emoji） */
+  highlightColor?: HighlightColorId;
 }
 
 export interface LinkInfo {
@@ -130,6 +132,8 @@ export interface InlineUnit {
   container: number;
   /** 该单元当前具有的样式集合 */
   styles: Set<InlineStyleId>;
+  /** 仅高亮：该单元当前的高亮颜色 id；缺省 = 默认无颜色 */
+  highlightColor?: HighlightColorId;
 }
 
 export interface InlineAnalysis {
@@ -146,6 +150,20 @@ export interface InlineAnalysis {
   lineEnds: number[];
   /** 可直接参与「连续合并」的非单元标记：样式定界符 + 链接语法 */
   gapAllowedRanges: { from: number; to: number }[];
+}
+
+/** 取覆盖该范围的、最内层高亮 span 的颜色 id。 */
+function highlightColorForRange(spans: StyleSpan[], from: number, to: number): HighlightColorId | undefined {
+  let color: HighlightColorId | undefined;
+  for (const span of spans) {
+    if (span.style !== 'highlight') continue;
+    if (from >= span.contentFrom && to <= span.contentTo) color = span.highlightColor;
+  }
+  return color;
+}
+
+function highlightColorFromKey(key: string | undefined): HighlightColorId | undefined {
+  return key && key !== 'default' ? (key as HighlightColorId) : undefined;
 }
 
 function pushRange(list: { from: number; to: number }[], from: number, to: number): void {
@@ -303,12 +321,14 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
           if (first.to <= last.from) {
             const markers = markNodes.map((m) => ({ from: m.from, to: m.to }));
             let contentFrom = first.to;
+            let highlightColor: HighlightColorId | undefined;
             if (style === 'highlight') {
               const color = highlightColorAt(source, contentFrom);
               if (color) {
                 // 颜色 emoji 是起始标记的一部分，不算可见内容。
                 markers.splice(1, 0, { from: contentFrom, to: contentFrom + color.emoji.length });
                 contentFrom += color.emoji.length;
+                highlightColor = color.id;
               }
             }
             spans.push({
@@ -324,6 +344,7 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
               closeFrom: last.from,
               closeTo: last.to,
               markers,
+              highlightColor,
             });
             if (style === 'inlineCode') {
               nonHtmlAtoms.push({ type: 'code', from: ref.from, to: ref.to, contentFrom: first.to, contentTo: last.from });
@@ -478,6 +499,7 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
           line: lineIndexAt(lineStarts, start) + 1,
           container: container.from,
           styles,
+          highlightColor: highlightColorForRange(activeSpans, start, end),
         });
         p = end;
         continue;
@@ -506,6 +528,7 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
         line: lineIndexAt(lineStarts, p) + 1,
         container: container.from,
         styles,
+        highlightColor: highlightColorForRange(activeSpans, p, p + 1),
       });
       p++;
     }
@@ -746,7 +769,9 @@ function expandSelectionForMark(analysis: InlineAnalysis, ranges: RawRange[], ta
   return out;
 }
 
-function buildRawRuns(analysis: InlineAnalysis, target: Set<number>, lines: Set<number>): Run[] {
+type UnitColorKey = (unit: InlineUnit) => string;
+
+function buildRawRuns(analysis: InlineAnalysis, target: Set<number>, lines: Set<number>, colorKey?: UnitColorKey): Run[] {
   const runs: Run[] = [];
   let current: Run | null = null;
   for (const unit of analysis.units) {
@@ -756,7 +781,7 @@ function buildRawRuns(analysis: InlineAnalysis, target: Set<number>, lines: Set<
       continue;
     }
     const last = current ? current.units[current.units.length - 1] : null;
-    if (current && last && current.container === unit.container && mergeableGap(analysis, last.rawTo, unit.rawFrom)) {
+    if (current && last && current.container === unit.container && mergeableGap(analysis, last.rawTo, unit.rawFrom) && (!colorKey || colorKey(last) === colorKey(unit))) {
       current.units.push(unit);
       current.to = unit.rawTo;
       continue;
@@ -767,12 +792,12 @@ function buildRawRuns(analysis: InlineAnalysis, target: Set<number>, lines: Set<
   return runs;
 }
 
-function mergeRuns(runs: Run[]): Run[] {
+function mergeRuns(runs: Run[], colorKey?: UnitColorKey): Run[] {
   const sorted = [...runs].sort((a, b) => a.from - b.from || a.to - b.to);
   const out: Run[] = [];
   for (const run of sorted) {
     const last = out[out.length - 1];
-    if (last && run.from <= last.to) {
+    if (last && run.from <= last.to && (!colorKey || colorKey(last.units[0]) === colorKey(run.units[0]))) {
       const seen = new Set(last.units.map((u) => u.id));
       for (const u of run.units) if (!seen.has(u.id)) last.units.push(u);
       last.units.sort((a, b) => a.rawFrom - b.rawFrom);
@@ -919,6 +944,7 @@ function computeStyleRewrite(
   style: InlineStyleId,
   targetCovered: Set<number>,
   initialLines: Set<number>,
+  colorKey?: UnitColorKey,
 ): StyleRewriteResult {
   const target = new Set(targetCovered);
   const lines = new Set(initialLines);
@@ -943,7 +969,7 @@ function computeStyleRewrite(
   let runs: Run[] = [];
   for (let iter = 0; iter < 16; iter++) {
     closeLines();
-    runs = buildRawRuns(analysis, target, lines).map(trimRunWhitespace).filter((r): r is Run => r !== null);
+    runs = buildRawRuns(analysis, target, lines, colorKey).map(trimRunWhitespace).filter((r): r is Run => r !== null);
     let addedCoverage = false;
     for (const run of runs) {
       if (closureExpandRun(analysis, style, run, target, lines)) addedCoverage = true;
@@ -951,7 +977,7 @@ function computeStyleRewrite(
     if (!addedCoverage) break;
   }
   // 闭包扩展可能让相邻 run 相接/重叠（例如两个 run 都扩到同一个其它样式 span）；合并避免重复/相接的标记。
-  runs = mergeRuns(runs)
+  runs = mergeRuns(runs, colorKey)
     .map(trimRunWhitespace)
     .filter((r): r is Run => r !== null);
   if (style === 'bold' || style === 'italic' || style === 'strike') {
@@ -1084,13 +1110,17 @@ function applyStyleRewriteToBuilder(
   builder: EditBuilder,
   style: InlineStyleId,
   rewrite: StyleRewriteResult,
+  colorKey?: UnitColorKey,
 ): void {
   for (const span of rewrite.deleteSpans) {
     for (const m of span.markers) builder.deleteRange(m.from, m.to);
   }
   const marker = INLINE_STYLE_MARKER[style];
   for (const run of rewrite.runs) {
-    builder.insertMarker(run.from, marker, 'open', style);
+    const openMarker = style === 'highlight'
+      ? marker + highlightEmoji(colorKey ? highlightColorFromKey(colorKey(run.units[0])) : run.units[0].highlightColor)
+      : marker;
+    builder.insertMarker(run.from, openMarker, 'open', style);
     builder.insertMarker(run.to, marker, 'close', style);
   }
 }
@@ -1329,7 +1359,7 @@ function verifyEmptyPairRemoval(analysis: InlineAnalysis, plan: InlineTogglePlan
  *  - 可见单元序列（文字/原子及其它样式）完全不变；
  *  - 重写行上的目标样式覆盖 == 最终 runs 覆盖；未重写行保持原样。
  */
-function verifyMarkPlan(analysis: InlineAnalysis, style: InlineStyleId, plan: InlineTogglePlan, rewrite: StyleRewriteResult): boolean {
+function verifyMarkPlan(analysis: InlineAnalysis, style: InlineStyleId, plan: InlineTogglePlan, rewrite: StyleRewriteResult, colorKey?: UnitColorKey): boolean {
   const candidate = analyzeInlineMarkdown(reconstructSource(analysis.source, plan));
   if (candidate.units.length !== analysis.units.length) return false;
   const runUnits = new Set<number>();
@@ -1340,6 +1370,14 @@ function verifyMarkPlan(analysis: InlineAnalysis, style: InlineStyleId, plan: In
     if (a.text !== b.text || a.kind !== b.kind || a.atomType !== b.atomType) return false;
     const expectedTarget = rewrite.rewriteLines.has(a.line) ? runUnits.has(a.id) : a.styles.has(style);
     if (b.styles.has(style) !== expectedTarget) return false;
+    if (style === 'highlight') {
+      const expectedColor = expectedTarget
+        ? (rewrite.rewriteLines.has(a.line)
+            ? highlightColorFromKey(colorKey ? colorKey(a) : (a.highlightColor ?? 'default'))
+            : a.highlightColor)
+        : undefined;
+      if (b.highlightColor !== expectedColor) return false;
+    }
     const otherA = [...a.styles].filter((s) => s !== style).sort().join('+');
     const otherB = [...b.styles].filter((s) => s !== style).sort().join('+');
     if (otherA !== otherB) return false;
@@ -1419,6 +1457,7 @@ function verifyCodeRemove(analysis: InlineAnalysis, plan: InlineTogglePlan, rang
 }
 
 function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'strike' | 'highlight', pos: number): InlineTogglePlan | null {
+  const colorKey: UnitColorKey | undefined = style === 'highlight' ? (unit) => unit.highlightColor ?? 'default' : undefined;
   // 1) 光标正好落在目标样式的空标记对中间：删除这一对。
   const emptyPair = emptyPairAround(analysis, pos, style);
   if (emptyPair) {
@@ -1443,12 +1482,12 @@ function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'str
       for (const u of units) existing.delete(u.id);
       const lines = new Set<number>();
       for (const u of units) lines.add(u.line);
-      const rewrite = computeStyleRewrite(analysis, style, existing, lines);
+      const rewrite = computeStyleRewrite(analysis, style, existing, lines, colorKey);
       const builder = new EditBuilder();
-      applyStyleRewriteToBuilder(builder, style, rewrite);
+      applyStyleRewriteToBuilder(builder, style, rewrite, colorKey);
       const plan = finishCursorPlan(builder, analysis.source, style, 'remove', pos);
       if (!plan) return null;
-      return verifyMarkPlan(analysis, style, plan, rewrite) ? plan : null;
+      return verifyMarkPlan(analysis, style, plan, rewrite, colorKey) ? plan : null;
     }
   }
   for (const span of targetSpans) {
@@ -1473,10 +1512,16 @@ function markCaretPlan(analysis: InlineAnalysis, style: 'bold' | 'italic' | 'str
   return { from: built.from, to: built.to, insert: built.insert, anchor: cursor, head: cursor, action: 'insert-empty', style };
 }
 
+interface MarkToggleOptions {
+  forceAction?: 'add' | 'remove';
+  highlightOverride?: { color: HighlightColorId | null; recolorSelected: boolean };
+}
+
 function planMarkToggle(
   analysis: InlineAnalysis,
   style: 'bold' | 'italic' | 'strike' | 'highlight',
   selection: InlineSelection,
+  opts?: MarkToggleOptions,
 ): InlineTogglePlan | null {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
@@ -1508,7 +1553,7 @@ function planMarkToggle(
   if (!nonWs.length) return null;
 
   const allHave = nonWs.every((u) => u.styles.has(style));
-  const action: 'add' | 'remove' = allHave ? 'remove' : 'add';
+  const action: 'add' | 'remove' = opts?.forceAction ?? (allHave ? 'remove' : 'add');
   let effFrom = Math.min(...expanded.map((r) => r.from));
   let effTo = Math.max(...expanded.map((r) => r.to));
 
@@ -1542,6 +1587,16 @@ function planMarkToggle(
     nonWs = nonWhitespaceUnits(selectedUnits);
   }
 
+  const highlightOverride = style === 'highlight' ? opts?.highlightOverride : undefined;
+  const overrideColorByUnit = new Map<number, string>();
+  if (highlightOverride?.recolorSelected) {
+    for (const u of selectedUnits) overrideColorByUnit.set(u.id, highlightOverride.color ?? 'default');
+  }
+  const fallbackColor = highlightOverride ? (highlightOverride.color ?? 'default') : undefined;
+  const colorKey: UnitColorKey | undefined = style === 'highlight'
+    ? (unit) => overrideColorByUnit.get(unit.id) ?? (unit.highlightColor ?? fallbackColor ?? 'default')
+    : undefined;
+
   const existing = new Set<number>();
   for (const u of analysis.units) if (u.styles.has(style)) existing.add(u.id);
   const target = new Set(existing);
@@ -1552,9 +1607,9 @@ function planMarkToggle(
   const lines = new Set<number>();
   for (const u of selectedUnits) lines.add(u.line);
 
-  const rewrite = computeStyleRewrite(analysis, style, target, lines);
+  const rewrite = computeStyleRewrite(analysis, style, target, lines, colorKey);
   const builder = new EditBuilder();
-  applyStyleRewriteToBuilder(builder, style, rewrite);
+  applyStyleRewriteToBuilder(builder, style, rewrite, colorKey);
 
   let mapFrom = effFrom;
   let mapTo = effTo;
@@ -1573,7 +1628,7 @@ function planMarkToggle(
   }
   const plan = finishPlan(builder, analysis.source, style, action, selection, mapFrom, mapTo);
   if (!plan) return null;
-  return verifyMarkPlan(analysis, style, plan, rewrite) ? plan : null;
+  return verifyMarkPlan(analysis, style, plan, rewrite, colorKey) ? plan : null;
 }
 
 
@@ -1806,6 +1861,28 @@ function planCodeToggle(analysis: InlineAnalysis, selection: InlineSelection): I
  * 规划一次行内样式切换。纯函数：不依赖 CodeMirror 视图，可在测试里直接驱动。
  * 返回 null 表示 no-op（例如选区落在行内代码内部时加粗、只选中了空白等）。
  */
+export type HighlightColorChoice = HighlightColorId | 'default' | null;
+
+/** 设置/清除高亮颜色：add 语义（非 toggle）；仅处理非空选区。 */
+export function planHighlightColor(
+  source: string,
+  selection: InlineSelection,
+  color: HighlightColorChoice,
+): InlineTogglePlan | null {
+  const analysis = analyzeInlineMarkdown(source);
+  const clamp = (n: number) => Math.max(0, Math.min(source.length, n));
+  const safeSelection: InlineSelection = { anchor: clamp(selection.anchor), head: clamp(selection.head) };
+  if (safeSelection.anchor === safeSelection.head) return null;
+  return planMarkToggle(
+    analysis,
+    'highlight',
+    safeSelection,
+    color === null
+      ? { forceAction: 'remove' }
+      : { forceAction: 'add', highlightOverride: { color: color === 'default' ? null : color, recolorSelected: true } },
+  );
+}
+
 export function planInlineToggle(
   source: string,
   selection: InlineSelection,

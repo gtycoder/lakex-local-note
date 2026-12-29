@@ -269,6 +269,14 @@
 .mdstudio-fmt-h { font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-bold); }
 .mdstudio-fmt-glyph { font-family: var(--lake-font-family-mono); font-size: var(--lake-font-size-tiny); font-weight: var(--lake-font-weight-bold); }
 .mdstudio-fmt-menu-label { font-size: var(--lake-font-size-small); }
+.mdstudio-fmt-menu-main { display: inline-flex; align-items: center; gap: var(--lake-space-xs); min-width: 0; }
+.mdstudio-fmt-swatch {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: var(--lake-radius-pill);
+  box-shadow: inset 0 0 0 0.5px var(--lake-border-strong);
+}
 .mdstudio-format-menu .mdstudio-fmt-menu-item { justify-content: space-between; gap: var(--lake-space-xl); }
 .mdstudio-menu-key { margin-left: auto; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
 .mdstudio-editor-host { flex: 1 1 auto; min-height: 0; overflow: hidden; }

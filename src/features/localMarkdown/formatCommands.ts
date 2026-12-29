@@ -4,14 +4,26 @@
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
-import { planInlineToggle, type InlineStyleId } from './inlineStyles';
+import { planHighlightColor, planInlineToggle, type HighlightColorChoice, type InlineStyleId, type InlineTogglePlan } from './inlineStyles';
 
 export type FormatCommand =
   | 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'headingUp' | 'headingDown'
   | 'bold' | 'italic' | 'strike' | 'highlight' | 'inlineCode' | 'codeblock' | 'quote'
+  | 'highlightDefault' | 'highlightRed' | 'highlightOrange' | 'highlightYellow' | 'highlightGreen' | 'highlightBlue' | 'highlightPurple' | 'highlightRemove'
   | 'ul' | 'ol' | 'todo' | 'link' | 'hr' | 'indent' | 'outdent' | 'undo' | 'redo'
   | 'tableInsert' | 'tableRowAbove' | 'tableRowBelow' | 'tableColLeft' | 'tableColRight'
   | 'tableDelRow' | 'tableDelCol' | 'tableDelete';
+
+const HIGHLIGHT_COLOR_COMMANDS: Partial<Record<FormatCommand, HighlightColorChoice>> = {
+  highlightDefault: 'default',
+  highlightRed: 'red',
+  highlightOrange: 'orange',
+  highlightYellow: 'yellow',
+  highlightGreen: 'green',
+  highlightBlue: 'blue',
+  highlightPurple: 'purple',
+  highlightRemove: null,
+};
 
 function splitMdTableRow(line: string): string[] {
   const s = line.trim();
@@ -213,8 +225,7 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
      * 行内样式切换统一走底层引擎（261229）：范围感知、语法树校验、嵌套/交叉/拆分/选区映射。
      * 一次事务写入，userEvent = input.format，避免和普通输入合并成同一步撤销。
      */
-    const applyInlineStyle = (style: InlineStyleId) => {
-      const plan = planInlineToggle(doc.toString(), { anchor: sel.anchor, head: sel.head }, style);
+    const dispatchInlinePlan = (plan: InlineTogglePlan | null) => {
       if (!plan) {
         view.focus();
         return;
@@ -230,6 +241,19 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
       view.dispatch(spec);
       view.focus();
     };
+
+    const applyInlineStyle = (style: InlineStyleId) => {
+      dispatchInlinePlan(planInlineToggle(doc.toString(), { anchor: sel.anchor, head: sel.head }, style));
+    };
+
+    const applyHighlightColor = (color: HighlightColorChoice) => {
+      dispatchInlinePlan(planHighlightColor(doc.toString(), { anchor: sel.anchor, head: sel.head }, color));
+    };
+
+    if (command.startsWith('highlight') && command !== 'highlight' && Object.prototype.hasOwnProperty.call(HIGHLIGHT_COLOR_COMMANDS, command)) {
+      applyHighlightColor(HIGHLIGHT_COLOR_COMMANDS[command] ?? null);
+      return;
+    }
 
     const mapLines = (
       transform: (text: string, lineFrom: number, index: number) => { from: number; to: number; insert: string } | null,

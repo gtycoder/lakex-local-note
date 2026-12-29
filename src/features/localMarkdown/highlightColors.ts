@@ -31,3 +31,9 @@ export function highlightColorById(id: HighlightColorId): HighlightColorDef {
   if (!found) throw new Error("unknown highlight color: " + id);
   return found;
 }
+
+/** 颜色 id → 高亮起始标记中的颜色 emoji；默认高亮返回空串。 */
+export function highlightEmoji(id: HighlightColorId | undefined): string {
+  if (!id) return "";
+  return HIGHLIGHT_COLORS.find((c) => c.id === id)?.emoji ?? "";
+}

@@ -3,7 +3,8 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
-import { analyzeInlineMarkdown, planInlineToggle } from "./inlineStyles";
+import { analyzeInlineMarkdown, planHighlightColor, planInlineToggle } from "./inlineStyles";
+import type { HighlightColorChoice } from "./inlineStyles";
 import { livePreview } from "./livePreview";
 import { localMarkdownSyntax } from "./parsing";
 
@@ -20,6 +21,12 @@ afterEach(() => {
 
 function apply(source: string, from: number, to: number): string {
   const plan = planInlineToggle(source, { anchor: from, head: to }, "highlight");
+  expect(plan).not.toBeNull();
+  return source.slice(0, plan!.from) + plan!.insert + source.slice(plan!.to);
+}
+
+function applyColor(source: string, from: number, to: number, color: HighlightColorChoice): string {
+  const plan = planHighlightColor(source, { anchor: from, head: to }, color);
   expect(plan).not.toBeNull();
   return source.slice(0, plan!.from) + plan!.insert + source.slice(plan!.to);
 }
@@ -49,6 +56,23 @@ describe("本地 Markdown 高亮（==）", () => {
     const analysis = analyzeInlineMarkdown("==🔴red==");
     expect(analysis.units.map((u) => u.text).join("")).toBe("red");
     expect([...analysis.units[0].styles]).toContain("highlight");
+    expect(analysis.units[0].highlightColor).toBe("red");
+  });
+
+  it("设置高亮颜色会补上高亮并写入颜色 emoji", () => {
+    expect(applyColor("hello world", 6, 11, "red")).toBe("hello ==🔴world==");
+    expect(analyzeInlineMarkdown("hello ==🔴world==").units.find((u) => u.text === "w")?.highlightColor).toBe("red");
+  });
+
+  it("已有高亮可换色、改回默认、去掉，未选中的高亮保持原色", () => {
+    expect(applyColor("hello ==🔴world==", 10, 15, "blue")).toBe("hello ==🔵world==");
+    expect(applyColor("hello ==🔴world==", 10, 15, "default")).toBe("hello ==world==");
+    expect(applyColor("hello ==🔴world==", 10, 15, null)).toBe("hello world");
+    expect(applyColor("==🔴red== plain", 10, 15, "green")).toBe("==🔴red== ==🟢plain==");
+  });
+
+  it("普通高亮开关不动已有彩色高亮的颜色", () => {
+    expect(apply("==🔴red== plain", 10, 15)).toBe("==🔴red== ==plain==");
   });
 
   it("渲染时隐藏 == 标记与颜色 emoji，并套高亮类", async () => {
