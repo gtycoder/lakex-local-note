@@ -88,6 +88,7 @@
     "@dlient/lakex-doc-react": "file:./vendor/lakex-doc-react",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
+    "@mnaoumov/obsidian-markdown-parser": "1.2.1",
     "@tanstack/react-virtual": "3.14.19",
     "@types/better-sqlite3": "^9.6.0",
     "@types/mdast": "4.0.4",

@@ -32,7 +32,7 @@
 
 ## 代码位置
 
-- 渲染层：`src/features/localMarkdown/`（`LocalMarkdownWorkspace.tsx`、`LocalMarkdownEditor.tsx`、`livePreview.ts`、`formatCommands.ts`、`inlineStyles.ts`、`FormatBar.tsx`、`theme.ts`、`localMarkdown.css`）；多标签条复用 `src/features/editor/TabStrip.tsx`（`TabItemVisual` / `TabContextMenu` / `useTabStripDrag`，通过 `allowPin=false`、`onTabsClose`、`onTabsReorder` 适配）。
+- 渲染层：`src/features/localMarkdown/`（`LocalMarkdownWorkspace.tsx`、`LocalMarkdownEditor.tsx`、`livePreview.ts`、`markdownLanguage.ts`、`formatCommands.ts`、`inlineStyles.ts`、`FormatBar.tsx`、`theme.ts`、`localMarkdown.css`）；多标签条复用 `src/features/editor/TabStrip.tsx`（`TabItemVisual` / `TabContextMenu` / `useTabStripDrag`，通过 `allowPin=false`、`onTabsClose`、`onTabsReorder` 适配）。
 - 主进程：`electron/localMarkdownService.ts`、`electron/ipc/registerLocalMarkdown.ts`；共用类型 `src/core/localMarkdown.ts`。
 - 入口：`DesktopActivityRail` 的「本地文件」项（`desktop/spaceNav.ts` + `lib/spaceGlyphPaths.ts`）+ `App.tsx` 的 `local-files` 空间页与 `local-files-active` 壳层；不改 Lake 标签/同步状态机。
 - 许可：实时预览与格式命令改编自 MDnotes v0.4.3（MIT，Copyright (c) 2026 liqiang，https://gitee.com/lq-588/mdnotes）；声明与全文见 `NOTICE`、`LICENSES/MDnotes-MIT.txt`，源文件头保留出处。
@@ -54,6 +54,16 @@
 
 ## 验证与边界
 
-- 自动化：`electron/localMarkdownService.test.ts`（目录树/创建/读写 BOM+CRLF/冲突/越界/图片/临时文件）；`src/features/localMarkdown/formatCommands.test.ts`（命令接入/嵌套连续切换/撤销/反向选区/空光标）；`inlineStyles.test.ts`（35 条行内样式矩阵）、`inlineStyles.edge.test.ts`（52 条：空选区预演输入、嵌套/交叉/拆段、CJK/emoji/标点 flanking、链接/图片/HTML/自动链接、代码围栏与往返、列表/引用/表格/多行/frontmatter、畸形文档安全、随机选区的属性测试 + mdast/GFM 独立解析器交叉校验、1200 段大文档回归）、`inlineStyles.livePreview.render.test.ts`（格式命令 + 实时预览端到端，渲染态无标记泄漏）、`livePreviewNested.test.ts`；`LocalMarkdownWorkspace.render.test.tsx`（多标签打开/切换/新建/关闭/右键关闭其他）；`src/features/editor/tabStrip*`（共享 TabStrip）；`src/desktop/DesktopActivityRail.render.test.tsx`（本地文件项/能力隐藏/选中态）；`src/desktop/localFilesSpaceWiring.test.ts`；`useWindowShortcuts.test.ts` 挂起用例。
+- 自动化：`electron/localMarkdownService.test.ts`（目录树/创建/读写 BOM+CRLF/冲突/越界/图片/临时文件）；`src/features/localMarkdown/markdownLanguage.test.ts`；`src/features/localMarkdown/formatCommands.test.ts`（命令接入/嵌套连续切换/撤销/反向选区/空光标）；`inlineStyles.test.ts`（35 条行内样式矩阵）、`inlineStyles.edge.test.ts`（52 条：空选区预演输入、嵌套/交叉/拆段、CJK/emoji/标点 flanking、链接/图片/HTML/自动链接、代码围栏与往返、列表/引用/表格/多行/frontmatter、畸形文档安全、随机选区的属性测试 + mdast/GFM 独立解析器交叉校验、1200 段大文档回归）、`inlineStyles.livePreview.render.test.ts`（格式命令 + 实时预览端到端，渲染态无标记泄漏）、`livePreviewNested.test.ts`；`LocalMarkdownWorkspace.render.test.tsx`（多标签打开/切换/新建/关闭/右键关闭其他）；`src/features/editor/tabStrip*`（共享 TabStrip）；`src/desktop/DesktopActivityRail.render.test.tsx`（本地文件项/能力隐藏/选中态）；`src/desktop/localFilesSpaceWiring.test.ts`；`useWindowShortcuts.test.ts` 挂起用例。
 - 隔离 Electron 实测（`LAKE_RENDERER=scheme` + 临时 userData）：从左侧活动轨进入本地文件空间、多文件多标签打开/切换/关闭、共享右键关闭其他、切换标签自动保存、新建 md、渲染/源码切换、工具栏加粗、编辑并保存到磁盘、临时文件打开且原文件不变、脏关闭三选项、本地图片显示、外部修改冲突与覆盖保存。
 - 当前有意不做：文件夹拖拽/重排、全文搜索、标签钉住/分屏、回收站/重命名/删除文件、远程图片加载、富文本 HTML 粘贴与图片粘贴落盘、移动端入口。
+
+## 解析层与版本策略（261229）
+
+解析器用 `@mnaoumov/obsidian-markdown-parser` 的 `/lezer` 子入口：配置集中在 `src/features/localMarkdown/markdownLanguage.ts`，在 `@codemirror/lang-markdown` 的 CommonMark 基础上叠加 `obsidianMarkdown`（该扩展自带 GFM 的表格/删除线/自动链接/任务列表，以及 Obsidian 的 wikilink、嵌入、callout、高亮、标签、注释、脚注、公式、块 id、frontmatter）。解析树保留 `StrongEmphasis`/`Emphasis`/`Strikethrough`/`InlineCode` 等既有节点名，`inlineStyles.ts` 与 `livePreview.ts` 的现有处理不受影响；新增的 Obsidian 节点目前只解析，尚未接渲染与格式命令。
+
+- **只引子入口**：不引包根（会带入 micromark、markdown-it、CodeMirror 5 等全部适配器），也不引 `/editor`（依赖 `node:module`，浏览器打包失败）。以后用 metadata 时单引 `/metadata`，并与主包锁同一版本。
+- **版本在 package.json 精确锁定**（`1.2.1`，不用 `^`/`~`），lockfile 入库。
+- **升级是显式判断，不自动升级**：依赖机器人或人工发现新版本只作为候选，不自动合并；升级单独一次提交，并过 `npx tsc --noEmit`、`src/features/localMarkdown` 测试、受影响语法的渲染冒烟、`git diff --check`。节点名或 metadata 形状有变化时，同步调整 livePreview/命令层和本文件。
+- **只在有理由时升级**：安全修复、我们实际使用的语法修复、目标 Obsidian 版本变更、CodeMirror/Lezer 兼容问题、大版本。其余 release 不追。本机 Obsidian 1.15.1 是语法行为的对照基线。
+- **来源合规**：MIT；但作者披露部分规则来自阅读 Obsidian 的闭源打包 JS（非 clean-room，仓库声明不含 Obsidian 代码）。正式对外发布前需单独做合规判断。

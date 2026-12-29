@@ -8,8 +8,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, dropCursor, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from "@codemirror/commands";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { languages } from "@codemirror/language-data";
+import { localMarkdownLanguage } from "./markdownLanguage";
 import { livePreview, type LivePreviewResolver } from "./livePreview";
 import { localMarkdownEditorTheme, localMarkdownHighlighting } from "./theme";
 import { applyFormatCommand, type FormatCommand } from "./formatCommands";
@@ -103,7 +102,7 @@ function LocalMarkdownEditorInner(props: LocalMarkdownEditorProps, ref: Forwarde
         EditorView.lineWrapping,
         EditorState.allowMultipleSelections.of(true),
         EditorView.contentAttributes.of({ "aria-label": "Markdown 编辑器" }),
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
+        localMarkdownLanguage,
         localMarkdownHighlighting,
         localMarkdownEditorTheme,
         liveCompartmentRef.current.of(
