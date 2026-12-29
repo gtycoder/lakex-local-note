@@ -1,8 +1,8 @@
-/** 261229：本地 Markdown 解析层接 @mnaoumov/obsidian-markdown-parser（只引 /lezer 子入口）。 */
+/** 261229：本地 Markdown 解析适配层契约测试（当前后端：@mnaoumov/obsidian-markdown-parser 的 /lezer 子入口）。 */
 import { describe, expect, it } from "vitest";
-import { localMarkdownLanguage } from "./markdownLanguage";
+import { localMarkdownSyntax } from "./index";
 
-const parser = localMarkdownLanguage.language.parser;
+const parser = localMarkdownSyntax.parser;
 
 function nodeNames(doc: string): string[] {
   const names: string[] = [];

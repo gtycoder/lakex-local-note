@@ -17,7 +17,7 @@
  * 所有修改都先在原文档坐标上算出「删除标记区间 + 插入标记」事件，再生成一次替换与选区映射；
  * 写入前调用方可用 verifyInlineToggle 重新解析校验（见文件尾部）。
  */
-import { markdownLanguage } from '@codemirror/lang-markdown';
+import { localMarkdownSyntax } from './parsing';
 import type { SyntaxNode } from '@lezer/common';
 
 export type InlineStyleId = 'bold' | 'italic' | 'strike' | 'inlineCode';
@@ -56,6 +56,7 @@ const CONTAINER_NODE_NAMES = new Set([
 
 const EXCLUDED_BLOCK_NODE_NAMES = new Set([
   'FencedCode', 'CodeBlock', 'HTMLBlock', 'LinkReference', 'HorizontalRule',
+  'MathBlock', 'ObsidianComment', 'ObsidianCommentBlock',
 ]);
 
 /** 这些节点的文本属于块语法/结构标记，不是可见正文。 */
@@ -100,7 +101,7 @@ export interface LinkInfo {
   textTo: number;
 }
 
-export type AtomType = 'code' | 'image' | 'html' | 'autolink' | 'escape';
+export type AtomType = 'code' | 'image' | 'html' | 'autolink' | 'escape' | 'obsidian';
 
 export interface AtomRange {
   type: AtomType;
@@ -219,7 +220,7 @@ function pairHtmlTags(tags: HtmlTagNode[]): { from: number; to: number }[] {
  * 解析 Markdown 并构建行内模型。纯函数；渲染层以后也可以复用它来取样式 span。
  */
 export function analyzeInlineMarkdown(source: string): InlineAnalysis {
-  const tree = markdownLanguage.parser.parse(source);
+  const tree = localMarkdownSyntax.parser.parse(source);
   const spans: StyleSpan[] = [];
   const links: LinkInfo[] = [];
   const nonHtmlAtoms: AtomRange[] = [];
@@ -273,6 +274,11 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
       if (name === 'Image' || name === 'Autolink' || name === 'Escape') {
         const type: AtomType = name === 'Image' ? 'image' : name === 'Autolink' ? 'autolink' : 'escape';
         nonHtmlAtoms.push({ type, from: ref.from, to: ref.to });
+        return false;
+      }
+      // 解析器新增的 Obsidian 行内结构：语义上不是普通文字，样式命令不得往里面插 Markdown 标记。
+      if (name === 'InternalLink' || name === 'Embed' || name === 'InlineMath' || name === 'FootnoteReference' || name === 'InlineFootnote' || name === 'Tag' || name === 'BlockId') {
+        nonHtmlAtoms.push({ type: 'obsidian', from: ref.from, to: ref.to });
         return false;
       }
       if (name === 'Link') {

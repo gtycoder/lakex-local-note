@@ -927,6 +927,11 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
             lineClassesIn(fromPos, toPos, 'cm-lp-quote');
             return;
           }
+          case 'Callout': {
+            // 解析器把 Obsidian callout 从 Blockquote 中独立出来；在实现 callout 专属样式前先保留引用外观。
+            lineClassesIn(fromPos, toPos, 'cm-lp-quote');
+            return;
+          }
           case 'TaskMarker': {
             const text = doc.sliceString(fromPos, toPos);
             decos.push(

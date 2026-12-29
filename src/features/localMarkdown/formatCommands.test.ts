@@ -3,7 +3,7 @@
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { localMarkdownSyntax } from "./parsing";
 import { analyzeInlineMarkdown } from "./inlineStyles";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyFormatCommand } from "./formatCommands";
@@ -28,7 +28,7 @@ function makeView(doc: string, from = doc.length, to = from): EditorView {
     state: EditorState.create({
       doc,
       selection: EditorSelection.range(from, to),
-      extensions: [markdown({ base: markdownLanguage }), history()],
+      extensions: [localMarkdownSyntax.language, history()],
     }),
     parent: host,
   });

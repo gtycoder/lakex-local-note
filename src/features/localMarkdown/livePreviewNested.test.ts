@@ -2,7 +2,7 @@
 /** 261229 回归：嵌套/相邻行内样式不能在渲染态漏出 Markdown 源码标记，且内外层样式要同时保留。 */
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { localMarkdownSyntax } from "./parsing";
 import { afterEach, describe, expect, it } from "vitest";
 import { livePreview } from "./livePreview";
 
@@ -13,7 +13,7 @@ async function renderDoc(doc: string): Promise<HTMLElement> {
   host = document.createElement("div");
   document.body.appendChild(host);
   view = new EditorView({
-    state: EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage }), livePreview({ resolveImage: async () => null })] }),
+    state: EditorState.create({ doc, extensions: [localMarkdownSyntax.language, livePreview({ resolveImage: async () => null })] }),
     parent: host,
   });
   await new Promise((resolve) => setTimeout(resolve, 10));
