@@ -14,6 +14,8 @@ export interface UseTabStripDragOptions {
   /** 只用到 noteId（FLIP 记忆键 + 分屏组成员集合）；完整标签对象留给渲染层。 */
   tabs: ReadonlyArray<{ noteId: string }>;
   onTabClose: (noteId: string) => void;
+  /** 批量关闭（右键关闭族）；不传则逐个调用 onTabClose。 */
+  onTabsClose?: (noteIds: string[]) => void;
   /** 拖拽排序：给出新的 noteId 顺序。 */
   onTabsReorder?: (noteIds: string[]) => void;
   /** 分屏组（合并标签代表整组；拖拽排序按槽位展开成整组）。 */
@@ -22,7 +24,7 @@ export interface UseTabStripDragOptions {
   splitFirstNote: string | null;
 }
 
-export function useTabStripDrag({ tabs, onTabClose, onTabsReorder, splitPair = null, splitFirstNote }: UseTabStripDragOptions) {
+export function useTabStripDrag({ tabs, onTabClose, onTabsClose, onTabsReorder, splitPair = null, splitFirstNote }: UseTabStripDragOptions) {
   const tabItemsRef = useRef<HTMLDivElement>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; active: boolean } | null>(null);
@@ -34,6 +36,14 @@ export function useTabStripDrag({ tabs, onTabClose, onTabsReorder, splitPair = n
     flipRects.current.delete(noteId);
     onTabClose(noteId);
   }, [onTabClose]);
+
+  /** 批量关闭同样清掉 FLIP 位置记忆；给了 onTabsClose 就一次交齐，否则保留旧行为逐个关。 */
+  const closeTabs = useCallback((noteIds: string[]) => {
+    if (noteIds.length === 0) return;
+    for (const id of noteIds) flipRects.current.delete(id);
+    if (onTabsClose) onTabsClose(noteIds);
+    else for (const id of noteIds) onTabClose(id);
+  }, [onTabClose, onTabsClose]);
 
   // FLIP：顺序变化时让标签从旧位置滑到新位置（deps 用 memo 化的 orderKey，
   // tabs 引用不变时跳过拼接与比较）
@@ -120,5 +130,6 @@ export function useTabStripDrag({ tabs, onTabClose, onTabsReorder, splitPair = n
     moveTabDrag,
     endTabDrag,
     handleTabClose,
+    closeTabs,
   };
 }

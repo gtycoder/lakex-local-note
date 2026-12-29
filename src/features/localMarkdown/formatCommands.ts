@@ -4,6 +4,7 @@
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
+import { planInlineToggle, type InlineStyleId } from './inlineStyles';
 
 export type FormatCommand =
   | 'paragraph' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'headingUp' | 'headingDown'
@@ -208,27 +209,25 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
       return;
     }
 
-    const toggleInline = (marker: string) => {
-      const selected = doc.sliceString(from, to);
-      const before = doc.sliceString(Math.max(0, from - marker.length), from);
-      const after = doc.sliceString(to, Math.min(doc.length, to + marker.length));
-      if (selected.length > 0 && before === marker && after === marker) {
-        view.dispatch({
-          changes: [
-            { from: from - marker.length, to: from },
-            { from: to, to: to + marker.length },
-          ],
-          selection: { anchor: from - marker.length, head: to - marker.length },
-        });
-      } else {
-        const insert = `${marker}${selected}${marker}`;
-        const start = from + marker.length;
-        view.dispatch({
-          changes: { from, to, insert },
-          selection: { anchor: start, head: start + selected.length },
-          scrollIntoView: true,
-        });
+    /**
+     * 行内样式切换统一走底层引擎（261229）：范围感知、语法树校验、嵌套/交叉/拆分/选区映射。
+     * 一次事务写入，userEvent = input.format，避免和普通输入合并成同一步撤销。
+     */
+    const applyInlineStyle = (style: InlineStyleId) => {
+      const plan = planInlineToggle(doc.toString(), { anchor: sel.anchor, head: sel.head }, style);
+      if (!plan) {
+        view.focus();
+        return;
       }
+      const spec: Parameters<EditorView['dispatch']>[0] = {
+        selection: { anchor: plan.anchor, head: plan.head },
+        scrollIntoView: true,
+        userEvent: 'input.format',
+      };
+      if (plan.from !== plan.to || plan.insert.length > 0) {
+        spec.changes = { from: plan.from, to: plan.to, insert: plan.insert };
+      }
+      view.dispatch(spec);
       view.focus();
     };
 
@@ -256,16 +255,16 @@ export function applyFormatCommand(view: EditorView, command: FormatCommand, opt
 
     switch (command) {
       case 'bold':
-        toggleInline('**');
+        applyInlineStyle('bold');
         return;
       case 'italic':
-        toggleInline('*');
+        applyInlineStyle('italic');
         return;
       case 'strike':
-        toggleInline('~~');
+        applyInlineStyle('strike');
         return;
       case 'inlineCode':
-        toggleInline('`');
+        applyInlineStyle('inlineCode');
         return;
       case 'paragraph':
         mapLines((text, lineFrom) => {

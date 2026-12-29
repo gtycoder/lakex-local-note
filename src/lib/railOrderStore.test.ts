@@ -23,11 +23,11 @@ describe("活动轨顺序（设备本地存储）", () => {
   });
 
   it("写入归一化后的平铺数组，重读保持自定义顺序", () => {
-    setRailOrder(["diary", "library", "tags", "quick-notes", "ai-writing"]);
+    setRailOrder(["diary", "library", "tags", "quick-notes", "ai-writing", "local-files"]);
     const stored = JSON.parse(window.localStorage.getItem(RAIL_ORDER_STORAGE_KEY) ?? "[]");
-    expect(stored).toEqual(["diary", "library", "tags", "quick-notes", "ai-writing"]);
+    expect(stored).toEqual(["diary", "library", "tags", "quick-notes", "ai-writing", "local-files"]);
     resetRailOrderStoreForTest();
-    expect(getRailOrder()).toEqual(["diary", "library", "tags", "quick-notes", "ai-writing"]);
+    expect(getRailOrder()).toEqual(["diary", "library", "tags", "quick-notes", "ai-writing", "local-files"]);
   });
 
   it("旧版两区值仍读得回：去掉工具 / 设置后保留一级空间的相对顺序", () => {
@@ -36,13 +36,13 @@ describe("活动轨顺序（设备本地存储）", () => {
       bottom: ["library", "trash", "settings", "quick-notes"],
     }));
     resetRailOrderStoreForTest();
-    expect(getRailOrder()).toEqual(["diary", "library", "quick-notes", "tags", "ai-writing"]);
+    expect(getRailOrder()).toEqual(["diary", "library", "quick-notes", "tags", "ai-writing", "local-files"]);
   });
 
   it("订阅：顺序真变才通知；同值写入不通知", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeRailOrder(listener);
-    setRailOrder(["library", "quick-notes", "tags", "ai-writing", "diary"]);
+    setRailOrder(["library", "quick-notes", "tags", "ai-writing", "diary", "local-files"]);
     expect(listener).toHaveBeenCalledTimes(1);
     setRailOrder(getRailOrder());
     expect(listener).toHaveBeenCalledTimes(1);

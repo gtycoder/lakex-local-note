@@ -2,7 +2,7 @@
 /**
  * 261221 顶栏左上「工作区菜单 + 云同步状态」行为护栏（DT-09）。
  *
- * 部署：七个空间共用 App 里构造的同一份 left 元素，各自用 DesktopWorkspaceSlotProvider 声明槽位；
+ * 部署：八个空间共用 App 里构造的同一份 left 元素，各自用 DesktopWorkspaceSlotProvider 声明槽位；
  * 只有活动空间那一份可见并接管 syncBtnRef。左上组顺序 = 工作区菜单触发器 → 云/磁盘状态按钮。
  * 菜单一级平铺：资源 / 回收站 /分隔 / 设置；未配置 S3 或关闭云同步时云按钮必须是磁盘图标。
  */
@@ -20,7 +20,7 @@ const nativeMock = vi.hoisted(() => ({
 }));
 vi.mock("../lib/native", () => ({ native: nativeMock }));
 
-const SLOTS: DesktopWorkspace[] = ["library", "quick-notes", "diary", "ai-writing", "tags", "trash", "resources"];
+const SLOTS: DesktopWorkspace[] = ["library", "quick-notes", "diary", "ai-writing", "tags", "trash", "resources", "local-files"];
 const SYNC: SyncStatus = { phase: "idle", message: "", lastSyncedAt: null, pendingChanges: 0 };
 const PENDING: SyncPendingSummary = {
   documents: 0, folders: 0, resources: 0, quickNotes: 0, tags: 0, total: 0, generatedAt: "2026-10-28T00:00:00.000Z",
@@ -146,7 +146,7 @@ describe("桌面顶栏左上组（工作区菜单 + 云同步状态）", () => {
     }
   });
 
-  it("七个空间各一份 leading：触发器 → 同步按钮；trailing 只剩搜索占位（没有云）", async () => {
+  it("八个空间各一份 leading：触发器 → 同步按钮；trailing 只剩搜索占位（没有云）", async () => {
     const host = await mountShell();
     try {
       for (const active of SLOTS) {
@@ -307,12 +307,12 @@ describe("桌面顶栏左上组（工作区菜单 + 云同步状态）", () => {
     }
   });
 
-  it("棘轮：App 只有一个 DesktopTopBarLeading 渲染点和一个槽位 provider 模板；七处 leading 接线", () => {
+  it("棘轮：App 只有一个 DesktopTopBarLeading 渲染点和一个槽位 provider 模板；八处 leading 接线", () => {
     const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
     const app = read("../App.tsx");
     expect(app.match(/<DesktopTopBarLeading\b/g)?.length ?? 0).toBe(1);
     expect(app.match(/<DesktopWorkspaceSlotProvider\b/g)?.length ?? 0).toBe(1);
-    expect(app.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(3);
+    expect(app.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(4);
     // 261227：日记标签条抽到 DesktopDiaryTabStrip，diary 的两个槽位改为 props 传入。
     expect(app).toContain('leading={topBarLeadingFor("diary")}');
     expect(app).toContain('trailing={topBarTrailingFor("diary")}');

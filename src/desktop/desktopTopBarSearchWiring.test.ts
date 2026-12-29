@@ -12,10 +12,10 @@ const AIW = read("../features/aiWriting/AiWritingWorkspace.tsx");
 const TOPBAR = read("./DesktopTopBar.tsx");
 // 261227：日记顶栏槽位在独立组件里渲染（leading/trailing 由 App 传入）。
 const DIARY_TABS = read("./DesktopDiaryTabStrip.tsx");
-const SLOTS = ["library", "quick-notes", "ai-writing", "diary", "tags", "trash", "resources"];
+const SLOTS = ["library", "quick-notes", "ai-writing", "diary", "tags", "trash", "resources", "local-files"];
 
 describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
-  it("App 只构造一份 left 元素；七空间通过 topBarLeadingFor 唯一模板接 provider", () => {
+  it("App 只构造一份 left 元素；八空间通过 topBarLeadingFor 唯一模板接 provider", () => {
     expect(TOPBAR).toContain("export function DesktopTopBarSearch");
     expect(APP).toContain("<DesktopTopBarSearch onOpenSearch={() => sidebarOpenSearch()} />");
     expect(APP.match(/<DesktopTopBarLeading\b/g)?.length ?? 0).toBe(1);
@@ -25,7 +25,7 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
 
     const wires = [...APP.matchAll(/topBarLeadingFor\("([a-z-]+)"\)/g)].map((match) => match[1]).sort();
     expect(wires).toEqual([...SLOTS].sort());
-    expect(APP.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(3);
+    expect(APP.match(/topbarLeading=\{topBarLeadingFor\("[a-z-]+"\)\}/g)?.length ?? 0).toBe(4);
     expect(APP.match(/<div className="tabbar-leading">\{topBarLeadingFor\("[a-z-]+"\)\}<\/div>/g)?.length ?? 0).toBe(3);
     expect(APP).toContain('leading={topBarLeadingFor("diary")}');
     expect(DIARY_TABS).toContain('<div className="tabbar-leading">{leading}</div>');
@@ -35,7 +35,7 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
     expect(APP).not.toMatch(/topBarTrailingFor[\s\S]{0,200}DesktopTopBarLeading/);
   });
 
-  it("七个空间都接 topbarLeading；六个有顶栏的空间走 topbarTrailingFor，知识库用 topBarTrailing（分屏 → 搜索）", () => {
+  it("八个空间都接 topbarLeading；七个有顶栏的空间走 topbarTrailingFor，知识库用 topBarTrailing（分屏 → 搜索）", () => {
     for (const slot of ["quick-notes", "ai-writing"]) {
       expect(APP).toContain("topbarLeading={topBarLeadingFor(\"" + slot + "\")}");
       expect(APP).toContain("topbarTrailing={topBarTrailingFor(\"" + slot + "\")}");
@@ -44,6 +44,8 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
       expect(APP).toContain('<div className="tabbar-leading">{topBarLeadingFor("' + slot + '")}</div>');
       expect(APP).toContain('<div className="tabbar-trailing">{topBarTrailingFor("' + slot + '")}</div>');
     }
+    expect(APP).toContain('topbarLeading={topBarLeadingFor("local-files")}');
+    expect(APP).toContain('topbarTrailing={topBarTrailingFor("local-files")}');
     expect(APP).toContain('trailing={topBarTrailingFor("diary")}');
     expect(DIARY_TABS).toContain('<div className="tabbar-trailing">{trailing}</div>');
     expect(APP).toContain('topbarLeading={topBarLeadingFor("library")}');
@@ -56,7 +58,7 @@ describe("桌面顶栏：左上工作区组 / 右上搜索", () => {
     expect(searchAt).toBeGreaterThan(splitAt);
     expect(APP.slice(trailingAt, trailingAt + 400)).not.toContain("DesktopTopBarLeading");
     expect(APP.match(/topBarTrailingFor\("[a-z-]+"\)/g)?.map((x) => x.slice(x.indexOf('"') + 1, -2)).sort()).toEqual(
-      ["ai-writing", "diary", "quick-notes", "resources", "tags", "trash"].sort(),
+      ["ai-writing", "diary", "local-files", "quick-notes", "resources", "tags", "trash"].sort(),
     );
   });
 

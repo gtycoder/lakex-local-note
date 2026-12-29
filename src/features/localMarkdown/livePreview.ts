@@ -864,15 +864,16 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
           }
           case 'StrongEmphasis': {
             handleWrap(node, 'cm-lp-strong', 'EmphasisMark');
-            return false;
+            // 继续下钻：嵌套的斜体/删除线/链接/行内代码都要处理，不能停在最外层（否则内层标记漏成源码）。
+            return;
           }
           case 'Emphasis': {
             handleWrap(node, 'cm-lp-em', 'EmphasisMark');
-            return false;
+            return;
           }
           case 'Strikethrough': {
             handleWrap(node, 'cm-lp-strike', 'StrikethroughMark');
-            return false;
+            return;
           }
           case 'InlineCode': {
             const marks = directChildren(node).filter((c) => c.name === 'CodeMark');
@@ -887,7 +888,8 @@ function buildDecorations(view: EditorView, opts: LivePreviewOptions): Decoratio
           }
           case 'Link': {
             handleLink(node);
-            return false;
+            // 链接文字内部还可以有加粗/斜体/行内代码等行内标记。
+            return;
           }
           case 'Image': {
             const children = directChildren(node);

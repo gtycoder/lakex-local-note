@@ -11,7 +11,7 @@
  * 新建/重命名只走统一弹窗（261105 用户验收，无内联创建行）。
  */
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Book, ChevronsDownUp, Focus, FolderOpen, Pin, Plus, RefreshCw } from "lucide-react";
+import { Book, ChevronsDownUp, Focus, Pin, Plus, RefreshCw } from "lucide-react";
 import { escapeId } from "../../lib/cssEscape";
 import type { TreeNode } from "../../lib/types";
 import { buildTreeIndex, visibleTreeChildren, visibleTreeRows } from "../../core/treeIndex";
@@ -88,8 +88,6 @@ interface SidebarProps {
   maxWidth: number;
   /** 刷新目录树（从库里重读整棵树）：外部命令改动过库后，UI 目录可能滞后。 */
   onRefreshTree: () => void | Promise<void>;
-  /** 261228 本地 Markdown：打开独立编辑器（本地目录 + 临时文件；不进入知识库/同步）。 */
-  onOpenLocalMarkdown?: () => void;
   onSelect: (id: string) => void;
   /** 返回新节点 id（弹窗据此选中/滚动）；失败可抛错（弹窗内显示）。 */
   /** afterSortOrder（261120）= 目录右键「在上方/在下方新建文档」的同父级锚点（上方 = 锚点 sort_order - 1）。 */
@@ -831,14 +829,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
       <div className="sidebar-toolbar-row desktop-only">
         <span className="sidebar-toolbar-title">目录</span>
         <div className="list-heading">
-        {props.onOpenLocalMarkdown && (
-          <button
-            className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent local-md-open-btn"
-            onClick={props.onOpenLocalMarkdown}
-            title="本地 Markdown（打开本地目录）"
-            aria-label="打开本地目录"
-          ><FolderOpen size={14} /></button>
-        )}
         {props.onToggleDock && (
           <button
             className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent pin-btn${props.docked ? " is-active" : ""}`}

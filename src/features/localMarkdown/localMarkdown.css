@@ -1,14 +1,9 @@
 /*
- * 本地 Markdown 工作站（261228 新功能，独立模块）。
+ * 本地文件空间（261228 新功能，261229 改为活动轨独立空间的内嵌页面）。
  * Live Preview 排版规则改编自 MDnotes v0.4.3 styles.css（MIT，Copyright (c) 2026 liqiang）；
  * 颜色/字号/间距/圆角全部改成本仓 --lake-* 令牌别名。
  */
-.mdstudio-scrim.mdstudio-scrim {
-  display: block;
-  padding: 0;
-  background: var(--lake-bg-canvas);
-}
-.mdstudio-dialog.mdstudio-dialog {
+.mdstudio-space {
   --editor-bg: var(--lake-bg-canvas);
   --panel-bg: var(--lake-bg-panel);
   --border: var(--lake-border-2);
@@ -37,23 +32,15 @@
   --syn-link: var(--lake-accent-text);
   --flash: var(--lake-accent-tint);
   position: relative;
+  grid-column: 1 / -1;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
-  z-index: var(--lake-z-overlay-dialog);
-  width: 100vw;
-  height: 100vh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
   background: var(--lake-bg-canvas);
-  background-image: none;
-  box-shadow: none;
-  backdrop-filter: none;
-  animation: none;
   color: var(--lake-text-1);
   font-size: var(--lake-font-size-body);
 }

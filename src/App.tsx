@@ -178,6 +178,11 @@ export function App() {
   useEffect(() => {
     if (desktopWorkspace === "tags") void tagSpace.reload();
   }, [desktopWorkspace, tagSpace.reload]);
+  /** 本地文件空间只在首次进入时挂载；之后 keep-alive，切换空间不丢未保存内容，退出即卸载。 */
+  const [localFilesKeepAlive, setLocalFilesKeepAlive] = useState(false);
+  useEffect(() => {
+    if (desktopWorkspace === "local-files") setLocalFilesKeepAlive(true);
+  }, [desktopWorkspace]);
   const layoutWidthsRef = useRef({ sidebar: sidebarWidth, outline: outlineSidebarWidth });
   layoutWidthsRef.current = { sidebar: sidebarWidth, outline: outlineSidebarWidth };
   // ===== 保存管线与版本守卫（useSavePipeline 单一来源）=====
@@ -489,7 +494,6 @@ export function App() {
   }, [quickNotesRef]);
 
   // bootstrap 首拉 + 主进程广播订阅（写操作后的刷新由 pending-summary-changed 事件驱动，单点更新）
-  const [localMarkdownOpen, setLocalMarkdownOpen] = useState(false);
   const { handleTogglePin } = useDesktopLifecycle({
     onSwitchDesktopWorkspace: (w) => void switchDesktopWorkspace(w),
     syncToast, syncBtnRef, setSyncAnchorRect, activeNoteId,
@@ -497,7 +501,7 @@ export function App() {
     openTabs, setPinnedNoteIds, theme: settings.theme, setSettings,
     setSearchPanelQuery, setSearchPanelOpen, flushTimers, openTabsRef, draftTimers, saveTimers,
     layoutWidthsRef, quickNotesDirty, persistTab, captureContent: handleCaptureContent, isSaveFailed,
-    shortcutsSuspended: localMarkdownOpen,
+    shortcutsSuspended: desktopWorkspace === "local-files",
     saveQuickNotesBeforeQuit,
   });
 
@@ -840,7 +844,7 @@ export function App() {
   // 全部是已初始化的绑定，无 TDZ 风险；匹配/保留键规则见 registry 与其单测。
   useWindowShortcuts({
     onEscape: closeMenus,
-    suspended: localMarkdownOpen,
+    suspended: desktopWorkspace === "local-files",
     run: {
       "global-search": () => { setSearchPanelQuery(""); setSearchPanelOpen(true); closeMenus(); },
       "focus-mode": () => { setFocusMode((value) => !value); closeMenus(); },
@@ -940,9 +944,13 @@ export function App() {
     </>
   );
 
+  /** 宿主能力读取放在加载完成之后（与旧目录栏按钮同一时机，避免桥接未就绪时提前抛错）。 */
+  const localFilesAvailable = hostCapabilities().localFileSystem;
+  const mountLocalFiles = localFilesAvailable && (localFilesKeepAlive || desktopWorkspace === "local-files");
+
   // ===== 渲染：壳层布局与空间分发 =====
   return (
-    <div className={`app-shell ${shellPlatformClass} sidebar-${sidebarRenderMode} outline-${effectiveOutlineMode} ${focusMode ? "focus-mode" : ""} ${desktopWorkspace === "quick-notes" ? "quick-notes-active" : ""} ${desktopWorkspace === "ai-writing" ? "ai-writing-active" : ""} ${desktopWorkspace === "diary" ? "diary-space-active" : ""} ${desktopWorkspace === "trash" ? "trash-space-active" : ""} ${desktopWorkspace === "resources" ? "resources-space-active" : ""} ${desktopWorkspace === "tags" ? "tags-space-active" : ""} ${sidebarResizing ? "sidebar-resizing" : ""} ${outlineResizing ? "outline-resizing" : ""}`} style={shellStyle}>
+    <div className={`app-shell ${shellPlatformClass} sidebar-${sidebarRenderMode} outline-${effectiveOutlineMode} ${focusMode ? "focus-mode" : ""} ${desktopWorkspace === "quick-notes" ? "quick-notes-active" : ""} ${desktopWorkspace === "ai-writing" ? "ai-writing-active" : ""} ${desktopWorkspace === "diary" ? "diary-space-active" : ""} ${desktopWorkspace === "trash" ? "trash-space-active" : ""} ${desktopWorkspace === "resources" ? "resources-space-active" : ""} ${desktopWorkspace === "tags" ? "tags-space-active" : ""} ${desktopWorkspace === "local-files" ? "local-files-active" : ""} ${sidebarResizing ? "sidebar-resizing" : ""} ${outlineResizing ? "outline-resizing" : ""}`} style={shellStyle}>
       {/* 单例控制器只配一个应用级宿主，keep-alive 编辑器/历史/小记共享。 */}
       <ImageLightbox />
       <AttachmentPreview />
@@ -952,6 +960,7 @@ export function App() {
       <DesktopActivityRail
         desktopWorkspace={desktopWorkspace}
         onSwitchWorkspace={(workspace) => { void switchDesktopWorkspace(workspace); }}
+        localFilesAvailable={localFilesAvailable}
         // 261213：文档空间里整条轨 = 目录浮层召唤区（不再有左缘跟手把手）；其它空间不接指针。
         hover={desktopWorkspace === "library" ? {
           onPointerEnter: railReveal.onRailPointerEnter,
@@ -964,7 +973,7 @@ export function App() {
       />
       {/* 一级空间入口 = 左侧常驻活动轨（见上方 DesktopActivityRail）；顶栏不再渲染空间菜单，⌘1–5 仍可用 */}
       {/* keep-alive：Sidebar 常驻，小记/回收站空间由 shell class 隐藏（避免切回时重建目录树） */}
-      <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onRefreshTree={refreshTree} onOpenLocalMarkdown={hostCapabilities().localFileSystem ? () => setLocalMarkdownOpen(true) : undefined} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
+      <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
         holdForDialog={desktopWorkspace === "library" && !!(confirmDelete || infoNote || historyOpen)}
         onTagsChanged={() => { void tagSpace.reload(); }} />
       <main className="workspace" onPointerDownCapture={(event) => {
@@ -1155,6 +1164,20 @@ export function App() {
             </DesktopRecoveryBoundary>
           )}
         </div>
+        {/* 本地文件空间：左侧活动轨的独立入口；内嵌本地 Markdown 工作区（不进知识库/同步），首次进入才挂载，之后 keep-alive。 */}
+        <div className={"workspace-view" + (desktopWorkspace === "local-files" ? "" : " workspace-view--hidden")}>
+          {mountLocalFiles && (
+            <DesktopRecoveryBoundary scope="本地文件" title="本地文件加载失败" hidden={desktopWorkspace !== "local-files"} onClose={() => void switchDesktopWorkspace("library")}>
+              <LocalMarkdownWorkspace
+                visible={desktopWorkspace === "local-files"}
+                onClose={() => { setLocalFilesKeepAlive(false); void switchDesktopWorkspace("library"); }}
+                pickDirectoryOnMount
+                topbarLeading={topBarLeadingFor("local-files")}
+                topbarTrailing={topBarTrailingFor("local-files")}
+              />
+            </DesktopRecoveryBoundary>
+          )}
+        </div>
         {/* 日记空间（261109）：独立空间页 —— 左 280 年月栏 + 主区复用 EditorTab；外置目录栏由 shell class 隐藏。 */}
         <div className={"workspace-view" + (desktopWorkspace === "diary" ? "" : " workspace-view--hidden")}>
           <DesktopDiaryTabStrip
@@ -1311,11 +1334,6 @@ export function App() {
         onConflictOpenNote={syncConflictHost.onConflictOpenNote}
         onConflictViewHistory={syncConflictHost.onConflictViewHistory}
       />
-      {localMarkdownOpen && (
-        <DesktopRecoveryBoundary scope="本地 Markdown" title="本地 Markdown 加载失败" overlay onClose={() => setLocalMarkdownOpen(false)}>
-          <LocalMarkdownWorkspace onClose={() => setLocalMarkdownOpen(false)} pickDirectoryOnMount />
-        </DesktopRecoveryBoundary>
-      )}
       <AiAssistantHost />
       {/* 大表格粘贴护栏（A+B，261008）：超阈值不粘进文档，改为明确提示 + 一键「存为表格文档」 */}
       <TablePasteGuardDialog parentId={notes.find((n) => n.id === activeNoteId)?.parentId ?? null} />

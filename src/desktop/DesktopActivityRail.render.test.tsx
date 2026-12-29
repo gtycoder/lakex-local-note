@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * 261221 活动轨行为护栏（单列表 + 设备本地顺序）：
- *  ① 默认只列五个一级空间；资源 / 回收站 / 设置已迁入左上工作区菜单；
+ *  ① 默认列五个核心一级空间 + 本机可用的「本地文件」；资源 / 回收站 / 设置已迁入左上工作区菜单；
  *  ② 顺序来自设备本地 store；设置里关闭的空间不渲染；
  *  ③ 选中态 = 当前空间；点击切空间；
  *  ④ 拖动 / ⌥↑⌥↓ 换位落盘，边界不动；拖动后那次 click 被吞；
@@ -33,7 +33,7 @@ const onReorderStart = vi.fn();
 const hoverEnter = vi.fn();
 const hoverLeave = vi.fn();
 
-const LABELS = ["小记", "知识库", "标签", "AI 写作", "日记"];
+const LABELS = ["小记", "知识库", "标签", "AI 写作", "日记", "本地文件"];
 const animateMock = vi.fn(() => ({ cancel: vi.fn() }));
 
 beforeAll(() => {
@@ -124,7 +124,7 @@ function key(label: string, key: "ArrowUp" | "ArrowDown") {
 }
 
 describe("桌面活动轨（单列表 + 自定义顺序）", () => {
-  it("默认只保留五个一级空间；资源 / 回收站 / 设置不在轨道上", () => {
+  it("默认五个核心一级空间 + 本地文件；资源 / 回收站 / 设置不在轨道上", () => {
     render();
     expect(labels()).toEqual(LABELS);
     expect(labels()).not.toContain("资源");
@@ -134,20 +134,20 @@ describe("桌面活动轨（单列表 + 自定义顺序）", () => {
   });
 
   it("顺序来自设备本地 store（自定义顺序照原样渲染）", () => {
-    window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(["diary", "library", "tags", "quick-notes", "ai-writing"]));
+    window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify(["diary", "local-files", "library", "tags", "quick-notes", "ai-writing"]));
     resetRailOrderStoreForTest();
     render();
-    expect(labels()).toEqual(["日记", "知识库", "标签", "小记", "AI 写作"]);
+    expect(labels()).toEqual(["日记", "本地文件", "知识库", "标签", "小记", "AI 写作"]);
   });
 
-  it("旧版两区存储：按 top → bottom 只取五个一级空间，工具 / 设置 id 丢弃并补缺", () => {
+  it("旧版两区存储：按 top → bottom 只取一级空间，工具 / 设置 id 丢弃并补缺", () => {
     window.localStorage.setItem(RAIL_ORDER_STORAGE_KEY, JSON.stringify({
       top: ["diary", "resources"],
       bottom: ["library", "trash", "settings", "quick-notes"],
     }));
     resetRailOrderStoreForTest();
     render();
-    expect(labels()).toEqual(["日记", "知识库", "小记", "标签", "AI 写作"]);
+    expect(labels()).toEqual(["日记", "知识库", "小记", "标签", "AI 写作", "本地文件"]);
   });
 
   it("设置里关闭的空间不渲染", () => {
@@ -172,19 +172,33 @@ describe("桌面活动轨（单列表 + 自定义顺序）", () => {
     expect(onSwitchWorkspace).toHaveBeenCalledWith("quick-notes");
   });
 
+  it("本地文件空间：能力不可用时隐藏；可用时可点且选中态独立", () => {
+    render({ localFilesAvailable: false });
+    expect(labels()).toEqual(["小记", "知识库", "标签", "AI 写作", "日记"]);
+
+    render({ localFilesAvailable: true, desktopWorkspace: "local-files" });
+    expect(labels()).toEqual(LABELS);
+    expect(button("本地文件").getAttribute("aria-current")).toBe("page");
+    expect(button("知识库").getAttribute("aria-current")).toBeNull();
+    act(() => { button("本地文件").click(); });
+    expect(onSwitchWorkspace).toHaveBeenCalledWith("local-files");
+  });
+
   it("⌥↑/⌥↓：列表内换位，到达边界不动", () => {
     render();
     key("日记", "ArrowUp");
-    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing"]);
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing", "local-files"]);
     key("日记", "ArrowUp");
-    expect(getRailOrder()).toEqual(["quick-notes", "library", "diary", "tags", "ai-writing"]);
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "diary", "tags", "ai-writing", "local-files"]);
     key("日记", "ArrowDown");
-    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing"]);
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "diary", "ai-writing", "local-files"]);
     key("日记", "ArrowDown");
-    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary"]);
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "ai-writing", "diary", "local-files"]);
     const atLast = getRailOrder();
-    key("日记", "ArrowDown");
+    key("本地文件", "ArrowDown");
     expect(getRailOrder()).toEqual(atLast);
+    key("本地文件", "ArrowUp");
+    expect(getRailOrder()).toEqual(["quick-notes", "library", "tags", "ai-writing", "local-files", "diary"]);
     const atFirst = getRailOrder();
     key("小记", "ArrowUp");
     expect(getRailOrder()).toEqual(atFirst);

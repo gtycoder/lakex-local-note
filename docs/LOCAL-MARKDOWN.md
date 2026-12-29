@@ -1,7 +1,7 @@
 # 本地 Markdown 编辑器（261228 新功能，独立模块）
 
-> 入口：左侧目录栏头部的「打开本地目录」图标（`aria-label="打开本地目录"`）。
-> 只在桌面端显示（`hostCapabilities().localFileSystem`）；不影响 Lake 笔记、标签、同步、历史、搜索或回收站。
+> 入口：左侧活动轨的「本地文件」独立空间（默认排在「日记」之后，可在轨内拖动排序）。
+> 只在桌面端本机文件系统可用时显示（`hostCapabilities().localFileSystem`）；不影响 Lake 笔记、标签、同步、历史、搜索或回收站。
 
 ## 定位
 
@@ -11,11 +11,13 @@
 
 ## 界面与交互
 
-- 全屏独立面板（Overlay Dialog）：左侧本地目录树 +「临时文件」，右侧编辑器。
+- 独立空间页（不是全屏浮层，也不再占用目录栏头部按钮）：左侧本地目录树 +「临时文件」，右侧编辑器；顶部仍有应用级工作区菜单与搜索。
+- 多标签直接复用文档空间的 `TabStrip`（同一套标签视觉、切换器、拖拽排序、右键关闭族；不提供钉住）：顶栏显示已打开文件标签。点击目录文件、在「打开文件」中多选、或「新建」都会追加标签（已打开的文件只激活不重复开）；切换/关闭当前标签前自动保存，关闭后切到相邻标签，全部关闭回到空态。
 - 渲染 / 源码一键切换（默认渲染，偏好记本地 localStorage）。渲染模式可直接编辑标题、列表、待办、表格等；原始语法改写切到源码。
 - 工具栏：撤销/重做、样式（正文、H1–H6、升降级）、H1–H3、加粗/斜体/删除线/行内代码/链接、引用/列表/待办/代码块/分隔线、缩进、表格（插入、增删行列、删除）。快捷键与工具栏共用同一套格式命令。
-- 手动保存：保存按钮或 `Cmd/Ctrl+S`；切换文件、切换目录、从临时列表移除当前文件前会自动保存；关闭（按钮/Esc）如有未保存修改，询问「保存并关闭 / 不保存并关闭 / 取消」。
-- 打开面板时挂起主应用壳层快捷键与空间快捷键（`useWindowShortcuts.suspended`、`useDesktopLifecycle.shortcutsSuspended`），避免 `⌘1–6`（标题）、`⌘K`（链接）等被壳层抢走。
+- 手动保存：保存按钮或 `Cmd/Ctrl+S`；切换标签/文件、切换目录、从临时列表移除当前文件前会自动保存（保存失败/冲突则中止切换或关闭）；右上角关闭按钮如有未保存修改，询问「保存并关闭 / 不保存并关闭 / 取消」并返回知识库。
+- 首次进入才挂载，之后 keep-alive：点其它空间只是隐藏，回到本空间时目录、当前文件与未保存编辑仍在；隐藏态不响应 `⌘S`/`⌘⇧M`。
+- 本空间活动时挂起主应用壳层快捷键与空间快捷键（`useWindowShortcuts.suspended`、`useDesktopLifecycle.shortcutsSuspended`），避免 `⌘1–6`（标题）、`⌘K`（链接）等被壳层抢走。
 
 ## 文件与安全边界
 
@@ -30,13 +32,28 @@
 
 ## 代码位置
 
-- 渲染层：`src/features/localMarkdown/`（`LocalMarkdownWorkspace.tsx`、`LocalMarkdownEditor.tsx`、`livePreview.ts`、`formatCommands.ts`、`FormatBar.tsx`、`theme.ts`、`localMarkdown.css`）。
+- 渲染层：`src/features/localMarkdown/`（`LocalMarkdownWorkspace.tsx`、`LocalMarkdownEditor.tsx`、`livePreview.ts`、`formatCommands.ts`、`inlineStyles.ts`、`FormatBar.tsx`、`theme.ts`、`localMarkdown.css`）；多标签条复用 `src/features/editor/TabStrip.tsx`（`TabItemVisual` / `TabContextMenu` / `useTabStripDrag`，通过 `allowPin=false`、`onTabsClose`、`onTabsReorder` 适配）。
 - 主进程：`electron/localMarkdownService.ts`、`electron/ipc/registerLocalMarkdown.ts`；共用类型 `src/core/localMarkdown.ts`。
-- 入口：`Sidebar` 的 `onOpenLocalMarkdown` 按钮 + `App.tsx` 懒加载面板；不改标签/工作区状态机。
+- 入口：`DesktopActivityRail` 的「本地文件」项（`desktop/spaceNav.ts` + `lib/spaceGlyphPaths.ts`）+ `App.tsx` 的 `local-files` 空间页与 `local-files-active` 壳层；不改 Lake 标签/同步状态机。
 - 许可：实时预览与格式命令改编自 MDnotes v0.4.3（MIT，Copyright (c) 2026 liqiang，https://gitee.com/lq-588/mdnotes）；声明与全文见 `NOTICE`、`LICENSES/MDnotes-MIT.txt`，源文件头保留出处。
+
+## 行内样式引擎（261229）
+
+> 加粗/斜体/删除线/行内代码的统一底层：`src/features/localMarkdown/inlineStyles.ts`。`formatCommands.ts` 不再做字符串前后缀匹配，全部交给 `planInlineToggle(source, selection, style)`（纯函数，可在测试中直接驱动）。
+
+- **模型**：Lezer `markdownLanguage` 解析 → 样式 span（内容范围 + 定界符 + 外沿）与「可见单元」（正文字符；行内代码/图片/自动链接/转义/内联 HTML 元素为原子）。定界符、链接目标、块前缀（`>`/`-`/`#`/`[ ]` 及其后一个语法空格）、表格分隔行、围栏代码块、YAML frontmatter 都不是可见单元。
+- **切换语义**：选区内所有非空白单元已有该样式 → 只从选区移除（必要时拆段）；否则 → 给选区加上（已有同段样式合并，不产生 `****`/重复定界符）。首尾空白不进标记；bold/italic/strike 按 CommonMark/GFM flanking 把会破坏渲染的边界标点移到标记外（如 `foo(bar)baz` → `foo(**bar**)baz`）。
+- **嵌套与交叉**：可干净嵌套的组合精确处理（`***abc***` 逐个取消、`**a *b* c**` 只拆内层等）；选区跨出已有其它样式片段时按「扩展到整个其它样式片段」处理，避免生成非嵌套标记。**边界**：Markdown 只能表达嵌套，不能表达两个样式互相交叉；交叉选区会多覆盖被跨越片段里的未选中文字（渲染正确，但范围会扩张）。
+- **保护结构**：选区在行内代码内容/图片/URL/自动链接内时 B/I/S no-op；完全选中整个结构时样式包在结构外侧。行内代码是原子（`**`code`**`）；行内 HTML 元素整体作为原子，样式包在元素外（遵守 Obsidian「HTML 标签内不解析 Markdown」）。
+- **行内代码**：内容含反引号时自动加长围栏；首尾为反引号/空格时用空格隔开并在取消包裹时同时去掉不可见填充空格。整段选区里的链接/图片变字面代码；只选链接文字则代码留在链接文字内。选区里的粗体/斜体/删除线：整段恰为同一选中范围时保留在代码外侧（`**`bold`**`），否则拆段/去掉代码内无法渲染的样式。
+- **空选区**：在目标空标记对内 → 删除；在已有目标 span 内 → 去掉整段；在 span 边界 → 光标移入（继续输入延续样式）；在代码/图片/URL 等内部 → no-op；否则插入空标记对。插入前会预演「输入一个字符」并解析校验：原位可能破坏相邻样式/标记串时，自动尝试视觉位置相同的安全边界或备用定界符（`_`/`__`），都不行则 no-op。
+- **写回前校验（parse-back）**：每次范围切换先在内存中生成候选文档并重新解析——bold/italic/strike 校验所有可见单元的文字/原子/其它样式不变、目标样式覆盖与最终 run 一致；行内代码校验新代码 span 的内容与数量、选区外链接/图片仍可解析；空标记对删除与光标取消也校验。校验失败的方案直接 no-op，不写坏文件。
+- **渲染**：`livePreview.ts` 的 `StrongEmphasis`/`Emphasis`/`Strikethrough`/`Link` 递归下钻，修复了 `***~~abc~~***`、`~~**abc**~~`、`**a `code` [link](url) c**` 等在渲染态漏出内层标记的问题（动图同型 bug）。
+- **性能**：容器内按位置扫描活跃 span（不再逐字符遍历全部 span）；1200 段 / 约 70KB 文档切换一次约 0.2s，2000 段 / 约 120KB 约 0.35s；单条短文档切换约 0.1ms。
+- **范围**：当前命令仍只处理主选区（未接多光标）；行内代码跨行时逐行生成 span；本引擎只管 B/I/S/行内代码，高亮/Callout/颜色/字号等后续样式复用同一套 span/单元格模型扩展。
 
 ## 验证与边界
 
-- 自动化：`electron/localMarkdownService.test.ts`（目录树/创建/读写 BOM+CRLF/冲突/越界/图片/临时文件）；`src/features/localMarkdown/formatCommands.test.ts`；`LocalMarkdownWorkspace.render.test.tsx`；`useWindowShortcuts.test.ts` 挂起用例。
-- 隔离 Electron 实测（`LAKE_RENDERER=scheme` + 临时 userData）：从侧栏打开、打开文件、渲染/源码切换、工具栏加粗、编辑并保存到磁盘、新建 md、临时文件打开且原文件不变、脏关闭三选项、本地图片显示、外部修改冲突与覆盖保存。
-- 当前有意不做：文件夹拖拽/重排、多标签、全文搜索、回收站/重命名/删除文件、远程图片加载、富文本 HTML 粘贴与图片粘贴落盘、移动端入口。
+- 自动化：`electron/localMarkdownService.test.ts`（目录树/创建/读写 BOM+CRLF/冲突/越界/图片/临时文件）；`src/features/localMarkdown/formatCommands.test.ts`（命令接入/嵌套连续切换/撤销/反向选区/空光标）；`inlineStyles.test.ts`（35 条行内样式矩阵）、`inlineStyles.edge.test.ts`（52 条：空选区预演输入、嵌套/交叉/拆段、CJK/emoji/标点 flanking、链接/图片/HTML/自动链接、代码围栏与往返、列表/引用/表格/多行/frontmatter、畸形文档安全、随机选区的属性测试 + mdast/GFM 独立解析器交叉校验、1200 段大文档回归）、`inlineStyles.livePreview.render.test.ts`（格式命令 + 实时预览端到端，渲染态无标记泄漏）、`livePreviewNested.test.ts`；`LocalMarkdownWorkspace.render.test.tsx`（多标签打开/切换/新建/关闭/右键关闭其他）；`src/features/editor/tabStrip*`（共享 TabStrip）；`src/desktop/DesktopActivityRail.render.test.tsx`（本地文件项/能力隐藏/选中态）；`src/desktop/localFilesSpaceWiring.test.ts`；`useWindowShortcuts.test.ts` 挂起用例。
+- 隔离 Electron 实测（`LAKE_RENDERER=scheme` + 临时 userData）：从左侧活动轨进入本地文件空间、多文件多标签打开/切换/关闭、共享右键关闭其他、切换标签自动保存、新建 md、渲染/源码切换、工具栏加粗、编辑并保存到磁盘、临时文件打开且原文件不变、脏关闭三选项、本地图片显示、外部修改冲突与覆盖保存。
+- 当前有意不做：文件夹拖拽/重排、全文搜索、标签钉住/分屏、回收站/重命名/删除文件、远程图片加载、富文本 HTML 粘贴与图片粘贴落盘、移动端入口。

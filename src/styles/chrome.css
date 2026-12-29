@@ -223,6 +223,19 @@
   grid-row: 1;
   min-height: 0;
 }
+/* 壳：本地文件空间（261229）—— 与标签/日记同口径：藏目录栏与状态栏，内容整窗铺满。 */
+.app-shell.local-files-active .sidebar { display: none; }
+.app-shell.local-files-active {
+  grid-template-columns: var(--activity-rail-width) 0 minmax(0, 1fr);
+}
+.app-shell.local-files-active .workspace {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  grid-template-rows: minmax(0, 1fr);
+}
+.app-shell.local-files-active .statusbar { display: none; }
 .app-shell.trash-space-active .trash-space-pane {
   grid-column: 1 / -1;
   grid-row: 1;

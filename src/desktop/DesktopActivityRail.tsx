@@ -1,8 +1,9 @@
 /**
  * 左侧常驻活动轨（261213 用户定稿；261221 资源/回收站/设置迁入左上工作区菜单）。
  *
- * 形态：34px 图标轨（`--lake-rail-width`），只列五个一级空间；底部不再放工具入口。
- *  · 默认 = 小记 / 知识库 / 标签 / AI 写作 / 日记；可关闭的两个空间由 spaceVisibility 过滤。
+ * 形态：34px 图标轨（`--lake-rail-width`），只列一级空间；底部不再放工具入口。
+ *  · 默认 = 小记 / 知识库 / 标签 / AI 写作 / 日记 + 本地文件（仅本机文件系统可用时）；
+ *    可关闭的两个空间由 spaceVisibility 过滤。
  *  · 顺序**设备本地自定义**：拖动换位、⌥↑⌥↓；落 localStorage。
  *  · 文档空间（知识库）里整条轨 = 目录浮层召唤区（宿主传 hover handlers）。
  * 交互：单击切空间；选中态 = --lake-bg-selected 淡底 + --lake-fg-selected 图标 + 0.5px 主色内描边 +
@@ -52,20 +53,24 @@ export interface DesktopActivityRailProps {
   hover?: DesktopRailHoverHandlers;
   /** 拖动排序开始（宿主用来取消悬停召唤 / 收起正在浮出的目录）。 */
   onReorderStart?: () => void;
+  /** 本机文件系统是否可用（默认可用）；不可用时「本地文件」空间不显示。 */
+  localFilesAvailable?: boolean;
 }
 
-export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover, onReorderStart }: DesktopActivityRailProps) {
+export function DesktopActivityRail({ desktopWorkspace, onSwitchWorkspace, hover, onReorderStart, localFilesAvailable = true }: DesktopActivityRailProps) {
   const order = useRailOrder();
   const { isVisible } = useHiddenDesktopSpaces();
   const visibleItems = useMemo(() => {
     const list: DesktopRailItemMeta[] = [];
     for (const id of order) {
-      if (isDesktopHideableSpace(id) && !isVisible(id)) continue;
+      if (id === "local-files") {
+        if (!localFilesAvailable) continue;
+      } else if (isDesktopHideableSpace(id) && !isVisible(id)) continue;
       const meta = DESKTOP_RAIL_ITEMS.find((item) => item.id === id);
       if (meta) list.push(meta);
     }
     return list;
-  }, [isVisible, order]);
+  }, [isVisible, localFilesAvailable, order]);
 
   const itemRefs = useRef(new Map<DesktopRailItemId, HTMLButtonElement>());
   const visibleIdsRef = useRef<DesktopRailItemId[]>([]);

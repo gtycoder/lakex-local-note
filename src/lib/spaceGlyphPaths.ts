@@ -11,7 +11,7 @@
  *
  * 选中态不再用「线稿/实心」两套：两端统一 = 同一套线稿 + 主题色（与思源自己的选中口径一致）。
  */
-export type SpaceGlyphId = "library" | "quick" | "tags" | "ai" | "diary";
+export type SpaceGlyphId = "library" | "quick" | "tags" | "ai" | "diary" | "local";
 
 export type SpaceGlyphShape =
   | { tag: "path"; d: string; fillRule?: "evenodd"; /** true = 这条 path 自己就是实心图形（如语雀小记图标），不再描边 */ fill?: boolean }
@@ -75,6 +75,14 @@ export const SPACE_GLYPH_PATHS: Record<SpaceGlyphId, SpaceGlyphData> = {
       { tag: "path", d: "M16 2v4" },
       { tag: "path", d: "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" },
       { tag: "path", d: "M3 10h18" },
+    ],
+  },
+  // 本地文件（桌面附加空间）：lucide folder-open，延续原目录栏入口的图形
+  local: {
+    viewBox: "0 0 24 24",
+    strokeWidth: 1.7,
+    paths: [
+      { tag: "path", d: "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" },
     ],
   },
 } as const;

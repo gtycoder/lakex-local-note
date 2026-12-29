@@ -1,16 +1,16 @@
 /**
- * 本地 Markdown 工作区（261228）：左侧本地目录 + 临时文件，右侧 CodeMirror 编辑器。
+ * 本地 Markdown 工作区（261228；261229 改为左侧「本地文件」独立空间的内嵌页面）：左侧本地目录 + 临时文件，右侧 CodeMirror 编辑器。
  *
  * 边界：
- * - 这是一块独立面板（Overlay Dialog），不进入 Lake 标签/工作区/同步/数据库/搜索/历史；
+ * - 嵌入桌面工作区的独立空间页（不再是覆盖全窗的浮层），不进入 Lake 标签/工作区/同步/数据库/搜索/历史；
  * - 文件读写只经 native.localMd*（主进程校验目录 id/临时 id）；单文件打开 = 登记到临时列表，原文件不搬动；
  * - 手动保存（保存按钮 / Cmd+S）；切换文件/目录前自动保存；关闭前如有未保存修改则询问；
  * - 磁盘被外部修改：保存时返回冲突 → 横幅提供「重新载入 / 覆盖磁盘版本」；
  * - 渲染模式用 MDnotes 同款 CodeMirror 实时预览（MIT，保留署名）；所有图标/浮层走本仓设计系统。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Plus, RefreshCw, X } from "lucide-react";
-import { Dialog, NativeDialog } from "../../components/ui/Overlay";
+import { NativeDialog } from "../../components/ui/Overlay";
 import { Tooltip } from "../../components/ui/Tooltip";
 import { NamePromptDialog } from "../../components/app/NamePromptDialog";
 import { useConfirm } from "../../hooks/useConfirm";
@@ -24,9 +24,12 @@ import type {
 } from "../../core/localMarkdown";
 import { FormatBar } from "./FormatBar";
 import { LocalMarkdownEditor, type LocalMarkdownEditorHandle, type LocalMarkdownStats } from "./LocalMarkdownEditor";
+/** 多标签条直接复用文档空间的 TabStrip（拖拽排序 / 切换器 / 右键关闭族 / 顶栏槽位）。 */
+import { TabStrip } from "../editor/TabStrip";
 import "./localMarkdown.css";
 
 const SOURCE_MODE_KEY = "lakex.localMarkdown.sourceMode";
+const EMPTY_PINNED: ReadonlySet<string> = new Set();
 
 type ActiveFile =
   | { kind: "directory"; key: string; name: string; displayPath: string; directoryId: string; relPath: string }
@@ -51,15 +54,22 @@ function ancestorsOf(relPath: string): string[] {
 
 export interface LocalMarkdownWorkspaceProps {
   onClose: () => void;
-  /** 从左侧栏进入时：若没有已保存的当前目录，直接弹目录选择框。 */
+  /** 当前是否是活动空间（keep-alive 隐藏时不响应 ⌘S/⌘⇧M 等编辑器快捷键）。 */
+  visible?: boolean;
+  /** 从左侧空间入口进入时：若没有已保存的当前目录，直接弹目录选择框。 */
   pickDirectoryOnMount?: boolean;
+  /** 应用级顶栏左右槽（与其它空间同一份工作区菜单/同步/搜索）。 */
+  topbarLeading?: ReactNode;
+  topbarTrailing?: ReactNode;
 }
 
-export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount = false }: LocalMarkdownWorkspaceProps) {
+export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDirectoryOnMount = false, topbarLeading, topbarTrailing }: LocalMarkdownWorkspaceProps) {
   const [state, setState] = useState<LocalMarkdownState | null>(null);
   const [tree, setTree] = useState<LocalMarkdownTreeNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<ActiveFile | null>(null);
+  /** 已打开的本地文件标签（顺序即标签条顺序）；只保存文件引用，内容以磁盘为准。 */
+  const [fileTabs, setFileTabs] = useState<ActiveFile[]>([]);
   const [baseMeta, setBaseMeta] = useState<{ sha256: string; mtimeMs: number; size: number } | null>(null);
   const [savedContent, setSavedContent] = useState("");
   const [loadedContent, setLoadedContent] = useState("");
@@ -82,6 +92,9 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
   const [closePromptOpen, setClosePromptOpen] = useState(false);
 
   const editorRef = useRef<LocalMarkdownEditorHandle | null>(null);
+  /** 与 state 同步的即时引用：批量关标签/异步切换时始终读最新标签与活动文件。 */
+  const fileTabsRef = useRef<ActiveFile[]>([]);
+  const activeRef = useRef<ActiveFile | null>(null);
   const saveInFlightRef = useRef<Promise<boolean> | null>(null);
   const saveCurrentRef = useRef<() => Promise<boolean>>(async () => true);
   const openDirectoryRef = useRef<() => Promise<void>>(async () => {});
@@ -100,9 +113,24 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
     });
   }
 
+  function commitTabs(next: ActiveFile[]): void {
+    if (next === fileTabsRef.current) return;
+    fileTabsRef.current = next;
+    setFileTabs(next);
+  }
+
+  function updateTabs(updater: (prev: ActiveFile[]) => ActiveFile[]): void {
+    commitTabs(updater(fileTabsRef.current));
+  }
+
+  function commitActive(next: ActiveFile | null): void {
+    activeRef.current = next;
+    setActive(next);
+  }
+
   function resetActive(): void {
     openSeqRef.current += 1;
-    setActive(null);
+    commitActive(null);
     setBaseMeta(null);
     setSavedContent("");
     setLoadedContent("");
@@ -153,22 +181,26 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
   }
   saveCurrentRef.current = saveCurrent;
 
-  async function loadFile(next: ActiveFile, options: { skipSave?: boolean } = {}): Promise<void> {
-    if (!options.skipSave && active && active.key === next.key) return;
+  /** 打开/切换标签：先把当前未保存修改落盘（既有「切换文件前自动保存」口径），再读目标文件并激活。 */
+  async function loadFile(next: ActiveFile, options: { skipSave?: boolean } = {}): Promise<"ok" | "failed" | "stale"> {
+    const currentActive = activeRef.current;
+    if (!options.skipSave && currentActive && currentActive.key === next.key) return "ok";
     const seq = ++openSeqRef.current;
-    if (!options.skipSave && active) {
+    if (!options.skipSave && currentActive) {
       const current = editorRef.current?.getContent() ?? savedContent;
       if (dirty || current !== savedContent) {
         const ok = await saveCurrent();
-        if (!ok || seq !== openSeqRef.current) return;
+        if (!ok) return seq === openSeqRef.current ? "failed" : "stale";
+        if (seq !== openSeqRef.current) return "stale";
       }
     }
     setFileError(null);
     try {
       const res = await native.localMdReadFile(targetOf(next));
-      if (seq !== openSeqRef.current) return;
+      if (seq !== openSeqRef.current) return "stale";
       imageCacheRef.current.clear();
-      setActive(next);
+      updateTabs((prev) => prev.some((tab) => tab.key === next.key) ? prev : [...prev, next]);
+      commitActive(next);
       setBaseMeta({ sha256: res.sha256, mtimeMs: res.mtimeMs, size: res.size });
       setSavedContent(res.content);
       setLoadedContent(res.content);
@@ -176,8 +208,11 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
       setConflict(null);
       setSaveError(null);
       setEditorKey((value) => value + 1);
+      return "ok";
     } catch (error) {
-      if (seq === openSeqRef.current) setFileError(getNativeErrorMessage(error));
+      if (seq !== openSeqRef.current) return "stale";
+      setFileError(getNativeErrorMessage(error));
+      return "failed";
     }
   }
 
@@ -191,7 +226,18 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
       setTree(res.tree);
       setTreeError(null);
       setExpanded(new Set());
-      if (active && active.kind === "directory" && active.directoryId !== res.state.directory?.id && seq === openSeqRef.current) resetActive();
+      const nextDirectoryId = res.state.directory?.id ?? null;
+      const currentActive = activeRef.current;
+      // 换目录：旧目录的标签全部关闭（临时文件标签保留）；活动标签被关时切到剩余标签。
+      updateTabs((prev) => {
+        const next = prev.filter((tab) => tab.kind !== "directory" || tab.directoryId === nextDirectoryId);
+        return next.length === prev.length ? prev : next;
+      });
+      if (currentActive && currentActive.kind === "directory" && currentActive.directoryId !== nextDirectoryId && seq === openSeqRef.current) {
+        const fallback = fileTabsRef.current[0] ?? null;
+        if (fallback) await loadFile(fallback, { skipSave: true });
+        else resetActive();
+      }
     } catch (error) {
       setTreeError(getNativeErrorMessage(error));
     }
@@ -208,8 +254,17 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
         setFileError("所选文件不是受支持的 Markdown 文件（仅 .md / .markdown）");
         return;
       }
-      const first = res.added[0];
-      await loadFile({ kind: "temp", key: "temp:" + first.id, name: first.name, displayPath: first.path, tempFileId: first.id }, { skipSave: true });
+      // 系统选择框支持多选：一次选择多个文件 → 每个文件一个标签，并激活第一个。
+      const addedFiles: ActiveFile[] = res.added.map((item) => ({
+        kind: "temp", key: "temp:" + item.id, name: item.name, displayPath: item.path, tempFileId: item.id,
+      }));
+      updateTabs((prev) => {
+        const known = new Set(prev.map((tab) => tab.key));
+        const missing = addedFiles.filter((tab) => !known.has(tab.key));
+        return missing.length ? [...prev, ...missing] : prev;
+      });
+      const first = addedFiles[0];
+      if (first) await loadFile(first, { skipSave: true });
     } catch (error) {
       setFileError(getNativeErrorMessage(error));
     }
@@ -252,7 +307,7 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
   }
 
   async function removeTempFile(id: string): Promise<void> {
-    if (active?.kind === "temp" && active.tempFileId === id) {
+    if (activeRef.current?.kind === "temp" && activeRef.current.tempFileId === id) {
       const current = editorRef.current?.getContent() ?? savedContent;
       if (dirty || current !== savedContent) {
         if (!(await saveCurrent())) return;
@@ -261,10 +316,64 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
     try {
       const next = await native.localMdRemoveTempFile(id);
       setState(next);
-      if (active?.kind === "temp" && active.tempFileId === id) resetActive();
+      const tabsBefore = fileTabsRef.current;
+      const activeNow = activeRef.current;
+      const removingKeys = new Set(tabsBefore.filter((tab) => tab.kind === "temp" && tab.tempFileId === id).map((tab) => tab.key));
+      const remaining = tabsBefore.filter((tab) => !removingKeys.has(tab.key));
+      const activeIndex = activeNow ? tabsBefore.findIndex((tab) => tab.key === activeNow.key) : -1;
+      commitTabs(remaining);
+      if (activeNow && removingKeys.has(activeNow.key)) {
+        const fallback = remaining[Math.min(Math.max(activeIndex, 0), remaining.length - 1)] ?? null;
+        if (fallback) await loadFile(fallback, { skipSave: true });
+        else resetActive();
+      }
     } catch (error) {
       setFileError(getNativeErrorMessage(error));
     }
+  }
+
+  /** 关闭一个或多个标签：若含当前标签，先落盘（冲突/失败则整批不关），再切到相邻标签或回到空态。 */
+  async function closeTabs(keys: readonly string[]): Promise<void> {
+    const closing = new Set(keys);
+    const before = fileTabsRef.current;
+    const activeBefore = activeRef.current;
+    const activeClosing = activeBefore != null && closing.has(activeBefore.key);
+    if (!before.some((tab) => closing.has(tab.key))) return;
+    if (activeClosing) {
+      const current = editorRef.current?.getContent() ?? savedContent;
+      if (dirty || current !== savedContent) {
+        const ok = await saveCurrent();
+        if (!ok) return;
+      }
+    }
+    const tabsNow = fileTabsRef.current;
+    if (!tabsNow.some((tab) => closing.has(tab.key))) return;
+    const activeNow = activeRef.current;
+    const shouldSwitch = activeNow != null && closing.has(activeNow.key);
+    const activeIndex = shouldSwitch && activeNow ? tabsNow.findIndex((tab) => tab.key === activeNow.key) : -1;
+    const remaining = tabsNow.filter((tab) => !closing.has(tab.key));
+    commitTabs(remaining);
+    if (!shouldSwitch || !activeNow) return;
+    const fallback = remaining[Math.min(Math.max(activeIndex, 0), remaining.length - 1)] ?? null;
+    if (fallback) {
+      const result = await loadFile(fallback, { skipSave: true });
+      // stale = 用户已点了别的标签（由那次 loadFile 接管），不要抢着清空。
+      if (result === "failed" && activeRef.current?.key === activeNow.key) resetActive();
+    } else {
+      resetActive();
+    }
+  }
+
+  function reorderTabs(noteIds: readonly string[]): void {
+    const byKey = new Map(fileTabsRef.current.map((tab) => [tab.key, tab]));
+    const next = noteIds.map((id) => byKey.get(id)).filter((tab): tab is ActiveFile => Boolean(tab));
+    if (next.length !== fileTabsRef.current.length) return;
+    commitTabs(next);
+  }
+
+  function switchTab(key: string): void {
+    const target = fileTabsRef.current.find((tab) => tab.key === key);
+    if (target) void loadFile(target);
   }
 
   async function submitCreate(name: string): Promise<void> {
@@ -385,12 +494,13 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
   }, [reloadSeq]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!visible || !active) return;
     const timer = window.setTimeout(() => editorRef.current?.focus(), 0);
     return () => window.clearTimeout(timer);
-  }, [editorKey]);
+  }, [editorKey, visible]);
 
   useEffect(() => {
+    if (!visible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (!(event.metaKey || event.ctrlKey)) return;
@@ -404,7 +514,7 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [visible]);
 
   const renderTree = (nodes: LocalMarkdownTreeNode[]) => (
     <ul className="mdstudio-tree">
@@ -455,9 +565,33 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
   const directory = state?.directory ?? null;
   const tempFiles = state?.tempFiles ?? [];
   const activeContentDirty = dirty;
+  const stripTabs = fileTabs.map((tab) => ({
+    noteId: tab.key,
+    title: tab.name,
+    dirty: active?.key === tab.key && dirty,
+  }));
 
   return (
-    <Dialog open onDismiss={() => void requestClose()} label="本地 Markdown" className="mdstudio-dialog" scrimClassName="mdstudio-scrim">
+    <>
+      <TabStrip
+        tabs={stripTabs}
+        activeNoteId={active?.key ?? null}
+        pinned={EMPTY_PINNED}
+        splitPair={null}
+        splitFirstNote={null}
+        splitActive={false}
+        splitLeftTab={null}
+        splitRightTab={null}
+        onTabChange={switchTab}
+        onTabClose={(key) => void closeTabs([key])}
+        onTabsClose={(keys) => void closeTabs(keys)}
+        onTabsReorder={reorderTabs}
+        allowPin={false}
+        tabsLabel="打开的本地文件"
+        topbarLeading={topbarLeading}
+        topbarTrailing={topbarTrailing}
+      />
+      <section className="mdstudio-space" aria-label="本地文件" data-mdstudio-space={visible ? "active" : "idle"}>
       <div className="mdstudio">
         <aside className="mdstudio-sidebar">
           <header className="mdstudio-sidebar-head">
@@ -654,6 +788,7 @@ export default function LocalMarkdownWorkspace({ onClose, pickDirectoryOnMount =
           </div>
         </NativeDialog>
       )}
-    </Dialog>
+      </section>
+    </>
   );
 }

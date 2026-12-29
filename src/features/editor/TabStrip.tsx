@@ -17,10 +17,19 @@ import { TabContextMenu } from "./TabContextMenu";
 import { NodeIconGlyph } from "../../components/ui/NodeIconGlyph";
 import { TabItemVisual } from "./TabItemVisual";
 import { useTabStripDrag } from "../../hooks/useTabStripDrag";
-import type { TabInfo } from "./MultiTabEditor";
+
+/** 标签条只依赖的标签字段（文档 TabInfo 与本地文件标签共用同一套条）。 */
+export interface TabStripTab {
+  noteId: string;
+  title: string;
+  dirty?: boolean;
+  /** 文档自定义图标（emoji）。 */
+  icon?: string | null;
+  deleted?: boolean;
+}
 
 export interface TabStripProps {
-  tabs: TabInfo[];
+  tabs: readonly TabStripTab[];
   activeNoteId: string | null;
   /** 钉住的标签（思源式固定页签：排最前、X 藏起、不参与批量关闭）。 */
   pinned: ReadonlySet<string>;
@@ -28,13 +37,19 @@ export interface TabStripProps {
   splitPair: { left: string; right: string } | null;
   splitFirstNote: string | null;
   splitActive: boolean;
-  splitLeftTab: TabInfo | null;
-  splitRightTab: TabInfo | null;
+  splitLeftTab: TabStripTab | null;
+  splitRightTab: TabStripTab | null;
   onTabChange: (noteId: string) => void;
   onTabClose: (noteId: string) => void;
+  /** 批量关闭（右键「关闭其他/左侧/右侧/全部」一次交齐）；不传则逐个调用 onTabClose（文档空间原语义）。 */
+  onTabsClose?: (noteIds: string[]) => void;
   /** 拖拽排序：给出新的 noteId 顺序。 */
   onTabsReorder?: (noteIds: string[]) => void;
   onTogglePin?: (noteId: string) => void;
+  /** 是否显示「钉住」菜单项（默认 true；本地文件标签不钉住）。 */
+  allowPin?: boolean;
+  /** 标签列表的无障碍名称。 */
+  tabsLabel?: string;
   /** 点合并标签 = 回到分屏区域。 */
   onActivateSplit?: () => void;
   /** 合并标签上的 × = 取消分屏（两个标签都保留）。 */
@@ -52,7 +67,8 @@ export interface TabStripProps {
 export function TabStrip({
   tabs, activeNoteId, pinned,
   splitPair, splitFirstNote, splitActive, splitLeftTab, splitRightTab,
-  onTabChange, onTabClose, onTabsReorder, onTogglePin,
+  onTabChange, onTabClose, onTabsClose, onTabsReorder, onTogglePin,
+  allowPin = true, tabsLabel = "打开的文档",
   onActivateSplit, onCloseSplit, onExitSplit, onSwapSplit,
   topbarLeading, topbarTrailing,
 }: TabStripProps) {
@@ -117,8 +133,8 @@ export function TabStrip({
   const tabCtxShown = tabCtx ?? lastTabCtxRef.current;
 
   // ---- 拖拽排序（pointer 事件，无外部依赖；状态机 + FLIP 在 hooks/useTabStripDrag）----
-  const { tabItemsRef: stripRef, draggingId, suppressClickRef, beginTabDrag, moveTabDrag, endTabDrag, handleTabClose } = useTabStripDrag({
-    tabs, onTabClose, onTabsReorder, splitPair, splitFirstNote,
+  const { tabItemsRef: stripRef, draggingId, suppressClickRef, beginTabDrag, moveTabDrag, endTabDrag, handleTabClose, closeTabs } = useTabStripDrag({
+    tabs, onTabClose, onTabsClose, onTabsReorder, splitPair, splitFirstNote,
   });
 
   useEffect(() => {
@@ -201,7 +217,7 @@ export function TabStrip({
       {topbarLeading && <div className="tabbar-leading">{topbarLeading}</div>}
       {/* 261116 用户点单：左侧按钮区与多标签区之间加一条小竖线，避免两组控件视觉粘连。 */}
       {topbarLeading && tabs.length > 0 && <span className="tabbar-divider" aria-hidden="true" />}
-      <div className="tab-items" ref={stripRef} role="tablist" aria-label="打开的文档">
+      <div className="tab-items" ref={stripRef} role="tablist" aria-label={tabsLabel}>
         {tabs.map((tab) => (
           splitPair && splitFirstNote != null && (tab.noteId === splitPair.left || tab.noteId === splitPair.right) ? (
             tab.noteId === splitFirstNote ? (
@@ -352,10 +368,12 @@ export function TabStrip({
         y={tabCtxShown.y}
         split={tabCtxShown.split ? { onExit: () => onExitSplit?.(), onSwap: () => onSwapSplit?.() } : undefined}
         pinned={pinned.has(tabCtxShown.noteId)}
+        allowPin={allowPin}
         canCloseOthers={tabs.length > 1}
         hasLeft={tabs.findIndex((t) => t.noteId === tabCtxShown.noteId) > 0}
         hasRight={tabs.findIndex((t) => t.noteId === tabCtxShown.noteId) < tabs.length - 1}
         onTogglePin={() => {
+          if (!allowPin) return;
           const next = new Set(pinned);
           if (next.has(tabCtxShown.noteId)) next.delete(tabCtxShown.noteId);
           else next.add(tabCtxShown.noteId);
@@ -368,28 +386,18 @@ export function TabStrip({
           onTogglePin?.(tabCtxShown.noteId);
         }}
         onCloseTab={() => handleTabClose(tabCtxShown.noteId)}
-        onCloseOthers={() => {
-          for (const t of tabs) {
-            if (t.noteId !== tabCtxShown.noteId && !pinned.has(t.noteId)) handleTabClose(t.noteId);
-          }
-        }}
+        onCloseOthers={() => closeTabs(tabs.filter((t) => t.noteId !== tabCtxShown.noteId && !pinned.has(t.noteId)).map((t) => t.noteId))}
         onCloseLeft={() => {
           const idx = tabs.findIndex((t) => t.noteId === tabCtxShown.noteId);
-          for (const t of tabs.slice(0, idx)) {
-            if (!pinned.has(t.noteId)) handleTabClose(t.noteId);
-          }
+          closeTabs(tabs.slice(0, idx).filter((t) => !pinned.has(t.noteId)).map((t) => t.noteId));
         }}
         onCloseRight={() => {
           const idx = tabs.findIndex((t) => t.noteId === tabCtxShown.noteId);
-          for (const t of tabs.slice(idx + 1)) {
-            if (!pinned.has(t.noteId)) handleTabClose(t.noteId);
-          }
+          closeTabs(tabs.slice(idx + 1).filter((t) => !pinned.has(t.noteId)).map((t) => t.noteId));
         }}
         onCloseAll={() => {
           // 思源行为：关闭全部也跳过钉住的标签
-          for (const t of tabs) {
-            if (!pinned.has(t.noteId)) handleTabClose(t.noteId);
-          }
+          closeTabs(tabs.filter((t) => !pinned.has(t.noteId)).map((t) => t.noteId));
         }}
         onClose={() => setTabCtx(null)}
       />
