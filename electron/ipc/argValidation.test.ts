@@ -153,4 +153,15 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("bootstrap_workspace", [])).not.toThrow();
     expect(() => validateIpcArgs("unknown_channel", [123])).not.toThrow();
   });
+
+  it("本地 Markdown 图片导入：校验目标/文件名/字节类型与大小（261229）", () => {
+    const target = { kind: "directory", directoryId: "dir1", relPath: "a.md" };
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new Uint8Array([1, 2, 3])])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new ArrayBuffer(4)])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", "base64"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new Uint8Array(0)])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "", new Uint8Array([1])])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_asset", [{ kind: "bogus" }, "a.png", new Uint8Array([1])])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new ArrayBuffer(20 * 1024 * 1024 + 1)])).toThrow(IpcInputError);
+  });
 });

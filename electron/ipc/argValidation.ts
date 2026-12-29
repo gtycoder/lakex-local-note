@@ -514,6 +514,18 @@ const RULES: Record<string, Validator> = {
     optionalStringArg(args, 2, "文件哈希", 128);
   },
   local_md_read_asset: (args) => { localMarkdownTargetArg(args, 0); stringArg(args, 1, "图片地址", 20_000); },
+  local_md_import_asset: (args) => {
+    localMarkdownTargetArg(args, 0);
+    stringArg(args, 1, "图片文件名", 500);
+    const data = args[2];
+    const bytes = data instanceof ArrayBuffer
+      ? data.byteLength
+      : ArrayBuffer.isView(data) ? (data as ArrayBufferView).byteLength : -1;
+    if (bytes < 0) fail("图片字节格式无效");
+    if (bytes === 0) fail("图片内容为空");
+    // 与 localMarkdownService.LOCAL_MARKDOWN_MAX_ASSET_BYTES 同口径（20MB）。
+    if (bytes > 20 * 1024 * 1024) fail("图片超过 20MB");
+  },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */

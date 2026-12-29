@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   localMdReadFile: (target) => invoke("local_md_read_file", target),
   localMdWriteFile: (target, content, expectedSha256) => invoke("local_md_write_file", target, content, expectedSha256),
   localMdReadAsset: (target, url) => invoke("local_md_read_asset", target, url),
+  localMdImportAsset: (target, name, data) => invoke("local_md_import_asset", target, name, data),
   exportNotesBatch: (payload) => invoke("export_notes_batch", payload),
   writeBatchExportFile: (payload) => invoke("write_batch_export_file", payload),
   openExportDir: (dirPath) => invoke("open_export_dir", dirPath),

@@ -1,24 +1,25 @@
 /**
- * 本地 Markdown 编辑器（CodeMirror 6）：源码 / 渲染（MDnotes livePreview）双模式。
- * 只负责编辑体验；文件读写/保存策略由 LocalMarkdownWorkspace 负责。
- * 少量适配自 MDnotes v0.4.3（MIT，Copyright (c) 2026 liqiang）——见 livePreview/formatCommands/theme 头注释。
+ * 本地 Markdown 编辑器（261229）：
+ * - 所见即所得：Milkdown Crepe（ProseMirror + remark，MIT），渲染/行内样式/表格/选区由成熟引擎负责；
+ * - 源码：CodeMirror 6，只做纯源码编辑与语法高亮；
+ * - 文档统一走 preserveSource：未编辑的内容保存时逐字节保留，只重写真正改动的块；
+ * - 只负责编辑体验，文件读写/保存策略仍由 LocalMarkdownWorkspace 负责。
  */
-import { forwardRef, useEffect, useImperativeHandle, useRef, type ForwardedRef } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
-import { EditorView, dropCursor, keymap } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from "@codemirror/commands";
-import { bracketMatching, indentOnInput } from "@codemirror/language";
-import { localMarkdownSyntax } from "./parsing";
-import { livePreview, type LivePreviewResolver } from "./livePreview";
-import { localMarkdownEditorTheme, localMarkdownHighlighting } from "./theme";
-import { applyFormatCommand, type FormatCommand } from "./formatCommands";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type ForwardedRef } from "react";
+import { Crepe, type CrepeLocale } from "@milkdown/crepe";
+import "./crepe-vendor.css";
+import { SourceMarkdownEditor, type SourceMarkdownEditorHandle } from "./SourceMarkdownEditor";
+import { countMarkdownStats, errorMessage, readFileAsDataUrl, type LocalMarkdownStats } from "./markdownEditorUtils";
+import { calloutBlock } from "./calloutBlock";
+import { buildLocalMarkdownToolbar, buildLocalMarkdownTopBar } from "./editorToolbar";
+import { inlineFormatMarks } from "./inlineFormatMarks";
+import { obsidianSyntax, restoreObsidianSource } from "./obsidianSyntax";
 
-export interface LocalMarkdownStats { chars: number; words: number; lines: number; }
+export type { LocalMarkdownStats };
 
 export interface LocalMarkdownEditorHandle {
-  /** 提交当前表格单元格（如有）后返回完整 Markdown 原文。 */
+  /** 返回完整 Markdown 原文（WYSIWYG 经 preserveSource 只改写变更块）。 */
   getContent(): string;
-  format(command: FormatCommand): void;
   focus(): void;
 }
 
@@ -27,150 +28,263 @@ export interface LocalMarkdownEditorProps {
   initialContent: string;
   sourceMode: boolean;
   /** 当前文件引用的本地图片 → data URL（注入；不依赖网络/服务）。 */
-  resolveImage: LivePreviewResolver;
+  resolveImage: (url: string) => Promise<string | null>;
+  /** 粘贴/拖入图片时保存到本地目录并返回相对路径；未提供时退化为 data URL。 */
+  importImage?: (file: File) => Promise<string>;
   onSaveRequest: () => void;
   onToggleSourceMode: () => void;
   onDocChange?: () => void;
   onStats?: (stats: LocalMarkdownStats) => void;
+  onError?: (message: string) => void;
 }
 
-function countWords(text: string): number {
-  const cjk = text.match(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g)?.length ?? 0;
-  const latin = text.match(/[A-Za-z0-9_]+/g)?.length ?? 0;
-  return cjk + latin;
-}
+const CREPE_LOCALE_ZH: Partial<CrepeLocale> = {
+  "common.confirm": "确定",
+  "placeholder.text": "输入内容…",
+  "format.bold": "加粗",
+  "format.italic": "斜体",
+  "format.strikethrough": "删除线",
+  "format.inlineCode": "行内代码",
+  "format.inlineMath": "行内公式",
+  "format.link": "链接",
+  "format.footnote": "脚注",
+  "block.paragraph": "正文",
+  "block.heading1": "标题 1",
+  "block.heading2": "标题 2",
+  "block.heading3": "标题 3",
+  "block.heading4": "标题 4",
+  "block.heading5": "标题 5",
+  "block.heading6": "标题 6",
+  "block.quote": "引用",
+  "block.divider": "分隔线",
+  "block.bulletList": "无序列表",
+  "block.orderedList": "有序列表",
+  "block.taskList": "待办列表",
+  "block.image": "图片",
+  "block.table": "表格",
+  "block.codeBlock": "代码块",
+  "block.mathBlock": "公式块",
+  "block.diagram": "图表",
+  "block.frontmatter": "文档属性",
+  "slashMenu.textGroup": "文本",
+  "slashMenu.listGroup": "列表",
+  "slashMenu.advancedGroup": "高级",
+  "slashMenu.text": "正文",
+  "slashMenu.bulletList": "无序列表",
+  "slashMenu.orderedList": "有序列表",
+  "slashMenu.taskList": "待办列表",
+  "slashMenu.codeBlock": "代码块",
+  "slashMenu.math": "公式",
+  "blockHandle.add": "添加块",
+  "link.placeholder": "粘贴链接…",
+  "link.copy": "复制链接",
+  "link.edit": "编辑链接",
+  "link.remove": "移除链接",
+  "image.upload": "上传",
+  "image.uploadFile": "上传图片",
+  "image.pasteLink": "或粘贴链接",
+  "image.caption": "图片说明",
+  "code.searchLanguage": "搜索语言",
+  "code.noResult": "无匹配",
+  "code.noLanguage": "纯文本",
+  "code.copy": "复制",
+  "code.edit": "编辑",
+  "code.hide": "收起",
+  "code.preview": "预览",
+  "code.previewLoading": "加载中…",
+  "table.addRow": "添加行",
+  "table.addColumn": "添加列",
+  "table.deleteRow": "删除行",
+  "table.deleteColumn": "删除列",
+  "table.alignLeft": "左对齐",
+  "table.alignCenter": "居中对齐",
+  "table.alignRight": "右对齐",
+  "frontmatter.source": "源码",
+  "frontmatter.empty": "暂无属性",
+  "frontmatter.addProperty": "添加属性",
+  "frontmatter.propertyName": "属性名",
+  "frontmatter.removeProperty": "移除 {key}",
+  "frontmatter.renameProperty": "重命名 {key}",
+  "frontmatter.moveProperty": "移动 {key}",
+  "frontmatter.type.text": "文本",
+  "frontmatter.type.number": "数字",
+  "frontmatter.type.checkbox": "复选框",
+  "frontmatter.type.date": "日期",
+  "frontmatter.type.datetime": "日期时间",
+  "frontmatter.type.list": "列表",
+  "frontmatter.addItem": "添加项",
+  "frontmatter.removeItem": "移除 {item}",
+  "frontmatter.listItem": "第 {index} 项",
+  "frontmatter.added": "已添加 {key}",
+  "frontmatter.removed": "已移除 {key}",
+  "frontmatter.emptyName": "请输入名称",
+  "frontmatter.duplicateName": "已存在同名属性",
+  "frontmatter.invalidNumber": "请输入数字",
+  "frontmatter.invalidDate": "请输入完整日期",
+  "frontmatter.writeFailed": "此改动无法精确写回，请切到源码编辑",
+  "frontmatter.flowDatetime": "该属性无法用表格表示日期时间，请切到源码编辑",
+  "frontmatter.changed": "该值已在别处修改，按 Enter 保留你的输入，或按 Esc 查看新值",
+};
 
-function LocalMarkdownEditorInner(props: LocalMarkdownEditorProps, ref: ForwardedRef<LocalMarkdownEditorHandle>) {
+interface WysiwygHandle { getContent(): string; focus(): void; }
+
+const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditorProps, "sourceMode">>(function WysiwygMarkdownEditor(props, ref: ForwardedRef<WysiwygHandle>) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const viewRef = useRef<EditorView | null>(null);
-  const liveModeRef = useRef(!props.sourceMode);
-  const sourceModeRef = useRef(props.sourceMode);
+  const crepeRef = useRef<Crepe | null>(null);
+  const readyRef = useRef(false);
+  const disposedRef = useRef(false);
+  const latestRef = useRef(props.initialContent);
+  const initialContentRef = useRef(props.initialContent);
   const resolveImageRef = useRef(props.resolveImage);
-  const saveRef = useRef(props.onSaveRequest);
-  const toggleRef = useRef(props.onToggleSourceMode);
-  const docChangeRef = useRef(props.onDocChange);
-  const statsRef = useRef(props.onStats);
+  const importImageRef = useRef(props.importImage);
+  const onDocChangeRef = useRef(props.onDocChange);
+  const onStatsRef = useRef(props.onStats);
+  const onErrorRef = useRef(props.onError);
   const statsTimerRef = useRef<number | null>(null);
-  const liveCompartmentRef = useRef(new Compartment());
-  sourceModeRef.current = props.sourceMode;
+  const focusPendingRef = useRef(false);
   resolveImageRef.current = props.resolveImage;
-  saveRef.current = props.onSaveRequest;
-  toggleRef.current = props.onToggleSourceMode;
-  docChangeRef.current = props.onDocChange;
-  statsRef.current = props.onStats;
+  importImageRef.current = props.importImage;
+  onDocChangeRef.current = props.onDocChange;
+  onStatsRef.current = props.onStats;
+  onErrorRef.current = props.onError;
 
-  const emitStats = (view: EditorView) => {
-    const text = view.state.doc.toString();
-    const lines = text.length === 0 ? 1 : text.split("\n").length;
-    statsRef.current?.({ chars: text.replace(/\s/g, "").length, words: countWords(text), lines });
-  };
+  const scheduleStats = useCallback((markdown: string) => {
+    if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
+    statsTimerRef.current = window.setTimeout(() => {
+      statsTimerRef.current = null;
+      onStatsRef.current?.(countMarkdownStats(markdown));
+    }, 160);
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    getContent: () => {
+      const crepe = crepeRef.current;
+      if (crepe && readyRef.current) {
+        try { return restoreObsidianSource(crepe.getMarkdown()); } catch { /* 创建/销毁竞态时退回最后一次已知内容 */ }
+      }
+      return restoreObsidianSource(latestRef.current);
+    },
+    focus: () => {
+      const editable = hostRef.current?.querySelector<HTMLElement>(".ProseMirror");
+      if (editable) editable.focus();
+      else focusPendingRef.current = true;
+    },
+  }), []);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    statsRef.current?.({ chars: 0, words: 0, lines: 1 });
-    const state = EditorState.create({
-      doc: props.initialContent,
-      extensions: [
-        keymap.of([
-          { key: "Mod-s", preventDefault: true, run: () => { saveRef.current(); return true; } },
-          { key: "Mod-Shift-m", preventDefault: true, run: () => { toggleRef.current(); return true; } },
-          { key: "Mod-Shift-z", preventDefault: true, run: redo },
-          ...([
-            ["Mod-0", "paragraph"], ["Mod-1", "h1"], ["Mod-2", "h2"], ["Mod-3", "h3"],
-            ["Mod-4", "h4"], ["Mod-5", "h5"], ["Mod-6", "h6"],
-            ["Mod-b", "bold"], ["Mod-i", "italic"], ["Mod-Shift-x", "strike"],
-            ["Mod-e", "inlineCode"], ["Mod-Shift-c", "codeblock"], ["Mod-k", "link"],
-            ["Mod-Shift-q", "quote"], ["Mod-Shift-7", "ol"], ["Mod-Shift-8", "ul"], ["Mod-Shift-9", "todo"],
-          ] as [string, FormatCommand][]).map(([key, command]) => ({
-            key,
-            preventDefault: true,
-            run: () => {
-              const view = viewRef.current;
-              if (view) applyFormatCommand(view, command, { sourceMode: sourceModeRef.current, reinvoke: (next) => { if (viewRef.current) applyFormatCommand(viewRef.current, next, { sourceMode: sourceModeRef.current }); } });
-              return true;
+    disposedRef.current = false;
+    readyRef.current = false;
+    let crepe: Crepe | null = null;
+    void (async () => {
+      try {
+        crepe = new Crepe({
+          root: host,
+          defaultValue: initialContentRef.current,
+          preserveSource: true,
+          theme: "frame",
+          ariaLabel: "Markdown 编辑器",
+          locale: CREPE_LOCALE_ZH,
+          features: {
+            [Crepe.Feature.TopBar]: true,
+            [Crepe.Feature.Cursor]: false,
+            [Crepe.Feature.Mermaid]: false,
+            [Crepe.Feature.AI]: false,
+            [Crepe.Feature.Mdx]: false,
+          },
+          featureConfigs: {
+            [Crepe.Feature.TopBar]: { buildTopBar: buildLocalMarkdownTopBar },
+            [Crepe.Feature.Toolbar]: { buildToolbar: buildLocalMarkdownToolbar },
+            [Crepe.Feature.ImageBlock]: {
+              proxyDomURL: async (url: string) => {
+                if (!url) return url;
+                if (/^(https?:|data:|blob:)/i.test(url)) return url;
+                const resolved = await resolveImageRef.current(url).catch(() => null);
+                return resolved ?? url;
+              },
+              onUpload: async (file: File) => {
+                const importImage = importImageRef.current;
+                if (importImage) return importImage(file);
+                return readFileAsDataUrl(file);
+              },
             },
-          })),
-          ...defaultKeymap,
-          ...historyKeymap,
-          indentWithTab,
-        ]),
-        history(),
-        dropCursor(),
-        indentOnInput(),
-        bracketMatching(),
-        EditorView.lineWrapping,
-        EditorState.allowMultipleSelections.of(true),
-        EditorView.contentAttributes.of({ "aria-label": "Markdown 编辑器" }),
-        localMarkdownSyntax.language,
-        localMarkdownHighlighting,
-        localMarkdownEditorTheme,
-        liveCompartmentRef.current.of(
-          liveModeRef.current ? livePreview({ resolveImage: (url) => resolveImageRef.current(url) }) : [],
-        ),
-        EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          docChangeRef.current?.();
-          if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
-          statsTimerRef.current = window.setTimeout(() => {
-            statsTimerRef.current = null;
-            if (viewRef.current) emitStats(viewRef.current);
-          }, 200);
-        }),
-      ],
-    });
-    const view = new EditorView({ state, parent: host });
-    viewRef.current = view;
-    emitStats(view);
-    const onSave = () => saveRef.current();
-    const onToggle = () => toggleRef.current();
-    view.dom.addEventListener("mdnotes-save-request", onSave);
-    view.dom.addEventListener("mdnotes-toggle-mode", onToggle);
+            [Crepe.Feature.Placeholder]: { text: "开始写点什么…" },
+          },
+        });
+        crepeRef.current = crepe;
+        // 顺序：Obsidian 文本语法 → 行内格式（颜色/下划线/上下标）→ Callout 块；
+        // Callout 放最后，避免 inlineFormatMarks 把 Callout 的子块当行内兄弟处理。
+        crepe.editor.use([...obsidianSyntax, ...inlineFormatMarks, ...calloutBlock]);
+        await crepe.create();
+        if (disposedRef.current) {
+          try { await crepe.destroy(); } catch { /* 已卸载 */ }
+          return;
+        }
+        readyRef.current = true;
+        latestRef.current = initialContentRef.current;
+        crepe.on((listener) => {
+          listener.markdownUpdated((_ctx, markdown) => {
+            if (disposedRef.current) return;
+            latestRef.current = markdown;
+            if (markdown !== initialContentRef.current) onDocChangeRef.current?.();
+            scheduleStats(markdown);
+          });
+        });
+        onStatsRef.current?.(countMarkdownStats(initialContentRef.current));
+        if (focusPendingRef.current) {
+          focusPendingRef.current = false;
+          host.querySelector<HTMLElement>(".ProseMirror")?.focus();
+        }
+      } catch (error) {
+        if (!disposedRef.current) onErrorRef.current?.(errorMessage(error));
+      }
+    })();
     return () => {
+      disposedRef.current = true;
+      readyRef.current = false;
       if (statsTimerRef.current !== null) { window.clearTimeout(statsTimerRef.current); statsTimerRef.current = null; }
-      view.dom.removeEventListener("mdnotes-save-request", onSave);
-      view.dom.removeEventListener("mdnotes-toggle-mode", onToggle);
-      view.destroy();
-      viewRef.current = null;
+      const current = crepe;
+      if (crepeRef.current === current) crepeRef.current = null;
+      if (current) { try { void current.destroy().catch(() => {}); } catch { /* ignore */ } }
     };
-    // 只在挂载时建实例；文件/父级变更由调用方改 key 重新挂载。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [scheduleStats]);
 
-  useEffect(() => {
-    liveModeRef.current = !props.sourceMode;
-    const view = viewRef.current;
-    if (!view) return;
-    view.dispatch({
-      effects: liveCompartmentRef.current.reconfigure(
-        props.sourceMode ? [] : livePreview({ resolveImage: (url) => resolveImageRef.current(url) }),
-      ),
-    });
-  }, [props.sourceMode]);
+  return <div ref={hostRef} className="mdstudio-wysiwyg" data-testid="md-wysiwyg" />;
+});
 
+export const LocalMarkdownEditor = forwardRef<LocalMarkdownEditorHandle, LocalMarkdownEditorProps>(function LocalMarkdownEditor(props, ref) {
+  const sourceRef = useRef<SourceMarkdownEditorHandle | null>(null);
+  const wysiwygRef = useRef<WysiwygHandle | null>(null);
+  const { initialContent, sourceMode } = props;
   useImperativeHandle(ref, () => ({
-    getContent: () => {
-      const view = viewRef.current;
-      if (!view) return "";
-      const active = document.activeElement as HTMLElement | null;
-      const tableRoot = active?.closest?.(".cm-lp-table-block") as HTMLElement | null;
-      if (tableRoot) tableRoot.dispatchEvent(new CustomEvent("mdnotes-table-commit"));
-      return view.state.doc.toString();
-    },
-    format: (command: FormatCommand) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const reinvoke = (next: FormatCommand) => {
-        const current = viewRef.current;
-        if (current) applyFormatCommand(current, next, { sourceMode: sourceModeRef.current, reinvoke });
-      };
-      applyFormatCommand(view, command, { sourceMode: sourceModeRef.current, reinvoke });
-    },
-    focus: () => viewRef.current?.focus(),
-  }), []);
-
-  return <div ref={hostRef} className="mdstudio-editor-host" data-source-mode={props.sourceMode ? "true" : "false"} />;
-}
-
-export const LocalMarkdownEditor = forwardRef(LocalMarkdownEditorInner);
+    getContent: () => (sourceMode ? sourceRef.current?.getContent() : wysiwygRef.current?.getContent()) ?? initialContent,
+    focus: () => { if (sourceMode) sourceRef.current?.focus(); else wysiwygRef.current?.focus(); },
+  }), [initialContent, sourceMode]);
+  if (sourceMode) {
+    return (
+      <SourceMarkdownEditor
+        ref={sourceRef}
+        initialContent={initialContent}
+        onSaveRequest={props.onSaveRequest}
+        onToggleSourceMode={props.onToggleSourceMode}
+        onDocChange={props.onDocChange}
+        onStats={props.onStats}
+      />
+    );
+  }
+  return (
+    <WysiwygMarkdownEditor
+      ref={wysiwygRef}
+      initialContent={initialContent}
+      resolveImage={props.resolveImage}
+      importImage={props.importImage}
+      onSaveRequest={props.onSaveRequest}
+      onToggleSourceMode={props.onToggleSourceMode}
+      onDocChange={props.onDocChange}
+      onStats={props.onStats}
+      onError={props.onError}
+    />
+  );
+});
 LocalMarkdownEditor.displayName = "LocalMarkdownEditor";

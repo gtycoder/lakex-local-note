@@ -1,14 +1,14 @@
-/** 依赖边界护栏：解析库只在 parsing/ 适配层引用；本地编辑器不依赖笔记持久化 / S3 / 历史快照。 */
+/** 依赖边界护栏：本地 Markdown 只读写本地文件，不依赖笔记持久化 / S3 同步 / 历史快照；Milkdown 仅限本地 Markdown 功能引用。 */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const PARSING_DIR = path.dirname(fileURLToPath(import.meta.url));
-const SRC_DIR = path.resolve(PARSING_DIR, "../../..");
+const FEATURE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SRC_DIR = path.resolve(FEATURE_DIR, "../..");
 const REPO_ROOT = path.resolve(SRC_DIR, "..");
-const PARSER_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)["']@mnaoumov\/obsidian-markdown-parser(?:\/[^"']*)?["']/;
 const RELATIVE_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)["'](\.[^"']+)["']/g;
+const MILKDOWN_IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)["']@milkdown\/[^"']+["']/;
 const NOTE_CAPABILITY_SEGMENT = /^(?:s3|s3v3|sync|history|noteHistory|quickNoteHistory|quickNotes|noteStore|notesStore|noteRepository|cloudSyncGate|historyCurrent|historyPreview|historyFallbackPolicy)/i;
 const LOCAL_EDITOR_EXTRA_FILES = [
   path.join(REPO_ROOT, "electron/localMarkdownService.ts"),
@@ -25,29 +25,35 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-describe("解析器与本地编辑器依赖边界", () => {
-  it("只有 localMarkdown/parsing 下的适配层可以直接引用解析器包", () => {
-    const offenders = sourceFiles(SRC_DIR)
-      .filter((file) => !file.startsWith(PARSING_DIR + path.sep))
-      .filter((file) => PARSER_IMPORT.test(readFileSync(file, "utf8")))
-      .map((file) => path.relative(SRC_DIR, file));
-    expect(offenders).toEqual([]);
-  });
-
+describe("本地 Markdown 依赖边界", () => {
   it("本地编辑器只读写本地文件，不依赖笔记存储 / S3 同步 / 历史快照模块", () => {
     const files = [
-      ...sourceFiles(path.join(SRC_DIR, "features/localMarkdown")),
+      ...sourceFiles(FEATURE_DIR),
       ...LOCAL_EDITOR_EXTRA_FILES.filter((file) => existsSync(file)),
     ].filter((file) => !/\.test\.(ts|tsx)$/.test(file));
     const offenders: string[] = [];
     for (const file of files) {
       for (const match of readFileSync(file, "utf8").matchAll(RELATIVE_IMPORT)) {
-        const segments = match[1].split("/").filter(Boolean).map((s) => s.replace(/\.[^.]+$/, ""));
+        const segments = match[1].split("/").filter(Boolean).map((segment) => segment.replace(/\.[^.]+$/, ""));
         if (segments.some((segment) => NOTE_CAPABILITY_SEGMENT.test(segment))) {
           offenders.push(`${path.relative(REPO_ROOT, file)} -> ${match[1]}`);
         }
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("Milkdown / Crepe 依赖只在 localMarkdown 功能内引用，不扩散到其它渲染模块", () => {
+    const outside = sourceFiles(SRC_DIR)
+      .filter((file) => !file.startsWith(FEATURE_DIR + path.sep))
+      .filter((file) => !/\.test\.(ts|tsx)$/.test(file))
+      .filter((file) => MILKDOWN_IMPORT.test(readFileSync(file, "utf8")))
+      .map((file) => path.relative(REPO_ROOT, file));
+    expect(outside).toEqual([]);
+    // 正向自证：功能内确实有 Milkdown 引用，避免正则写错导致假绿。
+    const inside = sourceFiles(FEATURE_DIR)
+      .filter((file) => !/\.test\.(ts|tsx)$/.test(file))
+      .filter((file) => MILKDOWN_IMPORT.test(readFileSync(file, "utf8")));
+    expect(inside.length).toBeGreaterThanOrEqual(4);
   });
 });

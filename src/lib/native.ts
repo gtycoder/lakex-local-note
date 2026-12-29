@@ -299,6 +299,7 @@ export interface LakeNative {
   localMdReadFile(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<import("../core/localMarkdown").LocalMarkdownReadResult>;
   localMdWriteFile(target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null): Promise<import("../core/localMarkdown").LocalMarkdownWriteResult>;
   localMdReadAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, url: string): Promise<import("../core/localMarkdown").LocalMarkdownAssetResult>;
+  localMdImportAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, name: string, data: ArrayBuffer): Promise<import("../core/localMarkdown").LocalMarkdownImportAssetResult>;
   /** 261108 多选导入：按类型过滤（缺省 all）；taskId = 可选跨 IPC 取消标识。 */
   pickImportFiles(kind?: import("./types").ImportPickerKind, taskId?: string): Promise<import("./types").ImportPickedFileShape[]>;
   /** 261227：取消长任务（taskId 随任务调用传入；无此任务/已结束返回 false）。 */
@@ -651,6 +652,7 @@ export const native = {
   localMdReadFile: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdReadFile(target),
   localMdWriteFile: (target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null) => api().localMdWriteFile(target, content, expectedSha256),
   localMdReadAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, url: string) => api().localMdReadAsset(target, url),
+  localMdImportAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, name: string, data: ArrayBuffer) => api().localMdImportAsset(target, name, data),
   pickImportFiles: (kind?: import("./types").ImportPickerKind, taskId?: string) => taskId === undefined ? api().pickImportFiles(kind) : api().pickImportFiles(kind, taskId),
   cancelTask: (taskId: string) => api().cancelTask(taskId),
   readImportImage: (filePath: string) => api().readImportImage(filePath),

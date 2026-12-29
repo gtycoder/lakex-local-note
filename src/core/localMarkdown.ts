@@ -83,3 +83,9 @@ export interface LocalMarkdownCreateResult {
 export interface LocalMarkdownAssetResult {
   dataUrl: string | null;
 }
+
+export interface LocalMarkdownImportAssetResult {
+  /** 相对当前 Markdown 文件的图片路径（posix）；写回正文时使用这个相对路径。 */
+  relPath: string;
+  name: string;
+}

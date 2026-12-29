@@ -1,0 +1,22 @@
+/*
+ * Milkdown Crepe 第三方样式入口（261229）。
+ * 不直接 import `theme/common/style.css`：它用 CSS @import 组织，而 JS import 的第三方 CSS
+ * 会被构建插件包进 `@layer vendor`，`@import` 落在 layer 内会失效。这里用本地 CSS 的
+ * `@import ... layer(vendor)` 让 Vite 先解析依赖，再统一进 vendor 层，保持设计系统层序。
+ * 只引入启用的 feature；AI / MDX / Mermaid 关闭，不引入对应样式。
+ */
+@import "@milkdown/kit/prose/view/style/prosemirror.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/reset.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/block-edit.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/code-mirror.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/image-block.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/link-tooltip.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/list-item.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/placeholder.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/toolbar.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/table.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/latex.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/footnote.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/frontmatter.css" layer(vendor);
+@import "@milkdown/crepe/theme/common/top-bar.css" layer(vendor);
+@import "@milkdown/crepe/theme/frame.css" layer(vendor);

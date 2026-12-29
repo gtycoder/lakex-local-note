@@ -124,4 +124,29 @@ describe("退出闸：保存完成后自动续退（261226）", () => {
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(quitAfterSave).not.toHaveBeenCalled();
   });
+
+  it("本地 Markdown 脏内容：退出前保存成功并自动续退（261229）", async () => {
+    const saveLocalMarkdownBeforeQuit = vi.fn(async () => {
+      options.localMarkdownDirty = false;
+      root.render(<Hook options={options} />);
+      return true;
+    });
+    const options = baseOptions({ localMarkdownDirty: true, saveLocalMarkdownBeforeQuit });
+    act(() => root.render(<Hook options={options} />));
+    const event = await fireBeforeUnload();
+    expect(event.defaultPrevented).toBe(true);
+    expect(saveLocalMarkdownBeforeQuit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(quitAfterSave).toHaveBeenCalledTimes(1));
+  });
+
+  it("本地 Markdown 保存冲突/失败：留在窗口，不自动续退（261229）", async () => {
+    const saveLocalMarkdownBeforeQuit = vi.fn(async () => false);
+    const options = baseOptions({ localMarkdownDirty: true, saveLocalMarkdownBeforeQuit });
+    act(() => root.render(<Hook options={options} />));
+    const event = await fireBeforeUnload();
+    expect(event.defaultPrevented).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(saveLocalMarkdownBeforeQuit).toHaveBeenCalledTimes(1);
+    expect(quitAfterSave).not.toHaveBeenCalled();
+  });
 });

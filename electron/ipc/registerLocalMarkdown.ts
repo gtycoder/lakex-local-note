@@ -8,6 +8,7 @@ import type { IpcRegistrar } from "./registrar.js";
 import { LocalMarkdownService } from "../localMarkdownService.js";
 import type {
   LocalMarkdownCreateResult,
+  LocalMarkdownImportAssetResult,
   LocalMarkdownOpenDirectoryResult,
   LocalMarkdownOpenTempResult,
   LocalMarkdownState,
@@ -73,4 +74,6 @@ export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownI
   ipc.handle("local_md_write_file", (target: LocalMarkdownTarget, content: string, expectedSha256: string | null) =>
     service.writeFile(target, content, expectedSha256));
   ipc.handle("local_md_read_asset", (target: LocalMarkdownTarget, url: string) => service.readAsset(target, url));
+  ipc.handle("local_md_import_asset", (target: LocalMarkdownTarget, name: string, data: Uint8Array | ArrayBuffer): LocalMarkdownImportAssetResult =>
+    service.importAsset(target, name, data));
 }

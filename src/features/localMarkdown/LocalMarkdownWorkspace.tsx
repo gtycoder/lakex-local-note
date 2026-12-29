@@ -22,7 +22,6 @@ import type {
   LocalMarkdownTempFileInfo,
   LocalMarkdownTreeNode,
 } from "../../core/localMarkdown";
-import { FormatBar } from "./FormatBar";
 import { LocalMarkdownEditor, type LocalMarkdownEditorHandle, type LocalMarkdownStats } from "./LocalMarkdownEditor";
 /** 多标签条直接复用文档空间的 TabStrip（拖拽排序 / 切换器 / 右键关闭族 / 顶栏槽位）。 */
 import { TabStrip } from "../editor/TabStrip";
@@ -52,6 +51,16 @@ function ancestorsOf(relPath: string): string[] {
   return out;
 }
 
+/** 粘贴/拖入图片的文件名：保留可识别的扩展名；没有扩展名时按 MIME 补一个。 */
+function imageUploadName(file: File): string {
+  const base = (file.name || "pasted-image").replace(/[\\/]/g, "-");
+  if (/\.[a-zA-Z0-9]+$/.test(base)) return base;
+  const byMime: Record<string, string> = {
+    "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp",
+  };
+  return base + (byMime[file.type] ?? "");
+}
+
 export interface LocalMarkdownWorkspaceProps {
   onClose: () => void;
   /** 当前是否是活动空间（keep-alive 隐藏时不响应 ⌘S/⌘⇧M 等编辑器快捷键）。 */
@@ -61,9 +70,13 @@ export interface LocalMarkdownWorkspaceProps {
   /** 应用级顶栏左右槽（与其它空间同一份工作区菜单/同步/搜索）。 */
   topbarLeading?: ReactNode;
   topbarTrailing?: ReactNode;
+  /** 261229：退出闸接线——本地文件脏状态同步给应用壳层。 */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** 261229：注册「退出前保存」；组件卸载或没有可保存内容时传 null。 */
+  registerSaveBeforeQuit?: (saver: (() => Promise<boolean>) | null) => void;
 }
 
-export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDirectoryOnMount = false, topbarLeading, topbarTrailing }: LocalMarkdownWorkspaceProps) {
+export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDirectoryOnMount = false, topbarLeading, topbarTrailing, onDirtyChange, registerSaveBeforeQuit }: LocalMarkdownWorkspaceProps) {
   const [state, setState] = useState<LocalMarkdownState | null>(null);
   const [tree, setTree] = useState<LocalMarkdownTreeNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -72,6 +85,8 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const [fileTabs, setFileTabs] = useState<ActiveFile[]>([]);
   const [baseMeta, setBaseMeta] = useState<{ sha256: string; mtimeMs: number; size: number } | null>(null);
   const [savedContent, setSavedContent] = useState("");
+  /** 已保存内容的同步镜像：供 onDocChange / 退出保护等回调即时比对，避免晚到的 markdownUpdated 把已保存状态重新标脏。 */
+  const savedContentRef = useRef("");
   const [loadedContent, setLoadedContent] = useState("");
   const [editorKey, setEditorKey] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -97,6 +112,11 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const activeRef = useRef<ActiveFile | null>(null);
   const saveInFlightRef = useRef<Promise<boolean> | null>(null);
   const saveCurrentRef = useRef<() => Promise<boolean>>(async () => true);
+  /** 本轮保存失败的原因：conflict = 等用户处理，error = 明确失败（退出闸按既有口径允许丢弃）。 */
+  const lastSaveFailureRef = useRef<"conflict" | "error" | null>(null);
+  const saveBeforeQuitRef = useRef<() => Promise<boolean>>(async () => true);
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
   const openDirectoryRef = useRef<() => Promise<void>>(async () => {});
   const openTempFilesRef = useRef<() => Promise<void>>(async () => {});
   const toggleSourceModeRef = useRef<() => void>(() => {});
@@ -106,6 +126,10 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const { confirm, confirmElement } = useConfirm();
 
   function toggleSourceMode(): void {
+    // 切模式前先抓住当前草稿：新编辑器实例（Crepe / CodeMirror）用这份内容重新挂载，未保存修改不丢。
+    const current = editorRef.current?.getContent() ?? savedContent;
+    setLoadedContent(current);
+    setEditorKey((value) => value + 1);
     setSourceMode((value) => {
       const next = !value;
       try { window.localStorage.setItem(SOURCE_MODE_KEY, next ? "1" : "0"); } catch { /* localStorage 不可用只影响记忆 */ }
@@ -128,11 +152,16 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
     setActive(next);
   }
 
+  function applySavedContent(value: string): void {
+    savedContentRef.current = value;
+    setSavedContent(value);
+  }
+
   function resetActive(): void {
     openSeqRef.current += 1;
     commitActive(null);
     setBaseMeta(null);
-    setSavedContent("");
+    applySavedContent("");
     setLoadedContent("");
     setDirty(false);
     setConflict(null);
@@ -150,27 +179,31 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
       setDirty(false);
       setConflict(null);
       setSaveError(null);
+      lastSaveFailureRef.current = null;
       return true;
     }
     const expected = options.expectedSha256 !== undefined ? options.expectedSha256 : baseMeta.sha256;
     setSaving(true);
     setSaveError(null);
+    lastSaveFailureRef.current = null;
     const work = (async () => {
       try {
         const res = await native.localMdWriteFile(target, content, expected);
         if (!res.ok) {
           setConflict({ sha256: res.sha256, mtimeMs: res.mtimeMs, size: res.size });
+          lastSaveFailureRef.current = "conflict";
           return false;
         }
         const latest = editorRef.current?.getContent() ?? content;
         setBaseMeta({ sha256: res.sha256, mtimeMs: res.mtimeMs, size: res.size });
-        setSavedContent(content);
+        applySavedContent(content);
         setDirty(latest !== content);
         setConflict(null);
         setSaveError(null);
         return true;
       } catch (error) {
         setSaveError(getNativeErrorMessage(error));
+        lastSaveFailureRef.current = "error";
         return false;
       } finally {
         setSaving(false);
@@ -180,6 +213,13 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
     try { return await work; } finally { saveInFlightRef.current = null; }
   }
   saveCurrentRef.current = saveCurrent;
+  saveBeforeQuitRef.current = async () => {
+    if (!activeRef.current) return true;
+    const ok = await saveCurrentRef.current();
+    if (ok) return true;
+    // 外部改动冲突留给用户在本地文件空间处理；其它保存失败按既有退出闸口径允许丢弃，避免卡死退出。
+    return lastSaveFailureRef.current !== "conflict";
+  };
 
   /** 打开/切换标签：先把当前未保存修改落盘（既有「切换文件前自动保存」口径），再读目标文件并激活。 */
   async function loadFile(next: ActiveFile, options: { skipSave?: boolean } = {}): Promise<"ok" | "failed" | "stale"> {
@@ -202,7 +242,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
       updateTabs((prev) => prev.some((tab) => tab.key === next.key) ? prev : [...prev, next]);
       commitActive(next);
       setBaseMeta({ sha256: res.sha256, mtimeMs: res.mtimeMs, size: res.size });
-      setSavedContent(res.content);
+      applySavedContent(res.content);
       setLoadedContent(res.content);
       setDirty(false);
       setConflict(null);
@@ -333,13 +373,13 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   }
 
   /** 关闭一个或多个标签：若含当前标签，先落盘（冲突/失败则整批不关），再切到相邻标签或回到空态。 */
-  async function closeTabs(keys: readonly string[]): Promise<void> {
+  async function closeTabs(keys: readonly string[], options: { skipSave?: boolean } = {}): Promise<void> {
     const closing = new Set(keys);
     const before = fileTabsRef.current;
     const activeBefore = activeRef.current;
     const activeClosing = activeBefore != null && closing.has(activeBefore.key);
     if (!before.some((tab) => closing.has(tab.key))) return;
-    if (activeClosing) {
+    if (activeClosing && !options.skipSave) {
       const current = editorRef.current?.getContent() ?? savedContent;
       if (dirty || current !== savedContent) {
         const ok = await saveCurrent();
@@ -362,6 +402,17 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
     } else {
       resetActive();
     }
+  }
+
+  /** 保存失败（例如文件被外部删除）时的出口：明确放弃当前修改并关闭标签，避免无法切换/关闭的死锁。 */
+  async function discardAndCloseActive(): Promise<void> {
+    const current = activeRef.current;
+    if (!current) return;
+    lastSaveFailureRef.current = null;
+    setDirty(false);
+    setSaveError(null);
+    setConflict(null);
+    await closeTabs([current.key], { skipSave: true });
   }
 
   function reorderTabs(noteIds: readonly string[]): void {
@@ -418,7 +469,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
       const res = await native.localMdReadFile(targetOf(active));
       imageCacheRef.current.clear();
       setBaseMeta({ sha256: res.sha256, mtimeMs: res.mtimeMs, size: res.size });
-      setSavedContent(res.content);
+      applySavedContent(res.content);
       setLoadedContent(res.content);
       setDirty(false);
       setConflict(null);
@@ -460,6 +511,35 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
       return pending;
     };
   }, [active]);
+
+  const importImage = useMemo(() => {
+    return async (file: File): Promise<string> => {
+      const current = activeRef.current;
+      if (!current) throw new Error("没有正在编辑的本地文件");
+      const target = targetOf(current);
+      const name = imageUploadName(file);
+      try {
+        const data = await file.arrayBuffer();
+        const res = await native.localMdImportAsset(target, name, data);
+        return res.relPath;
+      } catch (error) {
+        setFileError("插入图片失败：" + getNativeErrorMessage(error));
+        throw error;
+      }
+    };
+  }, []);
+
+  // 退出闸接线：把本地文件的脏状态与「退出前保存」注册给应用壳层。
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty);
+  }, [dirty]);
+  useEffect(() => {
+    registerSaveBeforeQuit?.(() => saveBeforeQuitRef.current());
+    return () => {
+      registerSaveBeforeQuit?.(null);
+      onDirtyChangeRef.current?.(false);
+    };
+  }, [registerSaveBeforeQuit]);
 
   useEffect(() => {
     let alive = true;
@@ -710,7 +790,16 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
               </span>
             </div>
           )}
-          {saveError && <div className="mdstudio-banner mdstudio-banner--error" role="alert">保存失败：{saveError}</div>}
+          {saveError && (
+            <div className="mdstudio-banner mdstudio-banner--error" role="alert">
+              <span>保存失败：{saveError}</span>
+              {active && activeContentDirty && (
+                <span className="mdstudio-banner-actions">
+                  <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact ln-btn--danger-text" onClick={() => void discardAndCloseActive()}>放弃修改并关闭</button>
+                </span>
+              )}
+            </div>
+          )}
           {fileError && <div className="mdstudio-banner mdstudio-banner--error" role="alert">{fileError}</div>}
           {loading ? (
             <div className="mdstudio-center" role="status"><p>正在准备本地 Markdown…</p></div>
@@ -724,23 +813,29 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
             </div>
           ) : active ? (
             <>
-              <FormatBar onFormat={(command) => editorRef.current?.format(command)} />
               <LocalMarkdownEditor
                 key={editorKey}
                 ref={editorRef}
                 initialContent={loadedContent}
                 sourceMode={sourceMode}
                 resolveImage={imageResolver}
+                importImage={importImage}
                 onSaveRequest={() => void saveCurrentRef.current()}
                 onToggleSourceMode={() => toggleSourceModeRef.current()}
-                onDocChange={() => setDirty(true)}
+                onDocChange={() => {
+                  // 不盲目置脏：Crepe 的 markdownUpdated 有 200ms 防抖，保存后可能晚到；
+                  // 以「编辑器当前内容 vs 已保存内容」为准，回退到已保存内容时也应恢复干净状态。
+                  const current = editorRef.current?.getContent() ?? savedContentRef.current;
+                  setDirty(current !== savedContentRef.current);
+                }}
                 onStats={setStats}
+                onError={(message) => setFileError("编辑器加载失败：" + message)}
               />
               <footer className="mdstudio-statusbar">
                 <span>{stats.words} 字</span>
                 <span>{stats.chars} 字符</span>
                 <span>{stats.lines} 行</span>
-                <span className="mdstudio-statusbar-hint">渲染模式可直接编辑；修改原始语法请切到「源码」</span>
+                <span className="mdstudio-statusbar-hint">所见即所得编辑；要改原始 Markdown 请切到「源码」</span>
               </footer>
             </>
           ) : (

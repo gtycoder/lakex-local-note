@@ -16,6 +16,7 @@ import type {
   LocalMarkdownCreateResult,
   LocalMarkdownDirectoryInfo,
   LocalMarkdownFileMeta,
+  LocalMarkdownImportAssetResult,
   LocalMarkdownReadResult,
   LocalMarkdownState,
   LocalMarkdownTarget,
@@ -32,6 +33,8 @@ const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
   ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif",
 };
+/** 允许通过粘贴/拖入写入的图片类型（不接收 SVG：避免把可执行标记当图片存进用户目录）。 */
+const UPLOAD_IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 const COLLATOR = new Intl.Collator("zh-Hans-CN", { numeric: true });
 const IGNORED_DIR = (name: string) => name.startsWith(".") || name === "node_modules";
 
@@ -91,6 +94,24 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 校验目标真实路径仍位于授权根内（防符号链接逃逸）。目标不存在时抛“文件不存在”。 */
+function assertRealInsideRoot(realRoot: string, abs: string): void {
+  let real: string;
+  try { real = fs.realpathSync(abs); } catch { throw new Error("文件不存在或无法访问"); }
+  if (!isSubpath(realRoot, real)) throw new Error("路径越界（符号链接指向授权目录之外）");
+}
+
+/** 按图片扩展名校验文件头，避免把任意二进制内容伪装成图片落盘。 */
+function matchesImageSignature(ext: string, bytes: Buffer): boolean {
+  const starts = (...sig: number[]) => sig.every((byte, index) => bytes[index] === byte);
+  if (ext === ".png") return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  if (ext === ".jpg" || ext === ".jpeg") return starts(0xff, 0xd8, 0xff);
+  if (ext === ".gif") return bytes.subarray(0, 6).toString("ascii") === "GIF87a" || bytes.subarray(0, 6).toString("ascii") === "GIF89a";
+  if (ext === ".webp") return bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  if (ext === ".bmp") return bytes.subarray(0, 2).toString("ascii") === "BM";
+  return false;
+}
+
 export class LocalMarkdownService {
   private readonly stateFile: string;
   private state: PersistedLocalMarkdownState;
@@ -122,6 +143,10 @@ export class LocalMarkdownService {
     if (this.state.directory) {
       try {
         if (!fs.statSync(this.state.directory.path).isDirectory()) { this.state.directory = null; changed = true; }
+        else {
+          const real = fs.realpathSync(this.state.directory.path);
+          if (real !== this.state.directory.path) { this.state.directory.path = real; changed = true; }
+        }
       } catch { this.state.directory = null; changed = true; }
     }
     const kept = this.state.tempFiles.filter((item) => {
@@ -213,6 +238,10 @@ export class LocalMarkdownService {
     const directory = this.requireDirectory(directoryId);
     if (!LOCAL_MARKDOWN_MD_EXT.test(relPath)) throw new Error("只能操作 Markdown 文件（.md / .markdown）");
     const abs = resolveInside(directory.path, relPath);
+    // 词法校验之外再做真实路径复核：拒绝经符号链接目录/文件逃出授权根。
+    let realRoot: string;
+    try { realRoot = fs.realpathSync(directory.path); } catch { throw new Error("目录不存在或无法访问"); }
+    if (fs.existsSync(abs)) assertRealInsideRoot(realRoot, abs);
     return { abs, root: directory.path, directory };
   }
 
@@ -301,6 +330,12 @@ export class LocalMarkdownService {
     let parentStat: fs.Stats;
     try { parentStat = fs.statSync(parentAbs); } catch { throw new Error("目标文件夹不存在"); }
     if (!parentStat.isDirectory()) throw new Error("目标位置不是文件夹");
+    { // 父目录经符号链接指向授权根之外时，禁止在其中创建文件。
+      let realRoot: string;
+      let realParent: string;
+      try { realRoot = fs.realpathSync(directory.path); realParent = fs.realpathSync(parentAbs); } catch { throw new Error("目标文件夹不存在"); }
+      if (!isSubpath(realRoot, realParent)) throw new Error("路径越界（符号链接指向授权目录之外）");
+    }
     const trimmed = String(rawName ?? "").trim();
     if (!trimmed) throw new Error("请输入文件名");
     if (/[\\/\0/]|^\\.\.?$/.test(trimmed) || trimmed.startsWith(".")) throw new Error("文件名不能包含路径分隔符，也不能以 . 开头");
@@ -383,5 +418,57 @@ export class LocalMarkdownService {
     } catch {
       return { dataUrl: null };
     }
+  }
+
+  /**
+   * 把粘贴/拖入的图片写入当前文件所在授权根的 `assets/` 目录，返回相对当前 Markdown 的路径。
+   * 只接收常见位图并校验文件头；同名时自动追加序号；不覆盖已有文件、不写授权根之外。
+   */
+  importAsset(target: LocalMarkdownTarget, rawName: string, data: Uint8Array | ArrayBuffer): LocalMarkdownImportAssetResult {
+    const resolved = this.resolveTarget(target);
+    const bytes = data instanceof Uint8Array ? Buffer.from(data) : Buffer.from(new Uint8Array(data));
+    if (bytes.length === 0) throw new Error("图片内容为空");
+    if (bytes.length > LOCAL_MARKDOWN_MAX_ASSET_BYTES) throw new Error("图片超过 20MB，暂不支持写入目录");
+    const original = path.basename(String(rawName ?? "image").replace(/\\/g, "/"));
+    const ext = path.extname(original).toLowerCase();
+    if (!UPLOAD_IMAGE_EXT.has(ext)) throw new Error("仅支持 PNG / JPG / GIF / WebP / BMP 图片");
+    if (!matchesImageSignature(ext, bytes)) throw new Error("图片文件内容与扩展名不匹配");
+    const stem = original.slice(0, -ext.length)
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, "-")
+      .replace(/^\.+/, "")
+      .trim()
+      .slice(0, 80) || "image";
+
+    let realRoot: string;
+    try { realRoot = fs.realpathSync(resolved.root); } catch { throw new Error("授权目录不存在或无法访问"); }
+    const assetsDir = path.join(resolved.root, "assets");
+    try { fs.mkdirSync(assetsDir, { recursive: true }); } catch (error) { throw new Error("创建 assets 目录失败：" + errorMessage(error)); }
+    let realAssets: string;
+    try { realAssets = fs.realpathSync(assetsDir); } catch { throw new Error("资源目录不可用"); }
+    if (!fs.statSync(realAssets).isDirectory()) throw new Error("assets 路径不是目录");
+    if (!isSubpath(realRoot, realAssets)) throw new Error("路径越界（assets 目录指向授权目录之外）");
+
+    let name = stem + ext;
+    let abs = "";
+    for (let attempt = 1; attempt <= 999; attempt++) {
+      // 用词法路径写盘（与 resolved.abs 同一基准）；realAssets 只用于越界校验。
+      abs = path.join(assetsDir, name);
+      let fd: number | null = null;
+      try {
+        fd = fs.openSync(abs, "wx", 0o666);
+        fs.writeFileSync(fd, bytes);
+        fs.closeSync(fd);
+        fd = null;
+        break;
+      } catch (error) {
+        try { if (fd != null) fs.closeSync(fd); } catch { /* ignore */ }
+        if ((error as NodeJS.ErrnoException).code === "EEXIST" && attempt < 999) {
+          name = `${stem}-${attempt + 1}${ext}`;
+          continue;
+        }
+        throw new Error("写入图片失败：" + errorMessage(error));
+      }
+    }
+    return { relPath: toPosix(path.relative(path.dirname(resolved.abs), abs)), name };
   }
 }

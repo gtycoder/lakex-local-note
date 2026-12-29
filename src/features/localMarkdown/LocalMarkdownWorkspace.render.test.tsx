@@ -25,14 +25,12 @@ vi.mock("./LocalMarkdownEditor", async () => {
     React.useEffect(() => { editor.content = String(props.initialContent ?? ""); }, [props.initialContent]);
     React.useImperativeHandle(ref, () => ({
       getContent: () => editor.content,
-      format: () => undefined,
       focus: () => undefined,
     }));
     return React.createElement("div", { "data-testid": "md-editor" }, String(props.initialContent ?? ""));
   });
   return { LocalMarkdownEditor: Comp };
 });
-vi.mock("./FormatBar", () => ({ FormatBar: () => <div data-testid="formatbar" /> }));
 vi.mock("../../components/app/NamePromptDialog", () => ({
   NamePromptDialog: ({ onSubmit }: { onSubmit?: (name: string) => void }) => (
     <button data-testid="name-prompt-submit" onClick={() => onSubmit?.("new.md")}>提交名称</button>
@@ -52,6 +50,9 @@ let host: HTMLDivElement;
 let root: Root;
 const flush = (ms = 10) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 const onClose = vi.fn();
+let onDirtyChange: ReturnType<typeof vi.fn>;
+let registerSaveBeforeQuit: ReturnType<typeof vi.fn>;
+let saver: (() => Promise<boolean>) | null;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -67,6 +68,9 @@ beforeEach(() => {
   h.localMdReadAsset.mockResolvedValue({ dataUrl: null });
   h.localMdRemoveTempFile.mockResolvedValue({ directory: DIRECTORY, tempFiles: [] });
   onClose.mockReset();
+  onDirtyChange = vi.fn();
+  saver = null;
+  registerSaveBeforeQuit = vi.fn((fn: (() => Promise<boolean>) | null) => { saver = fn; });
   editor.content = ""; editor.props = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -79,7 +83,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 async function render(overrides: { visible?: boolean } = {}) {
-  await act(async () => { root.render(<LocalMarkdownWorkspace onClose={onClose} {...overrides} />); });
+  await act(async () => {
+    root.render(
+      <LocalMarkdownWorkspace
+        onClose={onClose}
+        onDirtyChange={onDirtyChange as unknown as (dirty: boolean) => void}
+        registerSaveBeforeQuit={registerSaveBeforeQuit as unknown as (saver: (() => Promise<boolean>) | null) => void}
+        {...overrides}
+      />,
+    );
+  });
   await flush(30);
 }
 const byText = (selector: string, text: string): HTMLButtonElement | undefined =>
@@ -102,7 +115,7 @@ describe("LocalMarkdownWorkspace（261228）", () => {
     expect(document.body.textContent).toContain("a.md");
     expect(document.body.textContent).toContain("loose.md");
     expect(document.body.textContent).toContain("选择或新建一个 Markdown 文件");
-    expect(document.querySelector("[data-testid=formatbar]")).toBeNull();
+    expect(document.querySelector(".mdstudio-format-bar")).toBeNull();
   });
 
   it("点击文件读取并进入编辑器；修改后关闭弹保存/不保存/取消，再点保存并关闭会写盘并关闭", async () => {
@@ -282,5 +295,94 @@ describe("LocalMarkdownWorkspace（261228）", () => {
     act(() => { sendSave(); });
     await flush();
     expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("渲染/源码切换保留未保存草稿，重新挂载不丢编辑", async () => {
+    await render();
+    const file = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-tree-file")].find((b) => b.textContent === "a.md")!;
+    await act(async () => { file.click(); });
+    await flush(20);
+    editor.content = "draft before switch";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await act(async () => { byText(".mdstudio-mode-switch button", "源码")!.click(); });
+    await flush(30);
+    expect(editor.props?.sourceMode).toBe(true);
+    expect(editor.props?.initialContent).toBe("draft before switch");
+    expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
+    await act(async () => { byText(".mdstudio-mode-switch button", "渲染")!.click(); });
+    await flush(30);
+    expect(editor.props?.sourceMode).toBe(false);
+    expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
+  });
+
+  it("保存后晚到的 onDocChange（内容仍等于已保存内容）不会重新标脏；真正新编辑仍标脏", async () => {
+    await render();
+    const file = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-tree-file")].find((b) => b.textContent === "a.md")!;
+    await act(async () => { file.click(); });
+    await flush(20);
+    editor.content = "changed";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
+
+    await act(async () => { byText(".mdstudio-topbar-actions button", "保存")!.click(); });
+    await flush(30);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+
+    // 模拟 Crepe markdownUpdated 防抖晚到：编辑器内容没有再变。
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    // 真正的新编辑仍然要标脏。
+    editor.content = "changed again";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
+  });
+  it("退出闸接线：脏状态上报；保存成功返回 true，外部冲突返回 false", async () => {
+    await render();
+    const file = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-tree-file")].find((b) => b.textContent === "a.md")!;
+    await act(async () => { file.click(); });
+    await flush(20);
+    expect(saver).not.toBeNull();
+    editor.content = "changed before quit";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    let ok = false;
+    await act(async () => { ok = await saver!(); });
+    await flush(20);
+    expect(ok).toBe(true);
+    expect(h.localMdWriteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "changed before quit", "sha1");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    h.localMdWriteFile.mockResolvedValueOnce({ ok: false, reason: "conflict", mtimeMs: 9, size: 9, sha256: "disk-new" });
+    editor.content = "changed again";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    let ok2 = true;
+    await act(async () => { ok2 = await saver!(); });
+    await flush(10);
+    expect(ok2).toBe(false);
+    expect(document.querySelector(".mdstudio-banner")?.textContent).toContain("磁盘上的文件已被其他程序修改");
+  });
+
+  it("保存失败（如文件被外部删除）可放弃修改并关闭标签，不卡死", async () => {
+    h.localMdWriteFile.mockRejectedValueOnce(new Error("文件不存在或已被移动，无法保存"));
+    await render();
+    const file = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-tree-file")].find((b) => b.textContent === "a.md")!;
+    await act(async () => { file.click(); });
+    await flush(20);
+    editor.content = "unsavable";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await act(async () => { byText(".mdstudio-topbar-actions button", "保存")!.click(); });
+    await flush(30);
+    expect(document.querySelector(".mdstudio-banner--error")?.textContent).toContain("保存失败：文件不存在或已被移动，无法保存");
+    const discard = byText(".mdstudio-banner--error button", "放弃修改并关闭")!;
+    expect(discard).toBeTruthy();
+    await act(async () => { discard.click(); });
+    await flush(30);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(tabLabels()).toEqual([]);
+    expect(document.querySelector("[data-testid=md-editor]")).toBeNull();
   });
 });

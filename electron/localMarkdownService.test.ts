@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LocalMarkdownService } from "./localMarkdownService.js";
+import { LOCAL_MARKDOWN_MAX_ASSET_BYTES, LocalMarkdownService } from "./localMarkdownService.js";
 
 let base: string;
 let root: string;
@@ -124,5 +124,56 @@ describe("LocalMarkdownService（261228 本地 Markdown 文件服务）", () => 
     expect(service.writeFile(target, "c\nd\n", read.sha256)).toMatchObject({ ok: true });
     expect(fs.readFileSync(loose, "utf8")).toBe("c\r\nd\r\n");
     expect(service.writeFile(target, "e\n", read.sha256)).toMatchObject({ ok: false, reason: "conflict" });
+  });
+
+  it("安全：符号链接目录/文件不可经普通读写或新建逃出授权根", () => {
+    const outside = path.join(base, "outside");
+    fs.mkdirSync(outside, { recursive: true });
+    const secret = path.join(outside, "secret.md");
+    fs.writeFileSync(secret, "SECRET\n");
+    fs.symlinkSync(outside, path.join(root, "linkdir"), "dir");
+    fs.symlinkSync(secret, path.join(root, "linkfile.md"), "file");
+    expect(() => service.readFile(dirTarget("linkdir/secret.md"))).toThrow(/越界/);
+    expect(() => service.writeFile(dirTarget("linkdir/secret.md"), "PWNED\n", null)).toThrow(/越界/);
+    expect(() => service.createFile(directoryId, "linkdir", "new.md")).toThrow(/越界/);
+    expect(() => service.readFile(dirTarget("linkfile.md"))).toThrow(/越界/);
+    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET\n");
+    expect(fs.existsSync(path.join(outside, "new.md"))).toBe(false);
+  });
+
+  it("粘贴图片：写入 assets/、重名自动编号、相对路径可回读，拒绝伪图片与越界目录", () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const first = service.importAsset(dirTarget("docs/note.md"), "截图.png", png);
+    expect(first).toEqual({ relPath: "../assets/截图.png", name: "截图.png" });
+    expect(fs.existsSync(path.join(root, "assets", "截图.png"))).toBe(true);
+    const second = service.importAsset(dirTarget("docs/note.md"), "截图.png", png);
+    expect(second.name).toBe("截图-2.png");
+    expect(service.readAsset(dirTarget("docs/note.md"), first.relPath).dataUrl).toMatch(/^data:image\/png;base64,/);
+    // 名字里的路径分隔符被剥除，不会逃出 assets/
+    const sanitized = service.importAsset(dirTarget("README.md"), "../../evil.png", png);
+    expect(sanitized.relPath).toBe("assets/evil.png");
+    expect(() => service.importAsset(dirTarget("README.md"), "x.svg", Buffer.from("<svg/>"))).toThrow(/仅支持/);
+    expect(() => service.importAsset(dirTarget("README.md"), "x.png", Buffer.from("not a png"))).toThrow(/不匹配/);
+    expect(() => service.importAsset(dirTarget("README.md"), "big.png", Buffer.alloc(LOCAL_MARKDOWN_MAX_ASSET_BYTES + 1, 0))).toThrow(/20MB/);
+    // assets 目录若是通向授权根外的符号链接，拒绝写入
+    fs.rmSync(path.join(root, "assets"), { recursive: true, force: true });
+    const outsideAssets = path.join(base, "outside-assets");
+    fs.mkdirSync(outsideAssets, { recursive: true });
+    fs.symlinkSync(outsideAssets, path.join(root, "assets"), "dir");
+    expect(() => service.importAsset(dirTarget("README.md"), "x.png", png)).toThrow(/越界/);
+    expect(fs.existsSync(path.join(outsideAssets, "x.png"))).toBe(false);
+  });
+
+  it("临时文件的粘贴图片写在文件所在目录的 assets/，不写入授权根之外", () => {
+    const loose = path.join(base, "loose-dir", "loose.md");
+    fs.mkdirSync(path.dirname(loose), { recursive: true });
+    fs.writeFileSync(loose, "loose\n");
+    const { added } = service.registerTempFiles([loose]);
+    const target = { kind: "temp" as const, tempFileId: added[0].id };
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const res = service.importAsset(target, "pasted.png", png);
+    expect(res.relPath).toBe("assets/pasted.png");
+    expect(fs.existsSync(path.join(base, "loose-dir", "assets", "pasted.png"))).toBe(true);
+    expect(service.readAsset(target, res.relPath).dataUrl).toMatch(/^data:image\/png/);
   });
 });

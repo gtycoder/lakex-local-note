@@ -102,6 +102,7 @@ export const WEB_METHODS: Record<string, string> = {
   localMdReadFile: "local_md_read_file",
   localMdWriteFile: "local_md_write_file",
   localMdReadAsset: "local_md_read_asset",
+  localMdImportAsset: "local_md_import_asset",
   exportNotesBatch: "export_notes_batch",
   writeBatchExportFile: "write_batch_export_file",
   openExportDir: "open_export_dir",

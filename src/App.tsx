@@ -180,6 +180,11 @@ export function App() {
   }, [desktopWorkspace, tagSpace.reload]);
   /** 本地文件空间只在首次进入时挂载；之后 keep-alive，切换空间不丢未保存内容，退出即卸载。 */
   const [localFilesKeepAlive, setLocalFilesKeepAlive] = useState(false);
+  /** 261229：本地 Markdown 未保存状态 + 退出前保存句柄（由 LocalMarkdownWorkspace 注册）。 */
+  const [localMarkdownDirty, setLocalMarkdownDirty] = useState(false);
+  const localMarkdownSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  const handleLocalMarkdownDirtyChange = useCallback((dirty: boolean) => setLocalMarkdownDirty(dirty), []);
+  const registerLocalMarkdownSave = useCallback((saver: (() => Promise<boolean>) | null) => { localMarkdownSaveRef.current = saver; }, []);
   useEffect(() => {
     if (desktopWorkspace === "local-files") setLocalFilesKeepAlive(true);
   }, [desktopWorkspace]);
@@ -492,6 +497,10 @@ export function App() {
     const handle = quickNotesRef.current;
     return handle ? handle.confirmLeave() : false;
   }, [quickNotesRef]);
+  const saveLocalMarkdownBeforeQuit = useCallback(async () => {
+    const saver = localMarkdownSaveRef.current;
+    return saver ? saver() : true;
+  }, []);
 
   // bootstrap 首拉 + 主进程广播订阅（写操作后的刷新由 pending-summary-changed 事件驱动，单点更新）
   const { handleTogglePin } = useDesktopLifecycle({
@@ -503,6 +512,8 @@ export function App() {
     layoutWidthsRef, quickNotesDirty, persistTab, captureContent: handleCaptureContent, isSaveFailed,
     shortcutsSuspended: desktopWorkspace === "local-files",
     saveQuickNotesBeforeQuit,
+    localMarkdownDirty,
+    saveLocalMarkdownBeforeQuit,
   });
 
   useOutlineSync({
@@ -1174,6 +1185,8 @@ export function App() {
                 pickDirectoryOnMount
                 topbarLeading={topBarLeadingFor("local-files")}
                 topbarTrailing={topBarTrailingFor("local-files")}
+                onDirtyChange={handleLocalMarkdownDirtyChange}
+                registerSaveBeforeQuit={registerLocalMarkdownSave}
               />
             </DesktopRecoveryBoundary>
           )}
