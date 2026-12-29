@@ -18,6 +18,7 @@
  * 写入前调用方可用 verifyInlineToggle 重新解析校验（见文件尾部）。
  */
 import { localMarkdownSyntax } from './parsing';
+import { scanHtmlElement, type HtmlElementScan } from './htmlInlineTags';
 import { highlightColorAt, highlightEmoji, type HighlightColorId } from './highlightColors';
 import type { SyntaxNode } from '@lezer/common';
 
@@ -107,7 +108,7 @@ export interface LinkInfo {
   textTo: number;
 }
 
-export type AtomType = 'code' | 'image' | 'html' | 'autolink' | 'escape' | 'obsidian';
+export type AtomType = 'code' | 'image' | 'html' | 'htmlTag' | 'autolink' | 'escape' | 'obsidian';
 
 export interface AtomRange {
   type: AtomType;
@@ -142,6 +143,8 @@ export interface InlineAnalysis {
   units: InlineUnit[];
   links: LinkInfo[];
   atoms: AtomRange[];
+  /** 受支持的 HTML 行内元素（u/sup/sub/span color）：整元素交给 HTML 样式规划；标签本身是原子，内部文字可继续套 Markdown 样式。 */
+  htmlElements: { from: number; to: number }[];
   containers: { from: number; to: number }[];
   /** 所有样式定界符范围（含 code 的 CodeMark） */
   styleMarkers: { from: number; to: number; style: InlineStyleId }[];
@@ -384,8 +387,11 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
     return null;
   };
 
-  // 内联 HTML：逐容器配对开闭标签，把整个元素当成原子（Obsidian 不在 HTML 标签内解析 Markdown）。
+  // 内联 HTML：逐容器配对开闭标签。受支持的 HTML 元素只把标签当原子（内部文字继续参与 Markdown 样式），
+  // 其它 HTML 元素把手写标签整体当原子，保持「不支持就不改写」的边界。
   const htmlAtoms: AtomRange[] = [];
+  const htmlTagAtoms: AtomRange[] = [];
+  const htmlElements: { from: number; to: number }[] = [];
   const htmlByContainer = new Map<number, HtmlTagNode[]>();
   for (const tag of htmlTags) {
     if (inExcluded(tag.from, tag.to)) continue;
@@ -396,12 +402,26 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
     htmlByContainer.set(c.from, list);
   }
   for (const list of htmlByContainer.values()) {
-    for (const atom of pairHtmlTags(list)) {
-      htmlAtoms.push({ type: 'html', from: atom.from, to: atom.to });
+    const sorted = pairHtmlTags(list).sort((a, b) => a.from - b.from || b.to - a.to);
+    const chosen: { from: number; to: number; scan: HtmlElementScan | null }[] = [];
+    for (const pair of sorted) {
+      // 嵌套元素由外层统一处理（外层不支持时，内层也不能被当成透明 HTML）。
+      if (chosen.some((c) => pair.from >= c.from && pair.to <= c.to)) continue;
+      const scan = scanHtmlElement(source, pair.from, pair.to);
+      chosen.push({ ...pair, scan });
+      if (scan) {
+        htmlElements.push({ from: pair.from, to: pair.to });
+        for (const token of scan.tokens) {
+          htmlTagAtoms.push({ type: 'htmlTag', from: token.from, to: token.to });
+        }
+      } else {
+        htmlAtoms.push({ type: 'html', from: pair.from, to: pair.to });
+      }
     }
   }
+  htmlElements.sort((a, b) => a.from - b.from || a.to - b.to);
 
-  const atoms = [...nonHtmlAtoms, ...htmlAtoms]
+  const atoms = [...nonHtmlAtoms, ...htmlAtoms, ...htmlTagAtoms]
     .filter((a) => !inExcluded(a.from, a.to))
     .sort((a, b) => a.from - b.from || b.to - a.to);
 
@@ -542,6 +562,7 @@ export function analyzeInlineMarkdown(source: string): InlineAnalysis {
     units,
     links,
     atoms: atomList,
+    htmlElements,
     containers: filteredContainers,
     styleMarkers,
     lineStarts,

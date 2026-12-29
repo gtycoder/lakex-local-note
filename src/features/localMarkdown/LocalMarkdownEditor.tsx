@@ -4,7 +4,7 @@
  * 少量适配自 MDnotes v0.4.3（MIT，Copyright (c) 2026 liqiang）——见 livePreview/formatCommands/theme 头注释。
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ForwardedRef } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { EditorView, dropCursor, keymap } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo } from "@codemirror/commands";
 import { bracketMatching, indentOnInput } from "@codemirror/language";
@@ -12,6 +12,7 @@ import { localMarkdownSyntax } from "./parsing";
 import { livePreview, type LivePreviewResolver } from "./livePreview";
 import { localMarkdownEditorTheme, localMarkdownHighlighting } from "./theme";
 import { applyFormatCommand, type FormatCommand } from "./formatCommands";
+import { inlineFormatStateAt, type InlineFormatState } from "./inlineFormatState";
 
 export interface LocalMarkdownStats { chars: number; words: number; lines: number; }
 
@@ -32,6 +33,8 @@ export interface LocalMarkdownEditorProps {
   onToggleSourceMode: () => void;
   onDocChange?: () => void;
   onStats?: (stats: LocalMarkdownStats) => void;
+  /** 选区/光标变化时的行内样式状态（工具栏回显）。 */
+  onFormatState?: (state: InlineFormatState) => void;
 }
 
 function countWords(text: string): number {
@@ -50,6 +53,7 @@ function LocalMarkdownEditorInner(props: LocalMarkdownEditorProps, ref: Forwarde
   const toggleRef = useRef(props.onToggleSourceMode);
   const docChangeRef = useRef(props.onDocChange);
   const statsRef = useRef(props.onStats);
+  const formatStateRef = useRef(props.onFormatState);
   const statsTimerRef = useRef<number | null>(null);
   const liveCompartmentRef = useRef(new Compartment());
   sourceModeRef.current = props.sourceMode;
@@ -58,11 +62,25 @@ function LocalMarkdownEditorInner(props: LocalMarkdownEditorProps, ref: Forwarde
   toggleRef.current = props.onToggleSourceMode;
   docChangeRef.current = props.onDocChange;
   statsRef.current = props.onStats;
+  formatStateRef.current = props.onFormatState;
+  const lastFormatDocRef = useRef<Text | null>(null);
+  const lastFormatSourceRef = useRef("");
 
   const emitStats = (view: EditorView) => {
     const text = view.state.doc.toString();
     const lines = text.length === 0 ? 1 : text.split("\n").length;
     statsRef.current?.({ chars: text.replace(/\s/g, "").length, words: countWords(text), lines });
+  };
+
+  const emitFormatState = (editorState: EditorState) => {
+    const cb = formatStateRef.current;
+    if (!cb) return;
+    if (editorState.doc !== lastFormatDocRef.current) {
+      lastFormatDocRef.current = editorState.doc;
+      lastFormatSourceRef.current = editorState.doc.toString();
+    }
+    const { anchor, head } = editorState.selection.main;
+    cb(inlineFormatStateAt(lastFormatSourceRef.current, { anchor, head }));
   };
 
   useEffect(() => {
@@ -109,19 +127,22 @@ function LocalMarkdownEditorInner(props: LocalMarkdownEditorProps, ref: Forwarde
           liveModeRef.current ? livePreview({ resolveImage: (url) => resolveImageRef.current(url) }) : [],
         ),
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          docChangeRef.current?.();
-          if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
-          statsTimerRef.current = window.setTimeout(() => {
-            statsTimerRef.current = null;
-            if (viewRef.current) emitStats(viewRef.current);
-          }, 200);
+          if (update.docChanged) {
+            docChangeRef.current?.();
+            if (statsTimerRef.current !== null) window.clearTimeout(statsTimerRef.current);
+            statsTimerRef.current = window.setTimeout(() => {
+              statsTimerRef.current = null;
+              if (viewRef.current) emitStats(viewRef.current);
+            }, 200);
+          }
+          if (update.docChanged || update.selectionSet) emitFormatState(update.state);
         }),
       ],
     });
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
     emitStats(view);
+    emitFormatState(view.state);
     const onSave = () => saveRef.current();
     const onToggle = () => toggleRef.current();
     view.dom.addEventListener("mdnotes-save-request", onSave);

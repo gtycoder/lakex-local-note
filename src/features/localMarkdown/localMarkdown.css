@@ -265,6 +265,9 @@
 .mdstudio-fmt-btn:hover { background: var(--lake-bg-hover); color: var(--lake-text-1); }
 .mdstudio-fmt-btn:active { background: var(--lake-bg-press); color: var(--lake-accent-text); }
 .mdstudio-fmt-btn:focus-visible { outline: 2px solid var(--lake-accent); outline-offset: -2px; }
+.mdstudio-fmt-btn.is-active,
+.mdstudio-fmt-btn.is-active:hover { background: var(--accent-soft); color: var(--accent-strong); }
+.mdstudio-fmt-btn.is-active:active { background: var(--active); color: var(--accent-strong); }
 .mdstudio-fmt-btn--menu { padding: 0 8px; }
 .mdstudio-fmt-h { font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-bold); }
 .mdstudio-fmt-glyph { font-family: var(--lake-font-family-mono); font-size: var(--lake-font-size-tiny); font-weight: var(--lake-font-weight-bold); }
@@ -573,4 +576,3 @@
 .cm-lp-task.is-checked {
   color: var(--accent);
 }
-

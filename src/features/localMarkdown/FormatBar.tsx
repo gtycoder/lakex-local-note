@@ -14,6 +14,7 @@ import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useHeldValue } from "../../hooks/useHeldValue";
 import { HIGHLIGHT_COLORS, type HighlightColorId } from "./highlightColors";
 import type { FormatCommand } from "./formatCommands";
+import { EMPTY_INLINE_FORMAT_STATE, type InlineFormatState } from "./inlineFormatState";
 
 interface MenuItem {
   label?: string;
@@ -42,12 +43,13 @@ const HIGHLIGHT_ITEMS: MenuItem[] = [
   { label: "清除高亮", cmd: "highlightRemove" },
 ];
 
-function ToolbarMenu({ label, icon, hint, items, onFormat }: {
+function ToolbarMenu({ label, icon, hint, items, onFormat, active = false }: {
   label: string;
   icon: ReactNode;
   hint: string;
   items: MenuItem[];
   onFormat: (command: FormatCommand) => void;
+  active?: boolean;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const open = anchor !== null;
@@ -58,7 +60,7 @@ function ToolbarMenu({ label, icon, hint, items, onFormat }: {
       <Tooltip label={hint}>
         <button
           type="button"
-          className="mdstudio-fmt-btn mdstudio-fmt-btn--menu"
+          className={"mdstudio-fmt-btn mdstudio-fmt-btn--menu" + (active ? " is-active" : "")}
           aria-label={hint}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -102,14 +104,14 @@ function ToolbarMenu({ label, icon, hint, items, onFormat }: {
   );
 }
 
-function TextColorButton({ onFormat }: { onFormat: (command: FormatCommand) => void }) {
+function TextColorButton({ onFormat, active, value }: { onFormat: (command: FormatCommand) => void; active: boolean; value?: string }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
       <Tooltip label="文字颜色">
         <button
           type="button"
-          className="mdstudio-fmt-btn"
+          className={"mdstudio-fmt-btn" + (active ? " is-active" : "")}
           aria-label="文字颜色"
           aria-haspopup="dialog"
           aria-expanded={anchor !== null}
@@ -122,6 +124,7 @@ function TextColorButton({ onFormat }: { onFormat: (command: FormatCommand) => v
       {anchor && (
         <ColorPalette
           anchor={anchor}
+          value={value}
           recentKey="local-markdown-text-color"
           onPick={(color) => { onFormat(`textColor:${color}`); }}
           onClose={() => setAnchor(null)}
@@ -134,13 +137,34 @@ function TextColorButton({ onFormat }: { onFormat: (command: FormatCommand) => v
   );
 }
 
-export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => void }) {
+const TOGGLE_COMMANDS = new Set<FormatCommand>([
+  "bold", "italic", "strike", "underline", "superscript", "subscript", "inlineCode",
+]);
+
+export function FormatBar({ onFormat, state = EMPTY_INLINE_FORMAT_STATE }: {
+  onFormat: (command: FormatCommand) => void;
+  state?: InlineFormatState;
+}) {
+  const activeFor = (cmd: FormatCommand): boolean => {
+    switch (cmd) {
+      case "bold": return state.bold;
+      case "italic": return state.italic;
+      case "strike": return state.strike;
+      case "underline": return state.underline;
+      case "superscript": return state.superscript;
+      case "subscript": return state.subscript;
+      case "inlineCode": return state.inlineCode;
+      case "highlight": return state.highlight;
+      default: return false;
+    }
+  };
   const btn = (cmd: FormatCommand, label: string, content: ReactNode, cls = "") => (
     <Tooltip key={cmd} label={label}>
       <button
         type="button"
-        className={"mdstudio-fmt-btn" + (cls ? " " + cls : "")}
+        className={"mdstudio-fmt-btn" + (cls ? " " + cls : "") + (activeFor(cmd) ? " is-active" : "")}
         aria-label={label}
+        aria-pressed={TOGGLE_COMMANDS.has(cmd) ? activeFor(cmd) : undefined}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onFormat(cmd)}
       >{content}</button>
@@ -189,8 +213,9 @@ export function FormatBar({ onFormat }: { onFormat: (command: FormatCommand) => 
           hint="高亮（Obsidian == 语法，可选六色）"
           onFormat={onFormat}
           items={HIGHLIGHT_ITEMS}
+          active={state.highlight}
         />
-        <TextColorButton onFormat={onFormat} />
+        <TextColorButton onFormat={onFormat} active={state.hasTextColor} value={state.textColor ?? undefined} />
         {btn("superscript", "上标", <Superscript size={15} aria-hidden="true" />)}
         {btn("subscript", "下标", <Subscript size={15} aria-hidden="true" />)}
         {btn("inlineCode", "行内代码（Ctrl/⌘+E）", <Code size={15} aria-hidden="true" />)}

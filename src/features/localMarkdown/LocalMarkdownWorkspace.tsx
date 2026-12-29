@@ -23,6 +23,7 @@ import type {
   LocalMarkdownTreeNode,
 } from "../../core/localMarkdown";
 import { FormatBar } from "./FormatBar";
+import { EMPTY_INLINE_FORMAT_STATE, type InlineFormatState } from "./inlineFormatState";
 import { LocalMarkdownEditor, type LocalMarkdownEditorHandle, type LocalMarkdownStats } from "./LocalMarkdownEditor";
 /** 多标签条直接复用文档空间的 TabStrip（拖拽排序 / 切换器 / 右键关闭族 / 顶栏槽位）。 */
 import { TabStrip } from "../editor/TabStrip";
@@ -86,6 +87,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   const [refreshingTree, setRefreshingTree] = useState(false);
   const [sourceMode, setSourceMode] = useState<boolean>(readSourceMode);
   const [stats, setStats] = useState<LocalMarkdownStats>({ chars: 0, words: 0, lines: 1 });
+  const [formatState, setFormatState] = useState<InlineFormatState>(EMPTY_INLINE_FORMAT_STATE);
   const [createPrompt, setCreatePrompt] = useState<{ parentRel: string; parentLabel: string } | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -500,6 +502,10 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
   }, [editorKey, visible]);
 
   useEffect(() => {
+    setFormatState(EMPTY_INLINE_FORMAT_STATE);
+  }, [active?.key, editorKey]);
+
+  useEffect(() => {
     if (!visible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -724,7 +730,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
             </div>
           ) : active ? (
             <>
-              <FormatBar onFormat={(command) => editorRef.current?.format(command)} />
+              <FormatBar state={formatState} onFormat={(command) => editorRef.current?.format(command)} />
               <LocalMarkdownEditor
                 key={editorKey}
                 ref={editorRef}
@@ -735,6 +741,7 @@ export default function LocalMarkdownWorkspace({ onClose, visible = true, pickDi
                 onToggleSourceMode={() => toggleSourceModeRef.current()}
                 onDocChange={() => setDirty(true)}
                 onStats={setStats}
+                onFormatState={setFormatState}
               />
               <footer className="mdstudio-statusbar">
                 <span>{stats.words} 字</span>

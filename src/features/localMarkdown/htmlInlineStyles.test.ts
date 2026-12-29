@@ -7,7 +7,7 @@ import { applyFormatCommand, type FormatCommand } from "./formatCommands";
 import { livePreview } from "./livePreview";
 import { localMarkdownSyntax } from "./parsing";
 import { collectHtmlInlineStyles, isSafeInlineColor, planHtmlInlineToggle, planHtmlTextColor } from "./htmlInlineStyles";
-import type { InlineSelection } from "./inlineStyles";
+import { planInlineToggle, type InlineSelection } from "./inlineStyles";
 
 if (typeof Range !== "undefined" && typeof Range.prototype.getClientRects !== "function") {
   Range.prototype.getClientRects = function getClientRects() { return [] as unknown as DOMRectList; };
@@ -41,7 +41,7 @@ describe("行内 HTML 样式规划", () => {
     let [f, t] = rangeOf("hello world", "world");
     expect(underline("hello world", f, t)).toBe("hello <u>world</u>");
     [f, t] = rangeOf("**hello**", "hello");
-    expect(underline("**hello**", f, t)).toBe("**<u>hello</u>**");
+    expect(underline("**hello**", f, t)).toBe("<u>**hello**</u>");
     [f, t] = rangeOf("<u>hello</u> world", "hello");
     expect(underline("<u>hello</u> world", f, t)).toBe("hello world");
     expect(underline("run `code` now", 0, "run `code` now".length)).toBe("<u>run</u> `code` <u>now</u>");
@@ -154,6 +154,48 @@ describe("行内 HTML 样式规划", () => {
     const wiki = "甲 [[笔记|别名]] 乙";
     expect(underline(wiki, 0, wiki.length)).toBe("<u>甲</u> [[笔记|别名]] <u>乙</u>");
   });
+
+  it("与 Markdown 强调/删除线/高亮组合：HTML 标签在标记外层，局部选区扩展到整段样式", () => {
+    let [f, t] = rangeOf("***手动阀***", "手动阀");
+    expect(underline("***手动阀***", f, t)).toBe("<u>***手动阀***</u>");
+    expect(underline("**abcdef**", 2, 5)).toBe("<u>**abcdef**</u>");
+    expect(underline("**abcdef**", 4, 6)).toBe("<u>**abcdef**</u>");
+    expect(underline("~~abc~~", 2, 5)).toBe("<u>~~abc~~</u>");
+    expect(underline("==abc==", 2, 5)).toBe("<u>==abc==</u>");
+    const colored = "前 <u>***手动阀***</u> 后";
+    [f, t] = rangeOf(colored, "手动阀");
+    expect(color(colored, f, t, "red")).toBe("前 <span style=\"color:red\"><u>***手动阀***</u></span> 后");
+  });
+
+  it("局部取消下划线/换色/清除颜色也对齐整段 Markdown 样式，不产生半截标签", () => {
+    const underlined = "<u>**abcdef**</u>";
+    expect(underline(underlined, underlined.indexOf("ef"), underlined.indexOf("ef") + 2)).toBe("**abcdef**");
+    const colored = "<span style=\"color:red\">**abcdef**</span>";
+    const cd = colored.indexOf("cd");
+    expect(color(colored, cd, cd + 2, "blue")).toBe("<span style=\"color:blue\">**abcdef**</span>");
+    expect(color(colored, cd, cd + 2, null)).toBe("**abcdef**");
+    expect(underline(colored, cd, cd + 2)).toBe("<span style=\"color:red\"><u>**abcdef**</u></span>");
+  });
+
+  it("先下划线后加粗/斜体：HTML 内仍可继续应用 Markdown 样式", () => {
+    const base = "前 手动阀 后";
+    let from = base.indexOf("手动阀");
+    let to = from + 3;
+    let doc = base;
+    const underlinePlan = planHtmlInlineToggle(base, { anchor: from, head: to }, "underline");
+    expect(underlinePlan).not.toBeNull();
+    doc = doc.slice(0, underlinePlan!.from) + underlinePlan!.insert + doc.slice(underlinePlan!.to);
+    from = underlinePlan!.anchor;
+    to = underlinePlan!.head;
+    for (const style of ["bold", "italic"] as const) {
+      const plan = planInlineToggle(doc, { anchor: from, head: to }, style);
+      expect(plan).not.toBeNull();
+      doc = doc.slice(0, plan!.from) + plan!.insert + doc.slice(plan!.to);
+      from = plan!.anchor;
+      to = plan!.head;
+    }
+    expect(doc).toBe("前 <u>***手动阀***</u> 后");
+  });
 });
 
 let view: EditorView | null = null;
@@ -208,6 +250,24 @@ describe("行内 HTML 样式工具栏命令与渲染", () => {
     expect(v.state.doc.toString()).toBe("H<sup>2</sup>O");
     applyFormatCommand(v, "superscript", { sourceMode: false });
     expect(v.state.doc.toString()).toBe("H2O");
+  });
+
+  it("工具栏命令：加粗 → 斜体 → 下划线 → 文字颜色，渲染不露标记", async () => {
+    const v = await makeView("阿打发手动阀", 3, 6);
+    applyFormatCommand(v, "bold", { sourceMode: false });
+    expect(v.state.doc.toString()).toBe("阿打发**手动阀**");
+    applyFormatCommand(v, "italic", { sourceMode: false });
+    expect(v.state.doc.toString()).toBe("阿打发***手动阀***");
+    applyFormatCommand(v, "underline", { sourceMode: false });
+    expect(v.state.doc.toString()).toBe("阿打发<u>***手动阀***</u>");
+    applyFormatCommand(v, "textColor:#FF4D4F" as FormatCommand, { sourceMode: false });
+    expect(v.state.doc.toString()).toBe("阿打发<span style=\"color:#FF4D4F\"><u>***手动阀***</u></span>");
+    const dom = v.contentDOM;
+    expect(dom.textContent).toBe("阿打发手动阀");
+    expect(dom.querySelectorAll(".cm-lp-strong").length).toBe(1);
+    expect(dom.querySelectorAll(".cm-lp-em").length).toBe(1);
+    expect(dom.querySelectorAll(".cm-lp-underline").length).toBe(1);
+    expect(dom.querySelector<HTMLElement>(".cm-lp-color")?.style.color).toBe("rgb(255, 77, 79)");
   });
 
   it("渲染：隐藏受支持 HTML 标签并套用对应样式（含嵌套颜色与下划线）", async () => {

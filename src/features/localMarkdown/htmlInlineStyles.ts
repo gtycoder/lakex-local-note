@@ -5,22 +5,26 @@
  * 生成约束：HTML 标签只包纯文本；只在 Markdown 纯文本叶段内重建标签，不把 Markdown 标记包进 HTML。
  * 命令层与渲染层共用这里的扫描规则；不支持的 HTML 标签整体跳过，不尝试猜测或修复。
  */
-import { analyzeInlineMarkdown, EditBuilder, type InlineAnalysis, type InlineSelection } from './inlineStyles';
+import {
+  analyzeInlineMarkdown,
+  EditBuilder,
+  type InlineAnalysis,
+  type InlineSelection,
+  type InlineStyleId,
+  type StyleSpan,
+} from './inlineStyles';
+import {
+  isSafeInlineColor,
+  scanHtmlElement,
+  type HtmlElementScan,
+  type HtmlInlineStyleId,
+  type HtmlInlineStyleSpan,
+  type HtmlTagToken,
+  type HtmlVerticalAlign,
+} from './htmlInlineTags';
 
-export type HtmlInlineStyleId = 'underline' | 'superscript' | 'subscript' | 'textColor';
-export type HtmlVerticalAlign = 'sup' | 'sub';
-type HtmlTagName = 'u' | 'sup' | 'sub' | 'span';
-
-export interface HtmlInlineStyleSpan {
-  style: HtmlInlineStyleId;
-  color?: string;
-  openFrom: number;
-  openTo: number;
-  contentFrom: number;
-  contentTo: number;
-  closeFrom: number;
-  closeTo: number;
-}
+export { isSafeInlineColor } from './htmlInlineTags';
+export type { HtmlInlineStyleId, HtmlVerticalAlign, HtmlInlineStyleSpan } from './htmlInlineTags';
 
 export interface HtmlInlineStylePlan {
   from: number;
@@ -31,22 +35,6 @@ export interface HtmlInlineStylePlan {
   action: 'add' | 'remove';
   style: HtmlInlineStyleId;
   color?: string | null;
-}
-
-interface HtmlTagToken {
-  from: number;
-  to: number;
-  kind: 'open' | 'close';
-  name: HtmlTagName;
-  style: HtmlInlineStyleId;
-  color?: string;
-}
-
-interface HtmlElementScan {
-  from: number;
-  to: number;
-  tokens: HtmlTagToken[];
-  spans: HtmlInlineStyleSpan[];
 }
 
 interface HtmlStyleCoverage {
@@ -71,105 +59,10 @@ interface HtmlSegment {
 
 const EMPTY_COVERAGE: HtmlStyleCoverage = { underline: false, vertical: null, color: null };
 
-function isSupportedTagName(name: string): name is HtmlTagName {
-  return name === 'u' || name === 'sup' || name === 'sub' || name === 'span';
-}
-
-/** 只接受安全的 CSS 颜色写法：hex / 关键字 / rgb(...) / hsl(...)，且不允许引号、分号、嵌套括号。 */
-export function isSafeInlineColor(value: string): boolean {
-  const v = value.trim();
-  if (!v) return false;
-  if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v)) return true;
-  if (/^[a-zA-Z]+$/.test(v)) return true;
-  return /^(?:rgb|rgba|hsl|hsla)\(\s*[0-9a-zA-Z.%,\/\s+-]+\)$/.test(v);
-}
-
-function findTagEnd(source: string, start: number, limit: number): number {
-  let quote: string | null = null;
-  for (let i = start + 1; i < limit; i++) {
-    const ch = source[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function parseOpenTag(raw: string): { name: HtmlTagName; style: HtmlInlineStyleId; color?: string } | null {
-  const m = /^<\s*([A-Za-z][A-Za-z0-9:-]*)([\s\S]*?)>$/.exec(raw);
-  if (!m) return null;
-  const name = m[1].toLowerCase();
-  if (!isSupportedTagName(name)) return null;
-  const attrs = m[2];
-  if (name !== 'span') {
-    if (attrs.trim() !== '') return null;
-    return { name, style: name === 'u' ? 'underline' : name === 'sup' ? 'superscript' : 'subscript' };
-  }
-  const sm = /^\s+style\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$/i.exec(attrs);
-  if (!sm) return null;
-  const colorMatch = /^\s*color\s*:\s*([^;]+?)\s*;?\s*$/i.exec(sm[1] ?? sm[2] ?? '');
-  if (!colorMatch) return null;
-  const color = colorMatch[1].trim();
-  if (!isSafeInlineColor(color)) return null;
-  return { name, style: 'textColor', color };
-}
-
-function scanHtmlElement(source: string, from: number, to: number): HtmlElementScan | null {
-  const raw = source.slice(from, to);
-  if (raw.includes('\n') || raw.includes('\r')) return null;
-  const tokens: HtmlTagToken[] = [];
-  const spans: HtmlInlineStyleSpan[] = [];
-  const stack: Array<{ name: HtmlTagName; style: HtmlInlineStyleId; color?: string; openFrom: number; openTo: number }> = [];
-  let i = from;
-  while (i < to) {
-    const lt = source.indexOf('<', i);
-    if (lt < 0) break;
-    const gt = findTagEnd(source, lt, to);
-    if (gt < 0) return null;
-    const tag = source.slice(lt, gt + 1);
-    const close = /^<\s*\/\s*([A-Za-z][A-Za-z0-9:-]*)\s*>$/.exec(tag);
-    if (close) {
-      const name = close[1].toLowerCase();
-      if (!isSupportedTagName(name)) return null;
-      const open = stack.pop();
-      if (!open || open.name !== name) return null;
-      tokens.push({ from: lt, to: gt + 1, kind: 'close', name: open.name, style: open.style });
-      spans.push({
-        style: open.style,
-        color: open.color,
-        openFrom: open.openFrom,
-        openTo: open.openTo,
-        contentFrom: open.openTo,
-        contentTo: lt,
-        closeFrom: lt,
-        closeTo: gt + 1,
-      });
-    } else {
-      const open = parseOpenTag(tag);
-      if (!open) return null;
-      tokens.push({ from: lt, to: gt + 1, kind: 'open', name: open.name, style: open.style, color: open.color });
-      stack.push({ ...open, openFrom: lt, openTo: gt + 1 });
-    }
-    i = gt + 1;
-  }
-  if (stack.length || !tokens.length) return null;
-  const first = tokens[0];
-  const last = tokens[tokens.length - 1];
-  if (first.from !== from || first.kind !== 'open' || last.to !== to || last.kind !== 'close') return null;
-  if (!spans.some((s) => s.openFrom === from && s.closeTo === to)) return null;
-  spans.sort((a, b) => a.openFrom - b.openFrom || b.closeTo - a.closeTo);
-  return { from, to, tokens, spans };
-}
-
 function scanHtmlStyleAtoms(source: string, analysis: InlineAnalysis): HtmlElementScan[] {
   const scans: HtmlElementScan[] = [];
-  for (const atom of analysis.atoms) {
-    if (atom.type !== 'html') continue;
-    const scan = scanHtmlElement(source, atom.from, atom.to);
+  for (const element of analysis.htmlElements) {
+    const scan = scanHtmlElement(source, element.from, element.to);
     if (scan) scans.push(scan);
   }
   return scans;
@@ -206,7 +99,7 @@ function coverageAt(spans: HtmlInlineStyleSpan[], from: number, to: number): Htm
   return { underline, vertical, color };
 }
 
-function buildSegments(source: string, analysis: InlineAnalysis, scans: HtmlElementScan[]): HtmlSegment[] {
+function buildSegments(analysis: InlineAnalysis, scans: HtmlElementScan[]): HtmlSegment[] {
   const intervals: { from: number; to: number }[] = [];
   for (const unit of analysis.units) if (unit.kind === 'text') intervals.push({ from: unit.rawFrom, to: unit.rawTo });
   for (const scan of scans) intervals.push({ from: scan.from, to: scan.to });
@@ -217,28 +110,26 @@ function buildSegments(source: string, analysis: InlineAnalysis, scans: HtmlElem
     if (last && interval.from <= last.to) last.to = Math.max(last.to, interval.to);
     else merged.push({ ...interval });
   }
+  const textUnits = analysis.units
+    .filter((unit) => unit.kind === 'text')
+    .sort((a, b) => a.rawFrom - b.rawFrom);
   const segments: HtmlSegment[] = [];
+  let unitPointer = 0;
   for (const interval of merged) {
+    while (unitPointer < textUnits.length && textUnits[unitPointer].rawTo <= interval.from) unitPointer++;
     const scansHere = scans.filter((scan) => scan.from >= interval.from && scan.to <= interval.to);
     const tags = scansHere.flatMap((scan) => scan.tokens).sort((a, b) => a.from - b.from);
     const spans = scansHere.flatMap((scan) => scan.spans).sort((a, b) => a.openFrom - b.openFrom || b.closeTo - a.closeTo);
     const chars: SegmentChar[] = [];
-    let tagIndex = 0;
-    let p = interval.from;
-    while (p < interval.to) {
-      const tag = tags[tagIndex];
-      if (tag && p >= tag.from) {
-        if (p < tag.to) p = tag.to;
-        tagIndex++;
-        continue;
+    let cursor = unitPointer;
+    while (cursor < textUnits.length && textUnits[cursor].rawFrom < interval.to) {
+      const unit = textUnits[cursor];
+      if (unit.rawFrom >= interval.from && unit.rawTo <= interval.to) {
+        chars.push({ from: unit.rawFrom, to: unit.rawTo, text: unit.text, coverage: coverageAt(spans, unit.rawFrom, unit.rawTo) });
       }
-      const nextTag = tag ? tag.from : interval.to;
-      for (; p < nextTag; p++) {
-        const ch = source[p];
-        if (ch === '\n' || ch === '\r') continue;
-        chars.push({ from: p, to: p + 1, text: ch, coverage: coverageAt(spans, p, p + 1) });
-      }
+      cursor++;
     }
+    unitPointer = cursor;
     segments.push({ from: interval.from, to: interval.to, chars, tags });
   }
   return segments;
@@ -283,27 +174,249 @@ function layersOf(cov: HtmlStyleCoverage): [string | null, string | null, string
 }
 
 /** 计算从 prev coverage 到 next coverage 在标记边界上闭合/重新打开的标签（按外层→内层 color / u / sup-sub）。 */
-function boundaryTokens(prev: HtmlStyleCoverage, next: HtmlStyleCoverage): string {
+function transitionTokens(prev: HtmlStyleCoverage, next: HtmlStyleCoverage): { close: string; open: string } {
   const a = layersOf(prev);
   const b = layersOf(next);
   let diff = 0;
   while (diff < 3 && a[diff] === b[diff]) diff++;
-  if (diff === 3) return '';
-  let out = '';
+  if (diff === 3) return { close: '', open: '' };
+  let close = '';
+  let open = '';
   for (let layer = 2; layer >= diff; layer--) {
     if (a[layer] === null) continue;
-    out += layer === 0 ? '</span>' : layer === 1 ? '</u>' : '</' + a[layer] + '>';
+    close += layer === 0 ? '</span>' : layer === 1 ? '</u>' : '</' + a[layer] + '>';
   }
   for (let layer = diff; layer < 3; layer++) {
     if (b[layer] === null) continue;
-    out += layer === 0 ? '<span style="color:' + b[layer] + '">' : layer === 1 ? '<u>' : '<' + b[layer] + '>';
+    open += layer === 0 ? '<span style="color:' + b[layer] + '">' : layer === 1 ? '<u>' : '<' + b[layer] + '>';
   }
-  return out;
+  return { close, open };
 }
 
 function coverageHasStyle(cov: HtmlStyleCoverage, style: 'underline' | 'superscript' | 'subscript'): boolean {
   if (style === 'underline') return cov.underline;
   return cov.vertical === (style === 'superscript' ? 'sup' : 'sub');
+}
+
+const MARKDOWN_MARK_STYLES: ReadonlySet<InlineStyleId> = new Set(['bold', 'italic', 'strike', 'highlight']);
+
+interface MarkSpanRange {
+  span: StyleSpan;
+  first: number;
+  last: number;
+  /** 该 span 的全部可见文字都在当前 segment 中。 */
+  complete: boolean;
+  /** span 内容里含图片/行内代码等非标签原子：不做外层包裹，避免连带改变原子样式。 */
+  blocked: boolean;
+}
+
+function markSpansForSegment(analysis: InlineAnalysis, segment: HtmlSegment): MarkSpanRange[] {
+  const out: MarkSpanRange[] = [];
+  if (!segment.chars.length) return out;
+  const textUnits = analysis.units.filter((unit) => unit.kind === 'text');
+  for (const span of analysis.spans) {
+    if (!MARKDOWN_MARK_STYLES.has(span.style)) continue;
+    let first = -1;
+    let last = -1;
+    for (let i = 0; i < segment.chars.length; i++) {
+      const ch = segment.chars[i];
+      if (ch.from >= span.contentFrom && ch.to <= span.contentTo) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    if (first < 0) continue;
+    const total = textUnits.filter((unit) => unit.rawFrom >= span.contentFrom && unit.rawTo <= span.contentTo).length;
+    const blocked = analysis.units.some((unit) =>
+      unit.kind === 'atom' && unit.atomType !== 'htmlTag'
+      && unit.rawFrom >= span.contentFrom && unit.rawTo <= span.contentTo);
+    out.push({ span, first, last, complete: total === last - first + 1, blocked });
+  }
+  return out;
+}
+
+function layerKey(coverage: HtmlStyleCoverage, layer: number): string {
+  if (layer === 0) return coverage.color ?? '';
+  if (layer === 1) return coverage.underline ? 'u' : '';
+  return coverage.vertical ?? '';
+}
+
+function copyLayerValue(from: HtmlStyleCoverage, to: HtmlStyleCoverage, layer: number): void {
+  if (layer === 0) to.color = from.color;
+  else if (layer === 1) to.underline = from.underline;
+  else to.vertical = from.vertical;
+}
+
+function layerRun(chars: SegmentChar[], index: number, layer: number): { start: number; end: number; key: string } {
+  const key = layerKey(chars[index].coverage, layer);
+  let start = index;
+  let end = index;
+  while (start > 0 && layerKey(chars[start - 1].coverage, layer) === key) start--;
+  while (end + 1 < chars.length && layerKey(chars[end + 1].coverage, layer) === key) end++;
+  return { start, end, key };
+}
+
+/**
+ * 让每种 HTML 样式层与 Markdown 样式 span 的关系只能是「包含」或「严格位于内容内部」，不能交叉/贴边。
+ * 交叉或贴边的 run 扩展到整个 span（会连带覆盖该 span 的其余文字）；需要扩展但无法补齐时返回 false。
+ */
+function normalizeCoverageForSegment(chars: SegmentChar[], spans: MarkSpanRange[]): boolean {
+  if (!chars.length) return true;
+  for (let guard = 0; guard < 512; guard++) {
+    let expanded = false;
+    for (const info of spans) {
+      const s = info.first;
+      const e = info.last;
+      for (let layer = 0; layer < 3 && !expanded; layer++) {
+        for (let i = s; i <= e;) {
+          const run = layerRun(chars, i, layer);
+          if (run.key === '') {
+            i = Math.min(run.end, e) + 1;
+            continue;
+          }
+          const contains = run.start <= s && run.end >= e;
+          const strictlyInside = run.start > s && run.end < e;
+          if (!strictlyInside && (!info.complete || info.blocked)) return false;
+          if (contains || strictlyInside) {
+            i = Math.min(run.end, e) + 1;
+            continue;
+          }
+          const source = chars[i].coverage;
+          for (let k = s; k <= e; k++) copyLayerValue(source, chars[k].coverage, layer);
+          expanded = true;
+          break;
+        }
+      }
+      if (expanded) break;
+    }
+    if (!expanded) return true;
+  }
+  return false;
+}
+
+function adjustedOpenPosition(
+  chars: SegmentChar[],
+  spans: MarkSpanRange[],
+  boundaryIndex: number,
+  prev: HtmlStyleCoverage,
+  next: HtmlStyleCoverage,
+): number {
+  let pos = chars[boundaryIndex].from;
+  for (let layer = 0; layer < 3; layer++) {
+    const before = layerKey(prev, layer);
+    const after = layerKey(next, layer);
+    if (before === after || after === '') continue;
+    const run = layerRun(chars, boundaryIndex, layer);
+    if (run.start !== boundaryIndex) continue;
+    for (const info of spans) {
+      if (!info.complete || info.blocked) continue;
+      if (info.first !== boundaryIndex || run.end < info.last) continue;
+      pos = Math.min(pos, info.span.openFrom);
+    }
+  }
+  return pos;
+}
+
+function adjustedClosePosition(
+  chars: SegmentChar[],
+  spans: MarkSpanRange[],
+  boundaryIndex: number,
+  prev: HtmlStyleCoverage,
+  next: HtmlStyleCoverage,
+): number {
+  let pos = chars[boundaryIndex - 1].to;
+  for (let layer = 0; layer < 3; layer++) {
+    const before = layerKey(prev, layer);
+    const after = layerKey(next, layer);
+    if (before === after || before === '') continue;
+    const run = layerRun(chars, boundaryIndex - 1, layer);
+    if (run.end !== boundaryIndex - 1) continue;
+    for (const info of spans) {
+      if (!info.complete || info.blocked) continue;
+      if (info.last !== boundaryIndex - 1 || run.start > info.first) continue;
+      pos = Math.max(pos, info.span.closeTo);
+    }
+  }
+  return pos;
+}
+
+/** 校验 HTML 标签增删没有改变 Markdown 可见内容与样式（HTML 标签本身不计入签名）。 */
+function visibleSignature(analysis: InlineAnalysis): string {
+  return analysis.units
+    .filter((unit) => !(unit.kind === 'atom' && unit.atomType === 'htmlTag'))
+    .map((unit) => [
+      unit.kind,
+      unit.kind === 'atom' ? unit.atomType ?? '' : '',
+      unit.text,
+      [...unit.styles].sort().join('+'),
+      unit.highlightColor ?? '',
+    ].join('\u0001'))
+    .join('\u0002');
+}
+
+/** 应用一次 HTML 样式命令到单个字符的覆盖值；返回是否实际改变。 */
+function applyHtmlTarget(
+  cov: HtmlStyleCoverage,
+  style: HtmlInlineStyleId,
+  action: 'add' | 'remove',
+  color: string | null,
+): boolean {
+  if (style === 'textColor') {
+    if (action === 'remove') {
+      if (cov.color === null) return false;
+      cov.color = null;
+      return true;
+    }
+    if (color === null || cov.color?.toLowerCase() === color.toLowerCase()) return false;
+    cov.color = color;
+    return true;
+  }
+  if (style === 'underline') {
+    const target = action === 'add';
+    if (cov.underline === target) return false;
+    cov.underline = target;
+    return true;
+  }
+  const target: HtmlVerticalAlign = style === 'superscript' ? 'sup' : 'sub';
+  if (action === 'add') {
+    if (cov.vertical === target) return false;
+    cov.vertical = target;
+    return true;
+  }
+  if (cov.vertical !== target) return false;
+  cov.vertical = null;
+  return true;
+}
+
+/**
+ * HTML 样式命令只要碰到 Markdown 强调/删除线/高亮 span，就作用到该 span 的整段文字。
+ * 这样不会生成「强调标记包住 HTML 标签」的不可渲染结构，添加/移除/换色都保持一致。
+ */
+function expandTargetForSegment(
+  chars: SegmentChar[],
+  spans: MarkSpanRange[],
+  selected: Set<number>,
+  style: HtmlInlineStyleId,
+  action: 'add' | 'remove',
+  color: string | null,
+): boolean {
+  for (let guard = 0; guard < 256; guard++) {
+    let expanded = false;
+    for (const info of spans) {
+      const total = info.last - info.first + 1;
+      let count = 0;
+      for (let i = info.first; i <= info.last; i++) if (selected.has(i)) count++;
+      if (count === 0 || count === total) continue;
+      if (!info.complete || info.blocked) return false;
+      for (let i = info.first; i <= info.last; i++) {
+        applyHtmlTarget(chars[i].coverage, style, action, color);
+        selected.add(i);
+      }
+      expanded = true;
+    }
+    if (!expanded) return true;
+  }
+  return false;
 }
 
 function planHtmlStyle(source: string, selection: InlineSelection, style: HtmlInlineStyleId, color: string | null): HtmlInlineStylePlan | null {
@@ -313,7 +426,7 @@ function planHtmlStyle(source: string, selection: InlineSelection, style: HtmlIn
   if (safe.anchor === safe.head) return null;
   const analysis = analyzeInlineMarkdown(source);
   const scans = scanHtmlStyleAtoms(source, analysis);
-  const segments = buildSegments(source, analysis, scans);
+  const segments = buildSegments(analysis, scans);
   const entries = collectSelectedSegments(segments, safe);
   if (!entries.length) return null;
   const allSelectedNonWs = entries.flatMap((entry) => entry.nonWs);
@@ -321,34 +434,25 @@ function planHtmlStyle(source: string, selection: InlineSelection, style: HtmlIn
   if (style === 'textColor') action = color === null ? 'remove' : 'add';
   else action = allSelectedNonWs.every((ch) => coverageHasStyle(ch.coverage, style)) ? 'remove' : 'add';
   const changed = new Set<HtmlSegment>();
+  const selectedBySegment = new Map<HtmlSegment, Set<number>>();
   for (const entry of entries) {
     let localChanged = false;
     const segment = entry.segment;
+    const selected = selectedBySegment.get(segment) ?? new Set<number>();
     for (let i = entry.firstIdx; i <= entry.lastIdx; i++) {
-      const cov = segment.chars[i].coverage;
-      if (style === 'textColor') {
-        if (action === 'remove') {
-          if (cov.color !== null) { cov.color = null; localChanged = true; }
-        } else if (cov.color?.toLowerCase() !== color!.toLowerCase()) {
-          cov.color = color;
-          localChanged = true;
-        }
-      } else if (style === 'underline') {
-        const target = action === 'add';
-        if (cov.underline !== target) { cov.underline = target; localChanged = true; }
-      } else {
-        const verticalTarget: HtmlVerticalAlign = style === 'superscript' ? 'sup' : 'sub';
-        if (action === 'add') {
-          if (cov.vertical !== verticalTarget) { cov.vertical = verticalTarget; localChanged = true; }
-        } else if (cov.vertical === verticalTarget) {
-          cov.vertical = null;
-          localChanged = true;
-        }
-      }
+      selected.add(i);
+      if (applyHtmlTarget(segment.chars[i].coverage, style, action, color)) localChanged = true;
     }
+    selectedBySegment.set(segment, selected);
     if (localChanged) changed.add(segment);
   }
   if (!changed.size) return null;
+  const segmentSpans = new Map<HtmlSegment, MarkSpanRange[]>();
+  for (const segment of changed) {
+    const spans = markSpansForSegment(analysis, segment);
+    if (!expandTargetForSegment(segment.chars, spans, selectedBySegment.get(segment)!, style, action, color)) return null;
+    segmentSpans.set(segment, spans);
+  }
   const builder = new EditBuilder();
   const inserts = new Map<number, string>();
   const addInsert = (pos: number, text: string) => {
@@ -356,22 +460,28 @@ function planHtmlStyle(source: string, selection: InlineSelection, style: HtmlIn
   };
   for (const segment of changed) {
     for (const tag of segment.tags) builder.deleteRange(tag.from, tag.to);
-    let prev: HtmlStyleCoverage = EMPTY_COVERAGE;
-    let prevTo = segment.chars.length ? segment.chars[0].from : segment.from;
-    for (const ch of segment.chars) {
-      const boundary = prevTo === segment.chars[0].from ? ch.from : prevTo;
-      // 边界位置：第一个字符用自身 from；其余用前一个字符的 to（旧标签在两者之间，已被删除）。
-      addInsert(boundary, boundaryTokens(prev, ch.coverage));
-      prev = ch.coverage;
-      prevTo = ch.to;
+    const spans = segmentSpans.get(segment)!;
+    if (!normalizeCoverageForSegment(segment.chars, spans)) return null;
+    const n = segment.chars.length;
+    for (let k = 0; k <= n; k++) {
+      const prevCov = k === 0 ? EMPTY_COVERAGE : segment.chars[k - 1].coverage;
+      const nextCov = k === n ? EMPTY_COVERAGE : segment.chars[k].coverage;
+      const { close, open } = transitionTokens(prevCov, nextCov);
+      if (!close && !open) continue;
+      const closePos = close ? adjustedClosePosition(segment.chars, spans, k, prevCov, nextCov) : 0;
+      const openPos = open ? adjustedOpenPosition(segment.chars, spans, k, prevCov, nextCov) : 0;
+      if (close && open && closePos > openPos) return null;
+      if (close) addInsert(closePos, close);
+      if (open) addInsert(openPos, open);
     }
-    addInsert(prevTo, boundaryTokens(prev, EMPTY_COVERAGE));
   }
   for (const [pos, text] of [...inserts.entries()].sort((a, b) => a[0] - b[0])) {
     builder.insertMarker(pos, text, 'open', 'bold');
   }
   const built = builder.build(source);
   if (!built) return null;
+  const candidate = source.slice(0, built.from) + built.insert + source.slice(built.to);
+  if (visibleSignature(analyzeInlineMarkdown(candidate)) !== visibleSignature(analysis)) return null;
   const lo = Math.min(safe.anchor, safe.head);
   const hi = Math.max(safe.anchor, safe.head);
   const newLo = built.mapPos(lo, 1);
