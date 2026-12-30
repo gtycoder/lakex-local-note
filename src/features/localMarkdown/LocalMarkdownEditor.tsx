@@ -16,12 +16,16 @@ import { LocalMarkdownFloatingToolbar, LocalMarkdownTopBar } from "./LocalMarkdo
 import { configureLocalMdBlockHandle } from "./LocalMarkdownBlockHandle";
 import { inlineFormatMarks } from "./inlineFormatMarks";
 import { obsidianSyntax, restoreObsidianSource } from "./obsidianSyntax";
+import { createRemoteImageImportPlugin } from "./remoteImageImport";
+import type { RemoteImageRetryGate } from "./remoteImageImport";
 
 export type { LocalMarkdownStats };
 
 export interface LocalMarkdownEditorHandle {
   /** 返回完整 Markdown 原文（WYSIWYG 经 preserveSource 只改写变更块）。 */
   getContent(): string;
+  /** 用新的 Markdown 替换当前正文（仅用于保存时把 data:image 外置成 assets 后的同步；保留选区/可撤销）。 */
+  setContent(markdown: string): void;
   focus(): void;
 }
 
@@ -33,6 +37,12 @@ export interface LocalMarkdownEditorProps {
   resolveImage: (url: string) => Promise<string | null>;
   /** 粘贴/拖入图片时保存到本地目录并返回相对路径；未提供时退化为 data URL。 */
   importImage?: (file: File) => Promise<string>;
+  /** 粘贴/打开含远程图片的内容时自动下载到本地目录并返回相对路径（复用 Lakex 下载链路）。 */
+  importRemoteImage?: (url: string, alt?: string) => Promise<string>;
+  /** 远程图片自动下载失败时的提示文案。 */
+  onRemoteImageError?: (message: string) => void;
+  /** 与工作区保存兜底共享的失败冷却闸；缺省由插件自建（同一 URL 失败后 30s 内不重试）。 */
+  remoteImageGate?: RemoteImageRetryGate;
   onSaveRequest: () => void;
   onToggleSourceMode: () => void;
   onDocChange?: () => void;
@@ -128,7 +138,7 @@ const CREPE_LOCALE_ZH: Partial<CrepeLocale> = {
   "frontmatter.changed": "该值已在别处修改，按 Enter 保留你的输入，或按 Esc 查看新值",
 };
 
-interface WysiwygHandle { getContent(): string; focus(): void; }
+interface WysiwygHandle { getContent(): string; setContent(markdown: string): void; focus(): void; }
 
 const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditorProps, "sourceMode">>(function WysiwygMarkdownEditor(props, ref: ForwardedRef<WysiwygHandle>) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -139,15 +149,23 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
   const initialContentRef = useRef(props.initialContent);
   const resolveImageRef = useRef(props.resolveImage);
   const importImageRef = useRef(props.importImage);
+  const importRemoteImageRef = useRef(props.importRemoteImage);
+  const onRemoteImageErrorRef = useRef(props.onRemoteImageError);
+  const remoteImageGateRef = useRef(props.remoteImageGate);
   const onDocChangeRef = useRef(props.onDocChange);
   const onStatsRef = useRef(props.onStats);
   const onErrorRef = useRef(props.onError);
   const statsTimerRef = useRef<number | null>(null);
   const focusPendingRef = useRef(false);
+  /** 编辑器 ready 之前插件已替换远程图片 src：ready 后补发一次内容变更通知，确保初扫也能触发保存。 */
+  const replacedBeforeReadyRef = useRef(false);
   const [toolbarEditor, setToolbarEditor] = useState<Editor | null>(null);
   const [toolbarVersion, setToolbarVersion] = useState(0);
   resolveImageRef.current = props.resolveImage;
   importImageRef.current = props.importImage;
+  importRemoteImageRef.current = props.importRemoteImage;
+  onRemoteImageErrorRef.current = props.onRemoteImageError;
+  remoteImageGateRef.current = props.remoteImageGate;
   onDocChangeRef.current = props.onDocChange;
   onStatsRef.current = props.onStats;
   onErrorRef.current = props.onError;
@@ -167,6 +185,13 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
         try { return restoreObsidianSource(crepe.getMarkdown()); } catch { /* 创建/销毁竞态时退回最后一次已知内容 */ }
       }
       return restoreObsidianSource(latestRef.current);
+    },
+    setContent: (markdown: string) => {
+      latestRef.current = markdown;
+      const crepe = crepeRef.current;
+      if (crepe && readyRef.current) {
+        try { crepe.setMarkdown(markdown); } catch { /* 创建/销毁竞态时留给下次 getContent 退回 latestRef */ }
+      }
     },
     focus: () => {
       const editable = hostRef.current?.querySelector<HTMLElement>(".ProseMirror");
@@ -219,9 +244,39 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
           },
         });
         crepeRef.current = crepe;
-        // 顺序：Obsidian 文本语法 → 行内格式（颜色/下划线/上下标）→ Callout 块；
-        // Callout 放最后，避免 inlineFormatMarks 把 Callout 的子块当行内兄弟处理。
-        crepe.editor.use([...obsidianSyntax, ...inlineFormatMarks, ...calloutBlock]);
+        // 顺序：Obsidian 文本语法 → 行内格式（颜色/下划线/上下标）→ Callout 块 → 远程图片自动下载；
+        // Callout 放在行内格式之后，避免 inlineFormatMarks 把 Callout 的子块当行内兄弟处理。
+        // 远程图片插件只在宿主提供下载回调时启用（无回调的嵌入/测试保持原行为）。
+        const remoteImagePlugin = importRemoteImageRef.current
+          ? createRemoteImageImportPlugin({
+              importRemote: (url, alt) => {
+                const importRemoteImage = importRemoteImageRef.current;
+                if (!importRemoteImage) throw new Error("未配置网络图片下载");
+                return importRemoteImage(url, alt);
+              },
+              onError: (message) => { if (!disposedRef.current) onRemoteImageErrorRef.current?.(message); },
+              gate: remoteImageGateRef.current,
+              onReplaced: () => {
+                if (disposedRef.current) return;
+                if (!readyRef.current) { replacedBeforeReadyRef.current = true; return; }
+                const currentCrepe = crepeRef.current;
+                if (currentCrepe) {
+                  try {
+                    const markdown = currentCrepe.getMarkdown();
+                    latestRef.current = markdown;
+                    scheduleStats(markdown);
+                  } catch { /* 创建/销毁竞态：下次 getContent 仍会从 Crepe 取 */ }
+                }
+                onDocChangeRef.current?.();
+              },
+            })
+          : null;
+        crepe.editor.use([
+          ...obsidianSyntax,
+          ...inlineFormatMarks,
+          ...calloutBlock,
+          ...(remoteImagePlugin ? [remoteImagePlugin] : []),
+        ]);
         // 覆盖 Crepe BlockEdit 自带句柄：保留 plugin-block 的悬停/选中/拖拽与 slash 菜单，
         // 句柄 UI 与块菜单换成 Lakex 风格 + quiet-md 交互（config 后于 feature 生效）。
         crepe.editor.config(configureLocalMdBlockHandle);
@@ -232,6 +287,15 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
         }
         readyRef.current = true;
         latestRef.current = initialContentRef.current;
+        if (replacedBeforeReadyRef.current) {
+          replacedBeforeReadyRef.current = false;
+          try {
+            const markdown = crepe.getMarkdown();
+            latestRef.current = markdown;
+            scheduleStats(markdown);
+          } catch { /* 初扫替换后序列化失败时保留初始内容，后续编辑仍会触发 markdownUpdated */ }
+          onDocChangeRef.current?.();
+        }
         const shouldNotifyDocChange = createDocChangeGate(initialContentRef.current);
         if (!disposedRef.current) {
           setToolbarEditor(crepe.editor);
@@ -285,6 +349,10 @@ export const LocalMarkdownEditor = forwardRef<LocalMarkdownEditorHandle, LocalMa
   const { initialContent, sourceMode } = props;
   useImperativeHandle(ref, () => ({
     getContent: () => (sourceMode ? sourceRef.current?.getContent() : wysiwygRef.current?.getContent()) ?? initialContent,
+    setContent: (markdown: string) => {
+      if (sourceMode) sourceRef.current?.setContent(markdown);
+      else wysiwygRef.current?.setContent(markdown);
+    },
     focus: () => { if (sourceMode) sourceRef.current?.focus(); else wysiwygRef.current?.focus(); },
   }), [initialContent, sourceMode]);
   if (sourceMode) {
@@ -305,6 +373,9 @@ export const LocalMarkdownEditor = forwardRef<LocalMarkdownEditorHandle, LocalMa
       initialContent={initialContent}
       resolveImage={props.resolveImage}
       importImage={props.importImage}
+      importRemoteImage={props.importRemoteImage}
+      onRemoteImageError={props.onRemoteImageError}
+      remoteImageGate={props.remoteImageGate}
       onSaveRequest={props.onSaveRequest}
       onToggleSourceMode={props.onToggleSourceMode}
       onDocChange={props.onDocChange}

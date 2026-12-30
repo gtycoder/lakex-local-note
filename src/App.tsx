@@ -1181,7 +1181,6 @@ export function App() {
             <DesktopRecoveryBoundary scope="本地文件" title="本地文件加载失败" hidden={desktopWorkspace !== "local-files"} onClose={() => void switchDesktopWorkspace("library")}>
               <LocalMarkdownWorkspace
                 visible={desktopWorkspace === "local-files"}
-                onClose={() => { setLocalFilesKeepAlive(false); void switchDesktopWorkspace("library"); }}
                 topbarLeading={topBarLeadingFor("local-files")}
                 topbarTrailing={topBarTrailingFor("local-files")}
                 onDirtyChange={handleLocalMarkdownDirtyChange}

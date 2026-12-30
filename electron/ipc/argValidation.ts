@@ -528,6 +528,23 @@ const RULES: Record<string, Validator> = {
     // 与 localMarkdownService.LOCAL_MARKDOWN_MAX_ASSET_BYTES 同口径（20MB）。
     if (bytes > 20 * 1024 * 1024) fail("图片超过 20MB");
   },
+  local_md_import_remote_asset: (args) => {
+    localMarkdownTargetArg(args, 0);
+    stringArg(args, 1, "图片地址", 20_000);
+    optionalStringArg(args, 2, "图片文件名", 500);
+  },
+  local_md_rename_file: (args) => {
+    localMarkdownTargetArg(args, 0);
+    stringArg(args, 1, "文件名", 500);
+  },
+  local_md_move_file: (args) => {
+    localMarkdownTargetArg(args, 0);
+    stringArg(args, 1, "目标目录 id", 500);
+    optionalStringArg(args, 2, "目标文件夹", 20_000);
+  },
+  local_md_delete_file: (args) => { localMarkdownTargetArg(args, 0); },
+  local_md_open_external: (args) => { localMarkdownTargetArg(args, 0); },
+  local_md_reveal_in_folder: (args) => { localMarkdownTargetArg(args, 0); },
 };
 
 /** 校验命中规则的通道；未登记通道不做额外限制。 */

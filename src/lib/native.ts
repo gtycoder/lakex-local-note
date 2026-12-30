@@ -300,6 +300,17 @@ export interface LakeNative {
   localMdWriteFile(target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null): Promise<import("../core/localMarkdown").LocalMarkdownWriteResult>;
   localMdReadAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, url: string): Promise<import("../core/localMarkdown").LocalMarkdownAssetResult>;
   localMdImportAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, name: string, data: ArrayBuffer): Promise<import("../core/localMarkdown").LocalMarkdownImportAssetResult>;
+  localMdImportRemoteAsset(target: import("../core/localMarkdown").LocalMarkdownTarget, url: string, name?: string): Promise<import("../core/localMarkdown").LocalMarkdownImportAssetResult>;
+  /** 重命名当前本地 Markdown 文件（不移动附件目录；重名拒绝）。 */
+  localMdRenameFile(target: import("../core/localMarkdown").LocalMarkdownTarget, name: string): Promise<import("../core/localMarkdown").LocalMarkdownFileActionResult>;
+  /** 将目录内 Markdown 文件移动到已打开目录的子文件夹（附件目录随笔记移动）。 */
+  localMdMoveFile(target: import("../core/localMarkdown").LocalMarkdownTarget, destDirectoryId: string, destParentRelPath: string): Promise<import("../core/localMarkdown").LocalMarkdownFileActionResult>;
+  /** 删除本地 Markdown 文件（移到系统回收站；附件目录保留）。 */
+  localMdDeleteFile(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<import("../core/localMarkdown").LocalMarkdownDeleteResult>;
+  /** 使用系统默认应用打开本地 Markdown 文件。 */
+  localMdOpenExternal(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<{ ok: boolean }>;
+  /** 在访达/文件管理器中显示本地 Markdown 文件。 */
+  localMdRevealInFolder(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<{ ok: boolean }>;
   /** 261108 多选导入：按类型过滤（缺省 all）；taskId = 可选跨 IPC 取消标识。 */
   pickImportFiles(kind?: import("./types").ImportPickerKind, taskId?: string): Promise<import("./types").ImportPickedFileShape[]>;
   /** 261227：取消长任务（taskId 随任务调用传入；无此任务/已结束返回 false）。 */
@@ -653,6 +664,12 @@ export const native = {
   localMdWriteFile: (target: import("../core/localMarkdown").LocalMarkdownTarget, content: string, expectedSha256: string | null) => api().localMdWriteFile(target, content, expectedSha256),
   localMdReadAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, url: string) => api().localMdReadAsset(target, url),
   localMdImportAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, name: string, data: ArrayBuffer) => api().localMdImportAsset(target, name, data),
+  localMdImportRemoteAsset: (target: import("../core/localMarkdown").LocalMarkdownTarget, url: string, name?: string) => api().localMdImportRemoteAsset(target, url, name),
+  localMdRenameFile: (target: import("../core/localMarkdown").LocalMarkdownTarget, name: string) => api().localMdRenameFile(target, name),
+  localMdMoveFile: (target: import("../core/localMarkdown").LocalMarkdownTarget, destDirectoryId: string, destParentRelPath: string) => api().localMdMoveFile(target, destDirectoryId, destParentRelPath),
+  localMdDeleteFile: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdDeleteFile(target),
+  localMdOpenExternal: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdOpenExternal(target),
+  localMdRevealInFolder: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdRevealInFolder(target),
   pickImportFiles: (kind?: import("./types").ImportPickerKind, taskId?: string) => taskId === undefined ? api().pickImportFiles(kind) : api().pickImportFiles(kind, taskId),
   cancelTask: (taskId: string) => api().cancelTask(taskId),
   readImportImage: (filePath: string) => api().readImportImage(filePath),

@@ -184,8 +184,10 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 207（261227：export_local_diagnostics —— 隐私安全本地诊断 JSON 导出）。
     // → 208（261227 长任务统一取消：cancel_task —— taskId → 主进程 AbortController；其余进度走事件频道不计通道）。
     // → 219（261229 本地 Markdown 编辑器：local_md_import_asset 写入 assets/ 的粘贴/拖入图片）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(219);
-    expect(preloadChannels().size).toBe(219);
-    expect(Object.keys(WEB_METHODS).length).toBe(219);
+    // → 220（261230 本地 Markdown：local_md_import_remote_asset 复用 Lakex 下载核心把网络图片落到 assets/<笔记名>/）。
+    // → 225（261230 本地 Markdown 更多选项：rename / move / delete / open_external / reveal_in_folder）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(225);
+    expect(preloadChannels().size).toBe(225);
+    expect(Object.keys(WEB_METHODS).length).toBe(225);
   });
 });

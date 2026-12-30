@@ -90,6 +90,11 @@ export interface ResourceUploadOptions {
   /** 是否允许「网络图片 URL」走主进程下载。小记 v1 关闭（避免写进文档资源空间）。默认 true。 */
   allowRemoteDownload?: boolean;
   /**
+   * 自定义远程 URL 下载/落盘（仅本地 Markdown 这类非 Lake 资产空间使用；缺省走 Lakex 默认链路）。
+   * 复用本模块的预算 / 统计 / 重试包装；网络抓取与落盘由调用方按自己的资产目录完成。
+   */
+  remoteDownload?: (url: string, limits?: RemoteImageDownloadLimits) => Promise<ResourceUploadOutput>;
+  /**
    * 交互式「粘贴/插入网络图片」的下载预算（261114）：收窄到 15s × 2 次。
    * 原默认 30s × 3（≈91s）叠加渲染层 withRetry，最坏可拖到数分钟——远长于内核卡片等待窗口，
    * 编辑器一重建就变成「下载成功但卡片 error」。文档编辑器传本值；其它调用方不传 = 保持原默认。
@@ -210,6 +215,9 @@ async function performUpload(request: unknown, noteId: string, options: Resource
   if (typeof payload === "string" && (payload.startsWith("http://") || payload.startsWith("https://"))) {
     if (options.allowRemoteDownload === false) {
       throw new Error("这里暂不支持直接插入网络图片，请先把图片保存到本地再拖入或粘贴");
+    }
+    if (options.remoteDownload) {
+      return options.remoteDownload(payload, options.downloadLimits);
     }
     if (isDesktop()) {
       return native.downloadRemoteResource(payload, noteId, options.downloadLimits);

@@ -39,6 +39,13 @@ describe("本地文件独立空间（261229）", () => {
     expect(LOCAL_MD).toContain('data-mdstudio-space={visible ? "active" : "idle"}');
   });
 
+  it("顶栏不设退出空间叉号：关闭文件走标签条，退出空间走左侧活动轨", () => {
+    expect(LOCAL_MD).not.toContain("关闭本地 Markdown");
+    expect(LOCAL_MD).not.toContain("保存并关闭？");
+    expect(LOCAL_MD).not.toContain("mdstudio-unsaved-dialog");
+    expect(APP).not.toContain("setLocalFilesKeepAlive(false)");
+  });
+
   it("多标签直接复用文档空间 TabStrip：同一套切换器/拖拽排序/右键关闭族，不另造本地标签条", () => {
     expect(LOCAL_MD).toContain('import { TabStrip } from "../editor/TabStrip";');
     expect(LOCAL_MD).toContain('<TabStrip');

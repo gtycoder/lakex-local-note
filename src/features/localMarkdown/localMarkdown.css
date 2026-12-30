@@ -107,6 +107,10 @@
   color: var(--lake-text-4);
   font-size: var(--lake-font-size-tiny);
 }
+/* assets 附件目录：图片行可点击预览（不当作 Markdown 打开）。 */
+.mdstudio-tree-asset { cursor: pointer; }
+.mdstudio-asset-preview { max-width: min(960px, calc(100vw - 48px)); }
+.mdstudio-asset-preview__img { display: block; max-width: 100%; max-height: 68vh; margin: 0 auto; object-fit: contain; border-radius: var(--lake-radius-sm); }
 .mdstudio-sidebar-error {
   margin: var(--lake-space-xs) var(--lake-space-md);
   padding: var(--lake-space-sm);
@@ -130,8 +134,10 @@
   align-items: center;
   gap: var(--lake-space-md);
   flex: none;
-  min-height: 46px;
-  padding: var(--lake-space-sm) var(--lake-space-lg);
+  /* 对齐 Lakex 文档面包屑（.protyle-breadcrumb）：--breadcrumb-height = 26px。 */
+  height: var(--breadcrumb-height);
+  min-height: var(--breadcrumb-height);
+  padding: 0 var(--lake-space-lg);
   border-bottom: 0.5px solid var(--lake-border-2);
   background: var(--lake-bg-canvas);
 }
@@ -143,27 +149,14 @@
 .mdstudio-save-state.is-dirty { color: var(--lake-accent-text); }
 .mdstudio-filepath { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
 .mdstudio-topbar-actions { display: flex; align-items: center; gap: var(--lake-space-sm); flex: none; }
-.mdstudio-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px;
-  border: 0.5px solid var(--lake-border-strong);
-  border-radius: var(--lake-radius-sm);
-  background: var(--lake-bg-sunken);
-}
-.mdstudio-mode-switch button {
-  padding: 3px 9px;
-  border: 0;
-  border-radius: var(--lake-radius-xs);
-  background: transparent;
-  color: var(--lake-text-2);
-  font-family: inherit;
-  font-size: var(--lake-font-size-small);
-  line-height: 1.4;
-  cursor: pointer;
-}
-.mdstudio-mode-switch button.is-active { background: var(--lake-bg-panel); color: var(--lake-accent-text); font-weight: var(--lake-font-weight-semibold); }
-.mdstudio-mode-switch button:focus-visible { outline: 2px solid var(--lake-accent); outline-offset: 1px; }
+/* 顶栏「更多选项」菜单（261230，Obsidian 风格文件菜单）：移动目标列表限高可滚、长路径省略。 */
+.mdstudio-file-menu { min-width: 224px; }
+/* 子菜单行没有前置图标：默认 .context-menu-item-label 是 18px 图标列 + 文本列，只有文本会被挤进图标列竖排。 */
+.mdstudio-file-menu .context-menu-item-label { display: flex; align-items: center; }
+.mdstudio-file-menu__move-list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+.mdstudio-file-menu__move-label { min-width: 0; max-width: 260px; }
+/* 顶栏模式图标（261230，Obsidian 风格）：阅读（书本）/ 源码（代码）两个图标钮，选中态走 .ln-iconbtn.is-selected。 */
+.mdstudio-mode-icons { display: inline-flex; align-items: center; gap: 2px; }
 .mdstudio-banner {
   display: flex;
   align-items: center;
@@ -257,8 +250,22 @@
   font-family: var(--lake-font-family);
   font-size: var(--lake-font-size-bodyMd);
   line-height: var(--lake-line-height-reading);
+  /* 对齐 Lakex 正文默认（app/misc.css：1.85 行高 + .012em 字距）。 */
+  letter-spacing: 0.012em;
   color: var(--lake-text-1);
 }
+/* 段落 / 标题 / 列表间距对齐 Lakex 默认排版（正文 1.85 行高、段间约 8px）。
+   必须显式覆盖两处来源：① 全局 legacy antd reset 的 `p/ul/ol { margin-bottom: 1em }`（未分层前会漏进来）；
+   ② Crepe 自带的 `p { padding: 4px 0; line-height: 1.5 }`。两者叠加后单行段落占 46px、
+   列表项 46px；对齐后为 15px × 1.85 = 27.75px 行高 + 8px 段距（Lakex 16px 正文为 29.6px + 7.83px）。 */
+.mdstudio-wysiwyg .milkdown .ProseMirror p {
+  margin: 0 0 var(--lake-space-md);
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.mdstudio-wysiwyg .milkdown .ProseMirror > :first-child { margin-top: 0; }
+.mdstudio-wysiwyg .milkdown .ProseMirror > :last-child { margin-bottom: 0; }
 .mdstudio-wysiwyg .milkdown .ProseMirror h1,
 .mdstudio-wysiwyg .milkdown .ProseMirror h2,
 .mdstudio-wysiwyg .milkdown .ProseMirror h3,
@@ -268,16 +275,27 @@
   font-family: var(--lake-font-family);
   color: var(--lake-text-1);
   font-weight: var(--lake-font-weight-bold);
-  line-height: 1.38;
 }
-.mdstudio-wysiwyg .milkdown .ProseMirror h1 { font-size: 1.85em; }
-.mdstudio-wysiwyg .milkdown .ProseMirror h2 { font-size: 1.45em; }
-.mdstudio-wysiwyg .milkdown .ProseMirror h3 { font-size: 1.2em; }
-.mdstudio-wysiwyg .milkdown .ProseMirror h4 { font-size: 1.08em; }
-.mdstudio-wysiwyg .milkdown .ProseMirror h5 { font-size: 1em; }
-.mdstudio-wysiwyg .milkdown .ProseMirror h6 { font-size: 0.94em; color: var(--lake-text-2); }
+/* 标题字号 / 行高 / 上下距逐级对齐 Lakex 默认（ne-h1..ne-h6：28/24/20/16/15/15px，36/32/28/24/24/24px）。
+   字号走 --lake-font-size-* 令牌（h1 无 28px 档，用 1.85em 保持与 Lakex 同视觉），不写 px 字面量。 */
+.mdstudio-wysiwyg .milkdown .ProseMirror h1 { font-size: 1.85em; line-height: 36px; margin: 26px 0 10px; }
+.mdstudio-wysiwyg .milkdown .ProseMirror h2 { font-size: var(--lake-font-size-h1); line-height: 32px; margin: 32px 0 14px; }
+.mdstudio-wysiwyg .milkdown .ProseMirror h3 { font-size: var(--lake-font-size-display); line-height: 28px; margin: 28px 0 12px; }
+.mdstudio-wysiwyg .milkdown .ProseMirror h4 { font-size: var(--lake-font-size-preview); line-height: 24px; margin: 24px 0 10px; }
+.mdstudio-wysiwyg .milkdown .ProseMirror h5 { font-size: var(--lake-font-size-bodyMd); line-height: 24px; margin: 16px 0 8px; }
+.mdstudio-wysiwyg .milkdown .ProseMirror h6 { font-size: var(--lake-font-size-bodyMd); line-height: 24px; margin: 8px 0 5px; color: var(--lake-text-2); }
+/* 列表项行高继承正文 1.85；去掉 li 内 p 的段距；Crepe 标签槽 32px 收到 1.85em（27.75px）与正文首行对齐。 */
+.mdstudio-wysiwyg .milkdown .ProseMirror ul,
+.mdstudio-wysiwyg .milkdown .ProseMirror ol {
+  margin: 0 0 var(--lake-space-md);
+  padding: 0;
+}
+.mdstudio-wysiwyg .milkdown .ProseMirror li { line-height: inherit; }
+.mdstudio-wysiwyg .milkdown .ProseMirror .milkdown-list-item-block li p { margin: 0; padding: 0; }
+.mdstudio-wysiwyg .milkdown .ProseMirror .milkdown-list-item-block li .label-wrapper { height: 1.85em; padding: 0; }
+.mdstudio-wysiwyg .milkdown .ProseMirror .milkdown-list-item-block li .label-wrapper .label { height: 1.85em; padding: 0; }
 .mdstudio-wysiwyg .milkdown .ProseMirror a { color: var(--lake-accent-text); }
-.mdstudio-wysiwyg .milkdown .ProseMirror blockquote { color: var(--lake-text-2); }
+.mdstudio-wysiwyg .milkdown .ProseMirror blockquote { margin: 10px 0; color: var(--lake-text-2); }
 .mdstudio-wysiwyg .milkdown .ProseMirror .mdstudio-highlight {
   padding: 0 2px;
   border-radius: var(--lake-radius-2xs);
@@ -387,10 +405,15 @@
 .mdstudio-lakex-toolbar {
   width: 100%;
   min-width: 0;
+  /* 对齐 Lakex 桌面文档工具栏高度（--editor-toolbar-height = 30px；vendor 默认 50px）。 */
+  height: var(--editor-toolbar-height);
 }
 .mdstudio-lakex-toolbar .ne-ui-inner-toolbar { width: 100%; height: 100%; }
 .mdstudio-lakex-toolbar .ne-ui-toolbar-content { width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0 4px; }
 .mdstudio-lakex-toolbar .ne-ui-toolbar-content::-webkit-scrollbar { display: none; }
+/* 与 Lakex 编辑器同口径：正文/字号下拉与颜色按钮默认 32px，收 26px 才放得进 30px 栏且不裁切。 */
+.mdstudio-lakex-toolbar .ant-dropdown-trigger,
+.mdstudio-lakex-toolbar .ne-ui-toolbar-color-button { height: 26px; }
 .mdstudio-lakex-toolbar .ne-ui-toolbar-select-value { width: auto; min-width: 32px; }
 .mdstudio-lakex-toolbar .ne-ui-toolbar-fontsize .ne-ui-toolbar-select-value { width: 42px; font-variant-numeric: tabular-nums; }
 .mdstudio-lakex-icon--18 { font-size: var(--lake-font-size-title); }
@@ -685,6 +708,11 @@
 
 /* 源码模式：沿用 CodeMirror 主题（--text / --editor-bg 等来自 .mdstudio-space）。 */
 .mdstudio-source-editor .cm-editor { height: 100%; }
+/* 源码模式正文也走 MiSans：全局 font-overrides.css 把 .cm-editor/.cm-content 统一映射为 JetBrains Mono
+   （服务内核代码块），这里在 Markdown 源码作用域内还原正文栈；行内代码 / 代码 token 仍由 theme.ts 的
+   `t.monospace` 走 JetBrains Mono。 */
+.mdstudio-source-editor .cm-editor,
+.mdstudio-source-editor .cm-content { font-family: var(--lake-font-family); }
 @media (max-width: 900px) {
   .mdstudio-wysiwyg .milkdown .ProseMirror { padding: 24px 24px 120px; }
   .mdstudio-wysiwyg .mdstudio-block-handle { display: none; }

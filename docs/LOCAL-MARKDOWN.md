@@ -17,8 +17,13 @@
 - 侧栏**多目录**：每个已打开目录 = 一个可折叠笔记本根（`type-notebook` 行，支持展开/收起、悬停「移除目录（不删文件）」与「新建 Markdown 文件」、子目录 + 新建）；目录内文件夹/文件沿用同一套树行（子目录默认收起）。顶部工具行 = 「本地文件」+ 刷新/全部收起；其下单独一行两个等宽大按钮「打开目录」（追加目录）「打开文件」；**不设顶层「新建」**（新建只在目录/子目录行的 + 上，存储位置明确）。
 - **临时文件**：作为**默认且一直存在、固定置底**的可折叠笔记本根（`type-notebook`，带计数与「打开文件」动作）；即使没有打开任何目录或没有任何临时文件也始终显示在全部目录根之后（没有目录时它就是唯一根）。文件行悬停可移除记录（不删磁盘文件）。默认展开。
 - 多标签直接复用文档空间的 `TabStrip`（同一套标签视觉、切换器、拖拽排序、右键关闭族；不提供钉住）：点击目录文件、在「打开文件」中多选或「新建」都会追加标签（已打开只激活）；切换/关闭当前标签前自动保存，保存失败/冲突则中止；关闭后切到相邻标签，全部关闭回空态。
-- 渲染 / 源码一键切换（默认渲染，偏好记本地 localStorage）。切换前用 `getContent()` 抓当前草稿，重新挂载编辑器，不丢未保存内容。
-- 手动保存：保存按钮或 `Cmd/Ctrl+S`；切换标签/文件、切换目录、从临时列表移除当前文件前自动保存；外部修改冲突时提供「重新载入（放弃本地修改）」/「覆盖磁盘版本」，不静默覆盖；保存失败（如文件被外部删除）提供「放弃修改并关闭」出口。
+- **退出空间**：顶栏不设关闭空间叉号（与左侧活动轨重复，且紧挨文件名容易误解为关闭当前文件）；关闭当前文件用标签条 ×，切换/退出本地文件空间用左侧活动轨；空间 keep-alive 保留未保存内容，退出应用前仍走保存闸。
+- **顶栏「更多选项」菜单（Obsidian 风格，261230）**：顶栏右侧依次是 阅读 / 源码 图标与 `⋯`（`aria-label="更多选项"`）打开当前文件菜单，按 Obsidian 顺序收拢文件级操作：`复制路径 ▸`（复制绝对路径 / 复制相对路径；临时文件只提供绝对路径）、`在文件列表中显示当前文件`（展开目录根与祖先文件夹并滚动到活动行）、`使用默认应用打开`、`在访达中显示`（非 macOS 为「在资源管理器中显示」）、`重命名`、`将文件移动到… ▸`（列出已打开目录的根与非 assets 文件夹，排除当前所在文件夹）、`删除文件`（确认后移到系统回收站；`assets` 附件目录保留）。成功操作在顶栏下方短暂提示（已复制路径 / 已重命名 / 已移动到 / 已移到回收站），失败走错误横幅或重命名弹窗内错误。
+  - 重命名：先保存当前未保存修改；缺扩展名沿用原扩展名，非 Markdown 扩展名 / 重名 / 路径分隔符拒绝；不搬附件目录（同目录相对链接仍有效），标签、活动目标与指向旧路径的临时文件记录同步更新。
+  - 移动：仅目录内文件（临时文件不提供）；正文引用的本地图片必须全部位于同一个 `assets/<附件目录>/` 下，该附件目录随笔记搬到目标 `assets/<附件目录>/`；目标同名文件 / 同名附件目录 / 移入 assets / 符号链接越界均拒绝；跨已打开目录可用；移动后活动目标切换并刷新目录树。
+  - **暂不做（后续讨论）**：收藏、合并到…、增加笔记属性、打开版本历史（本地 Markdown 无对应数据模型）；在笔记中查找、导出 PDF（需要统一的 WYSIWYG/源码查找条与打印样式/资源内嵌链路）；「打开当前笔记的…」用「使用默认应用打开 / 在访达中显示」两项平铺覆盖。
+- **阅读 / 源码图标切换（261230，对齐 Obsidian）**：顶栏右侧两个图标按钮——阅读 = 书本 `BookOpen`、源码 = 代码 `Code`（`aria-label` 为「阅读」「源码」，`aria-pressed` 标当前态，选中态 `.ln-iconbtn.is-selected`）；默认阅读（渲染态），偏好记本地 localStorage。切换前用 `getContent()` 抓当前草稿，重新挂载编辑器，不丢未保存内容。顶栏不设「保存」按钮（对齐 Obsidian：自动保存 + `Cmd/Ctrl+S`），保存状态在文件名旁显示「已保存 / 未保存 / 保存中…」。
+- 自动保存：停止编辑 1.2s 后自动落盘（`AUTO_SAVE_DELAY_MS`）；`Cmd/Ctrl+S` 可立即保存（顶栏不再有保存按钮）；切换标签/文件、切换目录、从临时列表移除当前文件、退出前都先保存；输入法组合输入（compositionstart→end）期间暂停自动保存；隐藏空间时仍继续自动保存。外部修改冲突时停下自动保存并显示冲突横幅，提供「重新载入（放弃本地修改）」/「覆盖磁盘版本」，不静默覆盖；保存失败（如文件被外部删除）暂停自动保存、显示错误，提供「放弃修改并关闭」出口。
 - 退出保护：`beforeunload` 纳入本地 Markdown 脏状态；退出前先保存，保存成功等 dirty 清空后自动续退；外部冲突留在窗口；其它保存失败按既有退出闸口径允许丢弃（不卡死退出）。
 - 首次进入才挂载，之后 keep-alive：点其它空间只是隐藏，目录、当前文件与未保存编辑仍在；隐藏态不响应 `⌘S`/`⌘⇧M`；本空间活动时挂起主应用壳层快捷键与空间快捷键，避免 `⌘1–6`、`⌘K` 等被壳层抢走。**进入空间不自动弹目录选择框**（没有目录时由用户点「打开目录」或「打开文件」）。
 - 保存状态以「编辑器当前内容 vs 已保存内容」实时比对（`savedContentRef`）：Crepe 的 `markdownUpdated` 有 200ms 防抖，保存后晚到的回调不会把「已保存」重新标成「未保存」；内容回退到已保存值时也恢复干净状态。
@@ -35,6 +40,29 @@
 - **块句柄**：`LocalMarkdownBlockHandle.tsx` 覆盖 Crepe BlockEdit 的 `blockSpec` 视图（保留 `@milkdown/plugin-block` 的 BlockProvider 拖拽/选区/slash 菜单），自绘悬停句柄与 React 块菜单；`blockHandleOps.ts` 用单次 ProseMirror 事务实现转化为 / 创建副本 / 删除 / 在下方添加 / 空块 `+`。
 - **样式**：`crepe-vendor.css` 用本地 CSS `@import ... layer(vendor)` 引入启用的 Crepe 叶子样式（含 `block-edit`、`gapcursor`；避免 JS import CSS 被包进 `@layer vendor` 后内部 `@import` 失效）；`localMarkdown.css` 做 `--lake-*` 映射、Lakex 工具栏/块菜单/句柄样式与工作区样式；本空间不加载 Lakex 内核，`lakex-default-theme` 作用域内把 `--lakex-editor-*` 映射到 `--lake-*`。
 - **依赖**：`@milkdown/crepe@7.28.1`、`@milkdown/kit@7.28.1` 在 **devDependencies** 精确锁定（渲染层依赖，不进主进程运行时依赖）；Crepe 内部使用 Vue 3 运行时（已由打包器一并打入懒加载 chunk，无需另配 Vue）。
+
+## 附件管理（261230）
+
+- **定位**：`.md` 只保存标准 Markdown 相对图片链接 `![alt](assets/<笔记名>/<fileName>)`；图片文件放在**笔记所在目录的 `assets/<笔记名>/`**（与当前 `.md` 同级；临时文件 = 文件所在目录），不写数据库、不同步、不复制笔记。例：`md/未命名1212.md` → `md/assets/未命名1212/image.png`、`image-2.png`…，正文写 `![...](assets/未命名1212/image.png)`；`sub/note.md` → `sub/assets/note/...`，正文 `assets/note/...`。
+- **Obsidian 兼容与同名**：标准相对 Markdown 链接 Obsidian 原生可读；按笔记名隔离子目录后，不同目录同名笔记（`a/note.md` / `b/note.md`）各自落 `a/assets/note/`、`b/assets/note/`，不冲突；同一目录下同名 `.md` 不能共存（`.md`/`.markdown` 极端情况共用一个文件夹）；同一笔记内文件重名由 `local_md_import_asset` 追加 `-2` / `-3`，绝不覆盖；链接不用 `![[...]]`（wiki 链接按文件名全局解析，跨目录同名才易歧义），因此相对路径精确指向。Obsidian 自身核心设置是固定附件目录 / 当前文件夹 / 固定子目录（没有原生按笔记建子目录；可用插件/路径模板），粘贴截图用时间戳式文件名 + 重名处理；可用 Obsidian 的 Files and links 设置把新附件也指向 `assets` 子目录，读取我们的路径没问题。
+- **正常写入**：粘贴/拖入图片 → Crepe `ImageBlock.onUpload` → `LocalMarkdownWorkspace.importImage` → `local_md_import_asset`（校验文件头、授权根越界、重名追加序号；文件名/笔记目录名里的空白、括号、`#%&` 折成 `-`，保证标准 Markdown 相对链接与 Obsidian 都能解析）→ 写 `<笔记目录>/assets/<笔记名>/<fileName>` 并返回相对路径（如 `assets/note/截图.png`）。
+- **内嵌图外置**：保存前 `materializeInlineImages` 扫描标准 Markdown 图片语法里的 `data:image/...;base64,...`（富文本/外部 Markdown 粘贴常带入），按扩展名解码 → `local_md_import_asset` 写 `<笔记目录>/assets/<笔记名>/<fileName>`：文件名优先取图片 alt 文本（如 `架构图.png`），空 alt 用基础名 `image.<ext>`；同一 URL 只转一次，**重名一律由 `local_md_import_asset` 追加序号 `-2`、`-3`…**（如 `image.png` / `image-2.png` / `架构图-2.png`），不覆盖已有文件 → 正文替换为 `assets/<笔记名>/<fileName>` 相对路径；再用编辑器 `setContent`（WYSIWYG `crepe.setMarkdown`，源码模式 CodeMirror dispatch）同步内存内容，避免下次保存重复转存。自动保存 / 手动保存 / 退出保存共用 `saveCurrent` 这一条路径。转存失败的图片保留内嵌原文（不丢内容）。
+- **远程图片自动下载（复用 Lakex，261230）**：粘贴网页/其他应用的图片（HTML `<img src="http…">` → Crepe 图片节点）或打开已含 `![alt](https://…)` 的笔记时，WYSIWYG 插件自动把远程图落成本地附件：
+  - **渲染态即时下载**：`remoteImageImport.ts` 的 ProseMirror 插件扫描 `image` / `image-block` 节点的 `src`（`http(s)` / 协议相对）→ `LocalMarkdownWorkspace.importRemoteImage` → 复用 `uploadLakeResource`（统计/并发队列/交互式预算 `DOCUMENT_IMAGE_DOWNLOAD_LIMITS` 15s×3）的 `remoteDownload` 扩展 → 新 IPC `local_md_import_remote_asset` → `LocalMarkdownService.importRemoteAsset` → 共用 Lakex 下载核心 `electron/remoteImageDownload.ts`（从 `resourceRepository` 抽出：URL 规范化 / qpic https / 防盗链 Referer 候选降级 / SSRF 安全 fetcher 逐跳校验 / 超时重试 / 25MiB・像素・格式校验 / `text/html` 反盗链识别）→ 写到 `assets/<笔记名>/`；扩展名以真实字节为准，文件名优先 alt、否则 URL basename、空则 `image`，重名 `-2`/`-3`。
+  - **替换与保存**：成功后 `setNodeMarkup` 把节点 src 换成相对路径（保留 alt/title），事务 `addToHistory=false`（撤销粘贴不会恢复远程 URL）；Milkdown listener 会跳过该事务，因此插件用 `onReplaced` 回调显式通知宿主刷新最新正文并触发自动保存/统计（编辑器 ready 前的初扫替换也会在 ready 后补通知）。下载中自动保存不等待下载（先落盘远程链接，插件完成后自动再保存一次写本地路径）；同一目标文件 + 同一 URL 的在途下载共享一个 Promise 去重，避免重复下载多出孤儿附件。
+  - **保存兜底（源码模式 / 粘贴 Markdown 文本 / 插件漏网）**：`materializeRemoteImages` 扫描标准 Markdown 图片语法（跳过围栏代码块与行内代码；`\!` 转义不处理；大小写 scheme 与 `//` 协议相对均识别），按正文出现顺序串行下载并替换，保留 alt/title；失败保留原远程链接、不让保存失败，横幅提示「网络图片下载失败，已保留原链接：…」；失败 URL 进 30s 冷却闸（与 WYSIWYG 插件共享），冷却期内自动保存不反复重试。
+  - **打开旧笔记**：渲染模式打开含远程图的笔记会初扫下载并把正文改写为本地相对路径；源码模式打开不主动改写，粘贴/编辑保存或在渲染模式打开时落地。远程下载受主进程 SSRF 限制（本机/私网地址拒绝）；不可达/超时地址最坏等完 15s×3 预算后保留远程链接并提示。（`assetDir: true`，无「新建 Markdown」动作），并递归列出其下笔记子目录（同样 `assetDir: true`）与图片（`type: "image"`）；导入图片或保存时转存附件后自动刷新目录树；图片行点击走既有 `localMdReadAsset`（合成同目录 md 目标，无新增 IPC；支持 `assets/<笔记名>/...` 或旧 `assets/...` 路径）打开预览对话框（标题 + 图片 + 关闭）。
+- **当前数据迁移（261230）**：用户重建的 `/Users/admin/file/md/未命名1212.md`（108,927 B，54 张图原 `assets/未命名1212-NN.*`）已迁移为 `md/assets/未命名1212/image.png`、`image-2.png` … `image-50.png`（50 PNG）与 `image.jpg`、`image-2.jpg` … `image-4.jpg`（4 JPEG），正文 109,234 B、54 条相对路径全部可解析；迁移前备份在 `/tmp/md-assets-renumber-20261230-220158`；隔离实例验证 54 张图全部加载、`assets > 未命名1212 > 图片` 树与预览正常（原图 1057×410）。
+- **暂不做**：孤儿附件清理（留在磁盘即可；删笔记后旧 `assets/<旧笔记名>/` 可留作磁盘孤儿）、笔记重命名后自动改附件目录/链接（旧目录保留，新图落新目录）、按日期分目录、远程图下载失败后的后台自动重试/断点续传（失败保留远程链接，30s 冷却后于下次打开/编辑保存时再试）、HTML `<img src=data:>` / SVG 内嵌图、带内嵌图且 >20MB 的历史文件自动迁移（需先抽图瘦身；本编辑器读取上限仍为单文件 20MB）。
+
+## 排版与顶栏高度（261230：对齐 Lakex 默认）
+
+- **字体**：渲染态正文、标题、工具栏均实际使用 `MiSans`（`--lake-font-family`）。实测平台字体：正文 `MiSans-Regular`、标题 `MiSans-Bold`、工具栏 `MiSans-Regular`；等宽沿用项目 `JetBrains Mono`（行内代码 / 代码块）。
+- **源码模式字体修复**：全局 `src/styles/fonts/font-overrides.css` 把 `.cm-editor` / `.cm-content` 统一映射为 `JetBrains Mono`（服务内核代码块），Markdown 源码编辑器复用 CodeMirror 6 时被连带命中（中文回退 PingFang SC）。现在 `localMarkdown.css` 在 `.mdstudio-source-editor` 作用域内把 `.cm-editor` / `.cm-content` 还原为 `var(--lake-font-family)`；行内代码与代码 token 仍由 `theme.ts` 的 `t.monospace` 走等宽。
+- **正文行距 / 段距对齐 Lakex 默认**：`.ProseMirror` 行高 `--lake-line-height-reading`（1.85；15px 正文 = 27.75px）+ `letter-spacing: .012em`；段落 `margin: 0 0 var(--lake-space-md)`（8px，Lakex 默认 7.83px）、`padding: 0`；列表项行高继承 1.85、`li` 内段落零段距、Crepe 标签槽 32px 收到 1.85em，列表项间距由 46px 收到 28px；blockquote 上下距 10px。
+- **标题对齐 Lakex 默认**：h1–h6 字号 28/24/20/16/15/15px、行高 36/32/28/24/24/24px、上下距 h1 26/10、h2 32/14、h3 28/12、h4 24/10、h5 16/8、h6 8/5；首块上距 / 末块下距归零。
+- **为什么必须在 `localMarkdown.css` 显式写**：本地 Markdown 样式未分层，能压过两层泄漏 —— ① 全局 legacy antd reset 的 `p/ul/ol { margin-bottom: 1em }`（`h1–h6` 还有 `.5em`）；② Crepe 自带的 `p { line-height: 1.5; padding: 4px 0 }`。两者叠加会让单行段落与列表项都占 46px（截图中段间/列表间大空白即由此而来）。护栏：`editorTypography.style.test.ts`。
+- **顶栏 / 工具栏高度对齐 Lakex**：`.mdstudio-topbar`（文件名 / 保存状态 / 阅读·源码图标 / 更多选项）高度 `--breadcrumb-height`（26px），内距 `0 12px`，对应 Lakex 文档面包屑 `.protyle-breadcrumb`；`.mdstudio-lakex-toolbar` 高度 `--editor-toolbar-height`（30px，压过 vendor 默认 50px），同 Lakex 桌面文档工具栏；`.ant-dropdown-trigger` 与 `.ne-ui-toolbar-color-button` 由 32px 收到 26px 以放进 30px 栏。实测顶栏 y=38–64、工具栏 y=64–94.5，与 Lakex 文档页（面包屑 26 / 工具栏 30）一致；插入面板、字号菜单仍在工具栏下方展开，无控件溢出。
 
 ## Lakex 对齐的工具栏与块句柄
 
@@ -93,23 +121,40 @@
 - 目录内：仅 `.md/.markdown`；路径必须落在授权目录内（拒绝绝对路径/`..`），读写/新建/图片读取与导入都做 `realpath` 越界校验（防符号链接逃逸）；树忽略隐藏目录与 `node_modules`；符号链接不列出。
 - 临时文件：直接引用原文件，不移动/不复制磁盘文件；移除临时记录不删磁盘文件。
 - 写盘：同目录临时文件 + fsync + rename 原子替换；保存前用 sha256 对比，外部修改返回 conflict；保留原文件 BOM 与主导行尾（CRLF/LF），编辑器内部统一 LF；文件 >20MB 拒绝打开。
-- 本地图片：读取范围限授权根（目录模式 = 目录树；临时文件 = 该文件所在目录），经 `local_md_read_asset` 读成 data URL；越界/缺失回退原 URL。http(s)/data/blob 图片原样交给浏览器（离线不保证）。
-- 粘贴/拖入图片：`local_md_import_asset` 写入当前文件所在授权根的 `assets/`；仅 PNG/JPG/GIF/WebP/BMP（校验魔数）、≤20MB、重名自动 `-2` 后缀、清洗文件名、`assets` 目录 realpath 必须仍在授权根内；返回相对当前 md 的 posix 路径。
+- 本地图片：读取范围限授权根（目录模式 = 目录树；临时文件 = 该文件所在目录），经 `local_md_read_asset` 读成 data URL；越界/缺失回退原 URL。远程 http(s) 图片由主进程按 Lakex 下载核心（SSRF 逐跳校验、防盗链 Referer、15s×3 预算、25MiB/像素/格式校验）下载后落 `assets/<笔记名>/`；data/blob 图片仍原样交给浏览器（离线不保证）。
+- 粘贴/拖入图片：`local_md_import_asset` 写入当前文件所在授权根的 `assets/<笔记名>/`；仅 PNG/JPG/GIF/WebP/BMP（校验魔数）、≤20MB、重名自动 `-2` 后缀、清洗文件名、`assets` 目录 realpath 必须仍在授权根内；返回相对当前 md 的 posix 路径。远程图片：`local_md_import_remote_asset`（target + url + 可选 alt 名）先校验目标授权再触网，下载核心与 Lakex 共用 `electron/remoteImageDownload.ts`，落盘复用同一 `importAsset` 规则（真实格式决定扩展名、重名 `-2`/`-3`、共享 20MB 上限）。
 - 状态（`{ version: 2, directories[], tempFiles[] }`）只存 `userData/local-markdown.json`；没有目录/正文缓存。旧的 v1 单目录状态不做兼容迁移（重新打开目录即可）。
-- IPC：`local_md_*` 共 11 个（get_state / list_directory / close_directory / open_directory_dialog / open_temp_files_dialog / create_file / remove_temp_file / read_file / write_file / read_asset / import_asset），三处接线 + Web 方法表一致；浏览器端入口因 `localFileSystem=false` 隐藏。
+- 文件操作（更多选项）：重命名 / 移动 / 删除都先做目标授权与 realpath 校验；重命名拒绝路径分隔符、`..`、非 Markdown 扩展名与重名（不覆盖），缺扩展名沿用原扩展名，临时文件与目录文件都支持；移动仅支持目录内文件，拒绝移入 `assets`（段名大小写不敏感）、符号链接越界、目标同名文件/同名附件目录、正文引用不在同一 `assets/<附件目录>/` 下的本地图片（防搬走共享附件或断图），附件目录随笔记迁移，文件移动成功但附件迁移失败时回滚文件；删除通过注入的 `shell.trashItem` 移到系统回收站，附件目录保留为磁盘孤儿；「使用默认应用打开 / 在访达中显示」在 service 校验授权后调用 `shell.openPath` / `shell.showItemInFolder`，不把未校验路径交给 shell。
+- IPC：`local_md_*` 共 17 个（get_state / list_directory / close_directory / open_directory_dialog / open_temp_files_dialog / create_file / remove_temp_file / read_file / write_file / read_asset / import_asset / import_remote_asset / rename_file / move_file / delete_file / open_external / reveal_in_folder），IPC 注册 + preload + `native.ts` 类型/封装 + Web 方法表一致（`argValidation` 校验 target/url/可选 name/文件名/目标目录 id）；浏览器端入口因 `localFileSystem=false` 隐藏。
 
 ## 代码位置与许可
 
 - 渲染层：`src/features/localMarkdown/`
   - `LocalMarkdownWorkspace.tsx`（工作区/标签/保存/冲突/退出保护）、`LocalMarkdownEditor.tsx`（Crepe 宿主）、`SourceMarkdownEditor.tsx`（CodeMirror 6）、`theme.ts`（源码主题）；
-  - `obsidianSyntax.ts`（双链/高亮/Callout 转义还原）、`inlineFormatMarks.ts`（颜色/字号/下划线/上下标）、`calloutBlock.ts`（Callout 节点/命令/输入规则）、`markdownEditorUtils.ts`（统计/编辑变更通知闸等纯工具）、`crepe-vendor.css` / `localMarkdown.css`；
+  - `obsidianSyntax.ts`（双链/高亮/Callout 转义还原）、`inlineFormatMarks.ts`（颜色/字号/下划线/上下标）、`calloutBlock.ts`（Callout 节点/命令/输入规则）、`remoteImageImport.ts`（远程图片自动落地：WYSIWYG ProseMirror 插件 + 保存兜底 `materializeRemoteImages` + 失败冷却闸 `createRemoteImageRetryGate`）、`LocalMarkdownFileMenu.tsx`（顶栏「更多选项」菜单内容 + 绝对路径/移动目标纯函数）、`markdownEditorUtils.ts`（统计/编辑变更通知闸等纯工具）、`crepe-vendor.css` / `localMarkdown.css`；
   - `LocalMarkdownToolbar.tsx`（Lakex 对齐顶部栏 + 选区浮栏 + 文字色/高亮动态反显图标；文字色复用 `components/ui/ColorPalette.tsx` 全色板，高亮色板与 `--mdstudio-highlight-*` 同源）、`LocalMarkdownInsertPanel.tsx`（Lakex SearchCardMenu 同构 `+` 面板：搜索/最近使用/分组/高亮块二级）、`LakexIcon.tsx`（`.ne-icon` 节点）、`editorToolbar.ts`（状态/命令/字号档位/格式刷/清除格式）、`lakexToolbarIcons.ts`（Lakex 图标 sprite）、`insertMenuData.ts`（`+` 面板 Lakex 卡片数据 + 最近使用 + 块菜单紧凑数据）、`LocalMarkdownBlockHandle.tsx`（自绘块句柄 + 块菜单）、`blockHandleOps.ts`（块级单事务操作）；
-  - 测试：`inlineFormatMarks.test.ts`、`calloutBlock.test.ts`、`editorToolbar.render.test.tsx`、`insertMenuData.test.ts`、`insertPanel.render.test.tsx`、`blockHandleOps.test.ts`、`blockHandle.render.test.tsx`、`obsidianSyntax.test.ts`、`LocalMarkdownWorkspace.render.test.tsx`、`markdownEditorUtils.test.ts`、`boundary.test.ts`。
-- 主进程：`electron/localMarkdownService.ts`、`electron/ipc/registerLocalMarkdown.ts`；共用类型 `src/core/localMarkdown.ts`。
+  - 测试：`inlineFormatMarks.test.ts`、`calloutBlock.test.ts`、`editorToolbar.render.test.tsx`、`insertMenuData.test.ts`、`insertPanel.render.test.tsx`、`blockHandleOps.test.ts`、`blockHandle.render.test.tsx`、`obsidianSyntax.test.ts`、`remoteImageImport.test.ts`、`remoteImageImport.render.test.tsx`、`LocalMarkdownWorkspace.render.test.tsx`、`markdownEditorUtils.test.ts`、`boundary.test.ts`。
+- 主进程：`electron/localMarkdownService.ts`、`electron/ipc/registerLocalMarkdown.ts`；远程图片下载核心 `electron/remoteImageDownload.ts`（与 Lakex `electron/resourceRepository.ts` 共用，下载核心测试 `electron/remoteImageDownload.test.ts`）；共用类型 `src/core/localMarkdown.ts`。
 - 入口：`DesktopActivityRail` 的「本地文件」项（`desktop/spaceNav.ts` + `lib/spaceGlyphPaths.ts`）+ `App.tsx` 的 `local-files` 空间页与 `local-files-active` 壳层；不改 Lake 标签/同步状态机。
 - 许可：Milkdown（`@milkdown/crepe`、`@milkdown/kit`，MIT，Copyright (c) 2020-present Mirone）—— 见 `NOTICE`、`LICENSES/Milkdown-MIT.txt`；MDnotes v0.4.3（MIT，Copyright (c) 2026 liqiang）—— 仅源码模式 CodeMirror 主题参考，见 `NOTICE`、`LICENSES/MDnotes-MIT.txt`、`theme.ts` 文件头。
 - Lakex 图标子集（`lakexToolbarIcons.ts`）从仓库已 vendored 的 `vendor/lakex-doc-react/src/components/lakex/icon.tsx` 逐字抽取，沿用既有 Lakex 分发许可与 `NOTICE`，不新增依赖、不加载内核；quiet-md 仅作交互逻辑参考（MIT），未复制其代码/图标。
 - 已删除旧自研渲染层及依赖：`livePreview.ts`、`inlineStyles*`、`htmlInlineStyles*`、`formatCommands*`、`highlightColors.ts`、`FormatBar.tsx`、`parsing/`、`@mnaoumov/obsidian-markdown-parser`。
+
+## 验证记录（261230）
+
+- 自动化：
+  - `npx vitest run src/features/localMarkdown electron/localMarkdownService.test.ts`：**15 文件 / 380 项全过**（`LocalMarkdownWorkspace.render.test.tsx` 31 项：新增 5 个更多选项菜单用例——菜单项与系统打开/在文件夹中显示、复制绝对/相对路径、在文件列表中定位、重命名保存→改名→活动目标切换→同名错误、移动到子文件夹与临时文件不提供移动/相对路径、删除确认/取消/回落标签；service 共 51 项：新增 renameFile 9 / filePathOf 2 / moveFile 12 / deleteFile 5，覆盖附件随移动、同名拒绝、符号链接越界、回滚前置拒绝、trashFile 注入与失败不改状态等；另有远程图片与附件用例）。相关远程下载/仓储/IPC 用例（`remoteImageDownload.test.ts` 15 项 + `resourceRepository*` + `argValidation` + `ipcChannelParity` + `resourceUpload.remote`）：**6 文件 / 53 项全过**；`src/desktop/localFilesSpaceWiring.test.ts` 5 项全过。
+  - `npx tsc --noEmit`、`npx tsc -p tsconfig.electron.json --noEmit`：0 错；`node scripts/ui-metrics.mjs` 退出 0（字号字面量 0 / 合规护栏全过）；`src/styles/cssLayers.test.ts` 3 项；`git diff --check` 通过；`npx vite build` 通过；`npm run check:bundle`（bundle budget / audit-vendor-css / check-arch）全过（desktop 首屏 589.1KB / 预算 592KB，余量 2.9KB）。
+- 隔离 Electron（dev 1421 / CDP 9223，独立 `LAKE_USER_DATA` + `/tmp/lmd-vault*` 夹具）实测：
+  - 渲染态 `p` = 15px / 27.75px 行高 / margin-bottom 8px / padding 0；`h1` 27.75px/36px/0-10、`h2` 24px/32px/32-14、`h6` 15px/24px/8-5；`li` 高 28px、标签槽 28px；quote 上下距 10px；`.mdstudio-topbar` 26px / `.mdstudio-lakex-toolbar` 30px，与 Lakex 文档页一致；平台字体 MiSans（正文 Regular / 标题 Bold / 源码 MiSans，inline code JetBrains Mono）；`+` 面板与字号菜单在工具栏下方且视口内；
+  - 自动保存 + 附件外置：`/tmp/lmd-vault4/sub/note.md`（含 `![架构图](data:image/png;base64,...)`）输入一个字符后静默 1.2s 落盘，写到 `sub/assets/note/架构图.png`（未建根 `assets/`），正文改为 `![架构图](assets/note/架构图.png)`；等 2s 无重复写盘；侧栏树 `vault4 > sub > assets > note > 架构图.png`，`assets` / `note` 行无新建 Markdown 按钮；点击图片弹预览；
+  - 当前数据迁移验证：`/Users/admin/file/md/未命名1212.md` 54 张图已重命名为 `assets/未命名1212/image.png` … `image-2.png` …（按扩展名分别追加序号）；54 条引用全部可解析、文件存在；`assets` 目录树与预览沿用上轮隔离实例验证。
+  - 远程图片自动下载（隔离实例 `vault11`，真实网络 Wikimedia PNG，2026-12-30）：渲染态粘贴网页 HTML `<img src="https://upload.wikimedia.org/…/PNG_transparency_demonstration_1.png" alt="示意图">` → 立即自动下载；1.2s 自动保存先落盘远程链接（不阻塞），约 2.6s 下载完成后 `onReplaced` 触发第二次保存，正文变为 `![示意图](assets/paste/示意图.png "示意图")`，只生成 1 个附件（修复前插件与保存兜底并发会多出 `示意图-2.png`）；DOM 经 `resolveImage` 显示本地图（naturalWidth 800）。
+  - 同 alt 再次粘贴同图 → `示意图-2.png`，正文引用追加序号；目录树展开 `assets > paste` 可见图片行，点击可预览。
+  - 打开已含远程图的 `existing.md`：初扫自动下载到 `assets/existing/已有图.png`，正文改写为 `![已有图](assets/existing/已有图.png "已有图")`（ready 前初扫的 `onReplaced` 补通知生效）。
+  - 源码模式粘贴 `![源码图](https://upload.wikimedia.org/… "来自源码")` → 保存兜底下载到 `assets/paste/源码图.png` 并改写正文、保留 title；404 用例：保留远程链接、保存成功、横幅「网络图片下载失败，已保留原链接：…」，冷却期内继续编辑不重复请求。渲染态 404：横幅「网络图片下载失败：下载失败: HTTP 404（该地址不可用，不再重试）」，远程 URL 保留。
+  - 顶栏「更多选项」菜单（隔离实例 `vault14`，2026-12-30）：`a.md` 打开后点 `⋯` 弹出菜单，项为 复制路径 / 在文件列表中显示当前文件 / 使用默认应用打开 / 在访达中显示 / 重命名 / 将文件移动到… / 删除文件（224×234px，子菜单行不再被 18px 图标列挤成竖排）；复制绝对路径后剪贴板读出 `/private/tmp/lmd-vault14/a.md` 并提示「已复制绝对路径」；收起目录根后执行「在文件列表中显示当前文件」→ 根重新展开、`a.md` 行 active；重命名 `a.md → renamed.md`：弹窗初始值 `a.md`、保存后标签/树/磁盘同步改名、提示「已重命名为 renamed.md」、`assets/a/` 保留原位；将 `renamed.md` 移到 `sub/`：`assets/a/` 随之搬到 `sub/assets/a/`，正文 `![图](assets/a/pic.png)` 仍加载（naturalWidth>0），活动目标变为 `dir:dir14:sub/renamed.md`，树刷新；删除：确认框「删除文件「renamed.md」？将移到系统回收站。笔记的 assets 附件目录会保留。」→ 文件进入 `~/.Trash/renamed.md`，`sub/assets/a/` 保留，标签清空回空态，提示「已移到系统回收站」。`localMdOpenExternal` / `localMdRevealInFolder` / `localMdRenameFile` 对缺失目标调用均返回「文件不存在或已被移动」（授权校验先于 shell，未实际拉起外部应用）。
+  - 顶栏去保存按钮 + Obsidian 图标（dev 9222 实测，2026-12-30）：`.mdstudio-topbar-actions` 只剩 阅读 / 源码 / 更多选项 三个图标按钮，无「保存」文本按钮；默认 阅读 `aria-pressed=true` 且带 `is-selected`（书本图标），点源码后 `aria-pressed` 互换并进入源码态；顶栏仍 26px、字体 MiSans；手动立即保存与自动保存继续由 `Cmd/Ctrl+S` / 1.2s 防抖承担（Vitest 中改为快捷键触发并全过）。
 
 ## 后续：md ⇄ Lakex 转换（规划，不在本轮实现）
 

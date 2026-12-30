@@ -14,6 +14,7 @@ import { countMarkdownStats, type LocalMarkdownStats } from "./markdownEditorUti
 
 export interface SourceMarkdownEditorHandle {
   getContent(): string;
+  setContent(markdown: string): void;
   focus(): void;
 }
 
@@ -44,6 +45,12 @@ const SourceMarkdownEditorInner = forwardRef(function SourceMarkdownEditorInner(
 
   useImperativeHandle(ref, () => ({
     getContent: () => viewRef.current?.state.doc.toString() ?? initialContentRef.current,
+    setContent: (markdown: string) => {
+      const view = viewRef.current;
+      if (!view) { initialContentRef.current = markdown; return; }
+      if (view.state.doc.toString() === markdown) return;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: markdown } });
+    },
     focus: () => viewRef.current?.focus(),
   }), []);
 

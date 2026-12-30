@@ -14,7 +14,14 @@ const h = vi.hoisted(() => ({
   localMdCreateFile: vi.fn(),
   localMdRemoveTempFile: vi.fn(),
   localMdReadAsset: vi.fn(),
+  localMdImportAsset: vi.fn(),
+  localMdImportRemoteAsset: vi.fn(),
   localMdCloseDirectory: vi.fn(),
+  localMdRenameFile: vi.fn(),
+  localMdMoveFile: vi.fn(),
+  localMdDeleteFile: vi.fn(),
+  localMdOpenExternal: vi.fn(),
+  localMdRevealInFolder: vi.fn(),
 }));
 vi.mock("../../lib/native", () => ({ native: h }));
 const promptState = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
@@ -26,18 +33,30 @@ vi.mock("./LocalMarkdownEditor", async () => {
     React.useEffect(() => { editor.content = String(props.initialContent ?? ""); }, [props.initialContent]);
     React.useImperativeHandle(ref, () => ({
       getContent: () => editor.content,
+      setContent: (markdown: string) => { editor.content = markdown; },
       focus: () => undefined,
     }));
     return React.createElement("div", { "data-testid": "md-editor" }, String(props.initialContent ?? ""));
   });
   return { LocalMarkdownEditor: Comp };
 });
-vi.mock("../../components/app/NamePromptDialog", () => ({
-  NamePromptDialog: (props: { onSubmit?: (name: string) => void }) => {
-    promptState.props = props;
-    return <button data-testid="name-prompt-submit" onClick={() => props.onSubmit?.("new.md")}>提交名称</button>;
-  },
-}));
+vi.mock("../../components/app/NamePromptDialog", async () => {
+  const React = await import("react");
+  function MockNamePrompt(props: { initialValue?: string; title?: string; error?: string | null; onSubmit?: (name: string) => void }) {
+    promptState.props = props as unknown as Record<string, unknown>;
+    const [value, setValue] = React.useState(String(props.initialValue ?? ""));
+    React.useEffect(() => { setValue(String(props.initialValue ?? "")); }, [props.initialValue]);
+    return (
+      <div data-testid="name-prompt">
+        <input data-testid="name-prompt-input" value={value} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setValue(event.target.value)} />
+        <button data-testid="name-prompt-submit" onClick={() => props.onSubmit?.("new.md")}>提交名称</button>
+        <button data-testid="name-prompt-submit-value" onClick={() => props.onSubmit?.(value)}>按输入提交</button>
+        {props.error ? <span data-testid="name-prompt-error" role="alert">{props.error}</span> : null}
+      </div>
+    );
+  }
+  return { NamePromptDialog: MockNamePrompt };
+});
 
 import LocalMarkdownWorkspace from "./LocalMarkdownWorkspace";
 
@@ -55,16 +74,18 @@ const TREE2 = [
 let host: HTMLDivElement;
 let root: Root;
 const flush = (ms = 10) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
-const onClose = vi.fn();
 let onDirtyChange: ReturnType<typeof vi.fn>;
 let registerSaveBeforeQuit: ReturnType<typeof vi.fn>;
 let saver: (() => Promise<boolean>) | null;
+let clipboardWrite: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   // TabStrip（与文档区共用）在活动标签变化时滚动到可见；jsdom 没有该方法。
   Element.prototype.scrollIntoView = vi.fn();
+  clipboardWrite = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboardWrite } });
   window.localStorage.clear();
   for (const fn of Object.values(h)) fn.mockReset();
   h.localMdGetState.mockResolvedValue({ directories: [DIRECTORY], tempFiles: [TEMP] });
@@ -76,11 +97,45 @@ beforeEach(() => {
   h.localMdReadFile.mockResolvedValue({ name: "a.md", content: "hello", mtimeMs: 1, size: 5, sha256: "sha1", eol: "lf", bom: false });
   h.localMdWriteFile.mockResolvedValue({ ok: true, mtimeMs: 2, size: 13, sha256: "sha2" });
   h.localMdReadAsset.mockResolvedValue({ dataUrl: null });
+  h.localMdImportAsset.mockImplementation(async (target: { relPath?: string }, name: string) => {
+    const stem = String(target.relPath ?? "note").replace(/\.(md|markdown)$/i, "").split("/").pop() || "note";
+    return { relPath: `assets/${stem}/${name}`, name };
+  });
+  h.localMdImportRemoteAsset.mockImplementation(async (target: { relPath?: string }, url: string, name?: string) => {
+    const stem = String(target.relPath ?? "note").replace(/\.(md|markdown)$/i, "").split("/").pop() || "note";
+    let base = (name ?? "").trim();
+    if (!base) {
+      try { base = decodeURIComponent(new URL(url).pathname.split("/").pop() || "image").replace(/\.[a-zA-Z0-9]+$/, ""); } catch { base = "image"; }
+    }
+    base = base.replace(/[\\/:*?"<>|[\]()#%&\s]+/g, "-") || "image";
+    const file = `${base}.png`;
+    return { relPath: `assets/${stem}/${file}`, name: file };
+  });
   h.localMdOpenDirectoryDialog.mockResolvedValue(null);
   h.localMdOpenTempFilesDialog.mockResolvedValue(null);
   h.localMdRemoveTempFile.mockResolvedValue({ directories: [DIRECTORY], tempFiles: [] });
   h.localMdCloseDirectory.mockResolvedValue({ directories: [DIRECTORY2], tempFiles: [TEMP] });
-  onClose.mockReset();
+  h.localMdOpenExternal.mockResolvedValue({ ok: true });
+  h.localMdRevealInFolder.mockResolvedValue({ ok: true });
+  h.localMdRenameFile.mockImplementation(async (target: { kind: string; directoryId?: string; relPath?: string; tempFileId?: string }, name: string) => {
+    if (target.kind === "temp") {
+      const item = { ...TEMP, name, path: "/tmp/" + name };
+      return { state: { directories: [DIRECTORY], tempFiles: [item] }, target: { kind: "temp", tempFileId: target.tempFileId }, name, absolutePath: "/tmp/" + name, changed: true };
+    }
+    const oldRel = String(target.relPath ?? "");
+    const parent = oldRel.includes("/") ? oldRel.slice(0, oldRel.lastIndexOf("/") + 1) : "";
+    const relPath = parent + name;
+    return { state: { directories: [DIRECTORY], tempFiles: [TEMP] }, target: { kind: "directory", directoryId: target.directoryId, relPath }, name, absolutePath: "/tmp/vault/" + relPath, relPath, tree: TREE, changed: true };
+  });
+  h.localMdMoveFile.mockImplementation(async (target: { relPath?: string }, destDirectoryId: string, destParentRelPath: string) => {
+    const baseName = String(target.relPath ?? "a.md").split("/").pop() ?? "a.md";
+    const relPath = (destParentRelPath ? destParentRelPath + "/" : "") + baseName;
+    return { state: { directories: [DIRECTORY], tempFiles: [TEMP] }, target: { kind: "directory", directoryId: destDirectoryId, relPath }, name: baseName, absolutePath: "/tmp/vault/" + relPath, relPath, tree: TREE, changed: true };
+  });
+  h.localMdDeleteFile.mockImplementation(async (target: { kind: string; directoryId?: string }) => {
+    if (target.kind === "directory") return { state: { directories: [DIRECTORY], tempFiles: [TEMP] }, directoryId: target.directoryId, tree: TREE.filter((node) => node.relPath !== "a.md") };
+    return { state: { directories: [DIRECTORY], tempFiles: [] } };
+  });
   onDirtyChange = vi.fn();
   saver = null;
   registerSaveBeforeQuit = vi.fn((fn: (() => Promise<boolean>) | null) => { saver = fn; });
@@ -100,7 +155,6 @@ async function render(overrides: { visible?: boolean } = {}) {
   await act(async () => {
     root.render(
       <LocalMarkdownWorkspace
-        onClose={onClose}
         onDirtyChange={onDirtyChange as unknown as (dirty: boolean) => void}
         registerSaveBeforeQuit={registerSaveBeforeQuit as unknown as (saver: (() => Promise<boolean>) | null) => void}
         {...overrides}
@@ -123,6 +177,23 @@ const fileContent = (target: { kind: string; relPath?: string; tempFileId?: stri
   content: "content:" + (target.kind === "directory" ? target.relPath : target.tempFileId),
   mtimeMs: 1, size: 5, sha256: "sha:" + (target.kind === "directory" ? target.relPath : target.tempFileId), eol: "lf", bom: false,
 });
+const moreButton = () => document.querySelector<HTMLButtonElement>('[aria-label="更多选项"]');
+const triggerSaveShortcut = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true })); };
+const fileMenuEl = () => document.querySelector<HTMLElement>(".mdstudio-file-menu");
+const openMoreMenu = async () => { await act(async () => { moreButton()!.click(); }); await flush(20); };
+const clickMenuItem = async (text: string, selector = ".mdstudio-file-menu button") => {
+  const button = byText(selector, text);
+  expect(button, "菜单项 " + text).toBeTruthy();
+  await act(async () => { button!.click(); });
+  await flush(20);
+};
+const setInputValue = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 
 describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧栏）", () => {
   it("首开读状态：目录根与临时文件按笔记本样式出现，临时置底，空态提示选择文件", async () => {
@@ -181,40 +252,21 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.querySelector(".mdstudio-temp-file")?.textContent?.trim()).toBe("loose.md");
   });
 
-  it("点击文件读取并进入编辑器；修改后关闭弹保存/不保存/取消，再点保存并关闭会写盘并关闭", async () => {
+  it("点击文件读取并进入编辑器；修改后标记未保存；顶栏不再有退出空间的关闭叉号（关闭文件走标签条）", async () => {
     await render();
     await act(async () => { fileRow("a.md").click(); });
     await flush(20);
     expect(h.localMdReadFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" });
     expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("hello");
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+    expect(document.querySelector('[aria-label="关闭本地 Markdown"]')).toBeNull();
 
     editor.content = "changed";
     act(() => { (editor.props!.onDocChange as () => void)(); });
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
-
-    act(() => { document.querySelector<HTMLButtonElement>('[aria-label="关闭本地 Markdown"]')!.click(); });
-    await flush();
-    const dialog = document.querySelector(".mdstudio-unsaved-dialog");
-    expect(dialog?.textContent).toContain("保存并关闭？");
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-unsaved-dialog button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["取消", "不保存并关闭", "保存并关闭"]);
-    const cancel = buttons.find((b) => b.textContent === "取消")!;
-    await act(async () => { cancel.click(); });
-    await flush();
-    expect(document.querySelector(".mdstudio-unsaved-dialog")).toBeNull();
-    expect(onClose).not.toHaveBeenCalled();
-
-    act(() => { document.querySelector<HTMLButtonElement>('[aria-label="关闭本地 Markdown"]')!.click(); });
-    await flush();
-    const saveClose = byText(".mdstudio-unsaved-dialog button", "保存并关闭")!;
-    await act(async () => { saveClose.click(); });
-    await flush(30);
-    expect(h.localMdWriteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "changed", "sha1");
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("不保存并关闭不写盘；临时文件可以移除记录但不删文件", async () => {
+  it("临时文件可以移除记录但不删文件", async () => {
     await render();
     await act(async () => { tempRow("loose.md").click(); });
     await flush(20);
@@ -224,19 +276,6 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush(20);
     expect(h.localMdRemoveTempFile).toHaveBeenCalledWith("tmp1");
     expect(document.body.textContent).not.toContain("loose.md");
-
-    await render();
-    await act(async () => { fileRow("a.md").click(); });
-    await flush(20);
-    editor.content = "discard me";
-    act(() => { (editor.props!.onDocChange as () => void)(); });
-    act(() => { document.querySelector<HTMLButtonElement>('[aria-label="关闭本地 Markdown"]')!.click(); });
-    await flush();
-    const discard = byText(".mdstudio-unsaved-dialog button", "不保存并关闭")!;
-    await act(async () => { discard.click(); });
-    await flush();
-    expect(h.localMdWriteFile).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("状态读取失败显示错误而不是假空态", async () => {
@@ -430,27 +469,39 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush();
     expect(h.localMdWriteFile).not.toHaveBeenCalled();
 
-    await act(async () => { root.render(<LocalMarkdownWorkspace onClose={onClose} visible />); });
+    await act(async () => { root.render(<LocalMarkdownWorkspace visible />); });
     act(() => { sendSave(); });
     await flush();
     expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
   });
 
-  it("渲染/源码切换保留未保存草稿，重新挂载不丢编辑", async () => {
+  it("阅读/源码图标切换保留未保存草稿，重新挂载不丢编辑；顶栏不再有保存按钮", async () => {
     await render();
     await act(async () => { fileRow("a.md").click(); });
     await flush(20);
+    // 顶栏操作区：阅读（书本）/ 源码（代码）/ 更多选项三个图标钮；保存按钮已移除（自动保存 + ⌘S）。
+    expect(byText(".mdstudio-topbar-actions button", "保存")).toBeUndefined();
+    const reading = document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!;
+    const source = document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!;
+    expect(reading).not.toBeNull();
+    expect(source).not.toBeNull();
+    expect(reading.getAttribute("aria-pressed")).toBe("true");
+    expect(source.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".mdstudio-file-menu")).toBeNull();
     editor.content = "draft before switch";
     act(() => { (editor.props!.onDocChange as () => void)(); });
-    await act(async () => { byText(".mdstudio-mode-switch button", "源码")!.click(); });
+    await act(async () => { source.click(); });
     await flush(30);
     expect(editor.props?.sourceMode).toBe(true);
     expect(editor.props?.initialContent).toBe("draft before switch");
     expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
-    await act(async () => { byText(".mdstudio-mode-switch button", "渲染")!.click(); });
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.click(); });
     await flush(30);
     expect(editor.props?.sourceMode).toBe(false);
     expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
   });
 
@@ -462,7 +513,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     act(() => { (editor.props!.onDocChange as () => void)(); });
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
 
-    await act(async () => { byText(".mdstudio-topbar-actions button", "保存")!.click(); });
+    await act(async () => { triggerSaveShortcut(); });
     await flush(30);
     expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
@@ -509,7 +560,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush(20);
     editor.content = "unsavable";
     act(() => { (editor.props!.onDocChange as () => void)(); });
-    await act(async () => { byText(".mdstudio-topbar-actions button", "保存")!.click(); });
+    await act(async () => { triggerSaveShortcut(); });
     await flush(30);
     expect(document.querySelector(".mdstudio-banner--error")?.textContent).toContain("保存失败：文件不存在或已被移动，无法保存");
     const discard = byText(".mdstudio-banner--error button", "放弃修改并关闭")!;
@@ -519,5 +570,393 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
     expect(tabLabels()).toEqual([]);
     expect(document.querySelector("[data-testid=md-editor]")).toBeNull();
+  });
+
+  it("自动保存：停止编辑 1.2s 后防抖写盘，连续编辑合并保存最新内容", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = "auto one";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
+    await flush(500);
+    editor.content = "auto two";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(700);
+    expect(h.localMdWriteFile).not.toHaveBeenCalled();
+    await flush(700);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "auto two", "sha1");
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("自动保存：外部冲突时停下并显示冲突横幅，不自动覆盖；用户确认覆盖后才恢复", async () => {
+    h.localMdWriteFile.mockResolvedValueOnce({ ok: false, reason: "conflict", mtimeMs: 9, size: 9, sha256: "disk-new" });
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = "conflict auto";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".mdstudio-banner")?.textContent).toContain("磁盘上的文件已被其他程序修改");
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
+    await flush(500);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    await act(async () => { byText(".mdstudio-banner button", "覆盖磁盘版本")!.click(); });
+    await flush(30);
+    expect(h.localMdWriteFile).toHaveBeenLastCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "conflict auto", "disk-new");
+    expect(document.querySelector(".mdstudio-banner")).toBeNull();
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+  });
+
+  it("自动保存：输入法组合输入期间暂停，compositionend 后再落盘", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    const space = document.querySelector(".mdstudio-space")!;
+    editor.content = "ime text";
+    act(() => {
+      space.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      (editor.props!.onDocChange as () => void)();
+    });
+    await flush(1300);
+    expect(h.localMdWriteFile).not.toHaveBeenCalled();
+    act(() => { space.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await flush(1300);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "ime text", "sha1");
+  });
+
+  it("附件管理：保存前把内嵌 data:image 图片转存 assets/，正文写相对路径（同图去重），并把编辑器内容同步为相对路径", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3rAAAAAElFTkSuQmCC";
+    const dataUrl = "data:image/png;base64," + png;
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = `![a](${dataUrl})\n\n![b](${dataUrl})\n\n![](data:image/jpeg;base64,AAAA)`;
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportAsset).toHaveBeenCalledTimes(2);
+    expect(h.localMdImportAsset).toHaveBeenCalledWith(
+      { kind: "directory", directoryId: "dir1", relPath: "a.md" },
+      "a.png",
+      expect.any(ArrayBuffer),
+    );
+    expect(h.localMdImportAsset).toHaveBeenNthCalledWith(
+      2,
+      { kind: "directory", directoryId: "dir1", relPath: "a.md" },
+      "image.jpg",
+      expect.any(ArrayBuffer),
+    );
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    const written = h.localMdWriteFile.mock.calls[0][1] as string;
+    expect(written).toBe("![a](assets/a/a.png)\n\n![b](assets/a/a.png)\n\n![](assets/a/image.jpg)");
+    expect(written).not.toContain("data:image");
+    expect(editor.content).toBe(written);
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+  });
+
+  it("附件目录：目录树展示 assets/<笔记名>/ 与图片（无新建 Markdown 按钮）；点击图片按相对路径读取并预览", async () => {
+    const assetTree = [
+      {
+        name: "assets", relPath: "assets", type: "directory" as const, assetDir: true,
+        children: [{
+          name: "a", relPath: "assets/a", type: "directory" as const, assetDir: true,
+          children: [{ name: "架构图.png", relPath: "assets/a/架构图.png", type: "image" as const }],
+        }],
+      },
+      { name: "a.md", relPath: "a.md", type: "file" as const },
+    ];
+    h.localMdListDirectory.mockResolvedValue(assetTree);
+    h.localMdReadAsset.mockResolvedValue({ dataUrl: "data:image/png;base64,AAAA" });
+    await render();
+    let assetsRows = document.querySelectorAll<HTMLElement>(".mdstudio-tree-assets");
+    expect(assetsRows).toHaveLength(1);
+    const assetsRow = assetsRows[0];
+    expect(assetsRow).not.toBeNull();
+    expect(assetsRow.querySelector(".tree-row-action")).toBeNull();
+    await act(async () => { assetsRow.click(); });
+    await flush(20);
+    assetsRows = document.querySelectorAll<HTMLElement>(".mdstudio-tree-assets");
+    expect(assetsRows).toHaveLength(2);
+    expect(assetsRows[1].textContent).toContain("a");
+    expect(assetsRows[1].querySelector(".tree-row-action")).toBeNull();
+    await act(async () => { assetsRows[1].click(); });
+    await flush(20);
+    const imageRow = document.querySelector<HTMLElement>(".mdstudio-tree-asset")!;
+    expect(imageRow.textContent).toContain("架构图.png");
+    await act(async () => { imageRow.click(); });
+    await flush(20);
+    expect(h.localMdReadAsset).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "__asset_preview__.md" }, "assets/a/架构图.png");
+    expect(document.querySelector(".mdstudio-asset-preview img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(document.querySelector(".mdstudio-asset-preview")?.textContent).toContain("架构图.png");
+    await act(async () => { byText(".mdstudio-asset-preview button", "关闭")!.click(); });
+    await flush(10);
+    expect(document.querySelector(".mdstudio-asset-preview")).toBeNull();
+  });
+
+  it("远程图片：WYSIWYG 粘贴回调按当前文件落盘 assets/<笔记名>/ 并刷新目录树，失败提示透传到横幅", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    const importRemoteImage = editor.props!.importRemoteImage as (url: string, alt?: string) => Promise<string>;
+    expect(typeof importRemoteImage).toBe("function");
+    const before = h.localMdListDirectory.mock.calls.length;
+    let relPath = "";
+    await act(async () => { relPath = await importRemoteImage("https://example.com/a.png", "示意图"); });
+    await flush(20);
+    expect(relPath).toBe("assets/a/示意图.png");
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledWith(
+      { kind: "directory", directoryId: "dir1", relPath: "a.md" },
+      "https://example.com/a.png",
+      "示意图",
+    );
+    expect(h.localMdListDirectory.mock.calls.length).toBeGreaterThan(before);
+    await act(async () => { (editor.props!.onRemoteImageError as (message: string) => void)("网络图片下载失败：HTTP 403"); });
+    expect(document.body.textContent).toContain("网络图片下载失败：HTTP 403");
+  });
+
+  it("远程图片兜底：保存前下载 Markdown 里的远程图片并替换为相对路径（保留 alt/title，协议相对地址补 https）", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = '![示意图](https://example.com/a.png "标题")\n\n![](//cdn.example.com/pic.jpg)';
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledTimes(2);
+    expect(h.localMdImportRemoteAsset).toHaveBeenNthCalledWith(
+      1,
+      { kind: "directory", directoryId: "dir1", relPath: "a.md" },
+      "https://example.com/a.png",
+      "示意图",
+    );
+    expect(h.localMdImportRemoteAsset).toHaveBeenNthCalledWith(
+      2,
+      { kind: "directory", directoryId: "dir1", relPath: "a.md" },
+      "https://cdn.example.com/pic.jpg",
+      undefined,
+    );
+    const written = h.localMdWriteFile.mock.calls[0][1] as string;
+    expect(written).toBe('![示意图](assets/a/示意图.png "标题")\n\n![](assets/a/pic.png)');
+    expect(written).not.toContain("http");
+    expect(editor.content).toBe(written);
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+  });
+
+  it("远程图片失败：保留原远程链接、保存不失败并提示；冷却期内自动保存不重复重试", async () => {
+    h.localMdImportRemoteAsset.mockRejectedValueOnce(new Error("下载失败: HTTP 404（该地址不可用，不再重试）"));
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = "![缺图](https://example.com/missing.png)";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile.mock.calls[0][1]).toBe("![缺图](https://example.com/missing.png)");
+    expect(document.body.textContent).toContain("网络图片下载失败，已保留原链接：下载失败: HTTP 404");
+    expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("已保存");
+    // 继续编辑触发第二次自动保存：失败地址仍在冷却期，不重复发起下载
+    editor.content = "![缺图](https://example.com/missing.png)\n\n继续写";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(2);
+    expect(h.localMdWriteFile.mock.calls[1][1]).toBe("![缺图](https://example.com/missing.png)\n\n继续写");
+  });
+
+  it("远程图片竞态：插件下载中自动保存不阻塞（保留远程链接），插件完成后再次保存写本地路径，只下载一次", async () => {
+    let resolveImport: (value: { relPath: string; name: string }) => void = () => undefined;
+    h.localMdImportRemoteAsset.mockImplementationOnce(() => new Promise((resolve) => { resolveImport = resolve; }));
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    const importRemoteImage = editor.props!.importRemoteImage as (url: string, alt?: string) => Promise<string>;
+    editor.content = "![示意图](https://example.com/a.png)";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    let pluginPromise: Promise<string> = Promise.resolve("");
+    await act(async () => { pluginPromise = importRemoteImage("https://example.com/a.png", "示意图"); });
+    editor.content = "![示意图](https://example.com/a.png)\n\n继续写";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile.mock.calls[0][1]).toBe("![示意图](https://example.com/a.png)\n\n继续写");
+    let relPath = "";
+    await act(async () => {
+      resolveImport({ relPath: "assets/a/示意图.png", name: "示意图.png" });
+      relPath = await pluginPromise;
+    });
+    expect(relPath).toBe("assets/a/示意图.png");
+    // 插件拿到相对路径后替换节点 src，触发新一轮自动保存
+    editor.content = "![示意图](assets/a/示意图.png)\n\n继续写";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await flush(1300);
+    expect(h.localMdImportRemoteAsset).toHaveBeenCalledTimes(1);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(2);
+    expect(h.localMdWriteFile.mock.calls[1][1]).toBe("![示意图](assets/a/示意图.png)\n\n继续写");
+  });
+
+  it("更多选项：无文件时不显示菜按钮；菜单只列本地可做项；复制路径/系统打开/在文件夹中显示可用", async () => {
+    await render();
+    expect(moreButton()).toBeNull();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    await openMoreMenu();
+    expect(fileMenuEl()).not.toBeNull();
+    const revealLabel = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "在访达中显示" : "在资源管理器中显示";
+    const items = [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-file-menu .ln-menu__item")].map((el) => (el.textContent ?? "").trim());
+    expect(items).toEqual(["复制路径", "在文件列表中显示当前文件", "使用默认应用打开", revealLabel, "重命名", "将文件移动到…", "删除文件"]);
+    // 没有对应数据模型 / 后续再做的 Obsidian 项不出现。
+    for (const skipped of ["收藏", "合并", "增加笔记属性", "版本历史", "导出为 PDF", "在笔记中查找"]) {
+      expect(document.querySelector(".mdstudio-file-menu")?.textContent ?? "").not.toContain(skipped);
+    }
+    // 使用默认应用打开
+    await clickMenuItem("使用默认应用打开");
+    expect(h.localMdOpenExternal).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" });
+    // 菜单关闭有 150ms 退场相位，等它卸载。
+    await flush(180);
+    expect(fileMenuEl()).toBeNull();
+    // 在访达/资源管理器中显示
+    await openMoreMenu();
+    await clickMenuItem(revealLabel);
+    expect(h.localMdRevealInFolder).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" });
+    // 复制绝对路径
+    await openMoreMenu();
+    await clickMenuItem("复制路径");
+    await flush(20);
+    expect(document.querySelector(".context-menu-submenu")).not.toBeNull();
+    await clickMenuItem("复制绝对路径", ".context-menu-submenu button");
+    expect(clipboardWrite).toHaveBeenLastCalledWith("/tmp/vault/a.md");
+    expect(document.body.textContent).toContain("已复制绝对路径");
+    // 复制相对路径
+    await openMoreMenu();
+    await clickMenuItem("复制路径");
+    await flush(20);
+    await clickMenuItem("复制相对路径", ".context-menu-submenu button");
+    expect(clipboardWrite).toHaveBeenLastCalledWith("a.md");
+    expect(document.body.textContent).toContain("已复制相对路径");
+  });
+
+  it("更多选项：在文件列表中显示当前文件会展开目录根并滚动到活动行", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    await act(async () => { document.querySelector<HTMLElement>(".mdstudio-dir-row")!.click(); });
+    await flush();
+    expect(document.querySelector('[data-mdstudio-file-key="dir:dir1:a.md"]')).toBeNull();
+    (Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>).mockClear();
+    await openMoreMenu();
+    await clickMenuItem("在文件列表中显示当前文件");
+    await flush(120);
+    const row = document.querySelector<HTMLElement>('[data-mdstudio-file-key="dir:dir1:a.md"]');
+    expect(row).not.toBeNull();
+    expect(row!.classList.contains("active")).toBe(true);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("更多选项：重命名先保存再调用主进程，成功后更新标签与活动目标；同名错误留在弹窗内", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = "changed";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await openMoreMenu();
+    await clickMenuItem("重命名");
+    await flush(20);
+    expect(promptState.props?.title).toBe("重命名文件");
+    expect(promptState.props?.initialValue).toBe("a.md");
+    expect(promptState.props?.submitText).toBe("重命名");
+    const input = document.querySelector<HTMLInputElement>('[data-testid="name-prompt-input"]')!;
+    await setInputValue(input, "renamed.md");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="name-prompt-submit-value"]')!.click(); });
+    await flush(60);
+    expect(h.localMdWriteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "changed", "sha1");
+    expect(h.localMdRenameFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "renamed.md");
+    expect(tabLabels()).toEqual(["renamed.md"]);
+    expect(tab("renamed.md").getAttribute("aria-selected")).toBe("true");
+    expect(editor.content).toBe("changed");
+    expect(document.body.textContent).toContain("已重命名为 renamed.md");
+    // 活动目标切到新路径：再次保存写到新文件。
+    editor.content = "changed again";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await act(async () => { triggerSaveShortcut(); });
+    await flush(30);
+    expect(h.localMdWriteFile).toHaveBeenLastCalledWith({ kind: "directory", directoryId: "dir1", relPath: "renamed.md" }, "changed again", "sha2");
+    // 重名 / 非法名称：错误显示在弹窗内且弹窗不关闭。
+    h.localMdRenameFile.mockRejectedValueOnce(new Error("同名文件已存在：b.md"));
+    await openMoreMenu();
+    await clickMenuItem("重命名");
+    await flush(20);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="name-prompt-submit-value"]')!.click(); });
+    await flush(30);
+    expect(document.querySelector('[data-testid="name-prompt-error"]')?.textContent).toBe("同名文件已存在：b.md");
+  });
+
+  it("更多选项：将文件移动到…列出其它文件夹并迁移活动目标；临时文件不提供相对路径与移动", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    await openMoreMenu();
+    await clickMenuItem("将文件移动到…");
+    await flush(20);
+    const dest = byText(".context-menu-submenu button", "sub");
+    expect(dest).toBeTruthy();
+    const listCallsBefore = h.localMdListDirectory.mock.calls.length;
+    await act(async () => { dest!.click(); });
+    await flush(80);
+    expect(h.localMdMoveFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" }, "dir1", "sub");
+    expect(document.body.textContent).toContain("已移动到 sub/a.md");
+    expect(h.localMdListDirectory.mock.calls.length).toBeGreaterThan(listCallsBefore);
+    editor.content = "moved";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    await act(async () => { triggerSaveShortcut(); });
+    await flush(30);
+    expect(h.localMdWriteFile).toHaveBeenLastCalledWith({ kind: "directory", directoryId: "dir1", relPath: "sub/a.md" }, "moved", "sha1");
+
+    // 临时文件：不提供「将文件移动到…」，复制路径只有绝对路径。
+    await act(async () => { tempRow("loose.md").click(); });
+    await flush(20);
+    await openMoreMenu();
+    expect(byText(".mdstudio-file-menu button", "将文件移动到…")).toBeUndefined();
+    await clickMenuItem("复制路径");
+    await flush(20);
+    expect(byText(".context-menu-submenu button", "复制绝对路径")).toBeTruthy();
+    expect(byText(".context-menu-submenu button", "复制相对路径")).toBeUndefined();
+    await clickMenuItem("复制绝对路径", ".context-menu-submenu button");
+    expect(clipboardWrite).toHaveBeenLastCalledWith("/tmp/loose.md");
+  });
+
+  it("更多选项：删除文件需确认并移到回收站，关闭标签后切到剩余标签；取消不删除", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    await act(async () => { tempRow("loose.md").click(); });
+    await flush(20);
+    await act(async () => { tab("a.md").click(); });
+    await flush(20);
+    // 取消：不调用删除 IPC。
+    await openMoreMenu();
+    await clickMenuItem("删除文件");
+    await flush(20);
+    const cancel = byText(".ln-dialog__actions button", "取消");
+    expect(cancel).toBeTruthy();
+    await act(async () => { cancel!.click(); });
+    await flush(20);
+    expect(h.localMdDeleteFile).not.toHaveBeenCalled();
+    expect(tabLabels()).toEqual(["a.md", "loose.md"]);
+    // 确认删除：主进程返回新树，活动文件回落到剩余标签。
+    await openMoreMenu();
+    await clickMenuItem("删除文件");
+    await flush(20);
+    const confirmButton = byText(".ln-dialog__actions button", "移到回收站");
+    expect(confirmButton).toBeTruthy();
+    await act(async () => { confirmButton!.click(); });
+    await flush(80);
+    expect(h.localMdDeleteFile).toHaveBeenCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" });
+    expect(tabLabels()).toEqual(["loose.md"]);
+    expect(tab("loose.md").getAttribute("aria-selected")).toBe("true");
+    expect(document.body.textContent).toContain("已移到系统回收站");
   });
 });

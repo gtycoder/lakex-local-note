@@ -3,11 +3,13 @@
  * 通道全部 local_md_*；文件操作由 LocalMarkdownService 校验目录/临时条目授权，
  * 渲染层只拿目录 id + 相对路径，或临时文件 id。
  */
-import { BrowserWindow, dialog } from "electron";
+import { BrowserWindow, dialog, shell } from "electron";
 import type { IpcRegistrar } from "./registrar.js";
 import { LocalMarkdownService } from "../localMarkdownService.js";
 import type {
   LocalMarkdownCreateResult,
+  LocalMarkdownDeleteResult,
+  LocalMarkdownFileActionResult,
   LocalMarkdownImportAssetResult,
   LocalMarkdownOpenDirectoryResult,
   LocalMarkdownOpenTempResult,
@@ -21,6 +23,8 @@ export interface LocalMarkdownIpcDeps {
   /** 未注入 service 时用于构造持久化文件（userData/local-markdown.json）。 */
   stateFile?: string;
   showOpenDialog?: typeof dialog.showOpenDialog;
+  /** 删除文件 = 移到系统回收站（默认 shell.trashItem；测试可注入）。 */
+  trashFile?: (abs: string) => Promise<void>;
 }
 
 function focusedWindow(): BrowserWindow | null {
@@ -34,7 +38,9 @@ async function showDialog(show: typeof dialog.showOpenDialog, options: Electron.
 
 export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownIpcDeps = {}): void {
   if (!deps.service && !deps.stateFile) throw new Error("registerLocalMarkdownIpc 需要 service 或 stateFile");
-  const service = deps.service ?? new LocalMarkdownService(deps.stateFile!);
+  const service = deps.service ?? new LocalMarkdownService(deps.stateFile!, {
+    trashFile: deps.trashFile ?? ((abs) => shell.trashItem(abs)),
+  });
   const showOpenDialog = deps.showOpenDialog ?? dialog.showOpenDialog;
 
   ipc.handle("local_md_get_state", (): LocalMarkdownState => service.getState());
@@ -76,4 +82,22 @@ export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownI
   ipc.handle("local_md_read_asset", (target: LocalMarkdownTarget, url: string) => service.readAsset(target, url));
   ipc.handle("local_md_import_asset", (target: LocalMarkdownTarget, name: string, data: Uint8Array | ArrayBuffer): LocalMarkdownImportAssetResult =>
     service.importAsset(target, name, data));
+  ipc.handle("local_md_import_remote_asset", (target: LocalMarkdownTarget, url: string, name?: string): Promise<LocalMarkdownImportAssetResult> =>
+    service.importRemoteAsset(target, url, name));
+  ipc.handle("local_md_rename_file", (target: LocalMarkdownTarget, name: string): LocalMarkdownFileActionResult =>
+    service.renameFile(target, name));
+  ipc.handle("local_md_move_file", (target: LocalMarkdownTarget, destDirectoryId: string, destParentRelPath: string): LocalMarkdownFileActionResult =>
+    service.moveFile(target, destDirectoryId, destParentRelPath));
+  ipc.handle("local_md_delete_file", (target: LocalMarkdownTarget): Promise<LocalMarkdownDeleteResult> => service.deleteFile(target));
+  /** 使用系统默认应用打开当前文件（路径由 service 校验授权后再交给 shell）。 */
+  ipc.handle("local_md_open_external", async (target: LocalMarkdownTarget): Promise<{ ok: boolean }> => {
+    const abs = service.filePathOf(target);
+    const error = await shell.openPath(abs);
+    if (error) throw new Error("无法使用默认应用打开：" + error);
+    return { ok: true };
+  });
+  ipc.handle("local_md_reveal_in_folder", (target: LocalMarkdownTarget): { ok: boolean } => {
+    shell.showItemInFolder(service.filePathOf(target));
+    return { ok: true };
+  });
 }

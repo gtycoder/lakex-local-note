@@ -23,6 +23,8 @@ export interface NamePromptDialogProps {
   /** 预填名字（新建文档/表格等默认名；可直接确认）。 */
   initialValue?: string;
   submitText?: string;
+  /** busy 时主按钮文案（默认「创建中…」；重命名等其它场景可覆盖）。 */
+  busyText?: string;
   cancelText?: string;
   busy?: boolean;
   /** 提交失败的可读原因（显示在弹窗内，弹窗不关闭）。 */
@@ -33,7 +35,7 @@ export interface NamePromptDialogProps {
 }
 
 export function NamePromptDialog({
-  open, title, inputLabel, placeholder, initialValue = "", submitText = "创建", cancelText = "取消",
+  open, title, inputLabel, placeholder, initialValue = "", submitText = "创建", busyText = "创建中…", cancelText = "取消",
   busy = false, error = null, onSubmit, onClose,
 }: NamePromptDialogProps) {
   const [name, setName] = useState(initialValue);
@@ -68,7 +70,7 @@ export function NamePromptDialog({
       <div className="ln-dialog__actions">
         <button type="button" className="ln-btn ln-btn--ghost" disabled={busy} onClick={onClose}>{cancelText}</button>
         <button type="button" className="ln-btn ln-btn--primary" disabled={busy || !trimmed} onClick={submit}>
-          {busy ? "创建中…" : submitText}
+          {busy ? busyText : submitText}
         </button>
       </div>
     </NativeDialog>

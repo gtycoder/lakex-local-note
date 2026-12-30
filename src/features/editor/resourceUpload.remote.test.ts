@@ -88,6 +88,31 @@ describe("外链图片上传：移动端落盘 vs 纯 web 内嵌", () => {
     expect(out.url.startsWith("data:image/png")).toBe(true);
   });
 
+  it("自定义 remoteDownload（本地 Markdown 附件目标）：走调用方落盘，不触碰 Lake 原生 downloadRemote 或浏览器 fetch", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const downloadRemoteAsset = vi.fn();
+    fakeWin().lakeNative = { downloadRemoteAsset };
+    fakeWin().Capacitor = { isNativePlatform: () => true };
+    const remoteDownload = vi.fn(async (_url: string, _limits?: { timeoutMs?: number; maxAttempts?: number }) => ({
+      url: "assets/note/示意图.png",
+      resourceRef: "assets/note/示意图.png",
+      filename: "示意图.png",
+      mimeType: "image/png",
+      size: 12,
+    }));
+    const out = await uploadLakeResource({ type: "url", data: "https://example.com/pic.png" }, "local-markdown", {
+      downloadLimits: { timeoutMs: 15_000, maxAttempts: 3 },
+      remoteDownload,
+    });
+    expect(remoteDownload).toHaveBeenCalledTimes(1);
+    expect(remoteDownload.mock.calls[0][0]).toBe("https://example.com/pic.png");
+    expect(remoteDownload.mock.calls[0][1]).toMatchObject({ timeoutMs: 15_000, maxAttempts: 3 });
+    expect(downloadRemoteAsset).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(out.url).toBe("assets/note/示意图.png");
+  });
+
   it("临时失败（5xx）会重试，第 2 次成功后正常落盘（不一次失败就判死刑）", async () => {
     let calls = 0;
     vi.stubGlobal("fetch", vi.fn(async () => {

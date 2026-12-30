@@ -29,7 +29,10 @@ export interface LocalMarkdownTreeNode {
   name: string;
   /** 相对当前目录，posix 分隔（根 = ""）。 */
   relPath: string;
-  type: "directory" | "file";
+  /** image = assets/ 里可直接预览的图片附件。 */
+  type: "directory" | "file" | "image";
+  /** 该目录是笔记的 assets 附件目录（无新建 Markdown 操作）。 */
+  assetDir?: boolean;
   children?: LocalMarkdownTreeNode[];
 }
 
@@ -92,4 +95,25 @@ export interface LocalMarkdownImportAssetResult {
   /** 相对当前 Markdown 文件的图片路径（posix）；写回正文时使用这个相对路径。 */
   relPath: string;
   name: string;
+}
+
+/** 重命名 / 移动文件的结果：渲染层据此更新标签与活动文件目标。 */
+export interface LocalMarkdownFileActionResult {
+  state: LocalMarkdownState;
+  target: LocalMarkdownTarget;
+  name: string;
+  /** 操作后的磁盘绝对路径（提示 / 复制路径用）。 */
+  absolutePath: string;
+  /** 目录文件的新相对路径；临时文件无。 */
+  relPath?: string;
+  /** 目录文件所在目录的新树；临时文件无。 */
+  tree?: LocalMarkdownTreeNode[];
+  changed: boolean;
+}
+
+export interface LocalMarkdownDeleteResult {
+  state: LocalMarkdownState;
+  /** 目录文件删除后返回目录 id 与新树；临时文件无。 */
+  directoryId?: string;
+  tree?: LocalMarkdownTreeNode[];
 }

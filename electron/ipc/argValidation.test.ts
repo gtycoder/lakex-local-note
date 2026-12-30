@@ -168,5 +168,28 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("local_md_import_asset", [target, "", new Uint8Array([1])])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("local_md_import_asset", [{ kind: "bogus" }, "a.png", new Uint8Array([1])])).toThrow(IpcInputError);
     expect(() => validateIpcArgs("local_md_import_asset", [target, "a.png", new ArrayBuffer(20 * 1024 * 1024 + 1)])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_remote_asset", [target, "https://example.com/a.png"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_import_remote_asset", [target, "https://example.com/a.png", "示意图"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_import_remote_asset", [target, ""])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_remote_asset", [target, "https://example.com/a.png", 42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_import_remote_asset", [{ kind: "bogus" }, "https://example.com/a.png"])).toThrow(IpcInputError);
+  });
+
+  it("本地 Markdown 文件操作：重命名 / 移动 / 删除 / 系统打开 / 在文件夹中显示（261230）", () => {
+    const target = { kind: "directory", directoryId: "dir1", relPath: "a.md" };
+    expect(() => validateIpcArgs("local_md_rename_file", [target, "新名字.md"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_rename_file", [target, ""])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_rename_file", [target])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_rename_file", [{ kind: "bogus" }, "a.md"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_move_file", [target, "dir2", "sub"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_move_file", [target, "dir2"])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_move_file", [target, "dir2", 42])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_move_file", [target, ""])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_delete_file", [target])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_delete_file", [{ kind: "bogus" }])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_open_external", [target])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_open_external", [])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_reveal_in_folder", [target])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_reveal_in_folder", ["bad"])).toThrow(IpcInputError);
   });
 });
