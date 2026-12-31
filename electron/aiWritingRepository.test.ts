@@ -168,3 +168,74 @@ describe("AiWritingRepository", () => {
     expect(repo.listConversations().map((item) => item.title)).toContain(newer.title);
   });
 });
+
+describe("A9 首条提问检索（searchFirstQuestion，261231）", () => {
+  it("只匹配完整首条 user 提问：后续 user 消息、assistant 内容、标题都不参与", () => {
+    const { repo } = makeRepo();
+    const target = repo.createConversation({ mode: "chat", title: "周报整理" });
+    repo.appendMessage({ conversationId: target.id, role: "user", content: "帮我把本周的产品进展整理成一份周报，重点写清风险和下周计划。" });
+    repo.appendMessage({ conversationId: target.id, role: "assistant", content: "风险和下周计划都在这里" });
+    const titleOnly = repo.createConversation({ mode: "chat", title: "风险和下周计划" });
+    repo.appendMessage({ conversationId: titleOnly.id, role: "user", content: "随便聊聊" });
+    const later = repo.createConversation({ mode: "chat", title: "后续" });
+    repo.appendMessage({ conversationId: later.id, role: "user", content: "第一问" });
+    repo.appendMessage({ conversationId: later.id, role: "assistant", content: "第一答" });
+    repo.appendMessage({ conversationId: later.id, role: "user", content: "再问风险和下周计划" });
+
+    const hits = repo.searchFirstQuestion("风险和下周计划");
+    expect(hits.map((hit) => hit.conversationId)).toEqual([target.id]);
+    expect(hits[0].snippet).toContain("风险和下周计划");
+    // 整条查询按单个字符串匹配（不拆词）：拆开后的两个词都命中也不算
+    expect(repo.searchFirstQuestion("周报 风险")).toEqual([]);
+    expect(repo.searchFirstQuestion("帮我把本周")).toHaveLength(1);
+  });
+
+  it("LIKE 转义：% / _ / 反斜杠按字面量匹配，不当通配符", () => {
+    const { repo } = makeRepo();
+    const percent = repo.createConversation({ mode: "chat", title: "百分号" });
+    repo.appendMessage({ conversationId: percent.id, role: "user", content: "完成度 100% 了吗" });
+    const notPercent = repo.createConversation({ mode: "chat", title: "非百分号" });
+    repo.appendMessage({ conversationId: notPercent.id, role: "user", content: "完成度 1000 了吗" });
+    const underscore = repo.createConversation({ mode: "chat", title: "下划线" });
+    repo.appendMessage({ conversationId: underscore.id, role: "user", content: "字段 user_name 怎么改" });
+    const notUnderscore = repo.createConversation({ mode: "chat", title: "非下划线" });
+    repo.appendMessage({ conversationId: notUnderscore.id, role: "user", content: "字段 userXname 怎么改" });
+    const slash = repo.createConversation({ mode: "chat", title: "反斜杠" });
+    repo.appendMessage({ conversationId: slash.id, role: "user", content: "路径 C:\\temp\\a 在哪" });
+
+    expect(repo.searchFirstQuestion("100%").map((hit) => hit.conversationId)).toEqual([percent.id]);
+    expect(repo.searchFirstQuestion("user_name").map((hit) => hit.conversationId)).toEqual([underscore.id]);
+    expect(repo.searchFirstQuestion("C:\\temp").map((hit) => hit.conversationId)).toEqual([slash.id]);
+    // 只查通配符字符：必须按字面量命中（否则 100% 会同时命中 1000）
+    expect(repo.searchFirstQuestion("%").map((hit) => hit.conversationId)).toEqual([percent.id]);
+    expect(repo.searchFirstQuestion("_").map((hit) => hit.conversationId)).toEqual([underscore.id]);
+    expect(repo.searchFirstQuestion("\\").map((hit) => hit.conversationId)).toEqual([slash.id]);
+  });
+
+  it("ASCII 大小写不敏感；空查询 / 无首条提问会话安全", () => {
+    const { repo } = makeRepo();
+    const upper = repo.createConversation({ mode: "chat", title: "English" });
+    repo.appendMessage({ conversationId: upper.id, role: "user", content: "Deploy the Lakex app" });
+    const noQuestion = repo.createConversation({ mode: "chat", title: "还没提问" });
+    repo.appendMessage({ conversationId: noQuestion.id, role: "assistant", content: "Deploy deploy" });
+
+    expect(repo.searchFirstQuestion("deploy").map((hit) => hit.conversationId)).toEqual([upper.id]);
+    expect(repo.searchFirstQuestion("DEPLOY").map((hit) => hit.conversationId)).toEqual([upper.id]);
+    expect(repo.searchFirstQuestion("")).toEqual([]);
+    expect(repo.searchFirstQuestion("   ")).toEqual([]);
+  });
+
+  it("片段：折叠换行/空白、围绕命中位置、首尾省略号，不回整条正文", () => {
+    const { repo } = makeRepo();
+    const conversation = repo.createConversation({ mode: "chat", title: "长提问" });
+    const long = "前言".repeat(30) + "\n\n中间有   关键词和后续内容" + "尾巴".repeat(30);
+    repo.appendMessage({ conversationId: conversation.id, role: "user", content: long });
+    const [hit] = repo.searchFirstQuestion("关键词");
+    expect(hit.conversationId).toBe(conversation.id);
+    expect(hit.snippet).toContain("关键词");
+    expect(hit.snippet).not.toContain("\n");
+    expect(hit.snippet.startsWith("…")).toBe(true);
+    expect(hit.snippet.endsWith("…")).toBe(true);
+    expect(hit.snippet.length).toBeLessThan(long.length);
+  });
+});

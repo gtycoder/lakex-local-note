@@ -4,6 +4,11 @@
  *   只收录 Markdown 能落盘的工具：图片 / 表格 / 引用 / 分割线 / 高亮块 / 代码块 / 公式，
  *   Lakex 私有的画板、数据表、日历、附件、分栏等不出现。
  * · 块菜单「在下方添加」仍用 `QUICK_INSERT_ITEMS` / `INSERT_GROUPS` 的紧凑网格（两处入口互不影响）。
+ * · 261231 第四轮 `/` 斜杠菜单（`LAKEX_SLASH_QUICK_ITEMS` + `LAKEX_SLASH_GROUPS`）：
+ *   复用同一套 SearchCardMenu 视觉/搜索/最近使用；`+` 面板仍只保留 7 项。
+ *   Lakex 的 slash 顶部有一行 12 个纯图标快捷项（`p/h1–h6/无序/有序/待办/链接/行内代码`，
+ *   `vendor/lakex-doc-react/src/configs/slash.ts`）；本地按同一顺序收录 12 项：文本/标题/列表直接
+ *   作用于当前块；链接沿用 Crepe 链接编辑气泡（空块选它 = 在光标处插入链接），行内代码设置当前输入 mark。
  */
 import type { LocalMdCommand } from "./editorToolbar";
 import type { LocalMdLakexIconKey } from "./lakexToolbarIcons";
@@ -176,14 +181,117 @@ export const LAKEX_INSERT_ITEM_BY_KEY: Readonly<Record<string, LocalMdLakexInser
   LAKEX_INSERT_GROUPS.flatMap((group) => group.items.map((item) => [item.key, item] as const)),
 );
 
+/* -------------------------------------------------------------------------- */
+/* Lakex `/` 斜杠菜单（261231 第四轮）：图标行 + 同一套 + 面板分组                          */
+/* -------------------------------------------------------------------------- */
+
+/** 斜杠顶部纯图标行（对齐 Lakex slash 的 12 图标行：正文 / H1–H6 / 无序 / 有序 / 待办 / 链接 / 行内代码）。 */
+export const LAKEX_SLASH_QUICK_ITEMS: readonly LocalMdLakexInsertItem[] = [
+  {
+    key: "paragraph", label: "正文", description: "普通段落", keywords: ["正文", "zhengwen", "zw", "p", "text", "paragraph"],
+    markdownHint: "", icon: "editor-paragraph", command: "paragraph",
+  },
+  {
+    key: "heading1", label: "标题1", description: "一级标题", keywords: ["标题1", "biaoti1", "bt1", "h1", "heading1", "一级标题", "标题"],
+    markdownHint: "#", icon: "editor-h1", command: "heading1",
+  },
+  {
+    key: "heading2", label: "标题2", description: "二级标题", keywords: ["标题2", "biaoti2", "bt2", "h2", "heading2", "二级标题", "标题"],
+    markdownHint: "##", icon: "editor-h2", command: "heading2",
+  },
+  {
+    key: "heading3", label: "标题3", description: "三级标题", keywords: ["标题3", "biaoti3", "bt3", "h3", "heading3", "三级标题", "标题"],
+    markdownHint: "###", icon: "editor-h3", command: "heading3",
+  },
+  {
+    key: "heading4", label: "标题4", description: "四级标题", keywords: ["标题4", "biaoti4", "bt4", "h4", "heading4", "四级标题", "标题"],
+    markdownHint: "####", icon: "editor-h4", command: "heading4",
+  },
+  {
+    key: "heading5", label: "标题5", description: "五级标题", keywords: ["标题5", "biaoti5", "bt5", "h5", "heading5", "五级标题", "标题"],
+    markdownHint: "#####", icon: "editor-h5", command: "heading5",
+  },
+  {
+    key: "heading6", label: "标题6", description: "六级标题", keywords: ["标题6", "biaoti6", "bt6", "h6", "heading6", "六级标题", "标题"],
+    markdownHint: "######", icon: "editor-h6", command: "heading6",
+  },
+  {
+    key: "unorderedList", label: "无序列表", description: "插入无序列表", keywords: ["无序列表", "wuxuliebiao", "wxlb", "ul", "bullet", "list"],
+    markdownHint: "-", icon: "editor-unorderedList", command: "unorderedList",
+  },
+  {
+    key: "orderedList", label: "有序列表", description: "插入有序列表", keywords: ["有序列表", "youxuliebiao", "yxlb", "ol", "ordered", "list"],
+    markdownHint: "1.", icon: "editor-orderedList", command: "orderedList",
+  },
+  {
+    key: "taskList", label: "待办列表", description: "插入待办列表", keywords: ["待办列表", "daibanliebiao", "rwlb", "todo", "task", "list"],
+    markdownHint: "- [ ]", icon: "editor-taskList", command: "taskList",
+  },
+  {
+    key: "link", label: "链接", description: "插入链接", keywords: ["链接", "lianjie", "lj", "link", "url"],
+    markdownHint: "[]()", icon: "editor-link", command: "link",
+  },
+  {
+    key: "inlineCode", label: "行内代码", description: "插入行内代码", keywords: ["行内代码", "hangneidaima", "hndm", "code", "inlinecode"],
+    markdownHint: "`", icon: "t-code", command: "inlineCode",
+  },
+];
+
+/** 「文档属性」是 Crepe 原有 slash 能力（Frontmatter 特性），保留为独立的「文档」分组。 */
+export const LAKEX_SLASH_FRONTMATTER_ITEM: LocalMdLakexInsertItem = {
+  key: "frontmatter", label: "文档属性", description: "在文档开头添加属性",
+  keywords: ["文档属性", "wendangshuxing", "wdss", "frontmatter", "properties", "属性"],
+  markdownHint: "---", icon: "editor-card", command: "frontmatter",
+};
+
+/** 斜杠分组：与 `+` 面板同一套分组名与视觉（基础 / 布局和样式 / 程序员），末尾补 Crepe 的文档属性。 */
+export const LAKEX_SLASH_GROUPS: readonly LocalMdLakexInsertGroup[] = [
+  {
+    key: "base", title: "基础", type: "two-column",
+    items: [LAKEX_INSERT_ITEM_BY_KEY.image, LAKEX_INSERT_ITEM_BY_KEY.table].filter(Boolean),
+  },
+  {
+    key: "layout", title: "布局和样式", type: "normal",
+    items: [LAKEX_INSERT_ITEM_BY_KEY.quote, LAKEX_INSERT_ITEM_BY_KEY.hr, LAKEX_INSERT_ITEM_BY_KEY.callout].filter(Boolean),
+  },
+  {
+    key: "programmer", title: "程序员", type: "normal",
+    items: [LAKEX_INSERT_ITEM_BY_KEY.codeBlock, LAKEX_INSERT_ITEM_BY_KEY.mathBlock].filter(Boolean),
+  },
+  { key: "document", title: "文档", type: "normal", items: [LAKEX_SLASH_FRONTMATTER_ITEM] },
+];
+
+export const LAKEX_SLASH_ITEM_BY_KEY: Readonly<Record<string, LocalMdLakexInsertItem>> = Object.fromEntries(
+  [...LAKEX_SLASH_QUICK_ITEMS, ...LAKEX_SLASH_GROUPS.flatMap((group) => group.items)].map((item) => [item.key, item] as const),
+);
+
+/** 两个菜单共用同一份「最近使用」：只要在任一菜单出现过就允许记住。 */
+const ALL_MENU_ITEM_BY_KEY: Readonly<Record<string, LocalMdLakexInsertItem>> = {
+  ...LAKEX_INSERT_ITEM_BY_KEY,
+  ...LAKEX_SLASH_ITEM_BY_KEY,
+};
+
 /** 搜索 `+` 面板条目：中文 / 拼音 / 英文 / Lakex 助记均可，支持以 `/` 开头；空查询返回空数组。 */
 export function searchLakexInsertItems(query: string): LocalMdLakexInsertItem[] {
+  return searchMenuItems(query, LAKEX_INSERT_GROUPS.flatMap((group) => group.items));
+}
+
+/** 搜索斜杠菜单条目：图标行 + 分组条目（中英文、拼音、Lakex 助记均可）。 */
+export function searchLakexSlashItems(query: string): LocalMdLakexInsertItem[] {
+  return searchMenuItems(query, dedupeMenuItems([...LAKEX_SLASH_QUICK_ITEMS, ...LAKEX_SLASH_GROUPS.flatMap((group) => group.items)]));
+}
+
+function dedupeMenuItems(items: readonly LocalMdLakexInsertItem[]): LocalMdLakexInsertItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => (seen.has(item.key) ? false : (seen.add(item.key), true)));
+}
+
+function searchMenuItems(query: string, items: readonly LocalMdLakexInsertItem[]): LocalMdLakexInsertItem[] {
   const raw = query.trim().toLowerCase();
   if (!raw) return [];
   const needle = raw.replace(/^\/+/, "");
-  const all = LAKEX_INSERT_GROUPS.flatMap((group) => group.items);
-  if (!needle) return all;
-  return all.filter((item) =>
+  if (!needle) return [...items];
+  return items.filter((item) =>
     [item.label, item.description, item.key, item.markdownHint, ...item.keywords]
       .some((value) => value.toLowerCase().includes(needle)),
   );
@@ -206,7 +314,7 @@ function defaultInsertStorage(): LocalMdInsertStorage | null {
 }
 
 function isKnownInsertKey(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(LAKEX_INSERT_ITEM_BY_KEY, key);
+  return Object.prototype.hasOwnProperty.call(ALL_MENU_ITEM_BY_KEY, key);
 }
 
 export function readRecentLakexInsertKeys(storage: LocalMdInsertStorage | null = defaultInsertStorage()): string[] {
@@ -234,6 +342,6 @@ export function rememberRecentLakexInsertKey(key: string, storage: LocalMdInsert
 
 export function readRecentLakexInsertItems(storage: LocalMdInsertStorage | null = defaultInsertStorage()): LocalMdLakexInsertItem[] {
   return readRecentLakexInsertKeys(storage)
-    .map((key) => LAKEX_INSERT_ITEM_BY_KEY[key])
+    .map((key) => ALL_MENU_ITEM_BY_KEY[key])
     .filter((item): item is LocalMdLakexInsertItem => Boolean(item));
 }

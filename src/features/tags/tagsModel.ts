@@ -9,11 +9,14 @@
 import type { NoteSummary, QuickNoteListSummary, QuickNoteTag } from "../../lib/types";
 import { compareTagUpdatedAtDesc, countTagRefs, tagFallbackTitle } from "../../core/tagAggregate";
 import type { NoteKind } from "../../core/noteKind";
+import { normalizeQuickNoteTag } from "../../core/quickNoteTags";
 
 /** 目录行（展示用）：引用计数 = 文档数 / 小记数（同一篇文档重复引用只算一次）。 */
 export interface TagDirectoryEntry {
   id: string;
   name: string;
+  /** 创建时间（默认排序「新的在前」= createdAt DESC → 名称，与后端 list() 默认口径一致）。 */
+  createdAt: string;
   /** 最小可取到的"最近更新"（标签自身 updatedAt；没有引用时为标签自身时间）。 */
   updatedAt: string;
   docCount: number;
@@ -69,6 +72,7 @@ export function buildTagDirectory(input: {
     .map((tag) => ({
       id: tag.id,
       name: tag.name,
+      createdAt: tag.createdAt,
       updatedAt: tag.updatedAt,
       docCount: docCounts.get(tag.id) ?? 0,
       quickNoteCount: quickCounts.get(tag.id) ?? 0,
@@ -90,36 +94,54 @@ export interface TagAggregateItem {
 /** 只看文档 / 只看小记 / 两者都要。 */
 export type TagAggregateKindFilter = "all" | "doc" | "quickNote";
 
+/** 多标签浏览的匹配方式（T5）：and = 同时满足全部已选标签，or = 满足任一已选标签。 */
+export type TagMatchMode = "and" | "or";
+export const DEFAULT_TAG_MATCH_MODE: TagMatchMode = "and";
+
+export interface TagAggregateResult {
+  docs: TagAggregateItem[];
+  quickNotes: TagAggregateItem[];
+  total: number;
+}
+
 const byUpdatedAtDesc = (a: TagAggregateItem, b: TagAggregateItem): number => compareTagUpdatedAtDesc(a, b);
 
 /**
- * 某个标签下的内容（文档分组 + 小记分组，各自按更新时间倒序）。
- * 文档 = 关系表里有该 tag 的文档；小记 = tagIds 含该 tag 的小记。
- * `filter` 只决定返回哪几组（切换「只看文档 / 只看小记」），不改变组内排序。
+ * 一组标签下的内容（文档分组 + 小记分组，各自按更新时间倒序）。
+ * - and：文档/小记必须同时带齐所有已选标签；or：带任一已选标签即可；
+ * - 单个标签时 and/or 结果等价（T5「选中少于 2 个时保持现状」）；
+ * - `filter` 只决定返回哪几组（切换「只看文档 / 只看小记」），不改变组内排序。
  */
-export function buildTagAggregate(input: {
-  tagId: string | null;
+export function buildTagAggregateForTags(input: {
+  tagIds: readonly string[];
+  mode?: TagMatchMode;
   documentLinks: DocumentTagLinks;
   notes: readonly NoteSummary[];
   quickNotes: readonly QuickNoteListSummary[];
   filter?: TagAggregateKindFilter;
-}): { docs: TagAggregateItem[]; quickNotes: TagAggregateItem[]; total: number } {
+}): TagAggregateResult {
   const filter = input.filter ?? "all";
-  const tagId = input.tagId;
+  const tagIds = [...new Set(input.tagIds)];
+  const mode = input.mode ?? DEFAULT_TAG_MATCH_MODE;
   const docs: TagAggregateItem[] = [];
   const quickNotes: TagAggregateItem[] = [];
-  if (!tagId) return { docs, quickNotes, total: 0 };
+  if (tagIds.length === 0) return { docs, quickNotes, total: 0 };
+  const matches = (itemTagIds: readonly string[] | undefined): boolean => {
+    if (!itemTagIds || itemTagIds.length === 0) return false;
+    return mode === "and"
+      ? tagIds.every((tagId) => itemTagIds.includes(tagId))
+      : tagIds.some((tagId) => itemTagIds.includes(tagId));
+  };
   if (filter !== "quickNote") {
     for (const note of input.notes) {
-      const tagIds = input.documentLinks[note.id];
-      if (!tagIds || !tagIds.includes(tagId)) continue;
+      if (!matches(input.documentLinks[note.id])) continue;
       docs.push({ kind: "doc", id: note.id, title: note.title || tagFallbackTitle("doc"), updatedAt: note.updatedAt, docKind: note.kind ?? "doc" });
     }
     docs.sort(byUpdatedAtDesc);
   }
   if (filter !== "doc") {
     for (const note of input.quickNotes) {
-      if (!(note.tagIds ?? []).includes(tagId)) continue;
+      if (!matches(note.tagIds)) continue;
       quickNotes.push({
         kind: "quickNote",
         id: note.id,
@@ -131,6 +153,127 @@ export function buildTagAggregate(input: {
     quickNotes.sort(byUpdatedAtDesc);
   }
   return { docs, quickNotes, total: docs.length + quickNotes.length };
+}
+
+/**
+ * 单个标签下的内容（旧口径保持不动：排序、分组、filter 语义都走 buildTagAggregateForTags）。
+ * 保留此入口给既有调用方/单测；T5 多标签走 buildTagAggregateForTags。
+ */
+export function buildTagAggregate(input: {
+  tagId: string | null;
+  documentLinks: DocumentTagLinks;
+  notes: readonly NoteSummary[];
+  quickNotes: readonly QuickNoteListSummary[];
+  filter?: TagAggregateKindFilter;
+}): TagAggregateResult {
+  return buildTagAggregateForTags({
+    tagIds: input.tagId ? [input.tagId] : [],
+    mode: "and",
+    documentLinks: input.documentLinks,
+    notes: input.notes,
+    quickNotes: input.quickNotes,
+    filter: input.filter,
+  });
+}
+
+/** 聚合条目到标签 id（预览头「全部标签」chips 用；不新增存储，从现有关系表/小记摘要派生）。 */
+export function tagIdsOfAggregateItem(
+  item: Pick<TagAggregateItem, "kind" | "id">,
+  documentLinks: DocumentTagLinks,
+  quickNotes: readonly QuickNoteListSummary[],
+): string[] {
+  if (item.kind === "doc") return [...new Set(documentLinks[item.id] ?? [])];
+  const quick = quickNotes.find((note) => note.id === item.id);
+  return [...new Set(quick?.tagIds ?? [])];
+}
+
+/** 概览「最近 2–3 条」：文档 + 小记合并后按更新时间倒序（同时间按 kind/id 稳定）。 */
+export function recentTagAggregateItems(
+  docs: readonly TagAggregateItem[],
+  quickNotes: readonly TagAggregateItem[],
+  limit = 3,
+): TagAggregateItem[] {
+  return [...docs, ...quickNotes].sort(byUpdatedAtDesc).slice(0, Math.max(0, limit));
+}
+
+/** 目录排序模式（T3）：default = 新的在前（createdAt DESC → 名称）；manual = 传入目录顺序；name / count = 展示视图。 */
+export type TagDirectorySort = "default" | "manual" | "name" | "count";
+export const DEFAULT_TAG_DIRECTORY_SORT: TagDirectorySort = "default";
+export const TAG_DIRECTORY_SORT_STORAGE_KEY = "lakex-local-notes-v3.tags-dir-sort";
+export const TAG_DIRECTORY_SORTS: ReadonlyArray<{ id: TagDirectorySort; label: string }> = [
+  { id: "default", label: "新的在前" },
+  { id: "manual", label: "手动（拖拽后）" },
+  { id: "name", label: "名称" },
+  { id: "count", label: "关联数降序" },
+];
+const TAG_DIRECTORY_SORT_IDS: readonly TagDirectorySort[] = TAG_DIRECTORY_SORTS.map((item) => item.id);
+
+export function parseTagDirectorySort(raw: unknown): TagDirectorySort {
+  return typeof raw === "string" && TAG_DIRECTORY_SORT_IDS.includes(raw as TagDirectorySort)
+    ? (raw as TagDirectorySort)
+    : DEFAULT_TAG_DIRECTORY_SORT;
+}
+
+function byTagName(a: { name: string }, b: { name: string }): number {
+  return a.name.localeCompare(b.name, "zh-CN");
+}
+
+export function tagAssociationCount(entry: Pick<TagDirectoryEntry, "docCount" | "quickNoteCount">): number {
+  return entry.docCount + entry.quickNoteCount;
+}
+
+export function isTagUnused(entry: Pick<TagDirectoryEntry, "docCount" | "quickNoteCount">): boolean {
+  return tagAssociationCount(entry) === 0;
+}
+
+/** 目录临时排序（纯展示视图，不写 sort_order / manual_order；manual 保持传入顺序）。 */
+export function sortTagDirectory(entries: readonly TagDirectoryEntry[], sort: TagDirectorySort): TagDirectoryEntry[] {
+  const copy = [...entries];
+  if (sort === "name") return copy.sort(byTagName);
+  if (sort === "count") return copy.sort((a, b) => tagAssociationCount(b) - tagAssociationCount(a) || byTagName(a, b));
+  if (sort === "default") return copy.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") || byTagName(a, b));
+  return copy;
+}
+
+/** 目录搜索/未使用筛选（只作用于目录，不改聚合结果；保持传入顺序）。 */
+export function filterTagDirectory(
+  entries: readonly TagDirectoryEntry[],
+  query: string,
+  unusedOnly = false,
+): TagDirectoryEntry[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return entries.filter((entry) => (!unusedOnly || isTagUnused(entry)) && (!needle || entry.name.toLocaleLowerCase().includes(needle)));
+}
+
+/**
+ * 归一化后的标签名（与后端 normalizeQuickNoteTag 同口径：NFC、去首尾空白、连续空白压一）；
+ * 非法名返回 null（重名检测只对合法名生效，非法名交给后端唯一性/校验报错兜底）。
+ */
+export function normalizedTagName(raw: string): string | null {
+  try {
+    return normalizeQuickNoteTag(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 更新时间相对表达（T8）：今天 / 昨天 / 同年 MM-DD / 跨年 YYYY-MM-DD。
+ * 无效时间返回空串；按本地日历日比较（不按 24h 差）。
+ */
+export function formatTagUpdatedTime(iso: string, now: number | Date = Date.now()): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const current = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(current.getTime())) return "";
+  const dayStart = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const dayDiff = Math.round((dayStart(current) - dayStart(date)) / 86400000);
+  if (dayDiff === 0) return "今天";
+  if (dayDiff === 1) return "昨天";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  if (date.getFullYear() === current.getFullYear()) return pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
 }
 
 /** 目录拖动排序：把 dragged 移到 over 之前/之后（单一来源 = core 的 moveQuickNoteTagOrder）。 */

@@ -14,7 +14,7 @@
  * 内核 `execCommand("delete")` 先行（editorCut.test 钉，260917 DOM delete 事故）。
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, File } from "lucide-react";
 import { escapeId } from "../../lib/cssEscape";
@@ -57,6 +57,7 @@ import { ensureDocTitleHost, focusFirstBodyLine } from "./docTitleHost";
 import { readEditorScroll, rememberEditorScroll, rememberEditorForViewport } from "./editorViewport";
 import { rlog } from "../../lib/log";
 import type { EditorHostProps } from "./editorHost";
+import { breadcrumbAncestorSegments, type BreadcrumbAncestor } from "./breadcrumbPath";
 
 export interface EditorTabProps extends Omit<EditorHostProps, "onCapture"> {
   tocEnabled: boolean;
@@ -78,6 +79,10 @@ export interface EditorTabProps extends Omit<EditorHostProps, "onCapture"> {
   onChangeIcon?: (icon: string | null) => void;
   /** 面包屑（261008）：本栏文档所属**笔记本名**；null = 不渲染面包屑（如非文档栏 / 无路径）。 */
   pathTitle?: string | null;
+  /** 面包屑父文档链（K3，261231）：祖先文档（从外到内），不含笔记本与当前文档；null/[] = 无祖先。 */
+  pathAncestors?: readonly BreadcrumbAncestor[] | null;
+  /** 点面包屑祖先文档（K3）：上层先走保存/冲突闸再打开；不传 = 不渲染祖先链（日记等场景保持原样）。 */
+  onOpenAncestor?: (noteId: string) => void;
   /** 面包屑右端「更多」的锚点。**只在单栏时渲染该按钮**（分屏下按用户定稿隐藏）。 */
   moreMenuWrapRef?: RefObject<HTMLDivElement>;
   /** 打开顶栏「更多」菜单（分屏下不渲染按钮，故不用）。 */
@@ -106,7 +111,7 @@ const OUTGOING_DISPOSE_FALLBACK_MS = 1400;
 /** 切换后「钉住锚点」的窗口：内核虚拟渲染/图片水合在这段时间里还会改版式，偏离就立刻纠回 */
 const ANCHOR_PIN_WINDOW_MS = 1200;
 
-export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, title, titleReadOnly = false, onRenameTitle, icon = null, onChangeIcon, pathTitle = null, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
+export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance, onChange, prefs, readOnly: locked, focused, pane, title, titleReadOnly = false, onRenameTitle, icon = null, onChangeIcon, pathTitle = null, pathAncestors = null, onOpenAncestor, moreMenuWrapRef, onToggleMoreMenu, onEditorReady, onReloadNote }: EditorTabProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorMountRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<LakeEditorInstance | null>(null);
@@ -247,6 +252,11 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
     return path;
     // outlineVersion 进依赖：滚动切换标题时 controller 内部变化，靠订阅 bump 让它重算。
   }, [controller, outlineVersion]);
+  /** K3：父文档链（只含位于笔记本与当前文档之间的祖先文档；当前标题不在其中）。 */
+  const ancestorSegments = useMemo(
+    () => (onOpenAncestor ? breadcrumbAncestorSegments(pathAncestors) : []),
+    [onOpenAncestor, pathAncestors],
+  );
   const split = pane != null;
   /** 面包屑笔记本名 → 回到本文档顶部（用本文档自己的滚动容器，不作用于别的栏）。 */
   const handleScrollTop = (): void => {
@@ -1196,6 +1206,23 @@ export function EditorTab({ noteId, content, visible, tocEnabled, outlineEnhance
       {pathTitle !== null && (
         <nav className="protyle-breadcrumb" aria-label="文档路径">
           <button type="button" className="protyle-breadcrumb__item protyle-breadcrumb__item--notebook" onClick={handleScrollTop} title="回到文档顶部">{pathTitle || "无标题"}</button>
+          {ancestorSegments.map((segment) => segment.kind === "ellipsis" ? (
+            <Fragment key="breadcrumb-ellipsis">
+              <span className="protyle-breadcrumb__divider" aria-hidden="true"><ChevronRight size={12} /></span>
+              <span className="protyle-breadcrumb__ellipsis" title="中间路径已省略" aria-hidden="true">…</span>
+            </Fragment>
+          ) : (
+            <Fragment key={"breadcrumb-ancestor-" + segment.noteId}>
+              <span className="protyle-breadcrumb__divider" aria-hidden="true"><ChevronRight size={12} /></span>
+              <button
+                type="button"
+                className="protyle-breadcrumb__item protyle-breadcrumb__item--ancestor"
+                onClick={() => onOpenAncestor?.(segment.noteId)}
+                title={`打开父文档：${segment.title}`}
+                aria-label={`父文档：${segment.title}`}
+              >{segment.title}</button>
+            </Fragment>
+          ))}
           {headingPath.length > 0 && (
             <>
               <span className="protyle-breadcrumb__divider" aria-hidden="true"><ChevronRight size={12} /></span>

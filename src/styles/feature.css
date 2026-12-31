@@ -161,11 +161,6 @@
 }
 .quick-note-entry:hover { background: var(--lake-bg-panel); }
 .quick-note-entry.is-checked { border-color: var(--lake-accent); background: var(--lake-accent-tint); }
-.quick-notes-header h1 {
-  color: var(--lake-text-1);
-  font-size: var(--lake-font-size-title);
-  font-weight: var(--lake-font-weight-semibold);
-}
 .quick-note-index-row:hover { background: var(--lake-bg-hover); }
 .quick-note-index-row:focus-within,
 .quick-notes-index .quick-note-index-row.is-checked {

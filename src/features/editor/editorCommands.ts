@@ -37,8 +37,9 @@ export const STYLE_BLOCKS: { value: string; label: string }[] = [
   { value: "h6", label: "H6" },
 ];
 
-/** 浮动工具栏「段落样式」（260924 续 用户口径）：
- *   - **按钮**用内核「段落/块类型」图标（`editor-paragraph`，即原「转为」按钮的图标），不再显示 `T`/`H1..H6` 符号；
+/** 浮动工具栏「正文/标题」下拉（261231 用户定稿：标题与列表分开，恢复到 260930 前的独立入口）：
+ *   - 触发按钮图标跟随当前段落样式（正文=`editor-paragraph`，H1–H6=`editor-h1..h6`）；
+ *     列表是独立的「列表」下拉，不再挤进同一个「格式」入口；
  *   - **下拉内容与固定栏逐项一致**：菜单文案用内核的「正文/标题1..6」，menuClass 用内核 `.ne-ui-item-*`
  *     （字号预览 16/28/24/20/16/14/14）。
  * 与 STYLE_BLOCKS 分开维护，避免影响移动端 dock 的既有取值。 */
@@ -53,58 +54,31 @@ export const PARAGRAPH_STYLES: { value: string; menuLabel: string; menuClass: st
 ];
 
 /**
- * 浮动工具栏「块级/行内代码」独立按钮 —— 260924 续：把原「转为」下拉拆散、逐项平铺成独立菜单项。
- *   - `kind: "block"`（列表/待办/引用）：与内核固定栏状态按钮同判据 ——
- *     checked = queryCommandState === 1（Executed）；disabled 按各自 descriptor：
- *     list-toolbar-descriptor 用 !queryCommandEnabled，quote descriptor 用 state === -1（Unavailable）。
- *   - `kind: "mark"`（行内代码）：与浮动栏其它行内标记同判据（queryCommandValue，见 useSelectionToolbar.marks）。
- *  icon 用内核 sprite id（`editor-*`）：KIcon 会补 `icon-` 前缀后直接 `#` 引用；
- *  moremark 的 `t-order-list` 等短名要经 Icon 内部 map，KIcon 加前缀后对不上 sprite（空图）。 */
-export interface ToolbarBlockItem { name: string; label: string; icon: string; kind: "block" | "mark"; }
-export const TOOLBAR_BLOCK_ITEMS: ToolbarBlockItem[] = [
-  { name: "orderedList", label: "有序列表", icon: "editor-orderedList", kind: "block" },
-  { name: "unorderedList", label: "无序列表", icon: "editor-unorderedList", kind: "block" },
-  { name: "taskList", label: "待办列表", icon: "editor-taskList", kind: "block" },
-  { name: "quote", label: "引用", icon: "editor-quote", kind: "block" },
-  { name: "code", label: "行内代码", icon: "editor-inlinecode", kind: "mark" },
+ * 浮动工具栏「列表」下拉（261231 用户定稿：标题与列表分开；同轮二改：3 个列表类收成一个下拉切换）。
+ *   - 无序/有序/待办共用一个「列表」入口（无序第一位），菜单里切换；不再各占一级按钮，也不收进「更多」；
+ *   - checked / disabled 与内核固定栏状态按钮同判据（useSelectionToolbar.readState）。 */
+export interface ToolbarListButton { name: "orderedList" | "unorderedList" | "taskList"; label: string; icon: string; }
+export const TOOLBAR_LIST_ITEMS: ToolbarListButton[] = [
+  { name: "unorderedList", label: "无序列表", icon: "editor-unorderedList" },
+  { name: "orderedList", label: "有序列表", icon: "editor-orderedList" },
+  { name: "taskList", label: "待办列表", icon: "editor-taskList" },
 ];
 
 /**
- * 浮动栏「格式」父入口的菜单项（260930 用户：6 个按钮合并成一个父级入口 + 6 个子功能）。
- *   = 上面的块级/行内代码 5 项 + 链接；菜单里在 `block` 与 `mark|link` 之间插一条分隔线。
- *   `kind: "link"` 不是格式命令：选中它要弹内核链接编辑层（文本 + 地址），走 openLinkEditor。
- */
-export interface ToolbarFormatItem { name: string; label: string; icon: string; kind: "block" | "mark" | "link"; }
-export const TOOLBAR_FORMAT_ITEMS: ToolbarFormatItem[] = [
-  ...TOOLBAR_BLOCK_ITEMS,
-  { name: "link", label: "链接", icon: "editor-link", kind: "link" },
-];
-/**
- * 浮动栏「段落与格式」父入口的完整菜单（260930 用户：把原**独立**的「段落样式」按钮并进来）。
- * 顺序 = 段落样式（正文 / 标题1–6）→ 块级（有序 / 无序 / 待办 / 引用）→ 行内（行内代码 / 链接）；
- * 菜单里按这三组插两条分隔线。并进来之后父入口默认态直接显示内核的「正文」图标（editor-paragraph），
- * 不必再为它单独挑一个"不撞图"的图标 —— 原来那个独立按钮已经不存在了。
- */
-export interface ToolbarBlockTypeItem {
-  /** 稳定键：段落样式用 `style:p|h1..h6`，其余用内核命令名。 */
-  key: string;
-  label: string;
-  icon: string;
-  kind: "style" | "block" | "mark" | "link";
-  /** 仅 `kind:"style"`：内核段落样式命令的取值（p / h1..h6）。 */
-  value?: string;
-  shortcut?: string;
-}
-export const TOOLBAR_BLOCK_TYPE_ITEMS: ToolbarBlockTypeItem[] = [
-  ...PARAGRAPH_STYLES.map((s) => ({
-    key: "style:" + s.value,
-    label: s.menuLabel,
-    icon: s.value === "p" ? "editor-paragraph" : "editor-" + s.value,
-    kind: "style" as const,
-    value: s.value,
-    shortcut: s.keys,
-  })),
-  ...TOOLBAR_FORMAT_ITEMS.map((i) => ({ key: i.name, label: i.label, icon: i.icon, kind: i.kind })),
+ * 浮动工具栏「更多」菜单项（261231 用户定稿）：
+ *   - 字号单独作「字号 16px ›」二级菜单（见 SelectionToolbar），不在此表；
+ *   - 上标/下标/行内代码沿用内核 `mixedTextStyle` 的同一组（图标/顺序/状态判据），
+ *     状态走 `queryCommandState('sup' | 'sub' | 'code')`，不用粗体那套 `queryCommandValue`；
+ *   - 引用、链接收进「更多」；顺序 = 行内样式组（上标/下标/行内代码）→ 引用/链接组。
+ *   - `kind` 决定 active/disabled 判据：block 读 blocks、mark 读 marks、link 弹链接编辑层。
+ *  icon 用内核 sprite id（`editor-*`）：KIcon 会补 `icon-` 前缀后直接 `#` 引用。 */
+export interface ToolbarMoreItem { key: string; label: string; icon: string; kind: "block" | "mark" | "link"; }
+export const TOOLBAR_MORE_ITEMS: ToolbarMoreItem[] = [
+  { key: "sup", label: "上标", icon: "editor-sup", kind: "mark" },
+  { key: "sub", label: "下标", icon: "editor-sub", kind: "mark" },
+  { key: "code", label: "行内代码", icon: "editor-inlinecode", kind: "mark" },
+  { key: "quote", label: "引用", icon: "editor-quote", kind: "block" },
+  { key: "link", label: "链接", icon: "editor-link", kind: "link" },
 ];
 
 /** 行内标记命令（需先有选中文本，且不可在面板 blur 后执行） */
@@ -140,6 +114,7 @@ export const KNOWN_COMMAND_NAMES: ReadonlySet<string> = new Set([
   "fontsize", // 字号（带数值参数；取值见 FONT_SIZE_OPTIONS，官方 docs/08）
   "indent", "outdent", // 缩进
   "link", "unlink", // 链接
+  "sup", "sub", // 上标 / 下标（内核 subscript 插件；固定栏 mixedTextStyle 与浮栏「更多」共用）
   "clearFormat", // 清除格式
   "alignment", // 对齐（带 left/center/right/justify 参数）
   "color", "clearColor", "bgColor", "clearBgColor", // 字体色 / 背景色

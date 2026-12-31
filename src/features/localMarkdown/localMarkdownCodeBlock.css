@@ -1,0 +1,289 @@
+/**
+ * 本地 Markdown 代码块：Lakex 浅色卡片风格（261231，用户反馈「md 代码块好像有点问题，可以模仿 lakex 的样式来做」）。
+ *
+ * 覆盖对象 = Crepe 代码块 DOM（.milkdown-code-block）：卡片外框、38px 头部（左语言 / 右复制）、
+ * 语言弹层（.language-picker 的菜单 / 搜索框）与未初始化占位。代码区内部（CodeMirror）由
+ * localCodeBlockTheme.ts 接管；Markdown 解析、落盘、复制行为不动。
+ *
+ * 对照 Lakex（vendor/lakex-doc-react/src/assets/lakex-doc.css）：
+ * - .codeblock-menu：38px 高、14px 字、浅灰底 + 细下边（6979-7018 Github Light / 7113-7149 default；
+ *   Lakex 新建浅色默认是 default=Yuque Light，Github Light=Yuque Light Pro 可选；两者只差 body 白/近白、
+ *   下边线色与行号色；本文件取 Github Light 的白底 + default 的浅灰头，全部映射到 --lake-* 令牌）；
+ * - .ne-codeblock-copy：icon 14px + 文案、24px 行高、hover 浅底（23146-23212 viewer）；
+ * - 可见性：Lakex 编辑器头部是 38px 浅灰条，语言名/操作聚焦时才出现；viewer 头部常显语言名与「复制代码」。
+ *   本地 MD 保留 Crepe 编辑能力，取 viewer 的可发现性：语言与复制都常显（不是 Lakex 编辑器原行为）；
+ * - .ne-codeblock 卡片：外层 ne-card 4px 圆角 + 1px 细边；本仓边线统一 0.5px、圆角取紧凑档、无阴影；
+ * - .codeblock-pop-menu / .ne-code-popup：白底浅色弹层、6px 圆角、36px 菜单项（Lakex 选中用左侧对勾，
+ *   这里按本仓选中三件套用 --lake-bg-selected + --lake-fg-selected）。
+ * 颜色只允许 --lake-* / --syn-* 令牌（ui-metrics 零颜色字面量门禁）；不写 !important / 装饰性过渡。
+ * 选择器全部限定在 .mdstudio-wysiwyg .milkdown .milkdown-code-block 内，不污染源码模式与其他编辑器。
+ */
+
+/* 卡片外框：Lakex 代码块卡是「细边 + 小圆角 + 无阴影」。不设 overflow:hidden —— 语言弹层是卡片内
+   绝对定位层（.language-picker 以 .milkdown-code-block 为包含块），裁切会把弹层切掉。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block {
+  display: block;
+  position: relative;
+  margin: var(--lake-space-lg) 0;
+  padding: 0;
+  background: var(--lake-bg-canvas);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-xs);
+  color: var(--lake-text-1);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block.selected {
+  outline: 1px solid var(--lake-accent);
+  outline-offset: 1px;
+}
+
+/* 头部：Lakex .codeblock-menu = 38px 一行、浅灰底 + 细下边；左语言、右复制。
+   注意不要给 .tools 加 position/transform/z-index：.language-picker 的绝对定位包含块是
+   .milkdown-code-block，动这里会让 floating-ui 算出的 left/top 错位。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 var(--lake-space-lg);
+  background: var(--lake-bg-block);
+  border-bottom: 0.5px solid var(--lake-border-1);
+  border-radius: calc(var(--lake-radius-xs) - 0.5px) calc(var(--lake-radius-xs) - 0.5px) 0 0;
+  font-family: var(--lake-font-family);
+  font-size: var(--lake-font-size-body);
+  line-height: 1;
+}
+
+/* 语言按钮：Crepe 默认是「hover 才出现的灰药丸」；Lakex 头部语言名常显、无药丸底、hover 浅底。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  height: 24px;
+  margin: 0;
+  padding: 0 var(--lake-space-sm);
+  border: 0;
+  border-radius: var(--lake-radius-2xs);
+  background: transparent;
+  color: var(--lake-text-1);
+  font-family: var(--lake-font-family);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  opacity: 1;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button:hover,
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button[data-expanded='true'] {
+  background: var(--lake-bg-hover);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button:focus-visible {
+  outline: var(--lake-focus-ring-width) solid var(--lake-accent);
+  outline-offset: 1px;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button .expand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: var(--lake-text-3);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .language-button .expand-icon svg {
+  width: 12px;
+  height: 12px;
+  color: currentColor;
+}
+
+/* 右侧按钮组：复制按钮 = 图标 14px + 文案（Crepe locale「复制」），常显；Lakex viewer 的复制按钮
+   也是 icon + 文案、24px 行高、hover 浅底（.ne-codeblock-copy）。Crepe 的灰药丸 / 圆角段 / hover 显形全部覆盖。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .tools-button-group {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-xxs);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .tools-button-group > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--lake-space-xs);
+  height: 24px;
+  margin: 0;
+  padding: 0 var(--lake-space-sm);
+  border: 0;
+  border-radius: var(--lake-radius-2xs);
+  background: transparent;
+  color: var(--lake-text-2);
+  font-family: var(--lake-font-family);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  opacity: 1;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .tools-button-group > button:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-1);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .tools-button-group > button:focus-visible {
+  outline: var(--lake-focus-ring-width) solid var(--lake-accent);
+  outline-offset: 1px;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .tools .tools-button-group > button svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: currentColor;
+}
+
+/* 未初始化 / 离屏占位（Crepe 用 pre.milkdown-code-block-placeholder 占位；进入视口后换成 CodeMirror）。
+   字号 / 字体 / 行高与代码区一致，避免占位切换时跳版。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .milkdown-code-block-placeholder {
+  margin: 0;
+  padding: var(--lake-space-lg) var(--lake-space-xl);
+  background: transparent;
+  color: var(--lake-text-1);
+  font-family: var(--lake-font-family-mono);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+  line-height: var(--lake-line-height-snug);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* 语言弹层：Crepe .language-picker 是绝对定位浮层（floating-ui 算 left/top），位置 / 层级沿用 Crepe；
+   这里只把 .list-wrapper / 搜索框 / 列表行换成 Lakex 浅色弹层（白底 + 6px 圆角 + popover 阴影 + 36px 行）。 */
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker {
+  padding-top: var(--lake-space-lg);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker[data-placement^='top'] {
+  padding-top: 0;
+  padding-bottom: var(--lake-space-lg);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .list-wrapper {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  max-height: 400px;
+  padding: var(--lake-space-sm);
+  background: var(--lake-bg-raised);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-xs);
+  box-shadow: var(--lake-shadow-popover);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  height: 30px;
+  margin: 0 0 var(--lake-space-sm);
+  padding: 0 var(--lake-space-sm);
+  background: var(--lake-bg-subtle);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-2xs);
+  outline: none;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box:focus-within {
+  outline: 0;
+  border-color: var(--lake-accent);
+  box-shadow: 0 0 0 var(--lake-focus-ring-width) var(--lake-focus-halo);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .search-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--lake-text-4);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: var(--lake-text-1);
+  font-family: var(--lake-font-family);
+  font-size: var(--lake-font-size-small);
+  line-height: normal;
+  caret-color: var(--lake-accent);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .search-input::placeholder {
+  color: var(--lake-text-4);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .clear-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--lake-radius-2xs);
+  color: var(--lake-text-3);
+  cursor: pointer;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .clear-icon:hover {
+  background: var(--lake-bg-hover);
+  color: var(--lake-text-2);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .search-box .clear-icon svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  height: 36px;
+  margin: 0;
+  padding: 0 var(--lake-space-md);
+  border-radius: var(--lake-radius-2xs);
+  color: var(--lake-text-1);
+  font-family: var(--lake-font-family);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item:hover {
+  background: var(--lake-bg-hover);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item:focus-visible {
+  background: var(--lake-bg-hover);
+  outline: var(--lake-focus-ring-width) solid var(--lake-accent);
+  outline-offset: -2px;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item[aria-selected='true'] {
+  background: var(--lake-bg-selected);
+  color: var(--lake-fg-selected);
+  font-weight: var(--lake-font-weight-semibold);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item[aria-selected='true']:hover {
+  background: var(--lake-bg-selected-hover);
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item.no-result {
+  color: var(--lake-text-4);
+  cursor: default;
+}
+.mdstudio-wysiwyg .milkdown .milkdown-code-block .language-picker .language-list-item.no-result:hover {
+  background: transparent;
+}

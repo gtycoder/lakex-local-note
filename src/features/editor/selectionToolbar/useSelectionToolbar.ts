@@ -32,14 +32,74 @@ export interface ToolbarState {
   marks: Record<string, boolean>;
   /** 块级命令生效态（内核 CommandState === 1）。 */
   blocks: Record<string, boolean>;
-  /** 独立按钮禁用态（列表 = !queryCommandEnabled；引用/行内代码 = state === -1，按各自内核 descriptor）。 */
+  /** 独立按钮禁用态（列表 = !queryCommandEnabled；引用/行内代码/上下标 = state === -1，按各自内核 descriptor）。 */
   itemDisabled: Record<string, boolean>;
+  /** 选区位于链接内（内核 link 命令 getState === Executed）；只用于「更多」入口的 active 态。 */
+  linkActive: boolean;
 }
 
-const EMPTY_STATE: ToolbarState = { style: "p", fontSize: null, alignment: "", color: "", bgColor: "", marks: {}, blocks: {}, itemDisabled: {} };
+const EMPTY_STATE: ToolbarState = { style: "p", fontSize: null, alignment: "", color: "", bgColor: "", marks: {}, blocks: {}, itemDisabled: {}, linkActive: false };
 
 function toRect(r: DOMRect | DOMRectReadOnly): Rect {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+}
+
+/**
+ * 读取当前选区对应的浮栏状态（纯读取，抽出来便于单测）。
+ *
+ * 判据与内核固定栏逐项同源：
+ *   - 加粗/倾斜/中划线/下划线：queryCommandValue（isMarkActive）；
+ *   - 列表/待办/引用：queryCommandState（CommandState 1 = 生效；列表 disabled = !queryCommandEnabled，引用 = state -1）；
+ *   - 行内代码 / 上标 / 下标：内核 `mixedTextStyle` 的同一套判据 = queryCommandState（1 = 生效，-1 = 不可用）；
+ *   - 链接：queryCommandState('link') === 1 只作为「更多」入口的 active 提示（disabled 仍按 link/insertLink 可用性判）。
+ * 迁移命令栈时必须同时改这里与对应内核 descriptor。
+ */
+export function readToolbarState(editor: LakeEditorInstance): ToolbarState {
+  const q = (name: string, ...args: unknown[]): unknown => { try { return editor.queryCommandValue?.(name, ...args); } catch { return undefined; } };
+  const str = (name: string, fallback = ""): string => {
+    const v = unwrapValue(q(name));
+    return typeof v === "string" ? v : fallback;
+  };
+  const marks: Record<string, boolean> = {};
+  // ⚠️ 行内代码/上下标**不在**这一组：它们是内核 moremark 家族的「状态型」命令，判据是 queryCommandState，
+  //    不是 queryCommandValue（用错会「点了不亮」——用户 261003 报「行内代码不能回显」）。
+  //    内核自己的写法（bundle moremark 段）：`r = queryCommandState('code'); checked = r === 1; disabled = r === -1`；
+  //    mixedTextStyle 的 sup/sub 同样 `queryCommandState('sup' | 'sub')`（见 lakex.js mixedTextStyle widget）。
+  for (const name of ["bold", "italic", "underline", "strikethrough"]) marks[name] = isMarkActive(q(name));
+  // 块级命令（列表/待办/引用）：与内核固定栏状态按钮同判据。queryCommandState 返回内核
+  // CommandState 数值（-1/0/1/2），不是布尔 ⇒ 用 isCommandExecuted/isCommandUnavailable 解。
+  const st = (name: string): unknown => { try { return editor.queryCommandState?.(name); } catch { return undefined; } };
+  const enabled = (name: string): boolean => { try { return editor.queryCommandEnabled?.(name) === true; } catch { return false; } };
+  const blocks: Record<string, boolean> = {};
+  const itemDisabled: Record<string, boolean> = {};
+  for (const name of BLOCK_STATE_COMMANDS) {
+    const v = st(name);
+    blocks[name] = isCommandExecuted(v);
+    // 内核 descriptor 判据：list 用 !queryCommandEnabled；quote 用 state === -1（Unavailable）。
+    itemDisabled[name] = name === "quote" ? isCommandUnavailable(v) : !enabled(name);
+  }
+  // 行内代码：checked / disabled 都走 queryCommandState（Executed=1 / Unavailable=-1），与内核一致。
+  marks.code = isCommandExecuted(st("code"));
+  itemDisabled.code = isCommandUnavailable(st("code"));
+  // 上标 / 下标：同内核 mixedTextStyle（queryCommandState，互斥由内核命令处理）。
+  for (const name of ["sup", "sub"] as const) {
+    const v = st(name);
+    marks[name] = isCommandExecuted(v);
+    itemDisabled[name] = isCommandUnavailable(v);
+  }
+  return {
+    style: str("style", "p") || "p",
+    // 内核 fontsize 控件用 queryCommandValue('fontsize', false) 取「生效字号」（含默认），
+    // 不带第二参时正文返回 null ⇒ 折叠态无从显示、菜单也无项可标选中。与固定栏同源。
+    fontSize: toFontSize(unwrapValue(q("fontsize", false))),
+    alignment: str("alignment"),
+    color: str("color"),
+    bgColor: str("bgColor"),
+    marks,
+    blocks,
+    itemDisabled,
+    linkActive: isCommandExecuted(st("link")),
+  };
 }
 
 export function firstRangeRect(range: Range): Rect | null {
@@ -74,45 +134,7 @@ export function useSelectionToolbar(editor: LakeEditorInstance, container: HTMLE
   const settleTimerRef = useRef<number | null>(null);
 
 
-  const readState = useCallback((): ToolbarState => {
-    const q = (name: string, ...args: unknown[]): unknown => { try { return editor.queryCommandValue?.(name, ...args); } catch { return undefined; } };
-    const str = (name: string, fallback = ""): string => {
-      const v = unwrapValue(q(name));
-      return typeof v === "string" ? v : fallback;
-    };
-    const marks: Record<string, boolean> = {};
-    // ⚠️ 行内代码**不在**这一组：它是内核 moremark 家族的「状态型」命令，判据是 queryCommandState('code')，
-    //    不是 queryCommandValue（用错会「点了不亮」——用户 261003 报「行内代码不能回显」）。
-    //    内核自己的写法（bundle moremark 段）：`r = queryCommandState('code'); checked = r === 1; disabled = r === -1`。
-    for (const name of ["bold", "italic", "underline", "strikethrough"]) marks[name] = isMarkActive(q(name));
-    // 块级命令（列表/待办/引用）：与内核固定栏状态按钮同判据。queryCommandState 返回内核
-    // CommandState 数值（-1/0/1/2），不是布尔 ⇒ 用 isCommandExecuted/isCommandUnavailable 解。
-    const st = (name: string): unknown => { try { return editor.queryCommandState?.(name); } catch { return undefined; } };
-    const enabled = (name: string): boolean => { try { return editor.queryCommandEnabled?.(name) === true; } catch { return false; } };
-    const blocks: Record<string, boolean> = {};
-    const itemDisabled: Record<string, boolean> = {};
-    for (const name of BLOCK_STATE_COMMANDS) {
-      const v = st(name);
-      blocks[name] = isCommandExecuted(v);
-      // 内核 descriptor 判据：list 用 !queryCommandEnabled；quote 用 state === -1（Unavailable）。
-      itemDisabled[name] = name === "quote" ? isCommandUnavailable(v) : !enabled(name);
-    }
-    // 行内代码：checked / disabled 都走 queryCommandState（Executed=1 / Unavailable=-1），与内核一致。
-    marks.code = isCommandExecuted(st("code"));
-    itemDisabled.code = isCommandUnavailable(st("code"));
-    return {
-      style: str("style", "p") || "p",
-      // 内核 fontsize 控件用 queryCommandValue('fontsize', false) 取「生效字号」（含默认），
-      // 不带第二参时正文返回 null ⇒ 折叠态无从显示、菜单也无项可标选中。与固定栏同源。
-      fontSize: toFontSize(unwrapValue(q("fontsize", false))),
-      alignment: str("alignment"),
-      color: str("color"),
-      bgColor: str("bgColor"),
-      marks,
-      blocks,
-      itemDisabled,
-    };
-  }, [editor]);
+  const readState = useCallback((): ToolbarState => readToolbarState(editor), [editor]);
 
   const computeTarget = useCallback((): SelectionTarget | null => {
     if (pressingRef.current) return null;   // 拖选过程中不弹，等 pointerup

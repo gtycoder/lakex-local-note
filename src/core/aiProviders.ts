@@ -33,6 +33,12 @@ export interface AiChatRequestOptions {
   thinking?: AiThinkingMode;
   /** 设为 false 时只在最终结果中返回思考内容。 */
   streamReasoning?: boolean;
+  /**
+   * 仅本次请求覆盖当前 provider 的 model（261231 第三轮 AI 写作模型选择）：
+   * 不改 Key / baseUrl / provider id，也不落设置；主进程只做 trim + 长度上限后替换 provider.model。
+   * **不传 = 用 provider 当前 model**（逐字节等于改动前行为，全局 AI 助手不受影响）。
+   */
+  model?: string;
 }
 
 export const AI_REASONING_EFFORTS: readonly AiReasoningEffort[] = ["low", "high", "max"];

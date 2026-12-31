@@ -2,10 +2,10 @@
  * 日记空间（桌面一级空间，261109；规格 docs/DIARY.md）。
  *
  * 与 features/tags/tags.css 同档：桌面专属、由组件自身 import、移动端不加载。
- * 只用 --lake-* 令牌（无颜色/字号字面量、无 !important）；行/按钮/空态/滚动一律复用 kit 原语
- * （.ln-row / .ln-iconbtn / .ln-btn / .ln-ellipsis / .ln-scroll / .ln-empty 的语义），
+ * 只用 --lake-* 令牌（无颜色/字号字面量、无 !important）；行/按钮/空态/滚动/月历一律复用 kit 原语
+ * （.ln-row / .ln-iconbtn / .ln-btn / .ln-ellipsis / .ln-scroll / .ln-calendar* 的语义），
  * 本文件只补「左 280 年月栏 + 右正文」这一层版面。
- * **不做月历**（v1 明确不做：会与多维表月历撞「同一交互语义只有一套视觉」）。
+ * 261231：今日卡（D3）、往年今日（D6）、条目行降噪与 ⋯（D4）、日历当天面板（D5）、阅读排版（D8）。
  */
 .diary-space {
   display: flex;
@@ -15,7 +15,7 @@
   background: var(--lake-bg-panel);
 }
 
-/* ── 左栏：年 → 月清单（280px） ─────────────────────────────────── */
+/* ── 左栏：今日卡 / 往年今日 / 年 → 月清单（280px） ─────────────── */
 .diary-dir {
   display: flex;
   flex: none;
@@ -29,18 +29,61 @@
   background: var(--lake-bg-panel);
 }
 
-.diary-dir__head {
+/* 今日卡（D3）：替换头下全宽「写今天」，不叠加第二个入口；主操作 open 幂等。 */
+.diary-today {
   display: flex;
   flex: none;
-  align-items: center;
-  /* 261214：左栏头只留操作按钮（标题/篇数已去掉）⇒ 统一右对齐。 */
-  justify-content: flex-end;
+  flex-direction: column;
   gap: var(--lake-space-sm);
-  padding: var(--lake-space-xs) var(--lake-space-sm) var(--lake-space-xs) var(--lake-space-lg);
-  border-bottom: 0.5px solid var(--lake-border-1);
+  margin: var(--lake-space-md) var(--lake-space-sm) var(--lake-space-xs);
+  padding: var(--lake-space-lg);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-md);
+  background: var(--lake-bg-block);
+}
+.diary-today__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--lake-space-sm);
+  min-width: 0;
+}
+.diary-today__label {
+  margin: 0;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-semibold);
+}
+.diary-today__date {
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  font-variant-numeric: tabular-nums;
+}
+.diary-today__status {
+  margin: 0;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+  line-height: var(--lake-line-height-snug);
+}
+.diary-today__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  flex-wrap: wrap;
+}
+.diary-today__write {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
-
+/* 往年今日（D6）：只在有同月同日历史条目时占位；默认折叠。 */
+.diary-otd {
+  flex: none;
+  padding: 0 var(--lake-space-sm) var(--lake-space-xs);
+}
+.diary-otd__list {
+  display: flex;
+  flex-direction: column;
+}
 
 .diary-tree {
   flex: 1 1 auto;
@@ -109,9 +152,11 @@
 
 .diary-caret.is-open { transform: rotate(90deg); }
 
-/* 条目行：几何由 .ln-row 提供，这里只排「日 + 日期键」两段 */
-.diary-entry {
+/* 条目行 + 往年今日行：几何由 .ln-row 提供，这里只排「日号 + 星期/今天 + 时刻」（D4/D6）。 */
+.diary-entry,
+.diary-otd__item {
   width: 100%;
+  min-width: 0;
   gap: var(--lake-space-sm);
   padding-left: calc(var(--lake-space-sm) + var(--lake-space-xl));
   border: 0;
@@ -122,33 +167,16 @@
   text-align: left;
   cursor: pointer;
 }
-
+.diary-entry:hover,
+.diary-otd__item:hover { background: var(--lake-bg-hover); }
+.diary-entry:focus-visible {
+  outline: var(--lake-focus-ring-width) solid var(--lake-accent);
+  outline-offset: -2px;
+}
 /* 261109：选中/hover 与目录树同一套令牌（之前 background: transparent 把 .ln-row 的选中底盖掉了，
    导致「点了看不出选中」）。只补状态色，几何仍由 .ln-row 提供。 */
-.diary-entry:hover { background: var(--lake-bg-hover); }
 .diary-entry.is-selected { color: var(--lake-fg-selected); background: var(--lake-bg-selected); font-weight: var(--lake-font-weight-semibold); }
 .diary-entry.is-selected:hover { background: var(--lake-bg-selected-hover); }
-
-.diary-entry__time {
-  flex: none;
-  color: var(--lake-text-3);
-  font-size: var(--lake-font-size-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.diary-date-picker {
-  display: flex;
-  align-items: center;
-  gap: var(--lake-space-sm);
-  padding: var(--lake-space-sm) var(--lake-space-md);
-}
-
-.diary-date-picker__value {
-  flex: 1 1 auto;
-  color: var(--lake-text-1);
-  font-size: var(--lake-font-size-body);
-  font-variant-numeric: tabular-nums;
-}
 
 .diary-entry__day {
   flex: none;
@@ -156,8 +184,102 @@
   color: var(--lake-text-3);
   font-variant-numeric: tabular-nums;
 }
+.diary-entry__weekday {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--lake-text-2);
+}
+.diary-entry__weekday.is-today {
+  color: var(--lake-accent-text);
+  font-weight: var(--lake-font-weight-semibold);
+}
+.diary-entry__time {
+  flex: none;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+.diary-entry__more { flex: none; }
+.diary-otd__year {
+  flex: 1 1 auto;
+  color: var(--lake-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.diary-otd__time {
+  flex: none;
+  color: var(--lake-text-3);
+  font-variant-numeric: tabular-nums;
+}
 
-.diary-entry__title { flex: 1 1 auto; }
+/* 日历当天面板（D5）：列出当天条目 + 打开最新一篇 / 再写一篇；0 篇仍走 .diary-date-picker 确认。 */
+.diary-date-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-sm) var(--lake-space-md);
+}
+.diary-date-picker__value {
+  flex: 1 1 auto;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-variant-numeric: tabular-nums;
+}
+.diary-day-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-md);
+}
+.diary-day-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lake-space-sm);
+}
+.diary-day-panel__date {
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-semibold);
+}
+.diary-day-panel__list {
+  display: flex;
+  flex-direction: column;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.diary-day-panel__item {
+  width: 100%;
+  gap: var(--lake-space-sm);
+  padding-left: var(--lake-space-sm);
+  border: 0;
+  background: transparent;
+  color: var(--lake-text-2);
+  font-family: inherit;
+  font-size: var(--lake-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+.diary-day-panel__item:hover { background: var(--lake-bg-hover); }
+.diary-day-panel__item:focus-visible {
+  outline: var(--lake-focus-ring-width) solid var(--lake-accent);
+  outline-offset: -2px;
+}
+.diary-day-panel__clock {
+  flex: 1 1 auto;
+  color: var(--lake-text-1);
+  font-variant-numeric: tabular-nums;
+}
+.diary-day-panel__open {
+  flex: none;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-small);
+}
+.diary-day-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  flex-wrap: wrap;
+}
 
 .diary-dir__foot {
   display: flex;
@@ -190,6 +312,56 @@
   font-size: var(--lake-font-size-body);
 }
 
+/* D8 阅读排版（只在 .diary-main 作用域）：人话日期头部 + 更舒展的阅读列宽/行高。
+   存储标题仍是 YYYY-MM-DD（EditorTab 的 title 不变）；正文里旧的机器日期标题只在此作用域隐藏，
+   不改 EditorTab.tsx、不影响知识库 / 回收站 / 历史。 */
+.diary-readhead {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-lg) var(--lake-space-xl) var(--lake-space-sm);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+.diary-readhead__date {
+  margin: 0;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-title);
+  font-weight: var(--lake-font-weight-semibold);
+  line-height: var(--lake-line-height-tight);
+  letter-spacing: -0.01em;
+}
+.diary-main .lake-editor-tab {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+.diary-main .doc-title-row { display: none; }
+.diary-main .lake-editor-mount,
+.diary-main .lake-editor-mount .ne-editor,
+.diary-main .lake-editor-mount .ne-editor-wrap,
+.diary-main .lake-editor-mount .ne-editor-outer-wrap-box,
+.diary-main .lake-editor-mount .ne-editor-wrap-box,
+.diary-main .lake-editor-mount .ne-editor-body,
+.diary-main .lake-editor-mount .ne-engine {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.diary-main .lake-editor-mount .ne-editor-wrap-content {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin: 0 auto;
+}
+.diary-main .lake-editor-mount .ne-viewer-body {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.diary-main .lake-editor-mount .ne-engine,
+.diary-main .lake-editor-mount .ne-viewer-body { line-height: var(--lake-line-height-reading); }
+
 .diary-empty {
   display: flex;
   flex: 1 1 auto;
@@ -212,6 +384,16 @@
   max-width: 420px;
   margin: 0;
   color: var(--lake-text-3);
+  font-size: var(--lake-font-size-body);
+  line-height: var(--lake-line-height-reading);
+}
+.diary-empty__prompt {
+  max-width: 420px;
+  margin: 0;
+  padding: var(--lake-space-sm) var(--lake-space-md);
+  border-radius: var(--lake-radius-sm);
+  background: var(--lake-bg-block);
+  color: var(--lake-text-2);
   font-size: var(--lake-font-size-body);
   line-height: var(--lake-line-height-reading);
 }

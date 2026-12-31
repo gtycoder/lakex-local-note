@@ -49,8 +49,10 @@ import {
   reindexAllQuickNoteSearchTags,
   reindexQuickNoteSearchTagsForTags,
   searchQuickNotes,
+  searchQuickNotesPhrase,
   type QuickNoteSearchDeps,
 } from "./searchIndex.js";
+import type { QuickNoteBodySearchHit } from "../../src/core/quickNoteSearch.js";
 import { discardDraft, discardStagedImage, stageFile, stageImage } from "./staging.js";
 import { createQuickNote, createQuickNoteFromContent, importRemoteQuickNote, recoverImports, recoverStagedSaves, removeUnsyncedQuickNote, updateQuickNote, type LocalQuickNotePreparation, type QuickNoteSaveDeps } from "./savePipeline.js";
 import {
@@ -320,6 +322,10 @@ export class QuickNotesStore {
 
   search(query: string, limit = 20): Array<SearchResult & { kind: "quick-note" }> {
     return searchQuickNotes(this.searchDeps, query, limit);
+  }
+  /** Q6b：空间内正文搜索（整条查询按短语匹配；只回 id + snippet，渲染层自行高亮/合并）。 */
+  searchPhrase(query: string, limit = 20): QuickNoteBodySearchHit[] {
+    return searchQuickNotesPhrase(this.searchDeps, query, limit).map(({ id, snippet }) => ({ id, snippet }));
   }
   rebuildSearchIndex(): void { rebuildQuickNoteSearchIndex(this.searchDeps); }
   ensureSearchIndex(): void { ensureQuickNoteSearchIndex(this.searchDeps); }

@@ -50,6 +50,7 @@ export function TreeSelectionContextMenu({ x, y, count, actions, pinnedAll = fal
     <Menu surfaceClassName="context-menu tree-selection-menu" onDismiss={onClose} surfaceRef={menuRef} label={"已选 " + count + " 项"}
       style={pos ? { left: pos.left, top: pos.top } : { left: x, top: y, visibility: "hidden" }}>
       <button className="ln-menu__item" role="menuitem" disabled={!actions.pin || busy}
+        title={pinnedAll ? "取消置顶（仅本机）" : "置顶到目录顶部（仅本机）"}
         onClick={() => { onPin(); onClose(); }}>
         <Pin size={15} aria-hidden="true" /><span>{pinnedAll ? "取消置顶" : "置顶"}</span>
       </button>

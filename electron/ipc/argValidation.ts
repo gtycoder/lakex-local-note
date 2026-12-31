@@ -10,6 +10,7 @@
 import { isFirstEncounterChoice } from "../../src/core/firstEncounter.js";
 import { IpcInputError } from "../../src/core/ipcLimits.js";
 import { MAX_DOC_BODY_BYTES } from "../../src/core/storeLimits.js";
+import { QUICK_NOTE_BODY_SEARCH_MAX_QUERY } from "../../src/core/quickNoteSearch.js";
 
 type Validator = (args: unknown[]) => void;
 
@@ -204,8 +205,17 @@ const RULES: Record<string, Validator> = {
     stringArg(args, 0, "搜索词", MAX_QUERY_LENGTH);
     if (args[1] !== undefined) numberArg(args, 1, "结果上限");
   },
+  // Q6b：小记空间内正文搜索（整条查询按短语匹配；超长查询在渲染层已降级，这里兜底拒绝）。
+  search_quick_notes: (args) => {
+    stringArg(args, 0, "搜索词", QUICK_NOTE_BODY_SEARCH_MAX_QUERY);
+    if (args[1] !== undefined) numberArg(args, 1, "结果上限");
+  },
   diary_open_date: (args) => { stringArg(args, 0, "日期"); optionalStringArg(args, 1, "模式", 20); },
   ai_writing_export_archive: (args) => stringArrayArg(args, 0, "置顶会话列表"),
+  ai_writing_search: (args) => {
+    // 空查询是合法的（handler/repo 安全返回 []）；只挡非字符串与超长。
+    if (typeof args[0] !== "string" || args[0].length > MAX_QUERY_LENGTH) fail("搜索词格式无效");
+  },
   ai_writing_get: idOnly("会话 id"),
   ai_writing_rename: (args) => { stringArg(args, 0, "会话 id"); stringArg(args, 1, "标题", 500); },
   ai_writing_delete: idOnly("会话 id"),
@@ -502,6 +512,12 @@ const RULES: Record<string, Validator> = {
   reveal_data_folder: (args) => { stringArg(args, 0, "目录类型", 100); },
   // 261228 本地 Markdown 编辑器（独立文件服务）。
   local_md_list_directory: (args) => { stringArg(args, 0, "目录 id", 500); },
+  // 261231：拖入 .md 打开 —— 只校验容器形状与总量上限（≤50）；单条非字符串 / 空 / >4096 由 handler 跳过（不整批拒绝）。
+  local_md_register_dropped_files: (args) => {
+    const value = args[0];
+    if (!Array.isArray(value)) fail("拖入文件列表格式无效");
+    if (value.length > 50) fail("拖入文件数量超过上限");
+  },
   local_md_close_directory: (args) => { stringArg(args, 0, "目录 id", 500); },
   local_md_create_file: (args) => {
     stringArg(args, 0, "目录 id", 500);

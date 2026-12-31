@@ -13,9 +13,11 @@ import { retryableLazy as lazy } from "../../lib/retryableLazy";
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { EditorErrorBoundary } from "./EditorErrorBoundary";
-import { File, TriangleAlert } from "lucide-react";
+import { File, LoaderCircle, TriangleAlert } from "lucide-react";
 // D-10（261125）：标签条 + 切换器浮层 + 标签右键菜单在 ./TabStrip，拖拽排序 + FLIP 在 hooks/useTabStripDrag。
 import { TabStrip } from "./TabStrip";
+import { LibraryRecentList } from "./LibraryRecentList";
+import type { LibraryRecentNote } from "./libraryRecent";
 import { SplitHandle } from "../../components/ui/SplitHandle";
 import { heavyTabKeepIds, shouldMountHeavyTab, useHeavyTabRecency } from "./heavyTabMounting";
 import { SPLIT_WIDTH_LIMITS, clampSplitLeft } from "./splitGeometry";
@@ -106,9 +108,32 @@ interface MultiTabEditorProps {
   topbarLeading?: ReactNode;
   /** 顶栏右侧元素（分屏 / 搜索 / 云同步），渲染在标签最右侧 */
   topbarTrailing?: ReactNode;
-  emptyAction?: ReactNode;
+  /**
+   * 知识库空态分型（K1，261231）：
+   * · false = 库内没有任何活跃文档（不含日记/回收站/已删）→「开始写第一篇笔记」；
+   * · true = 库里已有文档、只是没有打开的页签 →「继续写」（**不**再显示「开始写第一篇笔记」）；
+   * · null = 目录树尚未加载完 → 读取中占位（避免先闪「开始写第一篇」）。
+   * 缺省 true（老调用方/测试按「有文档」对待）。
+   */
+  libraryHasDocs?: boolean | null;
+  /** 空态主操作：新建文档（复用 App 统一新建弹窗 + 新建文档位置设置）。 */
+  onCreateNote?: () => void;
+  /** 空态次级操作：打开搜索面板（⌘K）。 */
+  onOpenSearch?: () => void;
+  /** 刚关闭的知识库页签数（K2）：>0 时空态/切换器/右键菜单给「重新打开关闭的页签」。 */
+  closedTabCount?: number;
+  onReopenClosedTab?: () => void;
+  /** 知识库空态「最近打开」（261231 第四轮；设备本地，最多 8 条）：无有效记录/树加载中不渲染、不占位。 */
+  recentNotes?: readonly LibraryRecentNote[];
+  onOpenRecentNote?: (noteId: string) => void;
+  onRemoveRecentNote?: (noteId: string) => void;
+  onClearRecentNotes?: () => void;
   /** 面包屑（261008）：按 noteId 取该文档的笔记本名；由 EditorTab **自渲染**（每栏一条、随栏宽收缩）。 */
   notePathTitle?: (noteId: string) => string | null;
+  /** 面包屑父文档链（K3）：不含笔记本与当前文档（祖先文档按从外到内顺序）。 */
+  notePathAncestors?: (noteId: string) => ReadonlyArray<{ noteId: string; title: string }>;
+  /** 点面包屑祖先文档（K3）：上层先走保存闸再在当前页签打开。 */
+  onOpenAncestor?: (noteId: string) => void;
   /** 面包屑右端「更多」的锚点 + 回调（只在单栏时由焦点栏渲染）。 */
   moreMenuWrapRef?: RefObject<HTMLDivElement>;
   onToggleMoreMenu?: () => void;
@@ -177,8 +202,18 @@ export function MultiTabEditor({
   onOpenTrash,
   topbarLeading,
   topbarTrailing,
-  emptyAction,
+  libraryHasDocs = true,
+  onCreateNote,
+  onOpenSearch,
+  closedTabCount = 0,
+  onReopenClosedTab,
+  recentNotes,
+  onOpenRecentNote,
+  onRemoveRecentNote,
+  onClearRecentNotes,
   notePathTitle,
+  notePathAncestors,
+  onOpenAncestor,
   moreMenuWrapRef,
   onToggleMoreMenu,
   splitPair = null,
@@ -352,6 +387,8 @@ export function MultiTabEditor({
         onSwapSplit={onSwapSplit}
         topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}
+        closedTabCount={closedTabCount}
+        onReopenClosedTab={onReopenClosedTab}
       />
       {/* 横幅只给「数据事实类」只读原因（回收站 / 云端已删除）；编辑锁是用户主动行为，不弹横幅（261116 用户裁决）。 */}
       {bannerReadonlyReason && (
@@ -369,12 +406,39 @@ export function MultiTabEditor({
         style={splitActive && effectiveSplitLeft != null ? ({ "--split-left": `${effectiveSplitLeft}px` } as React.CSSProperties) : undefined}
         onPointerDownCapture={handlePanePointerDown}
       >
-        {tabs.length === 0 ? <section className="empty-workspace">
+        {tabs.length === 0 ? (libraryHasDocs === null ? (
+          <div className="ln-empty" role="status"><LoaderCircle className="spin" size={18} aria-hidden="true" /><span>正在读取文档…</span></div>
+        ) : <section className="empty-workspace" aria-label={libraryHasDocs === false ? "开始写第一篇笔记" : "继续写"}>
           <span className="empty-workspace-icon" aria-hidden="true"><File size={24} /></span>
-          <h2>开始写第一篇笔记</h2>
-          <p className="empty-workspace-hint">新建文档开始记录，或按 ⌘K 搜索已有笔记</p>
-          {emptyAction}
-        </section> : tabs.map((tab) => {
+          {libraryHasDocs === false ? (
+            <>
+              <h2>开始写第一篇笔记</h2>
+              <p className="empty-workspace-hint">新建文档开始记录，或按 ⌘K 搜索已有笔记</p>
+            </>
+          ) : (
+            <>
+              <h2>继续写</h2>
+              <p className="empty-workspace-hint">从左侧目录打开一篇文档，或新建文档继续写</p>
+            </>
+          )}
+          <div className="empty-workspace-actions">
+            {onCreateNote && <button type="button" className="ln-btn ln-btn--primary" onClick={() => onCreateNote()}>新建文档</button>}
+            {closedTabCount > 0 && onReopenClosedTab && (
+              <button type="button" className="ln-btn ln-btn--secondary" onClick={() => onReopenClosedTab()} title="重新打开刚关闭的页签（⇧⌘T）">重新打开关闭的页签</button>
+            )}
+            {onOpenSearch && (
+              <button type="button" className="ln-btn ln-btn--secondary" onClick={() => onOpenSearch()} aria-keyshortcuts="Meta+K" title="搜索笔记（⌘K）">搜索笔记（⌘K）</button>
+            )}
+          </div>
+          {recentNotes && recentNotes.length > 0 && onOpenRecentNote && (
+            <LibraryRecentList
+              items={recentNotes}
+              onOpen={onOpenRecentNote}
+              onRemove={onRemoveRecentNote}
+              onClear={onClearRecentNotes}
+            />
+          )}
+        </section>) : tabs.map((tab) => {
           if (!shouldMountHeavyTab(tab, { visible, paneVisible, pinned, keepIds: heavyKeepIds })) return null;
           return (
           tab.bodyMissing ? (
@@ -463,6 +527,8 @@ export function MultiTabEditor({
             icon={tab.icon ?? null}
             onChangeIcon={onChangeIcon ? (next) => onChangeIcon(tab.noteId, next) : undefined}
             pathTitle={notePathTitle?.(tab.noteId) ?? null}
+            pathAncestors={notePathAncestors?.(tab.noteId) ?? null}
+            onOpenAncestor={onOpenAncestor}
             moreMenuWrapRef={moreMenuWrapRef}
             onToggleMoreMenu={onToggleMoreMenu}
             tocEnabled={tocEnabled}

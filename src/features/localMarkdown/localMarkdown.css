@@ -60,11 +60,13 @@
   min-height: 0;
   width: 100%;
   display: flex;
+  position: relative;
   background: var(--lake-bg-canvas);
 }
 /* 侧栏 = 文档目录栏同款：canvas 底 + 34px 工具行 + 复用 .note-list/.tree-list/.tree-row 行样式。 */
 .mdstudio-sidebar {
-  flex: 0 0 var(--sidebar-width, 260px);
+  /* F5：本地侧栏自己的宽度变量（不借用知识库 --sidebar-width；默认 260，min/max 由 SplitHandle 夹取）。 */
+  flex: 0 0 var(--mdstudio-sidebar-width, 260px);
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -73,26 +75,11 @@
   border-right: 0.5px solid var(--lake-border-2);
   background: var(--lake-bg-canvas);
 }
-.mdstudio-sidebar .mdstudio-sidebar-toolbar { flex: 0 0 34px; min-height: 34px; }
-.mdstudio-sidebar-note { color: var(--lake-text-4); font-weight: 400; }
-.mdstudio-sidebar:hover .sidebar-toolbar-row .list-heading,
-.mdstudio-sidebar .sidebar-toolbar-row:focus-within .list-heading { opacity: 1; }
-/* 打开目录 / 打开文件 = 工具行下方的独立一行主操作（放大一档，等宽铺满）。 */
-.mdstudio-open-actions {
-  display: flex;
-  gap: var(--lake-space-xs);
-  flex: 0 0 auto;
-  padding: var(--lake-space-xs) var(--lake-space-sm) var(--lake-space-sm);
-}
-.mdstudio-open-action {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 36px;
-  gap: 3px;
-  padding: 0 4px;
-  font-size: var(--lake-font-size-tiny);
-  white-space: nowrap;
-}
+/* 261231 第四轮：打开目录 / 打开文件收进顶栏 5 个常驻动作；不再渲染体部 .mdstudio-open-actions。 */
+/* 顶栏「本地」+ 缩小「不同步」chip + 5 个动作；260px 实测：标题 28px 不截断、chip 43px、动作 138px、gap 6px、无重叠/溢出。 */
+.mdstudio-sidebar .space-head.mdstudio-sidebar-toolbar { gap: var(--lake-space-sm); }
+.mdstudio-sidebar .mdstudio-sidebar-toolbar .space-title__meta { margin-left: var(--lake-space-xxs); }
+.mdstudio-sidebar .mdstudio-sidebar-toolbar .space-title__chip { min-height: 16px; padding: 0 var(--lake-space-xs); font-size: var(--lake-font-size-micro); }
 .mdstudio-tree-list { padding: 0 5px 4px; }
 .mdstudio-count { margin-left: var(--lake-space-xs); color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); font-weight: 400; }
 .mdstudio-sidebar-hint {
@@ -147,7 +134,28 @@
 .mdstudio-filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lake-font-size-body); font-weight: var(--lake-font-weight-semibold); }
 .mdstudio-save-state { flex: none; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
 .mdstudio-save-state.is-dirty { color: var(--lake-accent-text); }
-.mdstudio-filepath { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
+/* F1：路径按钮（根名 + 父目录尾部；中段省略；完整路径走 Tooltip）；高度不变，顶栏仍 26px。 */
+.mdstudio-filepath {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 320px;
+  height: 20px;
+  padding: 0 var(--lake-space-xs);
+  border: 0;
+  border-radius: var(--lake-radius-2xs);
+  background: transparent;
+  color: var(--lake-text-4);
+  font-family: inherit;
+  font-size: var(--lake-font-size-tiny);
+  cursor: pointer;
+}
+.mdstudio-filepath:hover { background: var(--lake-bg-hover); color: var(--lake-text-2); }
+.mdstudio-filepath:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: -1px; }
+.mdstudio-filepath__root { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdstudio-filepath__sep { flex: none; color: var(--lake-text-4); }
+.mdstudio-filepath__tail { flex: none; color: var(--lake-text-3); white-space: nowrap; }
 .mdstudio-topbar-actions { display: flex; align-items: center; gap: var(--lake-space-sm); flex: none; }
 /* 顶栏「更多选项」菜单（261230，Obsidian 风格文件菜单）：移动目标列表限高可滚、长路径省略。 */
 .mdstudio-file-menu { min-width: 224px; }
@@ -196,6 +204,7 @@
   justify-content: center;
   gap: var(--lake-space-md);
   padding: var(--lake-space-xxl);
+  overflow-y: auto;
   color: var(--lake-text-3);
   text-align: center;
 }
@@ -203,9 +212,168 @@
 .mdstudio-center h3 { margin: 0; color: var(--lake-text-1); font-size: var(--lake-font-size-bodyLg); font-weight: var(--lake-font-weight-semibold); }
 .mdstudio-center p { max-width: 440px; margin: 0; font-size: var(--lake-font-size-body); line-height: var(--lake-line-height-normal); }
 .mdstudio-center-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: var(--lake-space-sm); }
+
+/* ════════════════════════════════════════════════════════════════════════════
+ * 261231 本地文件空间 UX 批次：F1 路径按钮 / F3 查找 / F4 大纲 / F5 侧栏拖宽 /
+ * F6 最近打开 / F7 顶层新建 / F9 附件目录 / F10 状态栏 / F11 专注；F8 快速打开已按用户第四轮反馈移除。
+ * 颜色 / 间距 / 字号只走 --lake-*；0.5px 边；hover 瞬时；不写 font-size 字面量。
+ * ════════════════════════════════════════════════════════════════════════════ */
+
+/* ── F5 侧栏拖宽把手（SplitHandle 唯一实现；把手贴侧栏右缘，不占布局宽度） ── */
+.mdstudio-sidebar-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--mdstudio-sidebar-width, 260px) - 5px);
+  width: 10px;
+  z-index: 4;
+}
+
+/* ── F1 顶栏路径按钮（基础规则在 .mdstudio-filepath 处；这里只补按钮内的分隔/尾部） ── */
+.mdstudio-filepath > span { pointer-events: none; }
+
+/* ── F3 文内查找条（两态共用；只查找不替换） ── */
+.mdstudio-findbar {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  flex: none;
+  padding: var(--lake-space-xs) var(--lake-space-lg);
+  border-bottom: 0.5px solid var(--lake-border-2);
+  background: var(--lake-bg-canvas);
+}
+.mdstudio-findbar__field { flex: 0 1 280px; min-width: 120px; min-height: 26px; height: 26px; padding: 0 var(--lake-space-sm); }
+.mdstudio-findbar__count { flex: none; min-width: 44px; text-align: right; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); font-variant-numeric: tabular-nums; }
+.mdstudio-findbar input::-webkit-search-cancel-button { display: none; }
+/* ProseMirror decoration / CodeMirror mark 共用同一组命中高亮类。 */
+.mdstudio-find-match { border-radius: var(--lake-radius-2xs); background: var(--lake-bg-selected-hover); }
+.mdstudio-find-match--current { background: var(--lake-accent); color: var(--lake-text-on-accent); }
+
+/* ── F4 右侧只读大纲（复用全局 outline.css 的行 / 徽标 / 折叠箭头 / 引导线令牌） ── */
+.mdstudio-main-body { flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; overflow: hidden; }
+.mdstudio-editor-column { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.mdstudio-outline {
+  flex: 0 0 var(--mdstudio-outline-width, 224px);
+  width: var(--mdstudio-outline-width, 224px);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 0.5px solid var(--lake-border-2);
+  background: var(--lake-bg-canvas);
+}
+.mdstudio-outline .outline-list { flex: 1 1 auto; min-height: 0; padding: var(--lake-space-sm) 0; }
+/* 引导线必须是独立 DOM（禁内联 style）：行内其余子项抬到 z=1，避免线压字/压折叠箭头。 */
+.mdstudio-outline .outline-item > :not(.mdstudio-outline__guide) { position: relative; z-index: 1; }
+/* 与知识库 OutlineList 同几何：indent = 8 + (depth - 1) * 10；级线 x = 15 + (level - 2) * 10。 */
+.mdstudio-outline .outline-item[data-depth="1"] { padding-left: 8px; }
+.mdstudio-outline .outline-item[data-depth="2"] { padding-left: 18px; }
+.mdstudio-outline .outline-item[data-depth="3"] { padding-left: 28px; }
+.mdstudio-outline .outline-item[data-depth="4"] { padding-left: 38px; }
+.mdstudio-outline .outline-item[data-depth="5"] { padding-left: 48px; }
+.mdstudio-outline .outline-item[data-depth="6"] { padding-left: 58px; }
+.mdstudio-outline__guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--lake-outline-guide); pointer-events: none; z-index: 0; }
+.mdstudio-outline__guide--bottom { top: 50%; }
+.mdstudio-outline__guide[data-guide-level="2"] { left: 15px; }
+.mdstudio-outline__guide[data-guide-level="3"] { left: 25px; }
+.mdstudio-outline__guide[data-guide-level="4"] { left: 35px; }
+.mdstudio-outline__guide[data-guide-level="5"] { left: 45px; }
+.mdstudio-outline__guide[data-guide-level="6"] { left: 55px; }
+.mdstudio-outline__guide[data-guide-level="7"] { left: 65px; }
+.mdstudio-outline__hint { margin: 0; padding: var(--lake-space-xs) var(--lake-space-md); color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
+
+/* ── F6 最近打开（空态内容区；不新增侧栏常驻区） ── */
+.mdstudio-recent { width: min(560px, 100%); margin-top: var(--lake-space-xl); text-align: left; }
+.mdstudio-recent__head { display: flex; align-items: center; justify-content: space-between; gap: var(--lake-space-sm); margin-bottom: var(--lake-space-xs); }
+.mdstudio-recent__title { margin: 0; color: var(--lake-text-2); font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-semibold); }
+.mdstudio-recent__list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.mdstudio-recent__item { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.mdstudio-recent__row { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: var(--lake-space-xs) var(--lake-space-sm); align-items: center; }
+.mdstudio-recent__main { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.mdstudio-recent__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lake-text-1); font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-medium); }
+.mdstudio-recent__meta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
+.mdstudio-recent__status { color: var(--lake-status-pending); font-size: var(--lake-font-size-tiny); }
+.mdstudio-recent__time { flex: none; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
+.mdstudio-recent__row.is-stale .mdstudio-recent__name { color: var(--lake-text-3); }
+.mdstudio-recent__remove { flex: none; }
+
+/* ── F7 顶层新建弹窗与快捷键提示（F8 快速打开已移除） ── */
+.mdstudio-kbd { flex: none; padding: 0 4px; border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-2xs); color: var(--lake-text-4); font-family: var(--lake-font-family-mono); font-size: var(--lake-font-size-micro); line-height: 16px; }
+.mdstudio-focus-exit { gap: 4px; }
+.mdstudio-newfile-dialog { width: min(440px, calc(100vw - 48px)); }
+.mdstudio-newfile { display: flex; flex-direction: column; gap: var(--lake-space-md); }
+.mdstudio-newfile__field { display: flex; flex-direction: column; gap: var(--lake-space-xs); }
+.mdstudio-newfile__label { color: var(--lake-text-2); font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-medium); }
+.mdstudio-newfile__select { width: 100%; }
+.mdstudio-newfile__hint { margin: 0; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); line-height: var(--lake-line-height-normal); overflow-wrap: anywhere; }
+.mdstudio-newfile__error { margin: 0; color: var(--lake-status-error); font-size: var(--lake-font-size-small); }
+
+/* ── F11 写作专注（本地壳层：侧栏 / 页签条 / 大纲 / 状态栏隐藏；正文与工具栏保留） ── */
+.mdstudio-space[data-mdstudio-focus="true"] .mdstudio-sidebar,
+.mdstudio-space[data-mdstudio-focus="true"] .mdstudio-sidebar-handle,
+.mdstudio-space[data-mdstudio-focus="true"] .mdstudio-outline,
+.mdstudio-space[data-mdstudio-focus="true"] .mdstudio-statusbar { display: none; }
+
+/* ── F9 历史打开（261231 第四轮追加：用户「去掉历史打开说明，同时改图标，文件样式，但是和目录做区分」）──
+   历史打开不是目录 / 笔记本：根 = 常规分组行（27px，非 type-notebook）+ History 图标 + 14px 次级文字；
+   文件 = FileClock 图标 + 14px 次级文字。目录根 / 目录文件仍走 notebook 29px + 15px 正文档；
+   「只登记引用，移除记录不会删除磁盘文件」说明文字已按要求删除（空态操作提示保留）。 */
+.mdstudio-history-row .note-row-copy strong {
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+}
+.mdstudio-history-file .note-row-copy strong {
+  color: var(--lake-text-2);
+  font-size: var(--lake-font-size-body);
+}
+.mdstudio-history-file .tree-row-icon { color: var(--lake-text-4); }
+
+/* ── 261231 第四轮：拖入 .md 的轻量遮罩（pointer-events:none，不阻挡编辑器图片拖放） ── */
+.mdstudio-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: var(--lake-z-dropdown);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--lake-bg-canvas) 78%, transparent);
+}
+.mdstudio-drop-overlay__card {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lake-space-sm);
+  padding: var(--lake-space-md) var(--lake-space-lg);
+  border: 0.5px solid var(--lake-border-2);
+  border-radius: var(--lake-radius-md);
+  background: var(--lake-bg-panel);
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-medium);
+  box-shadow: var(--lake-shadow-card);
+}
+.mdstudio-drop-overlay__card > svg { flex: none; color: var(--lake-accent-text); }
+
 @media (max-width: 900px) {
-  .mdstudio-sidebar { flex-basis: 200px; }
-  .mdstudio-filepath { display: none; }
+  .mdstudio-filepath { max-width: 160px; }
+  .mdstudio-outline { flex-basis: 200px; width: 200px; }
+}
+/* F4：窄窗下大纲改为覆盖在正文右侧（不挤正文；宽窗为停靠列）。 */
+@media (max-width: 760px) {
+  .mdstudio-main-body { position: relative; }
+  .mdstudio-outline {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--lake-z-outline);
+    width: 220px;
+    flex-basis: auto;
+    background: var(--lake-bg-panel);
+    box-shadow: var(--lake-shadow-card);
+  }
 }
 
 /* 编辑器宿主：WYSIWYG 自己滚动；源码模式由 CodeMirror 滚动。 */
@@ -236,6 +404,7 @@
   --crepe-base-font-size: var(--lake-font-size-bodyMd);
   --crepe-font-title: var(--lake-font-family);
   --crepe-font-default: var(--lake-font-family);
+  /* 261231 用户定稿：MD 字体与 Lakex 对齐——正文 MiSans 500；行内代码 / 代码块 JetBrains Mono 500；KaTeX 保留。 */
   --crepe-font-code: var(--lake-font-family-mono);
   min-height: 100%;
   background: var(--lake-bg-canvas);
@@ -248,6 +417,8 @@
   /* 顶部多留一点：首行选区上方要放得下浮动工具栏（Lakex 浮栏只在上方），不压固定工具栏。 */
   padding: 56px 48px 160px;
   font-family: var(--lake-font-family);
+  /* 对齐 Lakex 正文：.ne-engine 走 --lake-font-weight-medium（MiSans Medium / 500）；标题与 strong 仍 700。 */
+  font-weight: var(--lake-font-weight-medium);
   font-size: var(--lake-font-size-bodyMd);
   line-height: var(--lake-line-height-reading);
   /* 对齐 Lakex 正文默认（app/misc.css：1.85 行高 + .012em 字距）。 */
@@ -284,6 +455,12 @@
 .mdstudio-wysiwyg .milkdown .ProseMirror h4 { font-size: var(--lake-font-size-preview); line-height: 24px; margin: 24px 0 10px; }
 .mdstudio-wysiwyg .milkdown .ProseMirror h5 { font-size: var(--lake-font-size-bodyMd); line-height: 24px; margin: 16px 0 8px; }
 .mdstudio-wysiwyg .milkdown .ProseMirror h6 { font-size: var(--lake-font-size-bodyMd); line-height: 24px; margin: 8px 0 5px; color: var(--lake-text-2); }
+/* 261231 用户定稿：MD 字体与 Lakex 对齐（不再全空间 MiSans）。
+   · 正文：--lake-font-family（MiSans）+ 500（见上）；
+   · 行内代码 / 代码块：全局 font-overrides.css 的 pre/code/.cm-editor/.cm-content → JetBrains Mono + 继承 500；
+     Crepe 的 --crepe-font-code 指向同一等宽栈；行号 / 滚动容器沿用 Lakex 的 CodeMirror 基础 mono 栈（Menlo）；
+   · KaTeX 数学字形（KaTeX_*）保持不动；emoji 等保留回退。
+   这里不再另写代码字体覆盖，避免把等宽收回 MiSans。 */
 /* 列表项行高继承正文 1.85；去掉 li 内 p 的段距；Crepe 标签槽 32px 收到 1.85em（27.75px）与正文首行对齐。 */
 .mdstudio-wysiwyg .milkdown .ProseMirror ul,
 .mdstudio-wysiwyg .milkdown .ProseMirror ol {
@@ -448,7 +625,6 @@
 .mdstudio-float-toolbar .ne-ui-t-button { color: var(--lake-text-2); }
 .mdstudio-float-toolbar .ne-icon { color: var(--lake-text-2); }
 .mdstudio-float-toolbar__fmtbtn { width: auto; min-width: 0; height: 26px; padding: 0 4px; gap: 4px; }
-.mdstudio-float-toolbar__fontbtn .ne-ui-toolbar-select-value { width: auto; min-width: 30px; font-variant-numeric: tabular-nums; }
 .mdstudio-color-split--float { display: inline-flex; align-items: center; }
 .mdstudio-color-split--float .ne-ui-toolbar-color-show-button { width: 25px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; }
 .mdstudio-color-split--float .ne-ui-toolbar-color-dropdown-button { width: 16px; height: 25px; padding: 0; border: 0; background: transparent; }
@@ -498,11 +674,14 @@
   cursor: pointer;
 }
 .mdstudio-toolbar-menu__item:hover { background: var(--lake-bg-hover); }
+.mdstudio-toolbar-menu__item--sub.is-open { background: var(--lake-bg-hover); }
 .mdstudio-toolbar-menu__item--disabled { opacity: 0.45; cursor: default; }
 .mdstudio-toolbar-menu__item--disabled:hover { background: transparent; }
 .mdstudio-toolbar-menu__check { display: inline-flex; width: 16px; justify-content: center; color: var(--lake-accent-text); }
 .mdstudio-toolbar-menu__icon { display: inline-flex; color: var(--lake-text-2); }
 .mdstudio-toolbar-menu__label { flex: 1 1 auto; min-width: 0; font-size: var(--lake-font-size-small); white-space: nowrap; }
+.mdstudio-toolbar-menu__value { flex: none; color: var(--lake-text-3); font-size: var(--lake-font-size-small); font-variant-numeric: tabular-nums; }
+.mdstudio-toolbar-menu__arrow { display: inline-flex; flex: none; color: var(--lake-text-3); }
 .mdstudio-toolbar-menu__divider { margin: 4px 6px; }
 .mdstudio-toolbar-popover--fontsize .mdstudio-toolbar-menu { min-width: 96px; }
 /* `+` 插入面板（Lakex SearchCardMenu 同构）：外层 popover 无内边距，内部沿用 Lakex 卡片菜单几何与 .ne-menu-item-* 结构。 */
@@ -610,6 +789,15 @@
 .mdstudio-insert-menu .ne-ui-card-search-empty.mdstudio-insert-empty { padding: var(--lake-space-huge) 0 var(--lake-space-giant); }
 .mdstudio-insert-menu .mdstudio-insert-empty .empty-result-text { color: var(--lake-text-3); font-size: var(--lake-font-size-body); line-height: 22px; }
 
+/* 261231 第四轮：`/` 斜杠菜单顶部图标行（Lakex SearchCardMenu icon group）。
+   几何直接复用 Lakex `.ne-menu-item-group.icon`（6 列 / 32px 图标位 / 20px 图标）；这里只把 hover/selected
+   收口到 --lake-* 令牌（避免整块按钮变底色，改成图标位高亮，和 Lakex 一致）。 */
+.mdstudio-insert-menu.show-hover .ne-menu-item-group.icon .ne-menu-item-container:hover:not(:disabled),
+.mdstudio-insert-menu.show-selected .ne-menu-item-group.icon .ne-menu-item-container.selected { background-color: transparent; }
+.mdstudio-insert-menu.show-hover .ne-menu-item-group.icon .ne-menu-item-container:hover:not(:disabled) .ne-menu-item-container-icon,
+.mdstudio-insert-menu.show-selected .ne-menu-item-group.icon .ne-menu-item-container.selected .ne-menu-item-container-icon { background-color: var(--lake-bg-hover); border-radius: var(--lake-radius-sm); }
+.mdstudio-insert-menu .ne-menu-item-group.icon .ne-menu-item-container-icon { color: var(--lake-text-2); }
+
 /* 块菜单「在下方添加」的紧凑网格（与顶部 `+` 面板分开，保留 quiet-md 风格的小图标行）。 */
 .mdstudio-insert-quick__btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 28px; padding: 0; border: 0; border-radius: var(--lake-radius-xs); background: transparent; color: var(--lake-text-2); cursor: pointer; }
 .mdstudio-insert-quick__btn:hover:not(:disabled) { background: var(--lake-bg-hover); color: var(--lake-text-1); }
@@ -706,13 +894,27 @@
 /* 块拖拽落点线（Crepe Cursor 的 drop indicator，改用 Lakex 主题色）。 */
 .mdstudio-wysiwyg .crepe-drop-cursor { background-color: var(--lake-accent); border-radius: var(--lake-radius-pill); opacity: 0.55; }
 
+/* 261231 第四轮：`/` 菜单由自有 SearchCardMenu 接管；Crepe 默认 tabs 菜单保留空壳并兜底隐藏（无 !important）。 */
+.mdstudio-space .milkdown-slash-menu { display: none; }
+
+/* 图片块占位 / 上传（Crepe ImageBlock 默认 UI）：图标已在 LocalMarkdownEditor 换成 Lakex 图标，
+   这里把表面/文案色/上传按钮收到 --lake-* 令牌。直选图片后仅源码手写空图片等极端路径会出现。 */
+.mdstudio-wysiwyg .milkdown-image-block > .image-edit { background: var(--lake-bg-block); border: 0.5px solid var(--lake-border-2); border-radius: var(--lake-radius-sm); color: var(--lake-text-2); }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .image-icon { color: var(--lake-text-3); }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .image-icon svg { fill: currentColor; width: 20px; height: 20px; }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .link-importer .placeholder { color: var(--lake-text-3); }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .link-importer .placeholder .uploader { color: var(--lake-accent-text); font-weight: var(--lake-font-weight-semibold); }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .link-importer .link-input-area { color: var(--lake-text-1); }
+.mdstudio-wysiwyg .milkdown-image-block .image-edit .confirm { background: var(--lake-accent); color: var(--lake-bg-panel); border-radius: var(--lake-radius-sm); }
+.mdstudio-wysiwyg .milkdown-image-block > .caption-input { color: var(--lake-text-1); }
+
 /* 源码模式：沿用 CodeMirror 主题（--text / --editor-bg 等来自 .mdstudio-space）。 */
 .mdstudio-source-editor .cm-editor { height: 100%; }
-/* 源码模式正文也走 MiSans：全局 font-overrides.css 把 .cm-editor/.cm-content 统一映射为 JetBrains Mono
-   （服务内核代码块），这里在 Markdown 源码作用域内还原正文栈；行内代码 / 代码 token 仍由 theme.ts 的
-   `t.monospace` 走 JetBrains Mono。 */
+/* 261231 与 Lakex 对齐：源码模式正文 MiSans 500；代码 token 恢复 JetBrains Mono（theme.ts 的 t.monospace）。
+   全局 font-overrides.css 把 .cm-editor/.cm-content 映射成 JetBrains Mono（服务内核代码块），这里在
+   Markdown 源码作用域内还原正文栈与字重；行内代码 / 围栏代码内容继续由 t.monospace 走等宽。 */
 .mdstudio-source-editor .cm-editor,
-.mdstudio-source-editor .cm-content { font-family: var(--lake-font-family); }
+.mdstudio-source-editor .cm-content { font-family: var(--lake-font-family); font-weight: var(--lake-font-weight-medium); }
 @media (max-width: 900px) {
   .mdstudio-wysiwyg .milkdown .ProseMirror { padding: 24px 24px 120px; }
   .mdstudio-wysiwyg .mdstudio-block-handle { display: none; }

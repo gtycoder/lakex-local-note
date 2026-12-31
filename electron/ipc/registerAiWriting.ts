@@ -117,6 +117,10 @@ export function registerAiWritingIpc(ipc: IpcRegistrar, store: Store, quickNotes
 
   ipc.handle("ai_writing_list", () => repo().listConversations());
 
+  // A9（261231）：左栏搜索扩展到「完整首条用户提问」——只读既有消息表 LIKE，不建索引 / 不拆多词；
+  // 空查询 / 无首条 user 消息的会话由仓库安全返回 []。
+  ipc.handle("ai_writing_search", (query: unknown) => repo().searchFirstQuestion(readString(query, "搜索词", 10_000)));
+
   let archiveBusy = false;
   const runArchiveAction = async <T>(action: () => Promise<T>): Promise<T> => {
     if (archiveBusy) throw new IpcInputError("正在处理对话归档");

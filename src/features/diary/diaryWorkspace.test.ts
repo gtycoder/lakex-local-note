@@ -78,19 +78,23 @@ describe("日记空间接线", () => {
     const AIW = read("../aiWriting/AiWritingWorkspace.tsx");
     expect(AIW).toContain("minWidth={200}");
   });
-  it("②e 「今天」必须跨天刷新：点击时现算 + 定时/回前台同步（debug 版过夜不能拿到昨天）", () => {
-    expect(WORKSPACE).toContain("onCreateEntry(formatDiaryDateKey())");
+  it("②e 「今天」必须跨天刷新：今日卡用同一 todayKey 状态 + 定时/回前台同步（debug 版过夜不能拿到昨天）", () => {
+    expect(WORKSPACE).toContain("onWriteToday(todayKey)");
+    expect(WORKSPACE).toContain("onCreateEntry(todayKey)");
     expect(WORKSPACE).toContain("setInterval(sync, 60_000)");
     expect(WORKSPACE).toContain('window.addEventListener("focus", sync)');
-    expect(WORKSPACE).not.toContain("onCreateEntry(todayKey)");
+    expect(WORKSPACE).not.toContain("onWriteToday(formatDiaryDateKey())");
+    expect(WORKSPACE).not.toContain("onCreateEntry(formatDiaryDateKey())");
   });
 
-  it("②f 日记头按钮顺序：搜索 → 日历 → ＋（＋在最右；语义不变）", () => {
-    const head = WORKSPACE.slice(WORKSPACE.indexOf("diary-dir__head"), WORKSPACE.indexOf("diary-tree ln-scroll"));
-    const order = ["搜日记", "选择日期新建日记", "新建今天的日记"].map((key) => head.indexOf(key));
+  it("②f 日记头按钮顺序：搜索 → 日历 → 日记本设置；写今天/再写一篇由今日卡承载（不再在头部）", () => {
+    const head = WORKSPACE.slice(WORKSPACE.indexOf("diary-dir__head"), WORKSPACE.indexOf("diary-today"));
+    const order = ["搜索日记", "选择日期", "日记本设置"].map((key) => head.indexOf(key));
     expect(order.every((index) => index >= 0), "三个入口都要在头部").toBe(true);
     expect(order[0]).toBeLessThan(order[1]);
     expect(order[1]).toBeLessThan(order[2]);
+    expect(head).not.toContain("新建今天的日记");
+    expect(WORKSPACE).toContain('className="diary-today"');
   });
 
   it("②g 右键菜单项带图标（转文档 / 转小记）", () => {
@@ -207,5 +211,92 @@ describe("日记空间接线", () => {
     expect(APP).toContain("[desktopWorkspace, activeNoteId, openTabs, diaryNoteIds]");
     expect(APP).toContain('const inSpace = openTabs.filter((tab) => space === "diary" ? isDiaryTab(tab) : !isDiaryTab(tab));');
     expect(APP).toMatch(/useLayoutEffect\(\(\) => \{[\s\S]*?setActiveNoteId\(next\);/);
+  });
+
+  it("D1（261231 选 A）：写今天 = open 幂等；新建今天 = 再写一篇 / 0 篇新建（mode:new 独立入口）", () => {
+    // 主按钮 = onWriteToday（open），不是 onCreateEntry（new）；次级入口才走 new。
+    expect(WORKSPACE).toContain("onWriteToday(todayKey)");
+    expect(WORKSPACE).toContain("onCreateEntry(todayKey)");
+    expect(WORKSPACE).toContain("继续写今天");
+    expect(WORKSPACE).toContain("再写一篇");
+    expect(WORKSPACE).toContain('aria-label={todaySummary.wroteToday ? "继续写今天的日记" : "写今天的日记"}');
+    expect(WORKSPACE).toContain('aria-label="再写一篇今天的日记"');
+    expect(WORKSPACE).not.toContain("diary-new");
+    expect(WORKSPACE).not.toContain("新建今天的日记");
+    // 渲染层不自己建：open 走 requestDiaryOpenDate（默认 open），new 走 diaryOpenDate(dateKey, "new")
+    expect(DIARY_HANDLERS).toContain("planDiaryOpen(treeNodes, todayKey)");
+    expect(DIARY_HANDLERS).toContain("requestDiaryOpenDate(todayKey)");
+    expect(DIARY_HANDLERS).toContain('native.diaryOpenDate(dateKey, "new")');
+    // 两条打开路径都显式按日记空间打开（tab 归日记页签条）
+    expect(DIARY_HANDLERS).toContain('await openNote(existingDocumentId, "", false, "diary")');
+    expect(DIARY_HANDLERS).toContain('await openNote(outcome.result.noteId, "", false, "diary")');
+  });
+
+  it("D2：空态去技术化（不解释存储/标题机制）；写作提示静态离线、不自动进正文、无中点", () => {
+    expect(WORKSPACE).toContain("记录今天的一件小事、一个念头，或一句总结。");
+    expect(WORKSPACE).toContain("今日一问：");
+    expect(WORKSPACE).toContain("diaryPromptForDate(todayKey)");
+    expect(WORKSPACE).not.toContain("日记按天一篇，标题就是日期");
+    expect(WORKSPACE).not.toContain("与文档同一套存储");
+    // 今日卡已承担主 CTA：空态里不再放第二个同义「写今天」按钮（渲染用例另钉）。
+    const emptyBlock = WORKSPACE.slice(WORKSPACE.indexOf('className="diary-empty"'), WORKSPACE.indexOf("从日历选一天"));
+    expect(emptyBlock).not.toContain("onWriteToday");
+    const PROMPTS = read("./diaryPrompts.ts");
+    expect(PROMPTS).not.toContain("fetch(");
+    expect(PROMPTS).not.toContain("native.");
+    expect(PROMPTS).not.toContain("·");
+  });
+
+  it("D4/D6：条目行降噪 + 行尾 ⋯ 菜单（复用右键动作）；往年今日只用 core 判据、不读正文", () => {
+    expect(WORKSPACE).toContain("diary-entry__more");
+    expect(WORKSPACE).toContain("今天再写一篇");
+    expect(WORKSPACE).toContain("onContextMenu");
+    expect(WORKSPACE).toContain("diaryWeekdayLabel(entry.dateKey)");
+    expect(WORKSPACE).toContain("diaryOnThisDay(entries, todayKey)");
+    expect(WORKSPACE).toContain("往年今日");
+    expect(WORKSPACE).not.toContain("readNote");
+    expect(WORKSPACE).not.toContain("getNoteContent");
+  });
+
+  it("D5/D9：日历先识别已有条目（复用共享 CalendarPanel hasDot），不造第二套月历", () => {
+    expect(WORKSPACE).toContain("hasDot={(dateKey) => entryDateKeys.has(dateKey)}");
+    expect(WORKSPACE).toContain("diary-day-panel");
+    expect(WORKSPACE).toContain("打开最新一篇");
+    expect(WORKSPACE).toContain("setDateStage(entries.some((entry) => entry.dateKey === dateKey) ? \"day\" : \"confirm\")");
+    const CALENDAR = read("../../components/ui/CalendarPanel.tsx");
+    expect(CALENDAR).toContain("hasDot?: (dateKey: string) => boolean");
+    expect(CALENDAR).toContain("ln-calendar__day-dot");
+    // 月历原语仍是唯一实现：只加可选 hasDot，不复制一份月历
+    expect(WORKSPACE).toContain('<CalendarPanel');
+    expect(WORKSPACE).not.toContain("MonthCalendar");
+    // 共享原语保持向后兼容：多维表调用不传 hasDot 仍可用
+    expect(read("../../styles/kit.css")).toContain(".ln-calendar__day-dot");
+  });
+
+  it("D7：搜日记文案纠偏；App 仍按当前空间给搜索默认筛选（diary → 日记）与日记集合", () => {
+    expect(WORKSPACE).toContain('aria-label="搜索日记"');
+    expect(WORKSPACE).toContain('title="搜索日记"');
+    expect(WORKSPACE).not.toContain("全库范围");
+    expect(APP).toContain("searchInitialSpace={searchSpaceForWorkspace(desktopWorkspace)}");
+    expect(APP).toContain("searchDiaryNoteIds={diaryNoteIds}");
+    expect(read("../search/searchSpace.ts")).toContain('case "diary": return "diary";');
+    expect(read("./diarySearch.ts")).toContain("diaryDocumentIds.has(hit.id)");
+  });
+
+  it("D8：阅读排版只在 .diary-main 作用域（人话日期 + 阅读列宽/行高），EditorTab 仍收 YYYY-MM-DD 只读标题", () => {
+    expect(WORKSPACE).toContain("formatDiaryHumanDate(activeTab.title)");
+    expect(WORKSPACE).toContain("title={activeTab.title}");
+    expect(WORKSPACE).toContain("titleReadOnly");
+    expect(WORKSPACE).not.toContain("onRenameTitle");
+    const CSS = read("./diary.css");
+    expect(CSS).toContain(".diary-readhead");
+    expect(CSS).toContain(".diary-main .doc-title-row");
+    expect(CSS).toContain(".diary-main .lake-editor-mount .ne-editor-wrap-content");
+    expect(CSS).toContain("max-width: 760px");
+    expect(CSS).toContain("line-height: var(--lake-line-height-reading)");
+    // 不把阅读样式写到文档主区/编辑器共享文件（EditorTab.tsx 不动）。
+    const EDITOR_CSS = read("../../styles/app/editor.css");
+    expect(EDITOR_CSS).not.toContain(".diary-main");
+    expect(EDITOR_CSS).not.toContain("diary-readhead");
   });
 });

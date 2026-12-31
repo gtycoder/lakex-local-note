@@ -38,6 +38,8 @@ const AI_TABLE_ALLOWED = new Set([
   // handler 级测试：断言对象是 IPC 参数校验，不含任何同步/上传路径（261116 review P1-3）。
   "electron/ipc/registerAiWriting.attachments.test.ts",
   "electron/ipc/registerAiWriting.append.test.ts",
+  // 261231 A9：首条提问检索 handler 级测试（只断言通道/入参与查询透传，不含同步/上传路径）。
+  "electron/ipc/registerAiWriting.search.test.ts",
   // schema 迁移测试：断言 ai_writing_messages 旧库缺列 → ALTER 补齐，不参与同步/上传。
   "electron/schemaInit.test.ts",
   // 261122 review：迁移包导出的「仅本机行」清零清单（删除语义 —— 把 AI 会话搬出包，不是搬进；

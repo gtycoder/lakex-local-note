@@ -14,6 +14,7 @@ import { calloutBlock } from "./calloutBlock";
 import { inlineFormatMarks } from "./inlineFormatMarks";
 import { obsidianSyntax } from "./obsidianSyntax";
 import { LocalMarkdownBlockMenu, type BlockMenuCloseReason } from "./LocalMarkdownBlockHandle";
+import type { LocalMdImageInsertTarget } from "./localImageInsert";
 
 const ALL_OFF = {
   [Crepe.Feature.TopBar]: false,
@@ -60,7 +61,7 @@ async function withCrepe<T>(markdown: string, fn: (crepe: Crepe, view: EditorVie
   }
 }
 
-function mountMenu(crepe: Crepe, view: EditorView, initialView: "block" | "insert", blockIndex = 0) {
+function mountMenu(crepe: Crepe, view: EditorView, initialView: "block" | "insert", blockIndex = 0, options: { onPickImages?: (target: LocalMdImageInsertTarget) => void } = {}) {
   const block = topBlocks(view)[blockIndex];
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -78,6 +79,7 @@ function mountMenu(crepe: Crepe, view: EditorView, initialView: "block" | "inser
         blockNode={block.node}
         anchor={anchor}
         initialView={initialView}
+        onPickImages={options.onPickImages}
         onClose={(reason) => closes.push(reason)}
       />,
     );
@@ -96,6 +98,33 @@ function click(el: Element): void {
 }
 
 describe("块菜单渲染与动作", () => {
+  it("图片 picker-first：空块 + 替换、在下方添加插到块后；只回调 onPickImages，不先插空图片块（261231 第四轮）", async () => {
+    // 空块 +（initialView=insert）：图片 = replace 当前空块。
+    await withCrepe("", async (crepe, view) => {
+      const onPickImages = vi.fn();
+      const { closes, unmount } = mountMenu(crepe, view, "insert", 0, { onPickImages });
+      click(document.querySelector<HTMLButtonElement>(".mdstudio-block-menu button[aria-label='图片']")!);
+      expect(onPickImages).toHaveBeenCalledWith({ mode: "replace", pos: 0 });
+      expect(closes).toEqual(["action"]);
+      expect(view.state.doc.firstChild?.type.name).toBe("paragraph");
+      expect(view.state.doc.firstChild?.content.size).toBe(0);
+      expect(document.querySelector(".milkdown-image-block")).toBeNull();
+      unmount();
+    });
+    // 非空块 → 在下方添加 → 图片 = below 当前块；正文保持不动。
+    await withCrepe("hello", async (crepe, view) => {
+      const onPickImages = vi.fn();
+      const { closes, unmount } = mountMenu(crepe, view, "block", 0, { onPickImages });
+      click([...document.querySelectorAll<HTMLButtonElement>(".mdstudio-block-menu .mdstudio-toolbar-menu__item")].find((b) => (b.textContent || "").includes("在下方添加"))!);
+      click(document.querySelector<HTMLButtonElement>(".mdstudio-block-menu button[aria-label='图片']")!);
+      expect(onPickImages).toHaveBeenCalledWith({ mode: "below", pos: 0 });
+      expect(closes).toEqual(["action"]);
+      expect(view.state.doc.firstChild?.textContent).toBe("hello");
+      expect(view.state.doc.childCount).toBe(1);
+      unmount();
+    });
+  });
+
   it("普通块：转化为 12 项（当前项 selected）+ 在下方添加/创建副本/删除", async () => {
     await withCrepe("hello", async (crepe, view) => {
       const { unmount } = mountMenu(crepe, view, "block");

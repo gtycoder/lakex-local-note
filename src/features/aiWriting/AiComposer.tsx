@@ -3,8 +3,10 @@
  *
  * 造型：**一张大圆角卡片**（--lake-chat-radius-composer / 0.5px 边 / 卡片阴影）=
  *   上方输入（无边框、`field-sizing: content` 自增高；**min 96px** 起步，纯对话区明显更大）
- *   + 底部一行控制：左 = 药丸（深度思考开关 / 提示词 / 请选择文档），
- *     右 = 添加附件（Phase 1：从已选资料文档的图片里选）+ 圆形发送（生成中同格变停止）。
+ *   + 底部一行控制：左 = 工具组药丸（深度思考开关 / 提示词 / 请选择文档），
+ *     右 = 发送组：模型选择器（261231 第三轮追加布局修正：靠右、在附件左侧）+ 添加附件
+ *     （Phase 1：从已选资料文档的图片里选）+ 圆形发送（生成中同格变停止）。
+ *     窄宽度时右侧发送组先收缩、模型名省略（不换行），左侧工具组不收缩。
  *
  * **两端输入卡有意不同尺寸（261116 用户裁决）**：AI 写作 = 纯对话，卡片内距更大、textarea 最小 96px；
  * AI 助手 = 资料修改的轻对话，紧凑卡（textarea max 120）。这不是待统一的偏差，**后续不要再合并**。
@@ -13,10 +15,10 @@
  * 提示词库（261110 用户定稿）：点卡片 = 把该卡片的完整提示词**直接写进输入框**（可继续补充上下文），
  * 不再挂成 chip。chip 只保留给旧会话（历史里存过 promptText 的仍会显示并可移除）。
  */
-import { useMemo, useRef, useState } from "react";
-import { ArrowUp, Brain, FileImage, FilePlus2, FileText, Paperclip, Sparkles, Square, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Brain, Check, ChevronDown, Feather, FileImage, FilePlus2, FileText, Paperclip, Settings2, Sparkles, Square, X } from "lucide-react";
 import type { TreeNode } from "../../lib/types";
-import { Popover } from "../../components/ui/Overlay";
+import { Menu, Popover } from "../../components/ui/Overlay";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { FileKindIcon } from "../bitable/FileKindIcon";
 import {
@@ -29,7 +31,7 @@ import {
 } from "../../core/aiWriting";
 import { aiWritingAttachmentLabel, aiWritingAttachmentPreviewUrl, aiWritingAttachmentUrl, aiWritingLocalImageUrl, formatAttachmentBytes } from "./aiWritingAttachments";
 import { openImagePreview } from "../editor/imagePreview";
-import { buildDocTitleMap, toggleDocRef } from "./aiWritingDocs";
+import { buildDocNotebookMap, buildDocTitleMap, docRefKey, toggleDocRef } from "./aiWritingDocs";
 import { AI_WRITING_PROMPT_CARDS, type AiWritingPromptCard } from "./aiWritingPrompts";
 import { AiPromptLibrary } from "./AiPromptLibrary";
 import { AiDocPicker } from "./AiDocPicker";
@@ -46,6 +48,24 @@ export interface AiComposerProps {
   treeNodes: readonly TreeNode[];
   /** 当前供应商支持切换时才提供。 */
   thinking?: boolean;
+  /** 当前供应商不支持深度思考（隐藏药丸不行；保留禁用药丸 + title 说明原因）。 */
+  thinkingUnsupported?: boolean;
+  /** 261231 第三轮：当前生效模型（会话覆盖 ?? 设置默认；空 = 未配置模型）。未传/无 onSelectModel 不渲染模型药丸。 */
+  model?: string;
+  /** 同供应商可选模型（controller 已合并静态兜底 + 懒加载 + 默认/当前值）。 */
+  modelOptions?: readonly string[];
+  /** 模型列表是否正在拉取（仅菜单内轻提示；失败静默回落静态列表）。 */
+  modelListLoading?: boolean;
+  /** 打开模型菜单时触发懒加载（controller 做缓存 + 在途去重）。 */
+  onLoadModels?: () => void;
+  /** 选择本次写作会话的模型覆盖（不自动发送、不改设置默认）。 */
+  onSelectModel?: (model: string) => void;
+  /** 模型菜单底部「管理模型…」→ 设置 → AI 助手。 */
+  onOpenSettings?: () => void;
+  /** A1：草稿恢复后提示「请重新添加附件」（附件不跨会话恢复）。 */
+  attachRestoreHint?: boolean;
+  /** A5：快捷改写 / 追问写入后聚焦输入框（值变化即触发一次）。 */
+  focusSignal?: number;
   placeholder?: string;
   onInput: (value: string) => void;
   onSend: () => void;
@@ -67,7 +87,8 @@ function promptTitleOf(promptText: string): string {
 }
 
 export function AiComposer({
-  mode, input, busy, promptText, docRefs, attachRefs, treeNodes, thinking, placeholder = "从这里开始对话",
+  mode, input, busy, promptText, docRefs, attachRefs, treeNodes, thinking, thinkingUnsupported = false, model, modelOptions, modelListLoading = false, onLoadModels, onSelectModel, onOpenSettings, attachRestoreHint = false, focusSignal,
+  placeholder = "从这里开始对话",
   onInput, onSend, onStop, onThinkingChange, onSetPrompt, onSetDocRefs, onAddAttachments, onRemoveAttachment, onPickLocalFiles, onPasteImages,
 }: AiComposerProps) {
 
@@ -80,6 +101,13 @@ export function AiComposer({
    */
   const [promptAnchor, setPromptAnchor] = useState<HTMLElement | null>(null);
   const [docAnchor, setDocAnchor] = useState<HTMLElement | null>(null);
+  /** A4：已选资料 chip 展开的清单气泡（输入阶段只展示现有数据：篇名 / 类型 / 篇数 / 所在笔记本）。 */
+  const [docChipAnchor, setDocChipAnchor] = useState<HTMLElement | null>(null);
+  const docChipPop = usePopoverPosition({ open: Boolean(docChipAnchor), anchor: docChipAnchor, gap: 6, margin: 10, width: 360 });
+  const docPillRef = useRef<HTMLButtonElement | null>(null);
+  /** 261231 第三轮：模型选择器（与提示词同一行；菜单用既有 Overlay Menu + .ln-menu__item + 选中勾）。 */
+  const [modelAnchor, setModelAnchor] = useState<HTMLElement | null>(null);
+  const modelMenuPos = usePopoverPosition({ open: Boolean(modelAnchor), anchor: modelAnchor, gap: 6, margin: 10, width: 300 });
   const [attachAnchor, setAttachAnchor] = useState<HTMLElement | null>(null);
   /** 附件来源菜单（文档附件 / 本机文件）。 */
   const [attachMenuAnchor, setAttachMenuAnchor] = useState<HTMLElement | null>(null);
@@ -90,6 +118,44 @@ export function AiComposer({
   const attachBtnRef = useRef<HTMLButtonElement | null>(null);
   /** 261116 P1-3：O(全树) 映射只在 treeNodes 变时重建（打字/切附件不再每键重算）。 */
   const docTitleById = useMemo(() => buildDocTitleMap(treeNodes), [treeNodes]);
+  /** A4：所在笔记本（能从 tree 取则取）；同样只在 treeNodes 变时重建。 */
+  const docNotebookById = useMemo(() => buildDocNotebookMap(treeNodes), [treeNodes]);
+  /** 模型药丸文本与菜单项：始终包含当前选中值（防御 controller 未合并时的旧调用），去重保序。 */
+  const modelDisplay = model?.trim() || "未配置模型";
+  const menuModels = useMemo(() => {
+    const list: string[] = [];
+    const seen = new Set<string>();
+    const add = (value: unknown) => {
+      if (typeof value !== "string") return;
+      const trimmed = value.trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      list.push(trimmed);
+    };
+    for (const item of modelOptions ?? []) add(item);
+    add(model ?? "");
+    return list;
+  }, [modelOptions, model]);
+
+  /** 打开模型菜单时懒加载同供应商模型；设置保存 / 供应商切换使回调身份变化时也会刷新。 */
+  useEffect(() => {
+    if (!modelAnchor) return;
+    onLoadModels?.();
+  }, [modelAnchor, onLoadModels]);
+  /** 生成中关闭模型菜单（药丸本身同时禁用，与深度思考开关同口径）。 */
+  useEffect(() => {
+    if (busy) setModelAnchor(null);
+  }, [busy]);
+
+  /** A5：快捷改写 / 追问写入后把焦点交给输入框（不是点击即发送）。 */
+  useEffect(() => {
+    if (!focusSignal) return;
+    const area = textareaRef.current;
+    if (!area) return;
+    area.focus();
+    const end = area.value.length;
+    try { area.setSelectionRange(end, end); } catch { /* 非输入元素/只读时忽略 */ }
+  }, [focusSignal]);
 
   const canSend = input.trim().length > 0 && !busy;
   /**
@@ -123,8 +189,14 @@ export function AiComposer({
 
   return (
     <div className="aiw-composer">
-      {(promptText || (caps.docs && docRefs.length > 0) || attachRefs.length > 0) && (
+      {(promptText || (caps.docs && docRefs.length > 0) || attachRefs.length > 0 || attachRestoreHint) && (
         <div className="aiw-composer__chips">
+          {attachRestoreHint && (
+            <span className="aiw-draft-hint" role="status">
+              <Paperclip size={12} aria-hidden="true" />
+              请重新添加附件
+            </span>
+          )}
           {promptText && (
             <div className="ln-tag aiw-chip">
               <Sparkles size={13} aria-hidden="true" />
@@ -135,13 +207,65 @@ export function AiComposer({
             </div>
           )}
           {caps.docs && docRefs.length > 0 && (
-            <div className="ln-tag aiw-chip">
-              <FileText size={13} aria-hidden="true" />
-              <span className="ln-ellipsis">{docRefs.length} 篇文档</span>
-              <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-chip__close" aria-label="清空已选文档" onClick={() => onSetDocRefs([])}>
-                <X size={12} aria-hidden="true" />
-              </button>
-            </div>
+            <>
+              <div className="ln-tag aiw-chip aiw-doc-chip">
+                <FileText size={13} aria-hidden="true" />
+                <button
+                  type="button"
+                  className="aiw-doc-chip__toggle"
+                  aria-expanded={Boolean(docChipAnchor)}
+                  aria-haspopup="dialog"
+                  title="查看已选资料"
+                  onClick={(event) => setDocChipAnchor(docChipAnchor ? null : event.currentTarget)}
+                >
+                  <span className="ln-ellipsis">{docRefs.length} 篇文档</span>
+                </button>
+                <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-chip__close" aria-label="清空已选文档" onClick={() => onSetDocRefs([])}>
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </div>
+              <Popover
+                open={Boolean(docChipAnchor)}
+                onDismiss={() => setDocChipAnchor(null)}
+                label="已选资料"
+                className="aiw-docs"
+                style={docChipPop.style ?? undefined}
+                surfaceRef={docChipPop.surfaceRef}
+              >
+                <div className="aiw-docs__head">
+                  <span className="aiw-docs__title">已选资料</span>
+                  <span className="aiw-docs__count">{docRefs.length} 篇</span>
+                </div>
+                <div className="aiw-docs__list" role="list">
+                  {docRefs.map((ref) => {
+                    const notebook = ref.kind === "note" ? docNotebookById.get(ref.id) : undefined;
+                    return (
+                      <div key={docRefKey(ref)} className="aiw-docs__row" role="listitem">
+                        {ref.kind === "quick-note"
+                          ? <Feather size={13} className="aiw-docs__icon" aria-hidden="true" />
+                          : <FileText size={13} className="aiw-docs__icon" aria-hidden="true" />}
+                        <span className="ln-ellipsis aiw-docs__name" title={ref.title}>{ref.title}</span>
+                        {notebook && <span className="ln-ellipsis aiw-docs__notebook" title={notebook}>{notebook}</span>}
+                        <span className="aiw-docs__kind">{ref.kind === "quick-note" ? "小记" : "文档"}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="aiw-docs__foot">
+                  <button
+                    type="button"
+                    className="ln-btn ln-btn--secondary ln-btn--compact aiw-docs__replace"
+                    onClick={() => {
+                      const anchor = docPillRef.current ?? docChipAnchor;
+                      setDocChipAnchor(null);
+                      setDocAnchor(anchor);
+                    }}
+                  >
+                    更换文档
+                  </button>
+                </div>
+              </Popover>
+            </>
           )}
           {attachRefs.map((ref) => {
             const label = aiWritingAttachmentLabel(ref);
@@ -204,6 +328,7 @@ export function AiComposer({
         }}
       />
       <div className="aiw-composer__bar">
+        {/* 261231 第三轮（追加布局修正）：左侧工具组 = 深度思考 → 提示词 → docs 文档胶囊；模型选择器在右侧发送组附件左侧。 */}
         <div className="aiw-composer__tools">
           {thinking !== undefined && (
             <button
@@ -214,6 +339,20 @@ export function AiComposer({
               title={thinking ? "深度思考已开启" : "深度思考已关闭"}
               disabled={busy}
               onClick={() => onThinkingChange(!thinking)}
+            >
+              <Brain size={14} aria-hidden="true" />
+              <span>深度思考</span>
+            </button>
+          )}
+          {thinking === undefined && thinkingUnsupported && (
+            /* 当前供应商没有思考能力 ⇒ 不静默缺少「深度思考」：保留禁用药丸并说明原因。 */
+            <button
+              type="button"
+              className="ln-pill"
+              aria-label="深度思考（当前供应商不支持）"
+              aria-pressed={false}
+              title="当前供应商不支持深度思考"
+              disabled
             >
               <Brain size={14} aria-hidden="true" />
               <span>深度思考</span>
@@ -230,6 +369,7 @@ export function AiComposer({
           </button>
           {mode === "docs" && (
             <button
+              ref={docPillRef}
               type="button"
               className={"ln-pill" + (docRefs.length > 0 ? " is-on" : "")}
               aria-expanded={Boolean(docAnchor)}
@@ -241,6 +381,22 @@ export function AiComposer({
           )}
         </div>
         <div className="aiw-composer__send">
+          {onSelectModel && (
+            /* 261231 第三轮（追加布局修正）：模型药丸放右侧发送组、附件左侧（靠右对齐）；窄宽度先压缩省略模型名。 */
+            <button
+              type="button"
+              className={"ln-pill aiw-model-pill" + (modelAnchor ? " is-on" : "")}
+              aria-label={"模型：" + modelDisplay}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(modelAnchor)}
+              title={model ? "当前模型：" + model + "（本次写作会话覆盖；默认模型在设置 → AI 助手中修改）" : "未配置模型（到设置 → AI 助手配置）"}
+              disabled={busy || !model}
+              onClick={(event) => setModelAnchor(modelAnchor ? null : event.currentTarget)}
+            >
+              <span className="ln-ellipsis aiw-model-pill__name">{modelDisplay}</span>
+              <ChevronDown size={13} className="aiw-model-pill__chevron" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             ref={(node) => { attachBtnRef.current = node; }}
@@ -268,6 +424,45 @@ export function AiComposer({
           )}
         </div>
       </div>
+      <Menu
+        open={Boolean(modelAnchor)}
+        onDismiss={() => setModelAnchor(null)}
+        label="选择模型"
+        className="aiw-models"
+        style={modelMenuPos.style ?? undefined}
+        surfaceRef={modelMenuPos.surfaceRef}
+      >
+        {menuModels.map((option) => {
+          const selected = option === (model ?? "").trim();
+          return (
+            <button
+              key={option}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              className={"ln-menu__item aiw-models__item" + (selected ? " is-selected" : "")}
+              title={option}
+              onClick={() => { setModelAnchor(null); onSelectModel?.(option); }}
+            >
+              <span className="ln-ellipsis aiw-models__name">{option}</span>
+              {selected && <Check size={14} className="aiw-models__check" aria-hidden="true" />}
+            </button>
+          );
+        })}
+        {modelListLoading && <p className="aiw-models__hint" role="status">正在获取模型列表…</p>}
+        <p className="aiw-models__note">此处选择仅本次写作会话生效；默认模型在设置 → AI 助手中修改。</p>
+        <div className="context-menu-sep" role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className={"ln-menu__item aiw-models__item" + (onOpenSettings ? "" : " is-disabled")}
+          disabled={!onOpenSettings}
+          onClick={() => { setModelAnchor(null); onOpenSettings?.(); }}
+        >
+          <Settings2 size={15} aria-hidden="true" />
+          <span className="ln-ellipsis aiw-models__name">管理模型…</span>
+        </button>
+      </Menu>
       <AiPromptLibrary
         open={Boolean(promptAnchor)}
         anchor={promptAnchor}

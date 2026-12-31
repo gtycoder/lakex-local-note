@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Tooltip } from "../components/ui/Tooltip";
-import { SpaceGlyph } from "./SpaceGlyph";
+import { SpaceGlyph } from "../components/ui/SpaceGlyph";
 import { useHiddenDesktopSpaces } from "../hooks/useHiddenDesktopSpaces";
 import { useRailZones } from "../hooks/useRailOrder";
 import { getRailZones, setRailZones } from "../lib/railOrderStore";

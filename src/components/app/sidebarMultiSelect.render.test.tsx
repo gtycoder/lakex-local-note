@@ -452,7 +452,7 @@ describe("多选右键菜单（261106 task-88；261106 副本第 4 项；261107 
     expect(document.querySelector('[role="status"]')?.textContent).toBe("已创建 2 个副本");
   });
 
-  it("单条右键按组加分隔线（261120：文档 = 上下方新建 + 新建子菜单 + 原有 5 组）", () => {
+  it("单条右键按组加分隔线（261120：文档 = 上下方新建 + 新建子菜单 + 原有 5 组；K6 尾部排序方式）", () => {
     render();
     const tokens = (): string[] => {
       // 只取最外层菜单：导出是子菜单，内层项不能算进主菜单分组。
@@ -476,18 +476,19 @@ describe("多选右键菜单（261106 task-88；261106 副本第 4 项；261107 
       "创建副本", "移动…", "---",
       "历史版本", "标签…", "属性", "---",
       "锁定（只读）", "---",
+      "手动排序", "按名称", "按最近更新", "---",
       "删除",
     ]);
     act(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
 
     rightClick("g1");
     // 分组行没有"文档兄弟"语义 ⇒ 没有任何新建入口（第三个「新建」已按用户要求去掉）
-    expect(tokens()).toEqual(["重命名", "置顶", "移动…", "---", "删除"]);
+    expect(tokens()).toEqual(["重命名", "置顶", "移动…", "---", "手动排序", "按名称", "按最近更新", "---", "删除"]);
     act(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
 
     rightClick("nb");
     // 261120 用户点单：笔记本行新增「收起」（与重命名、删除并列；笔记本本来没有置顶）
-    expect(tokens()).toEqual(["重命名", "收起", "---", "删除"]);
+    expect(tokens()).toEqual(["重命名", "收起", "---", "手动排序", "按名称", "按最近更新", "---", "删除"]);
   });
 
   it("单条右键「置顶」⇒ 写入设备本地 + 出现置顶区；再次右键变为「取消置顶」", () => {
@@ -572,5 +573,68 @@ describe("创建副本入口（261106）：单条右键 + 多选右键菜单", (
     clickBarButton("创建副本"); await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(mocks.duplicateNotes).toHaveBeenCalledWith(expect.objectContaining({ ids: ["n1"] }));
     expect(document.querySelector('[role="status"]')?.textContent).toBe("已创建 1 个副本");
+  });
+});
+
+describe("K9 目录多选轻量批量条（261231 批准）", () => {
+  const batchBar = (): HTMLElement | null => document.querySelector<HTMLElement>(".tree-batch-bar");
+  const batchBarButton = (text: string): HTMLButtonElement => {
+    const found = [...(batchBar()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((btn) => (btn.textContent ?? "").trim() === text);
+    if (!found) throw new Error("找不到批量条按钮：" + text);
+    return found;
+  };
+
+  it("仅多选时出现：已选 n 项 + 移动到… / 删除 / 导出… / 取消；普通点击不出现", () => {
+    render();
+    expect(batchBar()).toBeNull();
+    clickRow("n1", { metaKey: true });
+    expect(batchBar()).not.toBeNull();
+    expect(batchBar()!.querySelector(".tree-batch-bar__count")?.textContent).toBe("已选 1 项");
+    expect([...batchBar()!.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim())).toEqual(["移动到…", "删除", "导出…", "取消"]);
+    expect(batchBarButton("删除").disabled).toBe(false);
+    clickRow("n2", { metaKey: true });
+    expect(batchBar()!.querySelector(".tree-batch-bar__count")?.textContent).toBe("已选 2 项");
+    clickRow("n3");
+    expect(batchBar()).toBeNull();
+  });
+
+  it("取消清空选择与批量条（复用右键同一套选择状态机）", () => {
+    render();
+    clickRow("n1", { metaKey: true });
+    clickRow("n2", { metaKey: true });
+    act(() => { batchBarButton("取消").click(); });
+    expect(batchBar()).toBeNull();
+    expect(selectedCount()).toBe(0);
+  });
+
+  it("移动到…复用现有树形移动弹层", () => {
+    render();
+    clickRow("n1", { metaKey: true });
+    clickRow("n2", { metaKey: true });
+    act(() => { batchBarButton("移动到…").click(); });
+    expect(document.querySelector(".move-target-tree-dialog__item")).not.toBeNull();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent ?? "").toContain("当前位置");
+  });
+
+  it("删除走同一套二次确认 + batch_notes.trash；成功后清空选择", async () => {
+    render();
+    clickRow("n1", { metaKey: true });
+    clickRow("n2", { metaKey: true });
+    act(() => { batchBarButton("删除").click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(document.body.textContent).toContain("删除 2 项？");
+    await act(async () => { dialogButton("删除")!.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(mocks.batchNotes).toHaveBeenCalledWith({ action: "trash", ids: ["n1", "n2"] });
+    expect(batchBar()).toBeNull();
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("已删除 2 项");
+  });
+
+  it("混选分组：删除禁用、移动可用", () => {
+    render();
+    clickRow("n1", { metaKey: true });
+    clickRow("g1", { metaKey: true });
+    expect(batchBarButton("删除").disabled).toBe(true);
+    expect(batchBarButton("移动到…").disabled).toBe(false);
+    expect(batchBarButton("导出…").disabled).toBe(false);
   });
 });

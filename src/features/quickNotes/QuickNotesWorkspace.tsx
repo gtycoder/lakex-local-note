@@ -11,18 +11,22 @@
  */
 
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowUpDown, Check, ChevronDown, FilePlus, Feather, Filter, LayoutList, LoaderCircle, MoreHorizontal, Plus, RotateCcw, Search, StickyNote, Tag, Trash, X } from "lucide-react";
+import { ArrowUpDown, Check, FilePlus, Feather, Filter, Image as ImageIcon, LayoutList, ListChecks, LoaderCircle, MoreHorizontal, Paperclip, Pin, Plus, RotateCcw, Search, StickyNote, Tag, Trash, X } from "lucide-react";
 import { native } from "../../lib/native";
 import { QuickNotesVirtualList } from "../../components/app/QuickNotesVirtualList";
+import { SpaceTitle } from "../../components/app/SpaceHeader";
+import { QuickNoteFilterBar } from "../../components/app/QuickNoteFilterBar";
 import { formatListTime } from "../../core/dateFormat";
-import { QUICK_NOTE_VERSION, quickNoteSummary } from "../../core/quickNoteModel";
+import { QUICK_NOTE_VERSION } from "../../core/quickNoteModel";
 // 小记排序：**两端共用的单一来源**（档位/文案/比较器/本机持久化都在这里；261015 用户要求桌面与移动统一）
 import { QUICK_NOTE_SORT_OPTIONS, quickNoteSortTime } from "../../core/quickNoteSort";
 import type { NoteDocument, QuickNoteDocument, QuickNoteListSummary, TreeNode } from "../../lib/types";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import { QuickNoteTagPicker } from "./QuickNoteTagPicker";
+import { QuickNoteTagFilterPicker } from "./QuickNoteTagFilterPicker";
+import { QuickNoteBatchTagPicker, type QuickNoteBatchTagChanges } from "./QuickNoteBatchTagPicker";
 import { QuickNoteFilterDialog, type QuickNoteFilterState } from "./QuickNoteFilterDialog";
-import { isQuickNoteTimeFilterActive, quickNoteTimeFilterLabel } from "../../core/quickNoteFilters";
+import { quickNoteTimeFilterLabel } from "../../core/quickNoteFilters";
 import { addQuickNoteTagId, removeQuickNoteTagId, type QuickNoteTagFilter } from "../../core/quickNoteTags";
 import { QUICK_NOTE_TYPE_OPTIONS, type QuickNoteTypeFilter } from "../../core/quickNoteTypeFilter";
 import { useAnchoredMenu } from "../../hooks/useAnchoredMenu";
@@ -43,6 +47,12 @@ import {
   clampQuickNotesListWidth, readQuickNotesListWidth, writeQuickNotesListWidth,
 } from "./quickNotesListWidth";
 import { draftOf, hasDraftContent } from "../../components/model/quickNoteDraft";
+import { useQuickNoteSearch } from "./useQuickNoteSearch";
+import { useQuickNoteBodySearch } from "./useQuickNoteBodySearch";
+import { formatQuickNoteSavedAt } from "./quickNoteSaveFeedback";
+import { QUICK_NOTE_PINNED_GROUP_KEY, pickRandomQuickNote, quickNoteTimelineGroup } from "./quickNoteDateGroups";
+import { countQuickNoteChecklist, hasQuickNoteAttachment, quickNoteListLabel, splitQuickNoteMatch } from "./quickNoteListDisplay";
+import { hasActiveQuickNoteFilters, type QuickNoteFilterChip, type QuickNoteFiltersSnapshot } from "./quickNoteFilterSummary";
 
 /** 历史版本面板会带内核只读 viewer ⇒ 只在打开时加载（桌面内核 lazy 边界，禁止静态 import）。 */
 const QuickNoteHistoryPanel = lazy(() => import("./QuickNoteHistoryPanel").then((m) => ({ default: m.QuickNoteHistoryPanel })));
@@ -75,6 +85,8 @@ interface QuickNotesWorkspaceProps {
   cloudReady?: boolean;
   /** 桌面文档编辑器的同一份偏好：字号 / 固定工具条 / 浮动工具栏（让列表编辑与小记编辑同套 Lake 体验）。 */
   editorPrefs?: { fontSize?: number; showToolbar?: boolean; floatingToolbar?: boolean };
+  /** 无结果空态的「用全局搜索（⌘K）」出口（App 注入 = sidebarOpenSearch；缺省则只给清除筛选）。 */
+  onOpenGlobalSearch?: () => void;
 }
 
 
@@ -90,24 +102,13 @@ const placeholderDocument = (item: QuickNoteListSummary): QuickNoteDocument => (
   ...item,
   content: { version: QUICK_NOTE_VERSION, text: item.previewText, body: "", images: [], tagIds: item.tagIds, tags: item.tags },
 });
-/**
- * 列表行的标题文案：与资源页标题共用 `quickNoteSummary`（261214 用户定稿：前 30 字）。
- * 输入是主进程的 `previewText`（截断 120 字）；先剥掉内核 text/plain 的待办前缀 `[ ]` / `[x]`。
- */
-const indexLabel = (item: QuickNoteListSummary): string => {
-  const raw = (item.previewText || "").replace(/^\[\s*[xX]?\s*\]\s*/, "").trim();
-  if (!raw) return "（无文字）";
-  const summary = quickNoteSummary(raw);
-  return raw.length > summary.length ? `${summary}…` : summary;
-};
-
 /** 列表版式的时间戳（对齐云端）：今天 = 「今天 HH:MM」，其余 = 「MM-DD」。 */
 function indexStamp(iso: string): string {
   return formatListTime(new Date(iso), new Date());
 }
 
 export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNotesWorkspaceProps>(function QuickNotesWorkspace(props, ref) {
-  const { notebooks: notebookNodes, visible = true, onConverted, onDirtyChange, cloudReady = true, editorPrefs } = props;
+  const { notebooks: notebookNodes, visible = true, onConverted, onDirtyChange, cloudReady = true, editorPrefs, onOpenGlobalSearch } = props;
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<QuickNoteListSummary | null>(null);
   /** 待转成正式笔记的小记（多选时是一批） */
@@ -115,21 +116,32 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   /** 多选模式与已选集合（仅本机交互状态，不进 S3） */
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-  /** 列表视图：搜索（点击放大镜展开）与 ⋯ 菜单（类型/排序/批量操作）。 */
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchInput, setSearchInput] = useState("");
+  /** 空间内搜索（Q6）：输入 / 防抖 / Enter 提交 / Esc 清除都在这个 hook 里；过滤链仍在 useQuickNoteFilters。 */
+  const search = useQuickNoteSearch();
+  const { searchOpen, searchInput, searchQuery } = search;
+  /** Q6b：空间内正文搜索（复用 quick_notes_fts；整条查询按短语匹配，不拆词 AND）。 */
+  const bodySearch = useQuickNoteBodySearch(searchQuery);
+  const bodyHitIds = useMemo(() => (bodySearch.hits.size > 0 ? new Set(bodySearch.hits.keys()) : null), [bodySearch.hits]);
+  /** Q4b：置顶组折叠（默认展开；会话内本地状态，不写 localStorage / 库 / S3）。 */
+  const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
 
   // 五个菜单（排序 / 类型筛选 / 标签筛选 / ⋯ / 行内⋯）统一走锚定菜单原语（DT-12）：open 状态、锚点按钮、
   // aria-haspopup/expanded 与「已开则收」都在 hook 里；定位仍是测量式（内部 usePopoverPosition，DT-03），
   // gap/margin 保持原 clampPopoverPosition 口径的 6（几何不变）。
   const sortMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const filterMenu = useAnchoredMenu({ gap: 6, margin: 6 });
-  const tagMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const moreMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   /** 行内⋯菜单：同一个菜单服务多行，id 由 hook 记账（对齐云端图2）。 */
   const rowMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const [tagPickerFor, setTagPickerFor] = useState<{ noteId: string; anchor: HTMLElement } | null>(null);
   const [tagPickerBusy, setTagPickerBusy] = useState(false);
+  /** Q7：可搜索单选标签选择器（「更多标签…」打开）。 */
+  const [tagFilterAnchor, setTagFilterAnchor] = useState<HTMLElement | null>(null);
+  /** Q2：多选批量加/移标签（批量条「标签」按钮打开）。 */
+  const [batchTagAnchor, setBatchTagAnchor] = useState<HTMLElement | null>(null);
+  const [batchTagBusy, setBatchTagBusy] = useState(false);
+  /** Q5：写作卡保存成功后的行内轻提示（「已保存 HH:MM」）；不弹 toast。 */
+  const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   /** 261224：当前打开历史版本面板的小记（null = 关）。 */
@@ -162,12 +174,13 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
    * 筛选 / 版式 / 展示偏好（261112 R1 Q19-5）：过滤链与持久化见 useQuickNoteFilters。
    * 排序档位/比较器仍只来自 core/quickNoteSort；版式/置顶仍只存本机。
    */
-  const filters = useQuickNoteFilters({ items, tagDirectory });
+  const filters = useQuickNoteFilters({ items, tagDirectory, searchQuery, bodyHitIds, pinnedCollapsed });
   const {
     sortBy, setSortBy, sortLabel, viewMode, setViewMode,
     tagFilter, setTagFilter, timeFilter, setTimeFilter, typeFilter, setTypeFilter,
-    searchQuery, setSearchQuery, pinned, togglePin,
-    tagIndex, tagOptions, visibleItems, listItems,
+    pinned, togglePin, onThisDay, setOnThisDay,
+    tagIndex, tagOptions, listItems,
+    pinnedMatchedCount, pinnedCollapseActive, baseTotalCount,
   } = filters;
   useScrollFade(indexListRef, viewMode);
 
@@ -205,6 +218,25 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
   } = draft;
   const activeIsEditing = editingDraft !== null;
 
+  // ── Q1：选区只对「当前可见集」生效 ─────────────────────────────────────────
+  // 展示结果 = listItems（已含时间/标签/类型/那年今日与搜索）；选中集始终按它收窄：
+  // 全选 / 批量转换 / 批量删除 / 批量标签都只看 selectedVisible，不会碰隐藏项。
+  const selectedVisible = useMemo(() => listItems.filter((item) => selected.has(item.id)), [listItems, selected]);
+  const allVisibleSelected = listItems.length > 0 && selectedVisible.length === listItems.length;
+  /** 筛选摘要栏（Q3+Q7）：快筛标签与 chips 都从同一份生效状态派生。 */
+  const filterSnapshot = useMemo<QuickNoteFiltersSnapshot>(() => ({
+    searchQuery, timeFilter, typeFilter, tagFilter, onThisDay,
+  }), [searchQuery, timeFilter, typeFilter, tagFilter, onThisDay]);
+  /** Q8：时间线分组（置顶单独成组；其余按当前排序口径的时间字段分今天/昨天/本周/更早）。 */
+  const timelineGroupOf = useCallback((item: QuickNoteListSummary) => quickNoteTimelineGroup(item, sortBy, pinned), [sortBy, pinned]);
+  const savedHint = savedAt ? `已保存 ${savedAt}` : null;
+  /** Q4b：置顶组头（只卡片视图传；折叠时组头仍在但置顶条目不在 items/listItems；展开时与 Q8 现状一致）。 */
+  const togglePinnedCollapsedRef = useRef<() => void>(() => undefined);
+  const leadingPinnedGroup = useMemo(() => (pinnedMatchedCount > 0 ? {
+    key: QUICK_NOTE_PINNED_GROUP_KEY, label: "置顶", count: pinnedMatchedCount, collapsed: pinnedCollapsed,
+    onToggle: () => togglePinnedCollapsedRef.current(),
+  } : null), [pinnedMatchedCount, pinnedCollapsed]);
+
   // 卸载时清掉撤销窗口的删除计时器（列表版本号由 list hook 自己失效）。
   useEffect(() => () => {
     if (deleteTimer.current !== null) window.clearTimeout(deleteTimer.current);
@@ -220,6 +252,33 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
 
   useEffect(() => { pendingDeleteIdRef.current = pendingDelete?.id ?? null; }, [pendingDelete]);
 
+  // Q1：搜索 / 时间 / 类型 / 标签 / 那年今日任一条件变化（listItems 变化）⇒ 选区收敛到可见集；
+  // 收敛后一条不剩时退出多选态，避免留下「已选 0 条」的空批量条（手动取消勾选不会触发这里）。
+  useEffect(() => {
+    setSelected((current) => {
+      if (current.size === 0) return current;
+      const visible = new Set(listItems.map((item) => item.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of current) { if (visible.has(id)) next.add(id); else changed = true; }
+      return changed ? next : current;
+    });
+  }, [listItems]);
+  useEffect(() => {
+    if (selecting && selected.size > 0 && selectedVisible.length === 0) { setSelecting(false); setSelected(new Set()); }
+  }, [selecting, selected, selectedVisible]);
+  // 批量标签选择器打开期间可见选区清空（取消选择 / 标签筛选把行收走）⇒ 关掉选择器并清锚点，避免下次选择时自己弹回来。
+  useEffect(() => {
+    if (batchTagAnchor && selectedVisible.length === 0) setBatchTagAnchor(null);
+  }, [batchTagAnchor, selectedVisible.length]);
+
+  // Q5：行内「已保存 HH:MM」轻提示自动淡出（不弹 toast）。
+  useEffect(() => {
+    if (!savedAt) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
+
   /** 全局搜索命中：只**定位并高亮**，不自动进编辑态（用户 261021 点单）。 */
   async function revealNote(id: string): Promise<void> {
     const target = items.find((item) => item.id === id) ?? (await refreshItems()).find((item) => item.id === id);
@@ -229,11 +288,25 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     }
     setTagFilter({ kind: "all" });
     setTypeFilter("all");
-    setSearchOpen(false);
-    setSearchInput("");
-    setSearchQuery("");
+    setTimeFilter({ kind: "any" });
+    setOnThisDay(false);
+    search.close();
+    // Q4b：折叠的置顶组里若要定位的那条被藏起来，先展开置顶组（与「先清筛选再定位」同一口径）。
+    if (pinned.has(id)) setPinnedCollapsed(false);
     setRevealNoteId(id);
   }
+
+  /** Q4b：折叠/展开置顶组。折叠会藏起正在编辑的置顶小记 ⇒ 先过保存闸并收起编辑态；其它情况只切本地状态。 */
+  async function togglePinnedCollapsed(): Promise<void> {
+    const next = !pinnedCollapsed;
+    if (next && editingDraft && editingId && pinned.has(editingId)) {
+      if (!(await saveBeforeSwitch())) return; // 保存失败＝留在编辑里（不折叠，正文不丢）
+      setEditingId(null);
+      setEditingDraft(null);
+    }
+    setPinnedCollapsed(next);
+  }
+  togglePinnedCollapsedRef.current = () => { void togglePinnedCollapsed(); };
 
   /** 261224 审查修复：编辑中直接开历史/恢复时，先把实时正文回写镜像并保存到磁盘，
    *  否则「恢复前先留档当前版本」存档的是旧磁盘版；确认恢复还会丢掉编辑器里未保存的输入。 */
@@ -300,14 +373,13 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       if (ok) { setEditingId(null); setEditingDraft(null); } // 保存成功（或无需保存）⇒ 收起编辑，落在已保存状态
     }
     setViewMode(next);
-    // 版式切换时收起所有浮层（列表视图的标签下拉/页头筛选/排序）
-    tagMenu.close();
+    // 版式切换时收起所有浮层（页头筛选/排序/标签选择器/批量标签）
     filterMenu.close();
     sortMenu.close();
     moreMenu.close();
-    setSearchOpen(false);
-    setSearchInput("");
-    setSearchQuery("");
+    setTagFilterAnchor(null);
+    setBatchTagAnchor(null);
+    search.close();
   }
 
   function scheduleDelete(item: QuickNoteListSummary) {
@@ -364,12 +436,20 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
 
   function exitSelecting() { setSelecting(false); setSelected(new Set()); }
 
+  /** Q1：全选 / 取消全选 = 当前展示结果（listItems），绝不含被筛选/搜索隐藏的项。 */
+  function toggleSelectAllVisible() {
+    setSelecting(true);
+    setSelected(allVisibleSelected ? new Set() : new Set(listItems.map((item) => item.id)));
+  }
+
   /** 批量删除：破坏性且不可恢复（小记不备份），先确认；不进撤销窗口（多选场景语义就是"确定删"）。 */
   async function deleteSelected() {
-    const ids = [...selected];
+    // Q1：只对「收敛到当前展示结果」的选区生效（selectedVisible 已按 listItems 交过集），隐藏项不会被误删。
+    const targets = selectedVisible;
+    const ids = targets.map((item) => item.id);
     if (ids.length === 0) return;
     if (!(await confirm({
-      title: `删除选中的 ${ids.length} 篇小记？`,
+      title: `删除选中的 ${ids.length} 条小记？`,
       body: "小记不备份，删除后无法恢复。",
       confirmText: "删除",
       danger: true,
@@ -396,6 +476,8 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
    * 保存没过被中止时不置位（用户还在编辑里，先处理保存）—— 由 startNewDraft 的返回值区分。
    */
   const autoSelectHoldRef = useRef(false);
+  /** Q1：搜索框刚打开、尚无查询时，默认选中 effect 先不抢着打开旧的第一条（避免搜索期间被旧条目占住）。 */
+  const autoOpenAfterSearchRef = useRef(false);
   const handleNewNote = async () => {
     const switched = await startNewDraft();
     // 本来就在新建草稿（没有可切的）同样算明确的「我要新建」：默认选中不得把它抢回去。
@@ -411,11 +493,16 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     // 隐藏时不预选（keep-alive 视图里建草稿没有意义，还要避免在不可见状态下触发"切换前保存"）
     if (loading || activeIsEditing) return;
     if (autoSelectHoldRef.current) return;
-    const first = visibleItems[0];
+    // Q1：刚点开搜索框、还没输入查询时不抢着把第一条重新打开（否则搜索期间又被旧条目占住，
+    // 搜索后默认打开就永远绕过搜索）。有查询或关闭搜索后，按当前展示结果 listItems 选第一条。
+    if (searchOpen && !searchQuery.trim() && autoOpenAfterSearchRef.current) return;
+    if (!searchOpen || searchQuery.trim()) autoOpenAfterSearchRef.current = false;
+    // Q1：默认打开第一条尊重搜索/筛选（用当前展示结果 listItems，不再绕过搜索）。
+    const first = listItems[0];
     if (!first) return;
     void startEditing(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, viewMode, loading, activeIsEditing, visibleItems.length]);
+  }, [visible, viewMode, loading, activeIsEditing, listItems[0]?.id, searchOpen, searchQuery]);
 
   /** 类型筛选：与标签筛选同一套「切筛选前先收住正在编辑的小记」口径，避免筛掉卡片时丢未保存正文。 */
   async function changeTypeFilter(next: QuickNoteTypeFilter): Promise<void> {
@@ -424,7 +511,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       setEditingId(null);
       setEditingDraft(null);
     }
-    // 语雀语义：类型筛选与标签筛选不叠加 —— 任何类型切换都清空标签筛选，标签条由 renderTagBar 隐藏。
+    // 语雀语义：类型筛选与标签筛选不叠加 —— 任何类型切换都清空标签筛选（摘要栏随之只显示类型条件）。
     setTagFilter({ kind: "all" });
     setTypeFilter(next);
   }
@@ -436,14 +523,13 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       setEditingId(null);
       setEditingDraft(null);
     }
-    setSearchOpen(true);
-    setSearchInput(searchQuery);
+    // 刚点开搜索框不算「该默认打开第一条」；等有查询或关闭搜索后再按 listItems 打开（见默认选中 effect）。
+    autoOpenAfterSearchRef.current = true;
+    search.open();
   }
 
   function closeSearch(): void {
-    setSearchOpen(false);
-    setSearchInput("");
-    setSearchQuery("");
+    search.close();
   }
 
   function toggleSearch(): void {
@@ -495,6 +581,113 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     }
   }
 
+  /** Q3：单删一个摘要 chip（只摘掉那一个条件，不做保存闸——放宽可见范围不会藏掉编辑中的卡片）。 */
+  function removeFilterChip(chip: QuickNoteFilterChip): void {
+    switch (chip.kind) {
+      case "search": closeSearch(); break;
+      case "time": setTimeFilter({ kind: "any" }); break;
+      case "type": setTypeFilter("all"); break;
+      case "untagged": setTagFilter({ kind: "all" }); break;
+      case "onThisDay": setOnThisDay(false); break;
+      case "tagInclude":
+        setTagFilter((current) => {
+          if (current.kind !== "selection") return current;
+          const include = current.include.filter((id) => id !== chip.tagId);
+          const exclude = [...current.exclude];
+          return include.length === 0 && exclude.length === 0 ? { kind: "all" } : { kind: "selection", include, exclude };
+        });
+        break;
+      case "tagExclude":
+        setTagFilter((current) => {
+          if (current.kind !== "selection") return current;
+          const include = [...current.include];
+          const exclude = current.exclude.filter((id) => id !== chip.tagId);
+          return include.length === 0 && exclude.length === 0 ? { kind: "all" } : { kind: "selection", include, exclude };
+        });
+        break;
+    }
+  }
+
+  /** Q3：清除全部筛选（摘要栏「清除全部」与空结果按钮共用）。 */
+  function clearAllFilters(): void {
+    closeSearch();
+    setTimeFilter({ kind: "any" });
+    setTypeFilter("all");
+    setTagFilter({ kind: "all" });
+    setOnThisDay(false);
+  }
+
+  /** Q10「那年今日」：会藏起当前编辑的卡片 ⇒ 与其它筛选同一套先收住编辑态口径。 */
+  async function toggleOnThisDay(): Promise<void> {
+    if (editingDraft) {
+      if (!(await saveBeforeSwitch())) return; // 一律过保存闸：空/无改动不写库，有改动自动保存（261124 用户点单）
+      setEditingId(null);
+      setEditingDraft(null);
+    }
+    setOnThisDay((current) => !current);
+  }
+
+  /** Q10「随机回顾」：从当前展示结果随机定位一条（卡片视图高亮滚动；列表视图打开该条）。 */
+  async function randomReview(): Promise<void> {
+    const target = pickRandomQuickNote(listItems);
+    if (!target) { setViewHint("当前列表里没有可回顾的小记"); return; }
+    if (viewMode === "list") { await startEditing(target); return; }
+    setRevealNoteId(target.id);
+  }
+
+  /** Q2：批量加/移标签——只改关系、不重写正文；逐条串行 setQuickNoteTags，部分失败按条汇总。 */
+  async function applyBatchTags(changes: QuickNoteBatchTagChanges): Promise<void> {
+    const targets = selectedVisible;
+    if (targets.length === 0) { setBatchTagAnchor(null); return; }
+    setBatchTagBusy(true); setError(null);
+    const updated: string[] = [];
+    const failures: Array<{ label: string; reason: string }> = [];
+    try {
+      for (const item of targets) {
+        let next: string[];
+        try {
+          next = [...item.tagIds];
+          for (const tagId of changes.remove) next = removeQuickNoteTagId(next, tagId);
+          for (const tagId of changes.add) next = addQuickNoteTagId(next, tagId);
+        } catch (reason) {
+          failures.push({ label: quickNoteListLabel(item.previewText), reason: getNativeErrorMessage(reason) });
+          continue;
+        }
+        if (next.length === item.tagIds.length && next.every((id) => item.tagIds.includes(id))) continue;
+        try {
+          const saved = await native.setQuickNoteTags(item.id, next);
+          list.invalidateListVersion();
+          cacheDetail(saved);
+          setItems((current) => current.map((candidate) => (candidate.id === item.id ? listSummaryOf(saved) : candidate)));
+          updated.push(item.id);
+        } catch (reason) {
+          failures.push({ label: quickNoteListLabel(item.previewText), reason: getNativeErrorMessage(reason) });
+        }
+      }
+    } finally {
+      setBatchTagBusy(false);
+      setBatchTagAnchor(null);
+    }
+    if (failures.length > 0) {
+      setError(`批量标签更新：成功 ${updated.length} 条，失败 ${failures.length} 条（${failures.map((failure) => `${failure.label}：${failure.reason}`).join("；")}）`);
+    } else if (updated.length > 0) {
+      setViewHint(`已更新 ${updated.length} 条小记的标签`);
+    }
+  }
+
+  /** Q5：写作卡保存——成功后给行内「已保存 HH:MM」（焦点由草稿域在重挂就绪后归还，不弹 toast）。 */
+  async function handleSaveCreate(): Promise<void> {
+    setSavedAt(null);
+    const result = await saveDraft(createDraft);
+    if (result.ok) setSavedAt(formatQuickNoteSavedAt(new Date()));
+  }
+
+  async function handleSaveCreateAndSync(): Promise<void> {
+    setSavedAt(null);
+    const result = await saveDraftAndSync(createDraft);
+    if (result.ok) setSavedAt(formatQuickNoteSavedAt(new Date()));
+  }
+
   /** 列表搜索输入（列表视图的索引头、卡片视图的右栏上方共用）。 */
   function renderSearchInput() {
     return (
@@ -503,53 +696,96 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <input
           className="ln-input__field"
           autoFocus value={searchInput} placeholder="搜索小记" aria-label="搜索小记"
-          onChange={(event) => setSearchInput(event.target.value)}
+          onChange={(event) => search.setSearchInput(event.target.value)}
+          onCompositionStart={() => search.onCompositionStart()}
+          onCompositionEnd={() => search.onCompositionEnd()}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !isImeConfirming(event)) { event.preventDefault(); setSearchQuery(searchInput.trim()); }
+            if (event.key === "Enter" && !isImeConfirming(event)) { event.preventDefault(); search.commit(); }
             if (event.key === "Escape") { event.preventDefault(); closeSearch(); }
           }}
         />
-        {searchInput && <button type="button" className="ln-iconbtn ln-iconbtn--compact quick-notes-index-search__clear" aria-label="清空搜索" onClick={() => { setSearchInput(""); setSearchQuery(""); }}><X size={13} /></button>}
+        {searchInput && <button type="button" className="ln-iconbtn ln-iconbtn--compact quick-notes-index-search__clear" aria-label="清空搜索" onClick={() => search.clear()}><X size={13} /></button>}
       </div>
     );
   }
 
-  /** 标签筛选条：两套版式共用一份；放在**右侧列表列**（对齐语雀），不再占据左侧写作区。 */
-  function renderTagBar() {
-    // 对齐语雀：类型筛选（图片/附件）生效时标签条隐藏；切回「小记」后标签筛选已被清空。
-    if (typeFilter !== "all" || tagFilter.kind === "selection" || items.length === 0 || tagIndex.tags.length === 0) return null;
+  /** 筛选摘要栏（Q3+Q7 合成同一条工具行）：快筛 / 摘要 chips + 清除全部 + 结果计数，两套版式共用。 */
+  function renderFilterBar() {
+    // Q4b：折叠置顶组且全部小记都是置顶时，可见全集为空 ⇒ 不显示快筛/计数，只留置顶组头 + 空态提示。
+    if (items.length === 0 || baseTotalCount === 0) return null;
     return (
-      <div className="quick-notes-tagbar" role="group" aria-label="按标签筛选小记">
-        {/* 「全部」= 默认态（不筛标签）：用户 261111 点单，必须能一键回到全量列表。 */}
-        <button
-          className={"ln-chip" + (tagFilter.kind === "all" ? " is-selected" : "")}
-          aria-pressed={tagFilter.kind === "all"}
-          onClick={() => void changeTagFilter({ kind: "all" })}
-        >
-          <span>全部</span><span className="ln-chip__count">({items.length})</span>
-        </button>
-        {tagIndex.tags.map((tag) => (
-          <button
-            key={tag.id}
-            className={"ln-chip" + (tagFilter.kind === "tag" && tagFilter.id === tag.id ? " is-selected" : "")}
-            onClick={() => void changeTagFilter(tagFilter.kind === "tag" && tagFilter.id === tag.id ? { kind: "all" } : { kind: "tag", id: tag.id })}
-          >
-            <span className="ln-ellipsis">{tag.name}</span><span className="ln-chip__count">({tag.count})</span>
-          </button>
-        ))}
-        {tagIndex.untaggedCount > 0 && (
-          <button className={"ln-chip" + (tagFilter.kind === "untagged" ? " is-selected" : "")} onClick={() => void changeTagFilter(tagFilter.kind === "untagged" ? { kind: "all" } : { kind: "untagged" })}>
-            <span>无标签</span><span className="ln-chip__count">({tagIndex.untaggedCount})</span>
-          </button>
-        )}
-      </div>
+      <QuickNoteFilterBar
+        state={filterSnapshot}
+        tags={tagIndex.tags}
+        tagOptions={tagOptions}
+        untaggedCount={tagIndex.untaggedCount}
+        totalCount={baseTotalCount}
+        visibleCount={listItems.length}
+        onSelectTag={(next) => { void changeTagFilter(next); }}
+        onRemoveChip={removeFilterChip}
+        onClearAll={clearAllFilters}
+        onMoreTags={setTagFilterAnchor}
+      />
     );
   }
+
+  /** Q6b 搜索状态条：正文搜索中 / 失败降级 / 关键词过长（不误报无结果、失败可重试）。 */
+  const searchStatusNote = searchQuery.trim() ? (
+    bodySearch.pending ? (
+      <div className="quick-notes-search-status" role="status"><LoaderCircle className="spin" size={12} aria-hidden="true" /><span>正在搜索正文…</span></div>
+    ) : bodySearch.status === "error" ? (
+      <div className="quick-notes-search-status quick-notes-search-status--error" role="status">
+        <span>正文搜索失败，已降级为标题/标签搜索{bodySearch.error ? `：${bodySearch.error}` : ""}</span>
+        <button type="button" className="ln-btn ln-btn--link ln-btn--compact" onClick={() => bodySearch.retry()}>重试</button>
+      </div>
+    ) : bodySearch.status === "skipped" ? (
+      <div className="quick-notes-search-status" role="status"><span>关键词过长，已仅按标题/标签搜索</span></div>
+    ) : null
+  ) : null;
+
+  /** Q3/Q6 空结果：具体原因 + 清除筛选/搜索 +（搜索时）全局搜索入口；空库空态另有文案。 */
+  const anyFilterActive = hasActiveQuickNoteFilters(filterSnapshot);
+  const onlySearchActive = searchQuery.trim().length > 0 && timeFilter.kind === "any" && typeFilter === "all" && tagFilter.kind === "all" && !onThisDay;
+  /** Q6b：正文搜索进行中且当前无轻量命中 ⇒ 显示搜索中，不得误报「无结果」。 */
+  const emptyLoading = bodySearch.pending ? (
+    <div className="ln-empty"><LoaderCircle className="spin" size={18} /><span>正在搜索正文…</span></div>
+  ) : null;
+  /** Q4b：折叠置顶组把匹配项藏起来时给展开入口（不误报「无结果」）。 */
+  const emptyCollapsed = pinnedCollapseActive && pinnedMatchedCount > 0 && listItems.length === 0 ? (
+    <div className="ln-empty ln-empty--idle">
+      <Pin size={28} />
+      <strong>{anyFilterActive ? "匹配的小记都在置顶分组里" : "置顶小记已折叠"}</strong>
+      <span>{anyFilterActive ? `置顶分组里有 ${pinnedMatchedCount} 条匹配，展开即可查看。` : `展开置顶分组查看（${pinnedMatchedCount} 条）。`}</span>
+      <div className="quick-notes-empty-actions">
+        <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={() => void togglePinnedCollapsed()}>展开置顶</button>
+        {anyFilterActive && <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" onClick={clearAllFilters}>清除筛选</button>}
+      </div>
+    </div>
+  ) : null;
+  const emptyFiltered = items.length > 0 && listItems.length === 0 ? (
+    <div className="ln-empty ln-empty--idle">
+      <Filter size={28} />
+      <strong>未能找到相关小记</strong>
+      <span>{searchQuery.trim() ? "换个关键词再试。" : "切换筛选条件后再试。"}</span>
+      <div className="quick-notes-empty-actions">
+        <button type="button" className="ln-btn ln-btn--secondary ln-btn--compact" onClick={clearAllFilters}>{onlySearchActive ? "清除搜索" : "清除筛选"}</button>
+        {searchQuery.trim() && onOpenGlobalSearch && (
+          <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" onClick={onOpenGlobalSearch}>用全局搜索（⌘K）</button>
+        )}
+      </div>
+    </div>
+  ) : null;
+  /** 两套版式共用空态顺序：读取中 → 空库 → 搜索正文中 → 折叠藏住匹配 → 筛选/搜索无结果。 */
+  const listEmpty = (libraryHint: string | null) => {
+    if (loading) return <div className="ln-empty"><LoaderCircle className="spin" size={18} /><span>正在读取小记…</span></div>;
+    if (items.length === 0) return <div className="ln-empty ln-empty--idle"><Feather size={24} /><strong>还没有小记</strong>{libraryHint && <span>{libraryHint}</span>}</div>;
+    return emptyLoading ?? emptyCollapsed ?? emptyFiltered;
+  };
 
   /** 标题 + 版式切换（卡片视图页头与列表视图左栏头共用）。 */
   const titleSwitch = (
     <div className="quick-notes-title">
-      <h1>小记</h1>
+      <SpaceTitle glyph="quick" name="小记" />
       {/* 版式切换（对齐云端：标题右侧的分段控件；左侧=列表视图，右侧=小记卡视图） */}
       <div className="ln-segment quick-notes-view-switch" role="group" aria-label="小记版式">
         <Tooltip label="列表视图"><button
@@ -585,19 +821,19 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     {viewMode === "note" && <header className="quick-notes-header">
       {titleSwitch}
       <div className="quick-notes-header-tools">
-        {/* 多选工具左对齐（与卡片勾选框同列），「N 条 / 排序」始终保留在右侧 —— 两块同时可见。 */}
+        {/* 多选工具左对齐（与卡片勾选框同列）；计数在筛选摘要栏、「排序」始终保留在右侧 —— 两块同时可见。 */}
         {selecting && <>
-          <button className={"ln-check" + (selected.size > 0 && selected.size === items.length ? " is-on" : "")} role="checkbox" aria-checked={selected.size > 0 && selected.size === items.length} aria-label="全选" onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((item) => item.id)))}>{selected.size > 0 && selected.size === items.length && <Check size={13} />}</button>
-          <span className="quick-notes-select-info">共选择了 {selected.size} 篇小记</span>
+          <button className={"ln-check" + (allVisibleSelected ? " is-on" : "")} role="checkbox" aria-checked={allVisibleSelected} aria-label="全选" onClick={toggleSelectAllVisible}>{allVisibleSelected && <Check size={13} />}</button>
+          <span className="quick-notes-select-info">已选 {selectedVisible.length} 条</span>
           <span className="quick-notes-tools-divider" />
           <button className="ln-btn ln-btn--ghost ln-btn--compact" onClick={exitSelecting}>取消</button>
-          <button className="ln-btn ln-btn--ghost ln-btn--compact" disabled={selected.size === 0 || saving} onClick={() => setConvertItems(items.filter((item) => selected.has(item.id)))}>转为文档</button>
-          <button className="ln-btn ln-btn--ghost ln-btn--compact ln-btn--danger-text" disabled={selected.size === 0 || saving} onClick={() => void deleteSelected()}>批量删除</button>
+          <button className="ln-btn ln-btn--ghost ln-btn--compact" disabled={selectedVisible.length === 0 || saving} onClick={() => setConvertItems(selectedVisible)}>转为文档</button>
+          <button className="ln-btn ln-btn--ghost ln-btn--compact quick-notes-batch-tag" disabled={selectedVisible.length === 0 || saving} onClick={(event) => setBatchTagAnchor(event.currentTarget)}>标签</button>
+          <button className="ln-btn ln-btn--ghost ln-btn--compact ln-btn--danger-text" disabled={selectedVisible.length === 0 || saving} onClick={() => void deleteSelected()}>批量删除</button>
         </>}
         <span className="quick-notes-tools-spacer" />
-        <span className="quick-notes-count">{items.length} 条</span>
         <Tooltip label="搜索小记"><button className={"ln-iconbtn quick-notes-tool-btn" + (searchOpen ? " is-selected" : "")} onClick={toggleSearch} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
-        <Tooltip label={"筛选：" + quickNoteTimeFilterLabel(timeFilter)}><button className={"ln-iconbtn quick-notes-tool-btn" + (typeFilter !== "all" || isQuickNoteTimeFilterActive(timeFilter) || tagFilter.kind === "selection" ? " is-selected" : "")} {...filterMenu.anchorProps()} aria-label="筛选小记"><Filter size={16} /></button></Tooltip>
+        <Tooltip label={"筛选：" + quickNoteTimeFilterLabel(timeFilter)}><button className={"ln-iconbtn quick-notes-tool-btn" + (hasActiveQuickNoteFilters(filterSnapshot) ? " is-selected" : "")} {...filterMenu.anchorProps()} aria-label="筛选小记"><Filter size={16} /></button></Tooltip>
         <div className="quick-notes-sort-wrap">
           <Tooltip label={"排序：" + sortLabel}><button className="ln-iconbtn quick-notes-tool-btn" {...sortMenu.anchorProps()} aria-label="排序"><ArrowUpDown size={16} /></button></Tooltip>
         </div>
@@ -611,64 +847,75 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <div className="quick-notes-list-head">
           {titleSwitch}
           {newNoteButton}
-        </div>
-        {notices}
-        <div className="quick-notes-index-tools">
-          {searchOpen ? renderSearchInput() : <>
-            {items.length > 0 && typeFilter === "all" && (
-              <Tooltip label={"标签筛选" + (tagFilter.kind === "all" ? "" : "：" + (tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")))}>
-                <button
-                  className={"ln-btn ln-btn--ghost ln-btn--compact quick-notes-tag-filter-btn" + (tagFilter.kind !== "all" ? " is-selected" : "")}
-                  {...tagMenu.anchorProps()}
-                  aria-label="标签筛选"
-                ><Tag size={14} /><span>{tagFilter.kind === "all" ? "标签" : tagFilter.kind === "untagged" ? "无标签" : (tagIndex.tags.find((tag) => tag.id === (tagFilter as { id: string }).id)?.name ?? "标签")}</span><ChevronDown size={14} /></button>
-              </Tooltip>
-            )}
-            <span className="quick-notes-tools-spacer" />
-            <Tooltip label="搜索小记"><button className="ln-iconbtn quick-notes-tool-btn" onClick={() => void openSearch()} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
-          </>}
+          <span className="quick-notes-tools-spacer" />
+          <Tooltip label="搜索小记"><button className={"ln-iconbtn quick-notes-tool-btn" + (searchOpen ? " is-selected" : "")} onClick={() => (searchOpen ? closeSearch() : void openSearch())} aria-label="搜索小记"><Search size={16} /></button></Tooltip>
           <Tooltip label="更多"><button className="ln-iconbtn quick-notes-tool-btn" {...moreMenu.anchorProps()} aria-label="更多"><MoreHorizontal size={16} /></button></Tooltip>
         </div>
-        {/* 批量条（对齐云端图1）：勾选框 + N 篇 + 取消 + 动作 */}
+        {notices}
+        {searchOpen && <div className="quick-notes-list-search">{renderSearchInput()}</div>}
+        {renderFilterBar()}
+        {searchStatusNote}
+        {/* 批量条（对齐云端图1）：勾选框 + 已选 N 条 + 取消 + 动作 */}
         {selecting && <div className="quick-notes-batch">
           <button
-            className={"ln-check" + (selected.size > 0 && selected.size === items.length ? " is-on" : "")}
-            role="checkbox" aria-checked={selected.size > 0 && selected.size === items.length} aria-label="全选"
-            onClick={() => setSelected(selected.size === items.length ? new Set() : new Set(items.map((item) => item.id)))}
-          >{selected.size > 0 && selected.size === items.length && <Check size={13} />}</button>
-          <span className="quick-notes-select-info">{selected.size} 篇</span>
+            className={"ln-check" + (allVisibleSelected ? " is-on" : "")}
+            role="checkbox" aria-checked={allVisibleSelected} aria-label="全选"
+            onClick={toggleSelectAllVisible}
+          >{allVisibleSelected && <Check size={13} />}</button>
+          <span className="quick-notes-select-info">已选 {selectedVisible.length} 条</span>
           <span className="quick-notes-tools-divider" />
           <button className="ln-btn ln-btn--ghost ln-btn--compact" onClick={exitSelecting}>取消</button>
           <span className="quick-notes-tools-spacer" />
-          <Tooltip label="转为正式文档"><button className="ln-iconbtn quick-notes-tool-btn" aria-label="转为正式文档" disabled={selected.size === 0 || saving} onClick={() => setConvertItems(items.filter((item) => selected.has(item.id)))}><FilePlus size={16} /></button></Tooltip>
-          <Tooltip label="批量删除"><button className="ln-iconbtn quick-notes-tool-btn ln-iconbtn--danger" aria-label="批量删除" disabled={selected.size === 0 || saving} onClick={() => void deleteSelected()}><Trash size={16} /></button></Tooltip>
+          <Tooltip label="批量设置标签"><button className="ln-iconbtn quick-notes-tool-btn quick-notes-batch-tag" aria-label="批量标签" disabled={selectedVisible.length === 0 || saving} onClick={(event) => setBatchTagAnchor(event.currentTarget)}><Tag size={16} /></button></Tooltip>
+          <Tooltip label="转为正式文档"><button className="ln-iconbtn quick-notes-tool-btn" aria-label="转为正式文档" disabled={selectedVisible.length === 0 || saving} onClick={() => setConvertItems(selectedVisible)}><FilePlus size={16} /></button></Tooltip>
+          <Tooltip label="批量删除"><button className="ln-iconbtn quick-notes-tool-btn ln-iconbtn--danger" aria-label="批量删除" disabled={selectedVisible.length === 0 || saving} onClick={() => void deleteSelected()}><Trash size={16} /></button></Tooltip>
         </div>}
         <QuickNotesVirtualList items={loading ? [] : listItems} mode="index" className="quick-notes-index ln-list-panel ln-list-panel--background" listRef={indexListRef}
           visible={visible} keepIds={[editingId, rowMenu.id, tagPickerFor?.noteId]} revealId={revealNoteId} onRevealed={clearReveal}
-          empty={loading
-            ? <div className="ln-empty"><LoaderCircle className="spin" size={18} /><span>正在读取小记…</span></div>
-            : items.length === 0
-              ? <div className="ln-empty ln-empty--idle"><Feather size={24} /><span>还没有小记</span></div>
-              : listItems.length === 0
-                ? <div className="ln-empty ln-empty--idle"><Filter size={28} /><strong>未能找到相关小记</strong><span>{searchQuery ? "换个关键词再试。" : "切换筛选条件后再试。"}</span></div>: null}
-          renderItem={(item) => <div
+          empty={listEmpty(null)}
+          renderItem={(item) => {
+            const tags = item.tags.slice(0, 2);
+            const checklistCount = countQuickNoteChecklist(item.previewText);
+            const hasAttachment = hasQuickNoteAttachment(item.assetMimeTypes);
+            const hasMeta = tags.length > 0 || item.imageCount > 0 || hasAttachment || checklistCount > 0;
+            const snippet = bodySearch.hits.get(item.id) ?? null;
+            return <div
                   key={item.id}
                   data-quick-note-id={item.id}
                   className={"quick-note-index-row ln-list-item" + (selecting ? " is-selecting" : "") + (!selecting && editingId === item.id ? " ln-list-item--focus" : "") + (selected.has(item.id) ? " is-checked" : "") + (revealNoteId === item.id ? " is-revealed" : "")}
                 >
                   <button
                     className={"ln-check quick-note-index-check" + (selected.has(item.id) ? " is-on" : "")}
-                    role="checkbox" aria-checked={selected.has(item.id)} aria-label={selected.has(item.id) ? "取消选择" : "选择这篇小记"}
+                    role="checkbox" aria-checked={selected.has(item.id)} aria-label={selected.has(item.id) ? "取消选择" : "选择这条小记"}
                     onClick={(event) => { event.stopPropagation(); toggleSelected(item.id); }}
                   >{selected.has(item.id) && <Check size={13} />}</button>
                   <button className="quick-note-index-main" onClick={() => (selecting ? toggleSelected(item.id) : void startEditing(item))}>
-                    <span className="ln-list-item__text ln-ellipsis">{indexLabel(item)}</span>
+                    <span className="quick-note-index-main__body">
+                      <span className="ln-list-item__text ln-ellipsis">
+                        {splitQuickNoteMatch(quickNoteListLabel(item.previewText), searchQuery).map((segment, index) => segment.hit ? <mark className="quick-note-hit" key={index}>{segment.text}</mark> : segment.text)}
+                      </span>
+                      {/* Q6b：正文命中摘要（可解释「为什么这条命中」）；buildSnippet 全量转义、只含 <mark>（同 SearchPanel / W-10）。 */}
+                      {snippet && <span className="quick-note-index-snippet" dangerouslySetInnerHTML={{ __html: snippet }} />}
+                      {hasMeta && <span className="quick-note-index-meta">
+                        {tags.map((name, index) => (
+                          <span key={item.tagIds[index] ?? name} className="ln-chip ln-chip--compact ln-chip--strong quick-note-index-tag">
+                            <span className="quick-note-index-tag-text">{name}</span>
+                          </span>
+                        ))}
+                        {item.tags.length > 2 && <span className="quick-note-index-tag-more">+{item.tags.length - 2}</span>}
+                        {item.imageCount > 0 && <span className="quick-note-index-stat" title="图片"><ImageIcon size={12} aria-hidden="true" /><span>{item.imageCount}</span></span>}
+                        {hasAttachment && <span className="quick-note-index-stat" title="含附件"><Paperclip size={12} aria-hidden="true" /></span>}
+                        {checklistCount > 0 && <span className="quick-note-index-stat" title="待办条目"><ListChecks size={12} aria-hidden="true" /><span>{checklistCount}</span></span>}
+                      </span>}
+                    </span>
+                    {pinned.has(item.id) && <span className="quick-note-pin" role="img" aria-label="已置顶" title="已置顶（仅本机）"><Pin size={12} /></span>}
                     <span className="ln-list-item__meta">{indexStamp(quickNoteSortTime(item, sortBy))}</span>
                   </button>
                   <span className="quick-note-index-actions">
                     <Tooltip label="更多"><button className="ln-iconbtn quick-notes-tool-btn" aria-label="更多" {...rowMenu.anchorProps(item.id, { stopPropagation: true })}><MoreHorizontal size={16} /></button></Tooltip>
                   </span>
-                </div>}
+                </div>;
+          }}
         />
       </div>
       <SplitHandle
@@ -699,11 +946,12 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
               draft={createDraft} variant="pane" ui="full" active={visible} editorPrefs={editorPrefs} saving={saving && !activeIsEditing} syncing={syncing && !activeIsEditing} cloudReady={cloudReady}
               uploadResource={quickNoteUploader(createDraft.id)}
               tagOptions={tagOptions}
-              onTextChange={(text) => setCreateDraft((current) => ({ ...current, text }))}
+              onTextChange={(text) => { if (text.trim()) setSavedAt(null); setCreateDraft((current) => ({ ...current, text })); }}
               onTagIdsChange={(tagIds) => setCreateDraft((current) => ({ ...current, tagIds }))}
               onCreateTag={createTag}
               onEditorReady={(api) => handleEditorReady(createDraft.id, api)}
-              onSave={() => void saveDraft(createDraft)} onSaveAndSync={() => void saveDraftAndSync(createDraft)} onCancel={() => void cancelDraft(createDraft)}
+              onSave={() => void handleSaveCreate()} onSaveAndSync={() => void handleSaveCreateAndSync()} onCancel={() => void cancelDraft(createDraft)}
+              savedHint={savedHint}
             />}
       </div>
     </div> : <div className="quick-notes-split">
@@ -717,24 +965,25 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
           cloudReady={cloudReady}
           uploadResource={quickNoteUploader(createDraft.id)}
           tagOptions={tagOptions}
-          onTextChange={(text) => setCreateDraft((current) => ({ ...current, text }))}
+          onTextChange={(text) => { if (text.trim()) setSavedAt(null); setCreateDraft((current) => ({ ...current, text })); }}
           onTagIdsChange={(tagIds) => setCreateDraft((current) => ({ ...current, tagIds }))}
           onCreateTag={createTag}
           onEditorReady={(api) => handleEditorReady(createDraft.id, api)}
-          onSave={() => void saveDraft(createDraft)}
-          onSaveAndSync={() => void saveDraftAndSync(createDraft)}
+          onSave={() => void handleSaveCreate()}
+          onSaveAndSync={() => void handleSaveCreateAndSync()}
           onCancel={() => void cancelDraft(createDraft)}
+          savedHint={savedHint}
         />
       </div>
       <div className={"quick-notes-list" + (selecting ? " selecting" : "")}>
         {searchOpen && <div className="quick-notes-list-search">{renderSearchInput()}</div>}
-        {renderTagBar()}
+        {renderFilterBar()}
+        {searchStatusNote}
         <QuickNotesVirtualList items={loading ? [] : listItems} mode="timeline" className="quick-notes-timeline"
+          groupOf={timelineGroupOf}
+          leadingGroup={leadingPinnedGroup}
           visible={visible} keepIds={[editingId, rowMenu.id, tagPickerFor?.noteId]} revealId={revealNoteId} onRevealed={clearReveal}
-          empty={loading ? <div className="ln-empty"><LoaderCircle className="spin" size={18} /><span>正在读取小记…</span></div> : items.length === 0
-            ? <div className="ln-empty ln-empty--idle"><Feather size={24} /><strong>还没有小记</strong><span>从左侧写下第一条临时记录。</span></div>
-            : listItems.length === 0
-              ? <div className="ln-empty ln-empty--idle"><Filter size={28} /><strong>未能找到相关小记</strong><span>{searchQuery ? "换个关键词再试。" : "切换筛选条件后再试。"}</span></div>: null}
+          empty={listEmpty("从左侧写下第一条临时记录。")}
           renderItem={(item) => editingId === item.id && editingDraft
               ? <article className={"quick-note-entry editing" + (revealNoteId === item.id ? " is-revealed" : "")} key={item.id} data-quick-note-id={item.id}><QuickNoteComposer
                   draft={editingDraft} variant="inline" active={visible} editorPrefs={editorPrefs} saving={saving && activeIsEditing} syncing={syncing && activeIsEditing} cloudReady={cloudReady}
@@ -754,6 +1003,8 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                   deletePending={pendingDelete !== null}
                   selecting={selecting}
                   checked={selected.has(item.id)}
+                  pinned={pinned.has(item.id)}
+                  onTogglePin={() => togglePin(item.id)}
                   onToggleSelect={() => toggleSelected(item.id)}
                   onEdit={() => void startEditing(item)}
                   onDelete={() => scheduleDelete(item)}
@@ -763,6 +1014,7 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
                   onAddTag={(anchor) => setTagPickerFor({ noteId: item.id, anchor })}
                   onFilterTag={(tagId) => void changeTagFilter({ kind: "tag", id: tagId })}
                   onToggleTask={(checkboxIndex, checked) => void togglePreviewTask(item.id, checkboxIndex, checked)}
+                  bodySnippet={bodySearch.hits.get(item.id) ?? null}
                 />}
         />
       </div>
@@ -775,20 +1027,6 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         <button className="ln-menu__item" key={o.id} role="menuitemradio" aria-checked={sortBy === o.id} onClick={() => { setSortBy(o.id); sortMenu.close(); }}>{sortBy === o.id ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}{o.label}</button>
       ))}
     </>, "quick-notes-sort-menu")}
-    {/* 列表视图标签筛选：收起为「标签 ▾」，不再把全部标签平铺在窄索引列里 */}
-    {tagMenu.menu(<>
-      <button className="ln-menu__item" role="menuitemradio" aria-checked={tagFilter.kind === "all"} onClick={() => { tagMenu.close(); void changeTagFilter({ kind: "all" }); }}>{tagFilter.kind === "all" ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}全部</button>
-      <span className="quick-notes-filter-menu__sep" role="separator" />
-      {tagIndex.tags.map((tag) => (
-        <button className="ln-menu__item" key={tag.id} role="menuitemradio" aria-checked={tagFilter.kind === "tag" && tagFilter.id === tag.id} onClick={() => { tagMenu.close(); void changeTagFilter({ kind: "tag", id: tag.id }); }}>
-          {tagFilter.kind === "tag" && tagFilter.id === tag.id ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}
-          <span className="ln-ellipsis quick-notes-tag-ellipsis">{tag.name}</span><span className="quick-notes-tag-filter-menu__count">({tag.count})</span>
-        </button>
-      ))}
-      {tagIndex.untaggedCount > 0 && (
-        <button className="ln-menu__item" role="menuitemradio" aria-checked={tagFilter.kind === "untagged"} onClick={() => { tagMenu.close(); void changeTagFilter({ kind: "untagged" }); }}>{tagFilter.kind === "untagged" ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}无标签<span className="quick-notes-tag-filter-menu__count">({tagIndex.untaggedCount})</span></button>
-      )}
-    </>, "quick-notes-sort-menu quick-notes-tag-filter-menu")}
     {/* 列表视图 ⋯：类型 / 排序 / 批量操作（对齐语雀把这三件收进 ⋯） */}
     {moreMenu.menu(<>
       <span className="quick-notes-menu-section">类型</span>
@@ -802,6 +1040,10 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       ))}
       <span className="quick-notes-filter-menu__sep" role="separator" />
       <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); setFilterDialogOpen(true); }}>筛选小记…</button>
+      <span className="quick-notes-filter-menu__sep" role="separator" />
+      <span className="quick-notes-menu-section">回顾</span>
+      <button className="ln-menu__item" role="menuitemcheckbox" aria-checked={onThisDay} onClick={() => { moreMenu.close(); void toggleOnThisDay(); }}>{onThisDay ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}那年今日</button>
+      <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); void randomReview(); }}>随机回顾</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { moreMenu.close(); setSelecting(true); }}>批量操作</button>
     </>, "quick-notes-sort-menu quick-notes-more-menu")}
     {/* 类型筛选（对齐语雀 dashboard/notes）：小记 / 图片 / 附件；批量操作单独一档 */}
@@ -811,6 +1053,10 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
       ))}
       <span className="quick-notes-filter-menu__sep" role="separator" />
       <button className="ln-menu__item" role="menuitem" onClick={() => { filterMenu.close(); setFilterDialogOpen(true); }}>更多筛选…</button>
+      <span className="quick-notes-filter-menu__sep" role="separator" />
+      <span className="quick-notes-menu-section">回顾</span>
+      <button className="ln-menu__item" role="menuitemcheckbox" aria-checked={onThisDay} onClick={() => { filterMenu.close(); void toggleOnThisDay(); }}>{onThisDay ? <Check size={14} /> : <span className="quick-notes-menu-gap" />}那年今日</button>
+      <button className="ln-menu__item" role="menuitem" onClick={() => { filterMenu.close(); void randomReview(); }}>随机回顾</button>
       <button className="ln-menu__item" role="menuitem" onClick={() => { filterMenu.close(); setSelecting(true); }}>批量操作</button>
     </>, "quick-notes-sort-menu quick-notes-filter-menu")}
     {rowMenuItem && rowMenu.menu(<>
@@ -839,6 +1085,26 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
         />
       ) : null;
     })()}
+    {tagFilterAnchor && (
+      <QuickNoteTagFilterPicker
+        anchor={tagFilterAnchor}
+        tags={tagIndex.tags}
+        untaggedCount={tagIndex.untaggedCount}
+        value={tagFilter}
+        onSelect={(next) => { setTagFilterAnchor(null); void changeTagFilter(next); }}
+        onClose={() => setTagFilterAnchor(null)}
+      />
+    )}
+    {batchTagAnchor && selectedVisible.length > 0 && (
+      <QuickNoteBatchTagPicker
+        anchor={batchTagAnchor}
+        options={tagOptions}
+        selectedTagSets={selectedVisible.map((item) => item.tagIds)}
+        disabled={batchTagBusy}
+        onConfirm={(changes) => void applyBatchTags(changes)}
+        onClose={() => { if (!batchTagBusy) setBatchTagAnchor(null); }}
+      />
+    )}
     <QuickNoteFilterDialog
       open={filterDialogOpen}
       tags={tagOptions}
@@ -860,10 +1126,10 @@ export const QuickNotesWorkspace = forwardRef<QuickNotesWorkspaceHandle, QuickNo
     )}
     {confirmElement}
     {convertItems && convertItems.length > 0 && (
-      <NativeDialog onDismiss={() => { if (!saving) setConvertItems(null); }} label={convertItems.length > 1 ? `转为正式文档（${convertItems.length} 篇）` : "转为正式笔记"} className="quick-note-convert-dialog">
+      <NativeDialog onDismiss={() => { if (!saving) setConvertItems(null); }} label={convertItems.length > 1 ? `转为正式文档（${convertItems.length} 条）` : "转为正式笔记"} className="quick-note-convert-dialog">
         <div className="ln-dialog__body">
-          <h3>{convertItems.length > 1 ? `转为正式文档（${convertItems.length} 篇）` : "转为正式笔记"}</h3>
-          <p>选择一个笔记本。{convertItems.length > 1 ? `${convertItems.length} 篇小记将依次插入该笔记本的最顶部；` : "新文档将插入其中的最顶部；"}转化完成后，小记将从时间线移除。</p>
+          <h3>{convertItems.length > 1 ? `转为正式文档（${convertItems.length} 条）` : "转为正式笔记"}</h3>
+          <p>选择一个笔记本。{convertItems.length > 1 ? `${convertItems.length} 条小记将依次插入该笔记本的最顶部；` : "新文档将插入其中的最顶部；"}转化完成后，小记将从时间线移除。</p>
           <div className="quick-note-notebook-list ln-list-panel ln-list-panel--background">
             {notebooks.map((notebook) => <button key={notebook.id} className="ln-list-item" disabled={saving} onClick={() => void convert(notebook.id)}><span className="ln-list-item__graphic"><FilePlus size={14} /></span><span className="ln-list-item__text ln-ellipsis">{notebook.title}</span></button>)}
             {notebooks.length === 0 && <span className="ln-empty">请先在文档中新建一个笔记本。</span>}

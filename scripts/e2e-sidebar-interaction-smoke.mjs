@@ -45,7 +45,7 @@ async function clickRect(rect) {
 await send("Runtime.enable");
 await send("Page.enable");
 await send("Page.bringToFront");
-await waitFor('Boolean(document.querySelector(".sidebar") && document.querySelector(".sidebar-toolbar-row"))');
+await waitFor('Boolean(document.querySelector(".sidebar") && document.querySelector(".space-head"))');
 // 260923：活动栏已下线 ⇒ 用 ⌘]（toggleSidebarDock，见 PANEL-CONTRACT §5）恢复「固定」态。
 // 本脚本会把自己留在「收起」态，所以每次开跑先自愈，保证可重复运行（状态泄漏曾是本脚本的坑）。
 if (!(await evaluate('Boolean(document.querySelector(".app-shell")?.classList.contains("sidebar-docked"))'))) {
@@ -58,7 +58,7 @@ if (!(await evaluate('Boolean(document.querySelector(".app-shell")?.classList.co
 // 260923：目录栏头部的搜索框已随 UI 重设计移除（全局搜索移到顶栏，见提交 85a4ed5；src 已无 .search-box）
 // ⇒ 原「固定资料库搜索未命中」用例删除；顶栏搜索的无障碍/行为断言由 e2e-electron-smoke.mjs 覆盖。
 
-const fixedButtons = await evaluate(`JSON.stringify([...document.querySelectorAll('.sidebar-docked .sidebar-toolbar-row > .list-heading > button, .sidebar-docked .sidebar-toolbar-row > .list-heading > .create-menu-wrap > .create-btn')].map((button)=>({ title: button.title, rect: button.getBoundingClientRect().toJSON(), disabled: button.disabled })))`);
+const fixedButtons = await evaluate(`JSON.stringify([...document.querySelectorAll('.sidebar-docked .space-head__actions > button, .sidebar-docked .space-head__actions > .create-menu-wrap > .create-btn')].map((button)=>({ title: button.title, rect: button.getBoundingClientRect().toJSON(), disabled: button.disabled })))`);
 for (const button of JSON.parse(fixedButtons)) {
   if (button.disabled) continue;
   // 📌 会切走「固定」态（本用例接着要测固定态），其余按钮点完都必须仍是 docked（260923）。
@@ -73,21 +73,22 @@ for (const button of JSON.parse(fixedButtons)) {
 await wait(80);
 await evaluate(`document.querySelector('.create-menu-wrap > button')?.click(); true`);
 await wait(80);
-const fixedButtonsResult = await evaluate(`JSON.stringify({ buttons: [...document.querySelectorAll('.sidebar-docked .sidebar-toolbar-row > .list-heading > button, .sidebar-docked .sidebar-toolbar-row > .list-heading > .create-menu-wrap > .create-btn')].map(b=>({title:b.title,rect:b.getBoundingClientRect().toJSON()})), mode: document.querySelector('.app-shell')?.className || '', menu: Boolean(document.querySelector('.create-menu')), toolbar: Boolean(document.querySelector('.sidebar-toolbar-row')) })`);
+const fixedButtonsResult = await evaluate(`JSON.stringify({ buttons: [...document.querySelectorAll('.sidebar-docked .space-head__actions > button, .sidebar-docked .space-head__actions > .create-menu-wrap > .create-btn')].map(b=>({title:b.title,rect:b.getBoundingClientRect().toJSON()})), mode: document.querySelector('.app-shell')?.className || '', header: document.querySelector('.sidebar-docked .space-head .space-title__name')?.textContent || '', menu: Boolean(document.querySelector('.create-menu')), toolbar: Boolean(document.querySelector('.space-head')) })`);
 await evaluate(`document.querySelector('.create-menu-wrap > button')?.click(); true`);
 
 // Switch to collapsed, enter the rail, then move into toolbar: it must remain floating.
 // 260923：活动栏已下线 ⇒ 改用面板头 📌 把「固定」切成「收起」（PANEL-CONTRACT §3 记录的可靠入口）。
+// 261231 二改：知识库恢复原按钮（pin 直接可见），不再走「更多」菜单。
 await evaluate(`document.querySelector('.sidebar-docked .pin-btn')?.click(); true`);
 await wait(200);
 // A3 冻结交互：隐形热区 **10px** + 驻留 **240ms** 才浮出预览 ⇒ 悬停点必须在热区内、等待必须 > 240ms。
 await mouse("mouseMoved", 5, 120);
 await wait(450);
-const floatingToolbarRect = await evaluate(`document.querySelector('.sidebar-floating .sidebar-toolbar-row')?.getBoundingClientRect()?.toJSON()`);
+const floatingToolbarRect = await evaluate(`document.querySelector('.sidebar-floating .space-head')?.getBoundingClientRect()?.toJSON()`);
 if (!floatingToolbarRect) throw new Error("悬浮资料库工具栏不存在（热区 10px / 驻留 240ms 契约）");
 await mouse("mouseMoved", floatingToolbarRect.x + 25, floatingToolbarRect.y + 20);
 await wait(80);
-const floating = await evaluate(`JSON.stringify({ mode: document.querySelector('.app-shell')?.className || '', toolbar: Boolean(document.querySelector('.sidebar-floating .sidebar-toolbar-row')), hitToolbar: Boolean(document.elementFromPoint(${floatingToolbarRect.x + 25},${floatingToolbarRect.y + 20})?.closest('.sidebar-toolbar-row')), hit: document.elementFromPoint(${floatingToolbarRect.x + 25},${floatingToolbarRect.y + 20})?.tagName || '', panelLeft: Math.round(document.querySelector('.sidebar-floating')?.getBoundingClientRect().left ?? -1) })`);
+const floating = await evaluate(`JSON.stringify({ mode: document.querySelector('.app-shell')?.className || '', toolbar: Boolean(document.querySelector('.sidebar-floating .space-head')), hitToolbar: Boolean(document.elementFromPoint(${floatingToolbarRect.x + 25},${floatingToolbarRect.y + 20})?.closest('.space-head')), hit: document.elementFromPoint(${floatingToolbarRect.x + 25},${floatingToolbarRect.y + 20})?.tagName || '', panelLeft: Math.round(document.querySelector('.sidebar-floating')?.getBoundingClientRect().left ?? -1) })`);
 
 const result = {
   fixedButtons: JSON.parse(fixedButtonsResult),

@@ -125,13 +125,14 @@ export function SidebarPinnedSection(props: SidebarPinnedSectionProps) {
         role="button"
         tabIndex={0}
         aria-expanded={open}
+        title="置顶文档（仅本机）"
         onClick={onToggleOpen}
         onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onToggleOpen(); } }}
       >
         <span className={"tree-chevron" + (open ? " open" : "")} aria-hidden="true"><ChevronRight size={14} /></span>
         {/* 与标签页「钉住」同一个图标（用户 261107 定稿）。 */}
         <Pin size={16} aria-hidden="true" />
-        <strong>置顶</strong>
+        <strong>置顶文档</strong>
         <span className="sidebar-pinned__count" aria-hidden="true">{roots.length}</span>
       </div>
       {open && <div className="sidebar-pinned__body">{roots.map((node) => renderRow(node, true))}</div>}

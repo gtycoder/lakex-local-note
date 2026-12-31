@@ -102,3 +102,40 @@ describe("目录栏右键菜单", () => {
     expect(SRC).toContain("props.lockedNoteIds.has(props.node.noteFileId)");
   });
 });
+
+/** K5（261231）：置顶文档 / 钉住页签两套概念用词与 tooltip 互指（只改文案，不改行为）。 */
+describe("K5 置顶 / 钉住术语与 tooltip", () => {
+  it("目录右键：置顶 / 取消置顶 + 「置顶到目录顶部（仅本机）」", () => {
+    const menu = SRC.slice(SRC.indexOf("const ContextMenu ="), SRC.indexOf("interface ConfirmDeleteProps"));
+    expect(menu).toContain('pinned ? "取消置顶" : "置顶"');
+    expect(menu).toContain("置顶到目录顶部（仅本机）");
+    expect(menu).toContain("取消置顶（仅本机）");
+    // 内容置顶仍用 Pin（不占用「在上方新建」的 ArrowUpToLine）。
+    const pinButtons = menu.split("\n").filter((line) => line.includes('onClick={() => { onTogglePin(); onClose(); }}'));
+    expect(pinButtons.length).toBe(2);
+    for (const line of pinButtons) {
+      expect(line).toContain("<Pin size={15}");
+      expect(line).not.toContain("ArrowUpToLine");
+    }
+  });
+
+  it("置顶区标题写「置顶文档」；多选置顶沿用同一 tooltip", () => {
+    const pinned = readFileSync(new URL("./SidebarPinnedSection.tsx", import.meta.url), "utf8");
+    expect(pinned).toContain("<strong>置顶文档</strong>");
+    expect(pinned).toContain('title="置顶文档（仅本机）"');
+    const selection = readFileSync(new URL("./TreeSelectionContextMenu.tsx", import.meta.url), "utf8");
+    expect(selection).toContain("置顶到目录顶部（仅本机）");
+    expect(selection).toContain('pinnedAll ? "取消置顶" : "置顶"');
+  });
+
+  it("页签右键继续「钉住 / 取消钉住」并保留图钉；tooltip 写「钉住页签，关闭其他时保留」", () => {
+    const tabMenu = readFileSync(new URL("../../features/editor/TabContextMenu.tsx", import.meta.url), "utf8");
+    expect(tabMenu).toContain('pinned ? "取消钉住" : "钉住"');
+    expect(tabMenu).toContain("钉住页签，关闭其他时保留");
+    expect(tabMenu).toContain("<Pin size={15}");
+    const visual = readFileSync(new URL("../../features/editor/TabItemVisual.tsx", import.meta.url), "utf8");
+    expect(visual).toContain("钉住页签，关闭其他时保留");
+    // 不把内容置顶/页签钉住统一成 ArrowUpToLine（目录「在上方新建」已占用）。
+    expect(tabMenu).not.toContain("ArrowUpToLine");
+  });
+});

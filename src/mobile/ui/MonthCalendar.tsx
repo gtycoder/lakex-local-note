@@ -7,8 +7,9 @@
  * 日期语义全部来自 `core/bitableDoc.calendarMonthDays`（本地日期、周一起始、42 格），
  * 本文件只做「月头 + 星期行 + 42 格」的投影，页面各自由 `MobileSheet` 包裹（浮层原语不在这层）。
  *
- * 用法：多维表日期 Sheet（选值 → 确定）与日记日历 Sheet（点即新建）共用；月历视图的日程点由
- * `hasDot` 传进来（本文件不碰日程模型）。取值全走移动端令牌（ui-metrics 硬指标）。
+ * 用法：多维表日期 Sheet（选值 → 确定）与日记「选择日期」Sheet（261231 D5：点日期 → 当天面板 /
+ * 新建确认，不直接写库）共用；点标记由 `hasDot` 传进来（多维表日程 / 日记已写日期；本文件不碰业务模型）。
+ * 取值全走移动端令牌（ui-metrics 硬指标）。
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { calendarMonthDays } from "../../core/bitableDoc.js";
@@ -29,7 +30,7 @@ export interface MonthCalendarProps {
   today: string;
   /** 翻月（-1 / +1）：游标由调用方持有（选日期后是否跟着跳月是调用方的语义）。 */
   onShiftMonth: (delta: number) => void;
-  /** 点某一格（含跨月的补格）：交由调用方决定是"选中草稿"还是"直接新建"。 */
+  /** 点某一格（含跨月的补格）：交由调用方决定后续（选草稿 / 当天面板 / 新建确认 / 直接新建）。 */
   onPick: (dateKey: string) => void;
   /** 哪些日期需要打点（多维表月历视图的"这一天有日程"）；不传 = 不打点。 */
   hasDot?: (dateKey: string) => boolean;

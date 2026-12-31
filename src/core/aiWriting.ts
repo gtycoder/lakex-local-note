@@ -110,6 +110,17 @@ export interface AiWritingConversationDetail {
   messages: AiWritingMessage[];
 }
 
+/**
+ * A9（261231）：左栏「搜索对话」的完整首条提问命中。
+ * 来源 = 既有消息表按会话首条 user 消息做 LIKE（不建 FTS / 索引、不拆多词）；
+ * 只回会话 id + 单行片段（用于行内「提问命中」标记的 tooltip），不回整条提问正文。
+ */
+export interface AiWritingQuestionMatch {
+  conversationId: string;
+  /** 命中片段（空白折叠、首尾省略号；无匹配位置时回退开头片段）。 */
+  snippet: string;
+}
+
 /** 标题：首条用户消息首行，去掉 Markdown 标记，≤24 字。 */
 export const AI_WRITING_TITLE_MAX = 24;
 export function aiWritingTitleFrom(text: string): string {

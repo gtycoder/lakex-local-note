@@ -7,6 +7,7 @@ import type { DataHealthReport, S3GcSettings, S3Settings, SyncSettings, BackupSe
 import { s3ConfigFingerprint, effectiveS3Settings } from "../../../lib/s3FormState";
 import { AI_PROVIDERS, type AiSettingsView, type AiReasoningEffort, type AiThinkingMode, type AiSettingsPatch } from "../../../core/aiProviders";
 import { loadAiEnabled } from "../../../lib/aiEnabled";
+import { notifyAiSettingsChanged } from "../../../lib/aiSettingsEvents";
 import { loadDefaultSpace } from "../../model/defaultSpace";
 import { native } from "../../../lib/native";
 import { getNativeErrorMessage, reportNativeActionError } from "../../../lib/nativeErrors";
@@ -110,7 +111,12 @@ export function useSettingsPanelScope({ open, settings, onClose, onChange, openC
   // 保存不是 busy 动作（「测试并保存」要在 aiRun 的忙碌窗口内调用它，走 run 会被重入守卫吞掉）；
   // 成功清空、失败写错误，都落在同一条 aiMsg 通道上（与原实现一致）。
   const saveAi = async (patch: AiSettingsPatch) => {
-    try { setAiView(await native.aiSaveSettings(patch)); aiRun.setMessage(null); }
+    try {
+      setAiView(await native.aiSaveSettings(patch));
+      aiRun.setMessage(null);
+      // 261231 第三轮：保存成功即通知活跃的 AI 写作空间刷新默认模型/供应商（设置浮层关闭不触发 window focus）。
+      notifyAiSettingsChanged();
+    }
     catch (e) { aiRun.setMessage(getNativeErrorMessage(e)); }
   };
   /** 待保存字段的补丁（Key 只在编辑态才带上）。 */

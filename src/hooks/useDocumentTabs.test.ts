@@ -6,7 +6,7 @@ import { useDocumentTabs, type DocumentTabLike } from "./useDocumentTabs";
 import type { PersistOutcome } from "./useSavePipeline";
 
 type Tab = DocumentTabLike;
-let closeTab: ((id: string) => Promise<void>) | null = null;
+let closeTab: ((id: string) => Promise<boolean>) | null = null;
 let setActiveSpy: ReturnType<typeof vi.fn> = vi.fn();
 const refs: { current: Tab[] } = { current: [] };
 const saveTimersRef = { current: new Map<string, number>() };
@@ -42,7 +42,9 @@ describe("useDocumentTabs 关闭契约（审计 F01）", () => {
   it("persistTab 失败 → 脏标签留在原文档，不关闭", async () => {
     const persistTab = vi.fn(async (): Promise<PersistOutcome> => ({ ok: false }));
     act(() => root.render(createElement(Harness, { persistTab })));
-    await act(async () => { await closeTab!("a"); });
+    let closed = true;
+    await act(async () => { closed = await closeTab!("a"); });
+    expect(closed).toBe(false);
     expect(persistTab).toHaveBeenCalledTimes(1);
     expect(refs.current.map((t) => t.noteId)).toEqual(["a"]);
   });
@@ -50,14 +52,18 @@ describe("useDocumentTabs 关闭契约（审计 F01）", () => {
   it("persistTab 成功 → 关闭", async () => {
     const persistTab = vi.fn(async (): Promise<PersistOutcome> => ({ ok: true }));
     act(() => root.render(createElement(Harness, { persistTab })));
-    await act(async () => { await closeTab!("a"); });
+    let closed = false;
+    await act(async () => { closed = await closeTab!("a"); });
+    expect(closed).toBe(true);
     expect(refs.current).toEqual([]);
   });
 
   it("blocked（文档已在回收站，只读）→ 允许关闭", async () => {
     const persistTab = vi.fn(async (): Promise<PersistOutcome> => ({ ok: false, blocked: true }));
     act(() => root.render(createElement(Harness, { persistTab })));
-    await act(async () => { await closeTab!("a"); });
+    let closed = false;
+    await act(async () => { closed = await closeTab!("a"); });
+    expect(closed).toBe(true);
     expect(refs.current).toEqual([]);
   });
 });

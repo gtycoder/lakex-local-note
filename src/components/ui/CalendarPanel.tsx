@@ -1,5 +1,6 @@
 /**
- * 月历选择面板（**唯一实现**）：多维表日期字段 与 日记「按日期新建」共用。
+ * 月历选择面板（**唯一实现**）：多维表日期字段 与 日记「选择日期 / 当天条目」共用；
+ * 261231 D9 起可选 `hasDot` 给有日记的日期画中性点（不传 = 不打点，多维表调用零变化）。
  *
  * 视觉原语 = kit.css 的 `.ln-calendar*`（从 bitable 的 `.bt-date-*` 上收，261109）；
  * 本组件不写样式、不做定位 —— 调用方用 Overlay/Popover/Menu 包一层即可。
@@ -17,9 +18,14 @@ export interface CalendarPanelProps {
   onPick: (dateKey: string) => void;
   /** 不传 = 不显示「清除」。 */
   onClear?: () => void;
+  /**
+   * 哪些日期要画中性圆点（261231 D9：日记「这一天有日记」）；不传 = 不打点。
+   * 只加视觉标记，不改变选中/新建语义；多维表日期字段等既有调用不受影响。
+   */
+  hasDot?: (dateKey: string) => boolean;
 }
 
-export function CalendarPanel({ value, onPick, onClear }: CalendarPanelProps) {
+export function CalendarPanel({ value, onPick, onClear, hasDot }: CalendarPanelProps) {
   const initial = value ? new Date(value + "T00:00:00") : new Date();
   const [cursor, setCursor] = useState(() => (Number.isNaN(initial.getTime()) ? new Date() : initial));
   useEffect(() => {
@@ -50,18 +56,22 @@ export function CalendarPanel({ value, onPick, onClear }: CalendarPanelProps) {
       </div>
       <div className="ln-calendar__week">{WEEKDAYS.map((weekday) => <span key={weekday}>{weekday}</span>)}</div>
       <div className="ln-calendar__grid">
-        {cells.map((day, index) => day === null
-          ? <span key={"e" + index} className="ln-calendar__empty" />
-          : (
+        {cells.map((day, index) => {
+          if (day === null) return <span key={"e" + index} className="ln-calendar__empty" />;
+          const dateKey = dateKeyOf(day);
+          const dotted = hasDot ? hasDot(dateKey) : false;
+          return (
             <button
               key={day}
               type="button"
-              className={"ln-calendar__day" + (value === dateKeyOf(day) ? " is-selected" : "")}
-              onClick={() => onPick(dateKeyOf(day))}
+              className={"ln-calendar__day" + (value === dateKey ? " is-selected" : "")}
+              onClick={() => onPick(dateKey)}
             >
               {day}
+              {dotted && <span className="ln-calendar__day-dot" aria-hidden="true" />}
             </button>
-          ))}
+          );
+        })}
       </div>
       <div className="ln-calendar__foot">
         <button type="button" className="ln-btn ln-btn--link ln-btn--compact" onClick={() => onPick(localDateString(new Date()))}>今天</button>

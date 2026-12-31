@@ -15,7 +15,7 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
 
 // 261112 R1 Q19-5：workspace 拆成 3 个域 hook（列表 / 筛选 / 保存）⇒ 源码级护栏按「组件 + hooks」聚合读，
 // 否则断言会随着代码搬家变成假红（判据仍然只认单一来源，见各用例说明）。
-const WORKSPACE_SRC = ["./QuickNotesWorkspace.tsx", "./useQuickNoteList.ts", "./useQuickNoteFilters.ts", "./useQuickNoteDraftSave.ts", "../../components/app/QuickNoteComposer.tsx", "../../components/app/QuickNoteCard.tsx", "../../components/model/quickNoteDraft.ts"].map(read).join("\n");
+const WORKSPACE_SRC = ["./QuickNotesWorkspace.tsx", "./useQuickNoteList.ts", "./useQuickNoteFilters.ts", "./useQuickNoteDraftSave.ts", "./useQuickNoteSearch.ts", "./useQuickNoteBodySearch.ts", "./quickNoteListDisplay.ts", "./quickNoteFilterSummary.ts", "./quickNoteDateGroups.ts", "./quickNoteVisibility.ts", "./quickNoteSaveFeedback.ts", "./QuickNoteTagFilterPicker.tsx", "./QuickNoteBatchTagPicker.tsx", "../../components/app/QuickNoteComposer.tsx", "../../components/app/QuickNoteCard.tsx", "../../components/app/QuickNoteFilterBar.tsx", "../../components/model/quickNoteDraft.ts"].map(read).join("\n");
 const EDITOR_SRC = read("./QuickNoteEditor.tsx");
 const RUNTIME_SRC = read("../editor/lakeRuntime.ts");
 const PREVIEW_SRC = read("./QuickNotePreview.tsx");
@@ -196,6 +196,15 @@ describe("小记附件（内核 file 卡）", () => {
     expect(EDITOR_SRC).toMatch(/if \(!everActive\) return;/);
   });
 
+  it("261231 首屏预算：DesktopQuickNotes 走 lazy 边界；工作区仍常驻挂载（visible 透传与 quickNotesRef 语义不变）", () => {
+    const APP = read("../../../src/App.tsx");
+    expect(APP).not.toContain('import { DesktopQuickNotes } from');
+    expect(APP).toContain('lazy(() => import("./desktop/DesktopQuickNotes")');
+    // 不随空间条件挂载：隐藏时仍是同一实例（草稿/编辑器闩与 quickNotesRef 不能被卸载重建）。
+    expect(APP).toContain("<DesktopQuickNotes");
+    expect(APP).not.toMatch(/desktopWorkspace === "quick-notes" &&[\s\S]{0,80}<DesktopQuickNotes/);
+  });
+
   it("小记编辑器也挂「附件按类型成卡」路由（260920：插入 mp4 只得到附件卡，预览却是视频）", () => {
     // 路由实现本身是文档/移动端共用的 mediaCardRouting，小记这套新编辑器此前漏挂
     expect(EDITOR_SRC).toContain("attachEditorHostSurface({");
@@ -246,7 +255,7 @@ describe("小记附件（内核 file 卡）", () => {
 
 describe("小记标签（独立标签表，随 Manifest 同步）", () => {
   it("两端都从标签表派生候选标签，并在写作区支持选择/创建", () => {
-    expect(WORKSPACE_SRC).toContain("buildQuickNoteTagIndex(items, tagDirectory");
+    expect(WORKSPACE_SRC).toContain("buildQuickNoteTagIndex(baseItems, tagDirectory");
     expect(WORKSPACE_SRC).toContain("tagOptions={tagOptions}");
     expect(WORKSPACE_SRC).toContain("<QuickNoteTagPicker");
     expect(MOBILE_LIST_MODEL_SRC).toContain("buildQuickNoteTagIndex(displayedQuickNotes, tagDirectory");
@@ -257,7 +266,7 @@ describe("小记标签（独立标签表，随 Manifest 同步）", () => {
   it("标签展示永不用 ID 兜底（261024 用户报：写作区显示了 t_...）", () => {
     // 写作区/选择器用完整目录（含 0 条小记的新标签），不能只拿有计数的索引
     expect(WORKSPACE_SRC).toContain("const tagOptions = useMemo<QuickNoteTagSummary[]>");
-    expect(WORKSPACE_SRC).toContain("buildQuickNoteTagOptions(tagDirectory, tagIndex.tags)");
+    expect(WORKSPACE_SRC).toContain("buildQuickNoteTagOptions(tagDirectory, libraryTagIndex.tags)");
     expect(WORKSPACE_SRC).not.toMatch(/\.name \?\? id\b/);
     expect(WORKSPACE_SRC).toContain('?.name ?? "已删除标签"');
     expect(MOBILE_COMPOSER_SRC).not.toMatch(/\.name \?\? tagId\b/);
@@ -294,18 +303,23 @@ describe("小记类型筛选（261021，对齐语雀 dashboard/notes）", () => 
     // DT-05：列表只有 summary，类型筛选的资源清单由投影的 mime 清单包成判据形状。
     expect(WORKSPACE_SRC).toContain("filterQuickNotesByType(filtered, typeFilter, (item) => item.assetMimeTypes");
     expect(WORKSPACE_SRC).toMatch(/async function changeTypeFilter\(next: QuickNoteTypeFilter\)/);
-    // 语雀语义：类型筛选与标签筛选互斥（切类型清标签；类型非「小记」时标签条不渲染）
+    // 语雀语义：类型筛选与标签筛选互斥（切类型清标签；摘要栏如实反映生效条件）
     expect(WORKSPACE_SRC).toMatch(/setTagFilter\(\{ kind: "all" \}\);\s*setTypeFilter\(next\);/);
-    expect(WORKSPACE_SRC).toMatch(/if \(typeFilter !== "all" \|\| tagFilter\.kind === "selection" \|\| items\.length === 0 \|\| tagIndex\.tags\.length === 0\) return null;/);
+    expect(WORKSPACE_SRC).toMatch(/function renderFilterBar\(\)[\s\S]{0,260}if \(items\.length === 0 \|\| baseTotalCount === 0\) return null;/);
+    expect(WORKSPACE_SRC).toContain("<QuickNoteFilterBar");
   });
 
-  it("卡片视图标签条渲染在右侧列表列；列表视图收进「标签 ▾」下拉", () => {
-    // 卡片视图右栏仍用平铺标签条（Yuque 卡片视图同款）；列表视图的窄索引列不再平铺
-    expect(WORKSPACE_SRC.match(/\{renderTagBar\(\)\}/g)?.length).toBe(1);
-    expect(WORKSPACE_SRC).not.toMatch(/items\.length > 0 && tagIndex\.tags\.length > 0/);
-    expect(WORKSPACE_SRC).toContain("quick-notes-tag-filter-btn");
-    expect(WORKSPACE_SRC).toContain('aria-label="标签筛选"');
-    expect(WORKSPACE_SRC).toContain("quick-notes-tag-filter-menu");
+  it("Q3+Q7 合成同一条筛选摘要栏：两套版式共用，不再有平铺 tagbar / 列表标签下拉", () => {
+    // 默认态快筛 / 摘要态 chips 都在 QuickNoteFilterBar 一处；工作区只渲染一次、两套版式共用。
+    expect(WORKSPACE_SRC.match(/\{renderFilterBar\(\)\}/g)?.length).toBe(2);
+    expect(WORKSPACE_SRC).not.toContain("renderTagBar");
+    expect(WORKSPACE_SRC).not.toContain("quick-notes-tag-filter-menu");
+    expect(WORKSPACE_SRC).not.toContain("quick-notes-tag-filter-btn");
+    expect(WORKSPACE_SRC).toContain("onMoreTags={setTagFilterAnchor}");
+    expect(WORKSPACE_SRC).toContain("<QuickNoteTagFilterPicker");
+    // 可搜索单选标签选择器与批量标签选择器都走同一套标签选择器视觉（quick-note-tag-picker）
+    expect(read("./QuickNoteTagFilterPicker.tsx")).toContain("quick-note-tag-picker quick-note-tag-filter-picker");
+    expect(read("./QuickNoteBatchTagPicker.tsx")).toContain("quick-note-tag-picker quick-note-batch-tag-picker");
   });
 
   it("筛选菜单：默认勾「小记」，并保留批量操作入口（复用既有多选态）", () => {
@@ -327,24 +341,27 @@ describe("批量勾选框槽位（261021 回归）", () => {
 });
 describe("列表视图三件套（261021，对齐语雀 list view）", () => {
   it("左侧头部 = 标签 ▾ / 搜索 / ⋯；N 条与排序只留在卡片视图", () => {
-    expect(WORKSPACE_SRC).toContain("quick-notes-index-tools");
+    // 261231 Q3+Q7：左栏头收搜索/更多，筛选摘要栏接替旧「标签 ▾」行（同样只有两条顶部行）。
+    expect(WORKSPACE_SRC).toContain("quick-notes-list-head");
+    expect(WORKSPACE_SRC).toContain("quick-notes-filterbar");
+    expect(WORKSPACE_SRC).not.toContain("quick-notes-index-tools");
     expect(WORKSPACE_SRC).toContain('<Tooltip label="搜索小记">');
     expect(WORKSPACE_SRC).toContain('<Tooltip label="更多">');
     expect(WORKSPACE_SRC).toContain("quick-notes-more-menu");
     expect(WORKSPACE_SRC).toContain("quick-notes-menu-section");
-    // 列表视图标题/版式切换/新建小记在左栏头；条数/类型筛选/排序只在卡片视图页头
-    expect(WORKSPACE_SRC).toContain("quick-notes-list-head");
+    // 列表视图标题/版式切换/新建小记在左栏头；类型筛选/排序只在卡片视图页头
     expect(WORKSPACE_SRC).toMatch(/viewMode === "note" && <header className="quick-notes-header">/);
     // 261112 R1：排序的「状态 + 本机持久化」收进 useQuickNoteFilters.setSortBy（调用点只写一次）
     expect(WORKSPACE_SRC).toMatch(/setSortBy\(option\.id\);/);
     expect(read("./useQuickNoteFilters.ts")).toMatch(/writeQuickNoteSort\(next\)/);
   });
 
-  it("搜索：输入框只在列表视图；Enter 应用 / Esc 收起；查询走 core 纯函数", () => {
-    expect(WORKSPACE_SRC).toContain("filterQuickNotesByQuery(visibleItems, searchQuery)");
-    expect(WORKSPACE_SRC).toMatch(/event\.key === "Enter"[^}]*setSearchQuery\(searchInput\.trim\(\)\)/);
+  it("搜索：Enter 立即提交 / Esc 收起；查询走 core 纯函数（Q6 起防抖即时过滤）", () => {
+    expect(WORKSPACE_SRC).toContain("filterQuickNotesBySearch(visibleItems, searchQuery, bodyHitIds)");
+    expect(WORKSPACE_SRC).toMatch(/event\.key === "Enter"[^}]*search\.commit\(\)/);
     expect(WORKSPACE_SRC).toMatch(/event\.key === "Escape"[^}]*closeSearch\(\)/);
     expect(WORKSPACE_SRC).toContain("quick-notes-index-search__clear");
+    expect(read("./useQuickNoteSearch.ts")).toContain("QUICK_NOTE_SEARCH_DEBOUNCE_MS = 220");
   });
 
   /**
@@ -372,7 +389,7 @@ describe("列表视图三件套（261021，对齐语雀 list view）", () => {
 describe("小记搜索入口（261021）", () => {
   it("卡片视图也有小记内本地搜索；列表视图与卡片视图共用查询", () => {
     expect(WORKSPACE_SRC).toContain("quick-notes-list-search");
-    expect(WORKSPACE_SRC).toContain("filterQuickNotesByQuery(visibleItems, searchQuery)");
+    expect(WORKSPACE_SRC).toContain("filterQuickNotesBySearch(visibleItems, searchQuery, bodyHitIds)");
     expect(WORKSPACE_SRC.match(/<QuickNotesVirtualList items=\{loading \? \[\] : listItems\}/g)).toHaveLength(2);
     expect(WORKSPACE_SRC).toContain("toggleSearch");
   });

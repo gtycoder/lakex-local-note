@@ -65,6 +65,19 @@ tag_link_versions(target_kind, target_id, links_updated_at)  PK(kind,target)
 
 在独立 Android 16 模拟器中用产品桥生成 5,000 篇文档。50、500、5,000 项三个标签进入详情时都挂载 50 行，帧间隔 p95 均为 17 ms，最大为 17、33、17 ms。5,000 项标签在两次滚到末端后自动追加至 150 项。
 
+## 261231 标签空间体验批（T1–T8，用户批准）
+
+- **计数口径（T1）**：类型 tab 标未过滤真实总数（全部 / 仅文档 / 仅小记）；摘要显示「共 a 篇文档、b 条小记，当前显示 c 条」；真实为空与「当前筛选为空」分型，空态给「查看全部内容」。排序与行数口径不变。
+- **合并 / 改名撞名（T2）**：`tagManageCopy.ts` 统一确认文案；目录 ⋯ 合并、行内改名撞名、标签管理弹窗共用同一套确认（源 / 目标、影响数、源标签消失、不可撤销；撞名询问「换个名字」或「合并到已有标签」）。后端唯一性错误兜底；不自动合并。
+- **目录搜索 / 临时排序（T3）**：目录工具行含名称搜索、排序（默认新的在前 / 手动（拖拽后）/ 名称 / 关联数降序）、未使用筛选。临时排序是展示视图，不写 `sort_order` / `quick_tags_manual_order`；选名称 / 关联数时禁用拖拽与 ⌥↑↓。设备本地键 `lakex-local-notes-v3.tags-dir-sort`。
+- **恢复默认顺序（T3/T7）**：清本机排序偏好，并经新 IPC `reset_quick_note_tag_order` 清 `device_state.quick_tags_manual_order`（设备本地、不计待同步、不进 wire；通道数 225→226）。只删标记，不重写 `sort_order`；`list()` 回到「新→旧 → 名称」。
+- **预览（T4）**：摘要行前置当前标签名；未选条目时右栏为标签概览（计数 / 最近更新 / 最近 3 条）；↑↓ / Home / End 跨文档与小记切预览；预览头显示条目全部标签 chips，点击跳转；文档预览不内嵌可编辑正文（261106），小记预览仍走 `onLoadPreview` + `TagPreviewBody`；切标签 / 切类型回概览。
+- **多标签 AND / OR（T5）**：目录 ⌘/Ctrl 点击累加 / 取消；中栏显示已选 chips、同时满足 / 任一满足、清除；结果按组合重算计数与 aria。`tagsWorkspaceState` 从 `{tagId}` 扩为 `{tagIds, mode}`（旧状态读写兼容；仅本机）。
+- **聚合批量改标签（T6）**：摘要行「选择」进入选择模式；批量条提供移除当前 / 所选标签、添加标签…（复用 `QuickNoteTagPicker`，禁新建）；文档经 `setNoteTags`、小记经 `setQuickNoteTags`（App 注入 `onAddTagToItem` / `onRemoveTagFromItem`）；只改关系、不改正文；多标签移除逐轮 reload，避免旧快照互相覆盖。
+- **空标签 / 键盘重排（T7）**：默认仍显示全部标签；「未使用」筛选 + 批量删除 / 合并（确认说明只移除标签、不删内容）；行 ⌥↑↓ / 菜单上移下移；首末项禁用。
+- **行内类型 / 时间（T8）**：文档行按 `docKind` 用同一套 treeIcons 映射（FileText / Table / Database / PenTool / PenLine），小记仍 StickyNote；时间相对化，精确值留 title；kind 触点登记 `noteKindTouchpoints.test.ts`。
+- **未变**：删除 = 缺席、标签顺序不参与同步、空标签不隐藏、不自动合并、标签空间只读聚合 + 元数据管理、不内嵌正文编辑。
+- **测试**：标签相关 10 文件 / 189 项 + 全套全量回归；CSS：`features/tags/tags.css` 181 → 300 声明（合法新增），跨所有权覆盖门禁通过（清除按钮改专属类 `.tags-aggregate__clear-btn`，不以 `.ln-btn` 作主体）。
 ## 6. 未做 / 待立项
 
 - **文档标签（261105 P1 实现；261107 关系迁入小记库）**：关系随 lake 索引 `tagIds`（排序集合）+ `tagsUpdatedAt`（版本 LWW）同步；目录只在小记标签库（唯一来源）；删除/改名跨库协调 + 启动清孤儿（目录 = 小记库 active 标签）；发布时**有版本必须显式写 `tagIds`**（空集合也写 `[]`）。UI = 桌面标签空间（只读聚合 + 就地元数据管理）+ 属性面板编辑；移动端只读展示 + 筛选。

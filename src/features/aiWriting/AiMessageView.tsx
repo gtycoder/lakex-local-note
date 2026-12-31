@@ -4,8 +4,10 @@
  * 流式与完成态都使用共用 Markdown 渲染器。
  */
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Feather, FilePlus2, Pencil, RotateCcw } from "lucide-react";
+import { Check, Copy, Feather, FilePlus2, Pencil, RefreshCw, RotateCcw } from "lucide-react";
 import { MarkdownView } from "../../components/ui/markdown/MarkdownView";
+import { Popover } from "../../components/ui/Overlay";
+import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { unwrapMarkdownFence } from "../../lib/markdown/unwrapMarkdownFence";
 import { AiThinkingBlock } from "./AiThinkingBlock";
 import { FileKindIcon } from "../bitable/FileKindIcon";
@@ -16,11 +18,22 @@ import { openImagePreview } from "../editor/imagePreview";
 import type { AiWritingStream } from "./useAiWriting";
 import type { AiAssetRef } from "../../core/aiProviders";
 import { ChatPromptEditor } from "../../lib/chat/ChatPromptEditor";
+import { AI_WRITING_QUICK_ACTIONS } from "./aiWritingPrompts";
 
 export interface AiMessageViewProps {
   message: AiWritingMessage;
   stream: AiWritingStream | null;
   busy: boolean;
+  /** A3/A5：是否为最新一条助手回复（操作条常显 + 快捷改写 / 追问只给它）。 */
+  isLatest?: boolean;
+  /** A4：本轮资料超出预算的脚注（发送后由现有解析结果给出）。 */
+  docsNotice?: boolean;
+  /** A5：快捷改写 / 追问 → 写入输入框（不自动发送）。 */
+  onQuickAction?: (prompt: string) => void;
+  /** A10（第三轮反馈：按钮显示「重试」）：仅最新一条助手回复（且是最后一条消息）可重试覆盖。 */
+  canRetryInPlace?: boolean;
+  /** A10：重试覆盖当前回复（由父级弹确认后调用 controller.retryInPlace）。 */
+  onRetryInPlace?: (id: string) => void;
   onRegenerate: (id: string) => void;
   onEditPrompt: (id: string, text: string) => Promise<boolean>;
   onCopy: (content: string) => void;
@@ -41,15 +54,22 @@ function durationLabel(ms: number): string {
  * 调用约定：`stream` 只传给 messageId 命中的那一条（见 AiMessageList），回调必须 useCallback 稳定。
  */
 export const AiMessageView = memo(function AiMessageView(props: AiMessageViewProps) {
-  const { message, stream, busy, onRegenerate, onEditPrompt, onCopy, onCopyAsLake, onPublish, onSaveQuickNote } = props;
+  const { message, stream, busy, isLatest = false, docsNotice = false, onQuickAction, canRetryInPlace = false, onRetryInPlace, onRegenerate, onEditPrompt, onCopy, onCopyAsLake, onPublish, onSaveQuickNote } = props;
   const [editing, setEditing] = useState(false);
   /** 「复制为 Lake」成功反馈：勾 1200ms 后复原（与文档 AI 弹窗 markCopied 同口径）。 */
   const [lakeCopied, setLakeCopied] = useState(false);
+  /** A10：重试确认气泡（覆盖当前回复 = 破坏性动作，先确认再执行；不静默覆盖）。 */
+  const [retryAnchor, setRetryAnchor] = useState<HTMLElement | null>(null);
+  const retryPop = usePopoverPosition({ open: Boolean(retryAnchor), anchor: retryAnchor, gap: 6, margin: 10, width: 300 });
   const lakeTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (lakeTimerRef.current !== null) window.clearTimeout(lakeTimerRef.current);
   }, []);
   const streaming = stream !== null && stream.messageId === message.id;
+  /** 生成中 / 停止中（busy 仍为 true）时关闭确认气泡，动作条整条不渲染。 */
+  useEffect(() => {
+    if (busy || streaming) setRetryAnchor(null);
+  }, [busy, streaming]);
   const content = streaming ? stream.content : message.content;
   // 261224：整篇被模型包成 markdown 代码块时，展示与「复制 / 生成文档 / 保存小记」都用拆壳后的正文。
   const displayContent = useMemo(() => unwrapMarkdownFence(content), [content]);
@@ -134,17 +154,22 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
     });
   };
   const thought = message.thinkingMode === "enabled" ? "已深度思考" : "已思考";
+  /** A2：生成中按真实耗时计时（只刷新状态行，不进流式合帧）。 */
+  const thinkingLive = streaming && message.thinkingMode === "enabled" && !content;
+  const liveLabel = streaming ? (thinkingLive ? "正在深度思考" : "生成中") : undefined;
   const thinkingLabel = streaming
-    ? (message.thinkingMode === "enabled" && !content ? "正在深度思考…" : "生成中…")
+    ? (thinkingLive ? "正在深度思考…" : "生成中…")
     : message.durationMs != null
       ? (content || message.reasoning ? thought : "") + durationLabel(message.durationMs)
       : message.reasoning ? thought : null;
-  const responseTime = new Date(Date.parse(message.createdAt) + (message.durationMs ?? 0));
+  const createdMs = Date.parse(message.createdAt);
+  const startedAt = Number.isFinite(createdMs) ? createdMs : null;
+  const responseTime = new Date(createdMs + (message.durationMs ?? 0));
 
   return (
-    <div className="aiw-msg aiw-msg--assistant" data-aiw-message-id={message.id}>
+    <div className={"aiw-msg aiw-msg--assistant" + (isLatest ? " aiw-msg--latest" : "")} data-aiw-message-id={message.id}>
       <div className="aiw-msg__main">
-        <AiThinkingBlock reasoning={message.reasoning ?? ""} label={thinkingLabel} live={streaming} />
+        <AiThinkingBlock reasoning={message.reasoning ?? ""} label={thinkingLabel} live={streaming} liveLabel={liveLabel} startedAt={startedAt} />
         {content && (
           <div className="aiw-answer">
             <MarkdownView source={displayContent} streaming={streaming} />
@@ -153,13 +178,27 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
         {message.stopped && !busy && <p className="aiw-msg__note">已停止生成</p>}
         {interrupted && <p className="aiw-msg__note">生成已中断（应用重启或窗口关闭），可以重新生成。</p>}
         {message.error && !busy && <p className="aiw-msg__error" role="alert">生成失败：{message.error}</p>}
-        {!streaming && (content || message.error || interrupted || message.stopped) && (
+        {!streaming && (content || message.error || interrupted || message.stopped || message.reasoning) && (
           <div className="aiw-msg__footer">
             {!busy && (
               <div className="aiw-actions">
-                <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-actions__icon" title="重新生成" aria-label="重新生成" onClick={() => onRegenerate(message.id)}>
+                <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-actions__icon" title="重新生成（新对话分支）" aria-label="重新生成（新对话分支）" onClick={() => onRegenerate(message.id)}>
                   <RotateCcw size={14} aria-hidden="true" />
                 </button>
+                {isLatest && canRetryInPlace && onRetryInPlace && (
+                  <button
+                    type="button"
+                    className="ln-btn ln-btn--ghost aiw-actions__btn aiw-retry"
+                    title="重试（覆盖当前回复，原回复不保留）"
+                    aria-label="重试（覆盖当前回复，原回复不保留）"
+                    aria-haspopup="dialog"
+                    aria-expanded={Boolean(retryAnchor)}
+                    onClick={(event) => setRetryAnchor(retryAnchor ? null : event.currentTarget)}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>重试</span>
+                  </button>
+                )}
                 {content && (
                   <button type="button" className="ln-iconbtn ln-iconbtn--compact aiw-actions__icon" title="复制" aria-label="复制" onClick={() => onCopy(displayContent)}>
                     <Copy size={14} aria-hidden="true" />
@@ -195,6 +234,52 @@ export const AiMessageView = memo(function AiMessageView(props: AiMessageViewPro
             {content && Number.isFinite(responseTime.getTime()) && (
               <time className="aiw-msg__meta" dateTime={responseTime.toISOString()}>{formatDateTime(responseTime, true)}</time>
             )}
+          </div>
+        )}
+        {docsNotice && !streaming && (content || message.error || message.stopped) && (
+          <p className="aiw-msg__note aiw-msg__docs-note">部分资料内容超出范围，未纳入</p>
+        )}
+        {isLatest && canRetryInPlace && onRetryInPlace && (
+          <Popover
+            open={Boolean(retryAnchor)}
+            onDismiss={() => setRetryAnchor(null)}
+            label="重试确认"
+            style={retryPop.style ?? undefined}
+            surfaceRef={retryPop.surfaceRef}
+          >
+            <div className="aiw-confirm">
+              <p className="aiw-confirm__title">覆盖当前回复？</p>
+              <p className="aiw-confirm__text">重试会重新生成这条回复并覆盖当前内容，原回复不保留。</p>
+              <div className="aiw-confirm__actions">
+                <button type="button" className="ln-btn ln-btn--ghost" onClick={() => setRetryAnchor(null)}>取消</button>
+                <button
+                  type="button"
+                  className="ln-btn ln-btn--primary ln-btn--danger"
+                  onClick={() => { const id = message.id; setRetryAnchor(null); onRetryInPlace(id); }}
+                >
+                  重试
+                </button>
+              </div>
+            </div>
+          </Popover>
+        )}
+        {/* A5：快捷改写 / 追问只出现在最新助手回复下方；点击只写入输入框，不自动发送。 */}
+        {isLatest && !streaming && !busy && content && onQuickAction && (
+          <div className="aiw-quick" aria-label="快捷改写与追问">
+            <span className="aiw-quick__label">接着改（填入输入框，可改再发）</span>
+            <div className="aiw-quick__chips">
+              {AI_WRITING_QUICK_ACTIONS.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className="ln-chip ln-chip--compact aiw-quick__chip"
+                  title={"填入输入框：" + action.label}
+                  onClick={() => onQuickAction(action.prompt)}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>

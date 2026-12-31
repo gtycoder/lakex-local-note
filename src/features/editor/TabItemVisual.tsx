@@ -29,7 +29,7 @@ export interface TabItemVisualProps {
 export function TabItemVisual({ title, icon, dirty, deleted, pinned, onClose, deletedTitle }: TabItemVisualProps) {
   return (
     <>
-      {pinned && <Pin size={12} className="tab-pin" aria-hidden="true" />}
+      {pinned && <span className="tab-pin" aria-hidden="true" title="钉住页签，关闭其他时保留"><Pin size={12} /></span>}
       {icon && <span className="tab-custom-icon" aria-hidden="true">{icon}</span>}
       <span className="tab-title ln-ellipsis">{title || "无标题"}</span>
       {dirty && <span className="tab-dirty-dot" aria-label="有未保存更改" />}

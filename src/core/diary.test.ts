@@ -3,7 +3,9 @@ import {
   DIARY_FOLDER_SPACE, diaryEntries, diaryGroupTitles, diaryNotebookId, diaryNotebooks,
   folderSpaceForWire, formatDiaryDateKey, groupDiaryEntries, isDiaryGroupTitle, normalizeFolderSpace,
   diaryConvertTargets, diarySubtreeIds, isDiaryNotebookNode, mergeFolderSpace, moveTargetCandidates, parseDiaryDateKey, planDiaryConvert, planDiaryOpen, recentDiaryDays, withoutDiaryNotebook,
-  type DiaryTreeNode,
+  diaryEntriesOnDate, diaryEntryClock, diaryEntryDateKeys, diaryOnThisDay, diaryTodaySummary, diaryWeekdayLabel,
+  formatDiaryDayLabel, formatDiaryHumanDate,
+  type DiaryEntry, type DiaryTreeNode,
 } from "./diary.js";
 
 const node = (over: Partial<DiaryTreeNode> & { id: string; title: string }): DiaryTreeNode => ({
@@ -192,6 +194,18 @@ describe("planDiaryOpen（幂等）", () => {
     expect(plan.existingNoteId).toBe("new");
     expect(plan.duplicateNoteIds).toEqual(["old"]);
   });
+
+  it("D1/D5：同日多篇按创建时间倒序取最新（编辑旧篇不把它顶成「最新」）", () => {
+    const nodes = [
+      notebook(), node({ id: "y26", title: "2026", nodeType: "group", parentId: "nb-diary" }),
+      node({ id: "m11", title: "11", nodeType: "group", parentId: "y26" }),
+      node({ id: "older", title: "2026-11-09", parentId: "m11", createdAt: "2026-11-09T01:00:00Z", updatedAt: "2026-11-09T23:00:00Z" }),
+      node({ id: "newer", title: "2026-11-09", parentId: "m11", createdAt: "2026-11-09T09:00:00Z", updatedAt: "2026-11-09T09:00:00Z" }),
+    ];
+    const plan = planDiaryOpen(nodes, "2026-11-09");
+    expect(plan.existingNoteId).toBe("newer");
+    expect(plan.duplicateNoteIds).toEqual(["older"]);
+  });
 });
 
 describe("recentDiaryDays", () => {
@@ -295,5 +309,113 @@ describe("日记本单调性判据（261112 §3#25：space 只允许 null→diar
     expect(isDiaryNotebookNode({ nodeType: "notebook", space: null })).toBe(false);
     expect(isDiaryNotebookNode({ nodeType: "group", space: "diary" })).toBe(false); // space 只属于笔记本
     expect(isDiaryNotebookNode(null)).toBe(false);
+  });
+});
+
+/* ── 261231 D1–D9：日期展示与回看的纯逻辑（桌面/移动共同口径） ───────────── */
+const entry = (dateKey: string, id: string, createdAt: string, updatedAt = createdAt): DiaryEntry => ({
+  noteId: id, dateKey, year: dateKey.slice(0, 4), month: dateKey.slice(5, 7), title: dateKey,
+  createdAt, updatedAt, parentId: "m",
+});
+
+describe("人话日期（D3/D4/D8）", () => {
+  it("星期标签来自本地日期，非法日期返回空串", () => {
+    expect(diaryWeekdayLabel("2026-12-31")).toBe("周四");
+    expect(diaryWeekdayLabel("2026-11-09")).toBe("周一");
+    expect(diaryWeekdayLabel("2024-02-29")).toBe("周四");
+    expect(diaryWeekdayLabel("2026-02-30")).toBe("");
+    expect(diaryWeekdayLabel("not-a-date")).toBe("");
+  });
+
+  it("今日卡日期文案与移动端 dayLabel 同口径（月 日 周X，不补零）", () => {
+    expect(formatDiaryDayLabel("2026-11-09")).toBe("11 月 9 日 周一");
+    expect(formatDiaryDayLabel("2026-01-01")).toBe("1 月 1 日 周四");
+    expect(formatDiaryDayLabel("2026-12-31")).toBe("12 月 31 日 周四");
+    expect(formatDiaryDayLabel("bad")).toBe("");
+  });
+
+  it("阅读头部完整人话日期（只展示，不改存储标题）", () => {
+    expect(formatDiaryHumanDate("2026-12-31")).toBe("2026 年 12 月 31 日 周四");
+    expect(formatDiaryHumanDate("2025-01-05")).toBe("2025 年 1 月 5 日 周日");
+    expect(formatDiaryHumanDate("bad")).toBe("");
+  });
+});
+
+describe("今日卡 / 当天条目（D3/D5）", () => {
+  it("today 摘要：已写篇数、是否已写、日期文案与当天条目", () => {
+    const entries = [
+      entry("2026-12-31", "a", "2026-12-31T01:00:00.000Z"),
+      entry("2026-12-31", "b", "2026-12-31T03:00:00.000Z"),
+      entry("2026-12-30", "c", "2026-12-30T03:00:00.000Z"),
+    ];
+    const summary = diaryTodaySummary(entries, "2026-12-31");
+    expect(summary.todayCount).toBe(2);
+    expect(summary.wroteToday).toBe(true);
+    expect(summary.dayLabel).toBe("12 月 31 日 周四");
+    expect(summary.todayEntries.map((item) => item.noteId)).toEqual(["b", "a"]);
+  });
+
+  it("今天没写：todayCount=0、wroteToday=false，不隐式造条目", () => {
+    const summary = diaryTodaySummary([entry("2026-12-30", "c", "2026-12-30T03:00:00.000Z")], "2026-12-31");
+    expect(summary.todayCount).toBe(0);
+    expect(summary.wroteToday).toBe(false);
+    expect(summary.todayEntries).toEqual([]);
+  });
+
+  it("某天条目按创建时间倒序取最新（不按更新时间；编辑旧篇不顶乱）", () => {
+    const entries = [
+      entry("2026-12-31", "old", "2026-12-31T01:00:00.000Z", "2026-12-31T23:00:00.000Z"),
+      entry("2026-12-31", "new", "2026-12-31T03:00:00.000Z", "2026-12-31T04:00:00.000Z"),
+    ];
+    expect(diaryEntriesOnDate(entries, "2026-12-31").map((item) => item.noteId)).toEqual(["new", "old"]);
+  });
+
+  it("条目时刻优先创建时刻、缺失回落更新时刻、坏值空串", () => {
+    expect(diaryEntryClock(entry("2026-12-31", "a", "2026-12-31T01:02:00.000Z"))).toMatch(/^\d{2}:\d{2}$/);
+    expect(diaryEntryClock({ createdAt: "", updatedAt: "2026-12-31T01:02:00.000Z" })).toMatch(/^\d{2}:\d{2}$/);
+    expect(diaryEntryClock({ createdAt: "bad", updatedAt: "" })).toBe("");
+  });
+});
+
+describe("往年今日（D6）", () => {
+  const entries = [
+    entry("2025-12-31", "last-year", "2025-12-31T01:00:00.000Z"),
+    entry("2024-12-31", "two-years", "2024-12-31T02:00:00.000Z"),
+    entry("2024-12-31", "two-years-late", "2024-12-31T04:00:00.000Z"),
+    entry("2026-12-31", "today", "2026-12-31T05:00:00.000Z"),
+    entry("2025-12-30", "other-day", "2025-12-30T01:00:00.000Z"),
+    entry("2025-01-01", "other-month", "2025-01-01T01:00:00.000Z"),
+  ];
+
+  it("同月同日、跨年、排除今年；年份倒序，同日多篇按创建时间倒序", () => {
+    expect(diaryOnThisDay(entries, "2026-12-31").map((item) => item.noteId)).toEqual([
+      "last-year", "two-years-late", "two-years",
+    ]);
+  });
+
+  it("无匹配返回空数组（组件据此不占位）", () => {
+    expect(diaryOnThisDay(entries, "2026-12-29")).toEqual([]);
+    expect(diaryOnThisDay(entries, "bad")).toEqual([]);
+  });
+
+  it("2 月 29 日：只在今天也是 02-29 时命中闰年旧篇，不落到 02-28", () => {
+    const leapEntries = [
+      entry("2024-02-29", "leap", "2024-02-29T01:00:00.000Z"),
+      entry("2024-02-28", "eve", "2024-02-28T01:00:00.000Z"),
+    ];
+    expect(diaryOnThisDay(leapEntries, "2028-02-29").map((item) => item.noteId)).toEqual(["leap"]);
+    expect(diaryOnThisDay(leapEntries, "2026-02-28").map((item) => item.noteId)).toEqual(["eve"]);
+    expect(diaryOnThisDay(leapEntries, "2028-02-28").map((item) => item.noteId)).toEqual(["eve"]);
+  });
+});
+
+describe("月历点标记数据（D9）", () => {
+  it("返回有日记的日期集合，同日多篇只记一个日期", () => {
+    const keys = diaryEntryDateKeys([
+      entry("2026-12-31", "a", "2026-12-31T01:00:00.000Z"),
+      entry("2026-12-31", "b", "2026-12-31T02:00:00.000Z"),
+      entry("2026-12-30", "c", "2026-12-30T01:00:00.000Z"),
+    ]);
+    expect([...keys].sort()).toEqual(["2026-12-30", "2026-12-31"]);
   });
 });

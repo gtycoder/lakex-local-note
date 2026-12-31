@@ -91,4 +91,17 @@ describe("startAiWritingTurn", () => {
     const result = await startAiWritingTurn({ requestId: "r1", messages: MSGS, deps, now: NOW }).result;
     expect(result.error).toBe("boom");
   });
+
+  it("请求级模型覆盖：传 model 时透传给 run，不传时 options 不出现 model 键（行为逐字节不变）", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const deps: AiWritingTurnDeps = {
+      run: async (_id, _m, _d, _r, options) => { seen.push(options as unknown as Record<string, unknown>); return { ok: true }; },
+      cancel: vi.fn(async () => undefined),
+    };
+    await startAiWritingTurn({ requestId: "r1", messages: MSGS, deps, now: NOW, model: "deepseek-v4-pro" }).result;
+    await startAiWritingTurn({ requestId: "r2", messages: MSGS, deps, now: NOW }).result;
+    expect(seen[0]).toEqual({ thinking: undefined, streamReasoning: false, model: "deepseek-v4-pro" });
+    expect(seen[1]).toEqual({ thinking: undefined, streamReasoning: false });
+    expect(Object.prototype.hasOwnProperty.call(seen[1], "model")).toBe(false);
+  });
 });

@@ -26,6 +26,7 @@ import {
   setHighlightAtSelection,
 } from "./editorToolbar";
 import { LocalMarkdownFloatingToolbar, LocalMarkdownTopBar } from "./LocalMarkdownToolbar";
+import { ensureLocalMdLakexIconSprite } from "./lakexToolbarIcons";
 import { LOCAL_MD_INSERT_RECENT_STORAGE_KEY } from "./insertMenuData";
 import { inlineFormatMarks } from "./inlineFormatMarks";
 import { obsidianSyntax } from "./obsidianSyntax";
@@ -301,12 +302,12 @@ describe("工具栏命令与状态", () => {
 /* 真实渲染：顺序 / Lakex 类 / 图标 / + 面板                                      */
 /* -------------------------------------------------------------------------- */
 
-function renderTopBar(editor: Editor, version = 0) {
+function renderTopBar(editor: Editor, version = 0, onPickImages?: () => void) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const hostRef = { current: null as HTMLDivElement | null };
   const root = createRoot(host);
-  const render = (v: number) => act(() => { root.render(<LocalMarkdownTopBar editor={editor} version={v} hostRef={hostRef} />); });
+  const render = (v: number) => act(() => { root.render(<LocalMarkdownTopBar editor={editor} version={v} hostRef={hostRef} onPickImages={onPickImages} />); });
   render(version);
   return { host, root, hostRef, render };
 }
@@ -401,6 +402,23 @@ describe("Lakex 风格顶部工具栏", () => {
       await act(async () => { document.querySelector<HTMLButtonElement>(".mdstudio-insert-callout-row[data-callout-id='tip']")!.click(); });
       expect(crepe.getMarkdown()).toContain("> [!tip]");
       expect(document.querySelector(".mdstudio-insert-menu")).toBeNull();
+      act(() => root.unmount());
+    });
+  });
+
+  it("+ 面板「图片」picker-first：点击只回调 onPickImages 并关面板，不插入空图片占位（261231 第四轮）", async () => {
+    await withCrepe("", async (crepe) => {
+      const onPickImages = vi.fn();
+      const { host, root } = renderTopBar(crepe.editor, 0, onPickImages);
+      const insert = host.querySelector<HTMLButtonElement>("[data-testid='md-toolbar-insert']")!;
+      await act(async () => { insert.click(); await new Promise((r) => setTimeout(r, 0)); });
+      await act(async () => { document.querySelector<HTMLButtonElement>(".mdstudio-insert-menu [data-insert-key='image']")!.click(); });
+      expect(onPickImages).toHaveBeenCalledTimes(1);
+      expect(document.querySelector(".mdstudio-insert-menu")).toBeNull();
+      // 不再走 runLocalMdCommand('image') 插入空 image-block 占位。
+      expect(document.querySelector(".milkdown-image-block")).toBeNull();
+      expect(crepe.getMarkdown()).not.toContain("![1.00]()");
+      expect(crepe.getMarkdown().trim()).toBe("");
       act(() => root.unmount());
     });
   });
@@ -552,6 +570,18 @@ describe("Lakex 风格顶部工具栏", () => {
 });
 
 describe("Lakex 风格浮动工具栏", () => {
+  it("图标 sprite 含「更多/字号」新符号；旧 sprite 缺符号时自愈重注（避免空白按钮）", () => {
+    document.getElementById("md-lakex-toolbar-icon-sprite")?.remove();
+    ensureLocalMdLakexIconSprite();
+    expect(document.querySelector("#md-icon-more-horizontal")).not.toBeNull();
+    expect(document.querySelector("#md-icon-editor-fontsize")).not.toBeNull();
+    // 模拟 HMR 前注入的旧 sprite：缺新符号 → 再调用必须重建，而不是直接 return。
+    document.getElementById("md-lakex-toolbar-icon-sprite")!.innerHTML = '<svg><symbol id="md-icon-t-moremark"></symbol></svg>';
+    ensureLocalMdLakexIconSprite();
+    expect(document.querySelector("#md-icon-more-horizontal")).not.toBeNull();
+    expect(document.querySelector("#md-icon-editor-fontsize")).not.toBeNull();
+  });
+
   it("空选区不渲染；有选区时按 Lakex 浮栏顺序渲染", async () => {
     await withCrepe("hello world", async (crepe, view, editorRoot) => {
       const host = document.createElement("div");
@@ -574,12 +604,37 @@ describe("Lakex 风格浮动工具栏", () => {
       const bar = host.querySelector(".mdstudio-float-toolbar");
       expect(bar).not.toBeNull();
       const labels = [...bar!.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.getAttribute("aria-label"));
-      expect(labels).toEqual(["清除格式", "格式", "字号", "加粗", "斜体", "删除线", "下划线", "文字颜色", "选择文字颜色", "高亮", "选择高亮"]);
+      expect(labels).toEqual(["清除格式", "正文/标题", "加粗", "斜体", "删除线", "下划线", "文字颜色", "选择文字颜色", "高亮", "选择高亮", "列表", "更多"]);
       act(() => root.unmount());
     });
   });
 
-  it("浮栏字号：选择 Lakex 档位写入 Markdown 并回显", async () => {
+  it("拖选过程中不显示浮栏：pointerdown 期间隐藏，松开指针才出现（Lakex 同口径）", async () => {
+    await withCrepe("hello world", async (crepe, view, editorRoot) => {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const hostRef = { current: editorRoot as HTMLDivElement | null };
+      Object.defineProperty(editorRoot, "getBoundingClientRect", { configurable: true, value: () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, x: 0, y: 0, toJSON: () => ({}) }) });
+      const root = createRoot(host);
+      const render = (v: number) => act(() => { root.render(<LocalMarkdownFloatingToolbar editor={crepe.editor} version={v} hostRef={hostRef} />); });
+      const range = document.createRange();
+      range.selectNodeContents(view.dom);
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ left: 100, top: 120, right: 180, bottom: 140, width: 80, height: 20, x: 100, y: 120, toJSON: () => ({}) }) });
+      render(0);
+      // 指针按下开始拖选：即使此刻选区已非空（版本也推进），浮栏也不能提前出现。
+      await act(async () => { editorRoot.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      render(1);
+      expect(host.querySelector(".mdstudio-float-toolbar")).toBeNull();
+      // 松开：endPress 触发重算，浮栏才出现。
+      await act(async () => { document.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
+      expect(host.querySelector(".mdstudio-float-toolbar")).not.toBeNull();
+      act(() => root.unmount());
+    });
+  });
+  it("浮栏字号：收在「更多」里，当前值可见；选择 Lakex 档位写入 Markdown 并回显", async () => {
     await withCrepe("hello world", async (crepe, view, editorRoot) => {
       select(view, "world");
       const host = document.createElement("div");
@@ -595,20 +650,62 @@ describe("Lakex 风格浮动工具栏", () => {
       selection.removeAllRanges();
       selection.addRange(range);
       render(0);
-      const button = () => host.querySelector<HTMLButtonElement>('.mdstudio-float-toolbar [aria-label="字号"]')!;
-      expect(button().querySelector(".ne-ui-toolbar-select-value")?.textContent).toBe("15px");
-      await act(async () => { button().click(); });
+      const more = () => host.querySelector<HTMLButtonElement>('.mdstudio-float-toolbar [aria-label="更多"]')!;
+      const sizeRow = () => document.querySelector<HTMLElement>('.mdstudio-toolbar-menu__item--sub[aria-label="字号"]')!;
+      await act(async () => { more().click(); });
+      expect(sizeRow().querySelector(".mdstudio-toolbar-menu__value")?.textContent).toBe("15px");
+      await act(async () => { sizeRow().click(); });
       const option = [...document.querySelectorAll<HTMLElement>(".mdstudio-toolbar-menu__item")].find((el) => el.textContent?.trim() === "32px");
       expect(option).toBeTruthy();
       await act(async () => { option!.click(); });
       expect(crepe.getMarkdown().trim()).toBe('hello <span style="font-size:32px">world</span>');
       select(view, "world");
       render(1);
-      expect(button().querySelector(".ne-ui-toolbar-select-value")?.textContent).toBe("32px");
+      await act(async () => { more().click(); });
+      expect(sizeRow().querySelector(".mdstudio-toolbar-menu__value")?.textContent).toBe("32px");
       act(() => root.unmount());
     });
   });
 
+  it("浮栏菜单结构：正文/标题独立、列表三合一（无序第一位）、更多收字号/上下标/行内代码/引用/链接", async () => {
+    await withCrepe("hello world", async (crepe, view, editorRoot) => {
+      select(view, "world");
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const hostRef = { current: editorRoot as HTMLDivElement | null };
+      Object.defineProperty(editorRoot, "getBoundingClientRect", { configurable: true, value: () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, x: 0, y: 0, toJSON: () => ({}) }) });
+      const root = createRoot(host);
+      const render = (v: number) => act(() => { root.render(<LocalMarkdownFloatingToolbar editor={crepe.editor} version={v} hostRef={hostRef} />); });
+      const range = document.createRange();
+      range.selectNodeContents(view.dom);
+      Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ left: 100, top: 120, right: 180, bottom: 140, width: 80, height: 20, x: 100, y: 120, toJSON: () => ({}) }) });
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      render(0);
+      const bar = () => host.querySelector(".mdstudio-float-toolbar")!;
+      // 图标必须真正解析到 sprite 里的新符号（否则 HMR 旧 sprite 会让「更多」变成空白方块）。
+      expect(bar().querySelector('.ne-icon[data-name="more-horizontal"]')?.innerHTML).toContain("#md-icon-more-horizontal");
+      expect(document.querySelector("#md-icon-more-horizontal")).not.toBeNull();
+      const menuLabels = (menu: string) => [...document.querySelectorAll<HTMLElement>(`.mdstudio-toolbar-menu[aria-label="${menu}"] .mdstudio-toolbar-menu__label`)].map((el) => el.textContent);
+      // 正文/标题：独立下拉（7 项，与固定栏同序）
+      await act(async () => { bar().querySelector<HTMLButtonElement>('[aria-label="正文/标题"]')!.click(); });
+      expect(menuLabels("正文/标题")).toEqual(["正文", "标题1", "标题2", "标题3", "标题4", "标题5", "标题6"]);
+      // 列表：三合一，无序第一位
+      await act(async () => { bar().querySelector<HTMLButtonElement>('[aria-label="列表"]')!.click(); });
+      expect(menuLabels("列表")).toEqual(["无序列表", "有序列表", "待办列表"]);
+      // 更多：字号行（当前值）+ 上标/下标/行内代码 + 引用/链接
+      await act(async () => { bar().querySelector<HTMLButtonElement>('[aria-label="更多"]')!.click(); });
+      expect(menuLabels("更多")).toEqual(["字号", "上标", "下标", "行内代码", "引用", "链接"]);
+      expect(document.querySelector('.mdstudio-toolbar-menu__item--sub[aria-label="字号"] .mdstudio-toolbar-menu__value')?.textContent).toBe("15px");
+      expect(document.querySelector('.mdstudio-toolbar-menu__item--sub .ne-icon')?.innerHTML).toContain("#md-icon-editor-fontsize");
+      // 上标走现有行内命令并关闭菜单
+      const sup = [...document.querySelectorAll<HTMLElement>('.mdstudio-toolbar-menu[aria-label="更多"] .mdstudio-toolbar-menu__item')].find((el) => el.textContent?.includes("上标"))!;
+      await act(async () => { sup.click(); });
+      expect(crepe.getMarkdown().trim()).toBe("hello <sup>world</sup>");
+      act(() => root.unmount());
+    });
+  });
   it("浮栏颜色反显：A 下划线 / 高亮条跟随当前生效色；打开时整组垫底，色板选中当前色", async () => {
     await withCrepe("hello world", async (crepe, view, editorRoot) => {
       select(view, "world");

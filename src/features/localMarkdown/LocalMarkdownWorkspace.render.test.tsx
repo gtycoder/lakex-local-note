@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** 本地 Markdown 工作区（261228）：首开加载多目录/临时文件、笔记本式目录树、打开文件、脏状态关闭确认、保存。 */
+/** 本地 Markdown 工作区（261228）：首开加载多目录/历史打开、笔记本式目录树、打开文件、脏状态关闭确认、保存。 */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   localMdWriteFile: vi.fn(),
   localMdOpenDirectoryDialog: vi.fn(),
   localMdOpenTempFilesDialog: vi.fn(),
+  localMdGetDroppedFilePath: vi.fn(),
+  localMdRegisterDroppedFiles: vi.fn(),
   localMdCreateFile: vi.fn(),
   localMdRemoveTempFile: vi.fn(),
   localMdReadAsset: vi.fn(),
@@ -25,7 +27,12 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/native", () => ({ native: h }));
 const promptState = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
-const editor = vi.hoisted(() => ({ content: "", props: null as null | Record<string, unknown> }));
+const editor = vi.hoisted(() => ({
+  content: "",
+  props: null as null | Record<string, unknown>,
+  activeOrder: 0,
+  jumpCalls: [] as Array<{ order: number; line: number }>,
+}));
 vi.mock("./LocalMarkdownEditor", async () => {
   const React = await import("react");
   const Comp = React.forwardRef(function MockEditor(props: Record<string, unknown>, ref: React.Ref<unknown>) {
@@ -35,6 +42,8 @@ vi.mock("./LocalMarkdownEditor", async () => {
       getContent: () => editor.content,
       setContent: (markdown: string) => { editor.content = markdown; },
       focus: () => undefined,
+      getActiveHeadingOrder: () => editor.activeOrder,
+      jumpToHeading: (order: number, line: number) => { editor.jumpCalls.push({ order, line }); },
     }));
     return React.createElement("div", { "data-testid": "md-editor" }, String(props.initialContent ?? ""));
   });
@@ -113,6 +122,11 @@ beforeEach(() => {
   });
   h.localMdOpenDirectoryDialog.mockResolvedValue(null);
   h.localMdOpenTempFilesDialog.mockResolvedValue(null);
+  h.localMdGetDroppedFilePath.mockImplementation((file: File & { testPath?: string }) => file.testPath ?? "");
+  h.localMdRegisterDroppedFiles.mockImplementation(async (paths: string[]) => {
+    const added = paths.map((filePath, index) => ({ id: "drop" + index, name: filePath.split("/").pop() ?? filePath, path: filePath, addedAt: 1000 + index }));
+    return { state: { directories: [DIRECTORY], tempFiles: [...added, TEMP] }, added };
+  });
   h.localMdRemoveTempFile.mockResolvedValue({ directories: [DIRECTORY], tempFiles: [] });
   h.localMdCloseDirectory.mockResolvedValue({ directories: [DIRECTORY2], tempFiles: [TEMP] });
   h.localMdOpenExternal.mockResolvedValue({ ok: true });
@@ -139,7 +153,7 @@ beforeEach(() => {
   onDirtyChange = vi.fn();
   saver = null;
   registerSaveBeforeQuit = vi.fn((fn: (() => Promise<boolean>) | null) => { saver = fn; });
-  editor.content = ""; editor.props = null;
+  editor.content = ""; editor.props = null; editor.activeOrder = 0; editor.jumpCalls = [];
   promptState.props = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -170,8 +184,27 @@ const tab = (title: string) => [...document.querySelectorAll<HTMLButtonElement>(
 const fileRow = (name: string): HTMLElement => [...document.querySelectorAll<HTMLElement>(".mdstudio-tree-file")].find((el) => (el.textContent ?? "").trim() === name)!;
 const tempRow = (name: string): HTMLElement => [...document.querySelectorAll<HTMLElement>(".mdstudio-temp-file")].find((el) => (el.textContent ?? "").trim() === name)!;
 const rootNames = () => [...document.querySelectorAll<HTMLElement>(".mdstudio-tree-list > .tree-item > .note-row")].map((el) => (el.querySelector(".note-row-copy strong")?.textContent ?? "").replace(/\d+$/, ""));
-const toolbarButton = (label: string) => document.querySelector<HTMLButtonElement>(`.mdstudio-sidebar .sidebar-toolbar-row [aria-label="${label}"]`)!;
-const openAction = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-open-actions button")].find((b) => (b.textContent ?? "").trim() === text)!;
+const toolbarButton = (label: string) => document.querySelector<HTMLButtonElement>(`.mdstudio-sidebar .space-head [aria-label="${label}"]`)!;
+const openAction = (label: string) => document.querySelector<HTMLButtonElement>(`.mdstudio-sidebar .space-head [aria-label="${label}"]`)!;
+const headerActionLabels = () => [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-sidebar .space-head .space-head__actions button")].map((button) => button.getAttribute("aria-label"));
+const dropFile = (name: string, testPath: string, type = "") => {
+  const file = new File(["x"], name, { type });
+  Object.defineProperty(file, "testPath", { value: testPath });
+  return file;
+};
+const fireDrag = async (target: EventTarget, type: string, files: File[], types: string[] = ["Files"]) => {
+  const event = new Event(type, { bubbles: true, cancelable: true }) as Event & { dataTransfer?: unknown };
+  const dataTransfer = {
+    files,
+    items: files.map((file) => ({ kind: "file", type: file.type, getAsFile: () => file })),
+    types,
+    dropEffect: "none",
+  };
+  Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+  await act(async () => { target.dispatchEvent(event); });
+  await flush(20);
+  return { event, dataTransfer };
+};
 const fileContent = (target: { kind: string; relPath?: string; tempFileId?: string }) => ({
   name: target.kind === "directory" ? target.relPath ?? "x.md" : target.tempFileId ?? "x.md",
   content: "content:" + (target.kind === "directory" ? target.relPath : target.tempFileId),
@@ -195,8 +228,28 @@ const setInputValue = async (input: HTMLInputElement, value: string) => {
   });
 };
 
+const findBar = () => document.querySelector<HTMLElement>(".mdstudio-findbar");
+const findInput = () => document.querySelector<HTMLInputElement>(".mdstudio-findbar input");
+const outlineRows = () => [...document.querySelectorAll<HTMLElement>(".mdstudio-outline .outline-item")];
+const outlineTexts = () => outlineRows().map((row) => row.querySelector(".outline-item__text")?.textContent ?? "");
+const statusBar = () => document.querySelector<HTMLElement>(".mdstudio-statusbar");
+const pressKey = async (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); });
+  await flush(20);
+};
+const openWithContent = async (content: string, name = "a.md") => {
+  h.localMdReadFile.mockImplementation(async (target: { kind: string; relPath?: string; tempFileId?: string }) => ({
+    ...fileContent(target),
+    name: target.kind === "directory" ? target.relPath ?? name : target.tempFileId ?? name,
+    content,
+  }));
+  await render();
+  await act(async () => { fileRow(name).click(); });
+  await flush(30);
+};
+
 describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧栏）", () => {
-  it("首开读状态：目录根与临时文件按笔记本样式出现，临时置底，空态提示选择文件", async () => {
+  it("首开读状态：目录根按笔记本样式、历史打开为独立分组样式（图标 / 字号与目录区分），后者置底", async () => {
     await render();
     expect(document.querySelector("section.mdstudio-space[data-mdstudio-space=active]")).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -206,41 +259,69 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.body.textContent).toContain("a.md");
     expect(document.body.textContent).toContain("loose.md");
     expect(document.body.textContent).toContain("选择或新建一个 Markdown 文件");
-    // 本地侧栏复用文档目录栏的工具栏与树行样式：目录根 / 临时根都是 type-notebook 笔记本行。
-    expect(document.querySelector(".mdstudio-sidebar .sidebar-toolbar-row .sidebar-toolbar-title")?.textContent).toBe("本地文件（不同步）");
+    // 本地侧栏复用文档目录栏的工具栏 / 目录树行；261231 第四轮追加：历史打开不是目录 / 笔记本，
+    // 根 = type-group + mdstudio-history-row（非 type-notebook），History 图标；文件 = FileClock + 独立样式。
+    // 261231 第四轮：顶栏名「本地」（侧栏外仍叫「本地文件」）；「不同步」chip 保留并缩小；5 个动作常驻。
+    expect(document.querySelector(".mdstudio-sidebar .space-head .space-title__name")?.textContent).toBe("本地");
+    expect(document.querySelector(".mdstudio-sidebar .space-head .space-title__name")?.getAttribute("title")).toBe("本地");
+    expect(document.querySelector(".mdstudio-sidebar .space-head .space-title__chip")?.textContent).toBe("不同步");
+    expect(headerActionLabels()).toEqual(["隐藏附件目录", "刷新目录", "全部收起", "打开目录", "打开文件"]);
+    expect(document.querySelector(".mdstudio-open-actions")).toBeNull();
+    expect(document.querySelector(".mdstudio-quickopen-trigger")).toBeNull();
     const dirRow = document.querySelector<HTMLElement>(".mdstudio-dir-row")!;
     const tempRowEl = document.querySelector<HTMLElement>(".mdstudio-temp-row")!;
     expect(dirRow.classList.contains("note-row")).toBe(true);
     expect(dirRow.classList.contains("tree-row")).toBe(true);
     expect(dirRow.classList.contains("type-notebook")).toBe(true);
     expect(tempRowEl.classList.contains("note-row")).toBe(true);
-    expect(tempRowEl.classList.contains("type-notebook")).toBe(true);
+    expect(tempRowEl.classList.contains("type-group")).toBe(true);
+    expect(tempRowEl.classList.contains("mdstudio-history-row")).toBe(true);
+    expect(tempRowEl.classList.contains("type-notebook")).toBe(false);
+    expect(dirRow.querySelector(".tree-row-icon svg")?.getAttribute("class")).toContain("lucide-folder");
+    expect(tempRowEl.querySelector(".tree-row-icon svg")?.getAttribute("class")).toContain("lucide-history");
+    const dirFileRow = document.querySelector<HTMLElement>(".mdstudio-tree-file:not(.mdstudio-history-file)")!;
+    const historyFileRow = document.querySelector<HTMLElement>(".mdstudio-history-file")!;
+    expect(dirFileRow.querySelector(".tree-row-icon svg")?.getAttribute("class")).toContain("lucide-file-text");
+    expect(historyFileRow.querySelector(".tree-row-icon svg")?.getAttribute("class")).toContain("lucide-file-clock");
+    // 说明文字「只登记引用…」已按用户第四轮追加移除；空态操作提示仍在。
+    expect(document.body.textContent).not.toContain("只登记引用");
     expect(dirRow.querySelector(".tree-chevron")).not.toBeNull();
     expect(dirRow.querySelector(".tree-row-icon")).not.toBeNull();
     expect(dirRow.querySelector(".note-row-copy strong")?.textContent).toBe("vault");
     expect(document.querySelector(".tree-children .mdstudio-tree-file")).not.toBeNull();
-    // 临时文件默认置底：排在目录根之后。
-    expect(rootNames()).toEqual(["vault", "临时文件"]);
+    // 历史打开默认置底：排在目录根之后（F9 更名）。
+    expect(rootNames()).toEqual(["vault", "历史打开"]);
     expect(dirRow.compareDocumentPosition(tempRowEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector(".mdstudio-sidebar-actions")).toBeNull();
-    expect([...document.querySelectorAll<HTMLButtonElement>(".mdstudio-open-actions button")].map((b) => (b.textContent ?? "").trim())).toEqual(["打开目录", "打开文件"]);
   });
 
-  it("临时文件根默认且一直存在、固定置底：没有目录和临时文件时也显示（0 项 + 添加提示）", async () => {
+  it("历史打开根默认且一直存在、固定置底：没有目录和记录时也显示（0 项 + 添加提示）", async () => {
     h.localMdGetState.mockResolvedValue({ directories: [], tempFiles: [] });
     await render();
     expect(h.localMdListDirectory).not.toHaveBeenCalled();
     // 进入空间不自动拉起目录选择框。
     expect(h.localMdOpenDirectoryDialog).not.toHaveBeenCalled();
-    expect(rootNames()).toEqual(["临时文件"]);
+    expect(rootNames()).toEqual(["历史打开"]);
     const tempRoot = document.querySelector<HTMLElement>(".mdstudio-temp-row")!;
     expect(tempRoot.classList.contains("note-row")).toBe(true);
-    expect(tempRoot.classList.contains("type-notebook")).toBe(true);
+    expect(tempRoot.classList.contains("type-group")).toBe(true);
+    expect(tempRoot.classList.contains("mdstudio-history-row")).toBe(true);
+    expect(tempRoot.classList.contains("type-notebook")).toBe(false);
+    expect(tempRoot.querySelector(".tree-row-icon svg")?.getAttribute("class")).toContain("lucide-history");
     expect(tempRoot.getAttribute("aria-expanded")).toBe("true");
-    expect(tempRoot.textContent).toContain("临时文件0");
-    expect(document.body.textContent).toContain("通过「打开文件」添加");
+    expect(tempRoot.textContent).toContain("历史打开0");
+    expect(document.body.textContent).toContain("点击顶栏打开文件，或将 .md 文件拖进来");
     expect(document.querySelector(".mdstudio-tree-list > .empty-list")).toBeNull();
-    // 打开临时文件后仍只有这一个置底根；清理记录后也仍保留。
+    // 空态也无体部打开按钮 / 快速打开；顶栏 5 个动作常驻（含「本地」+ 缩小「不同步」）。
+    expect(headerActionLabels()).toEqual(["隐藏附件目录", "刷新目录", "全部收起", "打开目录", "打开文件"]);
+    expect(document.querySelector(".mdstudio-open-actions")).toBeNull();
+    expect(document.querySelector(".mdstudio-quickopen-trigger")).toBeNull();
+    expect(document.querySelector(".mdstudio-center-actions")).toBeNull();
+    expect(byText(".mdstudio-center button", "打开本地目录")).toBeUndefined();
+    expect(byText(".mdstudio-center button", "打开 Markdown 文件")).toBeUndefined();
+    expect(document.querySelector(".mdstudio-sidebar .space-head .space-title__name")?.textContent).toBe("本地");
+    expect(document.querySelector(".mdstudio-sidebar .space-head .space-title__chip")?.textContent).toBe("不同步");
+    // 打开记录后仍只有这一个置底根；清理记录后也仍保留。
     h.localMdOpenTempFilesDialog.mockResolvedValue({
       state: { directories: [], tempFiles: [TEMP] },
       added: [TEMP],
@@ -248,7 +329,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     h.localMdReadFile.mockResolvedValue(fileContent({ kind: "temp", tempFileId: "tmp1" }));
     await act(async () => { openAction("打开文件").click(); });
     await flush(30);
-    expect(rootNames()).toEqual(["临时文件"]);
+    expect(rootNames()).toEqual(["历史打开"]);
     expect(document.querySelector(".mdstudio-temp-file")?.textContent?.trim()).toBe("loose.md");
   });
 
@@ -266,16 +347,20 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
   });
 
-  it("临时文件可以移除记录但不删文件", async () => {
+  it("历史打开可以移除记录但不删文件", async () => {
     await render();
     await act(async () => { tempRow("loose.md").click(); });
     await flush(20);
     expect(h.localMdReadFile).toHaveBeenCalledWith({ kind: "temp", tempFileId: "tmp1" });
-    const remove = document.querySelector<HTMLButtonElement>('[aria-label="移除临时记录 loose.md"]')!;
+    const remove = document.querySelector<HTMLButtonElement>('[aria-label="移除历史打开记录 loose.md"]')!;
     await act(async () => { remove.click(); });
     await flush(20);
     expect(h.localMdRemoveTempFile).toHaveBeenCalledWith("tmp1");
-    expect(document.body.textContent).not.toContain("loose.md");
+    expect(document.querySelector(".mdstudio-temp-file")).toBeNull();
+    // F6：记录失效后最近打开保留但置灰（不再属于任何已登记根），点击可重新选择。
+    const stale = document.querySelector<HTMLButtonElement>(".mdstudio-recent__row");
+    expect(stale?.getAttribute("aria-label")).toBe("重新选择 文件 loose.md");
+    expect(stale?.textContent).toContain("目录或记录已失效，点击重新选择");
   });
 
   it("状态读取失败显示错误而不是假空态", async () => {
@@ -286,7 +371,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.body.textContent).not.toContain("选择或新建一个 Markdown 文件");
   });
 
-  it("多标签：目录文件与临时文件同时打开，切换标签不丢其它标签", async () => {
+  it("多标签：目录文件与历史打开同时打开，切换标签不丢其它标签", async () => {
     h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
     await render();
     await act(async () => { fileRow("a.md").click(); });
@@ -331,7 +416,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await render();
     await act(async () => { fileRow("a.md").click(); });
     await flush(20);
-    const create = document.querySelector<HTMLButtonElement>('[aria-label="在「vault」中新建 Markdown"]')!;
+    const create = document.querySelector<HTMLButtonElement>('[aria-label="在「vault」中新建 Markdown 文件"]')!;
     await act(async () => { create.click(); });
     await flush(10);
     // 默认格式就是 .md：输入框默认值与占位符都不带后缀（提交时由主进程自动补 .md）。
@@ -344,7 +429,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(tab("new.md").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("目录行可折叠/展开，全部收起生效；临时文件区可折叠", async () => {
+  it("目录行可折叠/展开，全部收起生效；历史打开区可折叠", async () => {
     await render();
     expect(document.body.textContent).toContain("a.md");
     const dirRow = () => document.querySelector<HTMLElement>(".mdstudio-dir-row")!;
@@ -368,21 +453,21 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush();
     expect(document.body.textContent).not.toContain("a.md");
     expect(document.body.textContent).not.toContain("loose.md");
-    // 临时文件区可单独展开。
+    // 历史打开区可单独展开。
     const tempRoot = document.querySelector<HTMLElement>(".mdstudio-temp-row")!;
     await act(async () => { tempRoot.click(); });
     await flush();
     expect(document.body.textContent).toContain("loose.md");
   });
 
-  it("多目录：多个目录各为一个笔记本根，临时文件置底；树与标签按目录隔离，移除目录只移除该目录", async () => {
+  it("多目录：多个目录各为一个笔记本根，历史打开置底；树与标签按目录隔离，移除目录只移除该目录", async () => {
     h.localMdGetState.mockResolvedValue({ directories: [DIRECTORY, DIRECTORY2], tempFiles: [TEMP] });
     h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
     h.localMdCloseDirectory.mockResolvedValue({ directories: [DIRECTORY2], tempFiles: [TEMP] });
     await render();
     expect(h.localMdListDirectory).toHaveBeenCalledWith("dir1");
     expect(h.localMdListDirectory).toHaveBeenCalledWith("dir2");
-    expect(rootNames()).toEqual(["vault", "notes", "临时文件"]);
+    expect(rootNames()).toEqual(["vault", "notes", "历史打开"]);
     expect(document.body.textContent).toContain("a.md");
     expect(document.body.textContent).toContain("b.md");
 
@@ -393,12 +478,12 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush(20);
     expect(tabLabels()).toEqual(["b.md", "a.md"]);
 
-    // 移除 vault：当前活动文件保存后关闭其标签，切到 notes 的 b.md；notes 与临时文件保留。
+    // 移除 vault：当前活动文件保存后关闭其标签，切到 notes 的 b.md；notes 与历史打开保留。
     const remove = document.querySelector<HTMLButtonElement>('[aria-label="移除目录 vault"]')!;
     await act(async () => { remove.click(); });
     await flush(30);
     expect(h.localMdCloseDirectory).toHaveBeenCalledWith("dir1");
-    expect(rootNames()).toEqual(["notes", "临时文件"]);
+    expect(rootNames()).toEqual(["notes", "历史打开"]);
     expect(tabLabels()).toEqual(["b.md"]);
     expect(tab("b.md").getAttribute("aria-selected")).toBe("true");
     expect(document.body.textContent).not.toContain("a.md");
@@ -419,7 +504,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await act(async () => { openDir.click(); });
     await flush(30);
     expect(h.localMdOpenDirectoryDialog).toHaveBeenCalledTimes(1);
-    expect(rootNames()).toEqual(["vault", "notes", "临时文件"]);
+    expect(rootNames()).toEqual(["vault", "notes", "历史打开"]);
     expect(document.body.textContent).toContain("b.md");
     expect(tabLabels()).toEqual(["a.md"]);
     expect(tab("a.md").getAttribute("aria-selected")).toBe("true");
@@ -442,7 +527,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(tabLabels()).toEqual(["a.md"]);
     expect(tab("a.md").getAttribute("aria-selected")).toBe("true");
 
-    // 再开一个临时文件，用与文档区共用的右键菜单「关闭其他」：当前右键的标签保留并激活
+    // 再开一个历史打开文件，用与文档区共用的右键菜单「关闭其他」：当前右键的标签保留并激活
     await act(async () => { tempRow("loose.md").click(); });
     await flush(20);
     expect(tabLabels()).toEqual(["a.md", "loose.md"]);
@@ -475,13 +560,13 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
   });
 
-  it("阅读/源码图标切换保留未保存草稿，重新挂载不丢编辑；顶栏不再有保存按钮", async () => {
+  it("编辑/源码图标切换保留未保存草稿，重新挂载不丢编辑；顶栏不再有保存按钮", async () => {
     await render();
     await act(async () => { fileRow("a.md").click(); });
     await flush(20);
-    // 顶栏操作区：阅读（书本）/ 源码（代码）/ 更多选项三个图标钮；保存按钮已移除（自动保存 + ⌘S）。
+    // 顶栏操作区：编辑（所见即所得）/ 源码（代码）/ 大纲 / 专注 / 更多选项；保存按钮已移除（自动保存 + ⌘S）。
     expect(byText(".mdstudio-topbar-actions button", "保存")).toBeUndefined();
-    const reading = document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!;
+    const reading = document.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!;
     const source = document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!;
     expect(reading).not.toBeNull();
     expect(source).not.toBeNull();
@@ -496,12 +581,12 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(editor.props?.initialContent).toBe("draft before switch");
     expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
     expect(document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!.getAttribute("aria-pressed")).toBe("true");
-    expect(document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.click(); });
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!.click(); });
     await flush(30);
     expect(editor.props?.sourceMode).toBe(false);
     expect(document.querySelector("[data-testid=md-editor]")?.textContent).toBe("draft before switch");
-    expect(document.querySelector<HTMLButtonElement>('[aria-label="阅读"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".mdstudio-save-state")?.textContent).toBe("未保存");
   });
 
@@ -894,7 +979,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.querySelector('[data-testid="name-prompt-error"]')?.textContent).toBe("同名文件已存在：b.md");
   });
 
-  it("更多选项：将文件移动到…列出其它文件夹并迁移活动目标；临时文件不提供相对路径与移动", async () => {
+  it("更多选项：将文件移动到…列出其它文件夹并迁移活动目标；历史打开不提供相对路径与移动", async () => {
     await render();
     await act(async () => { fileRow("a.md").click(); });
     await flush(20);
@@ -915,7 +1000,7 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     await flush(30);
     expect(h.localMdWriteFile).toHaveBeenLastCalledWith({ kind: "directory", directoryId: "dir1", relPath: "sub/a.md" }, "moved", "sha1");
 
-    // 临时文件：不提供「将文件移动到…」，复制路径只有绝对路径。
+    // 历史打开：不提供「将文件移动到…」，复制路径只有绝对路径。
     await act(async () => { tempRow("loose.md").click(); });
     await flush(20);
     await openMoreMenu();
@@ -959,4 +1044,484 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(tab("loose.md").getAttribute("aria-selected")).toBe("true");
     expect(document.body.textContent).toContain("已移到系统回收站");
   });
+
+  it("F1 顶栏路径按钮：点击在文件列表定位；历史打开显示根名；tooltip 给完整路径", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    let pathButton = document.querySelector<HTMLButtonElement>(".mdstudio-filepath")!;
+    expect(pathButton).not.toBeNull();
+    expect(pathButton.textContent).toBe("vault");
+    expect(pathButton.getAttribute("aria-label")).toContain("/tmp/vault/a.md");
+    // tooltip 给完整路径（Tooltip 聚焦 300ms 后显示；不再用原生 title）。
+    await act(async () => { pathButton.focus(); });
+    await flush(340);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("/tmp/vault/a.md");
+    await act(async () => { pathButton.blur(); });
+    // 收起目录根后点路径 → 展开祖先并滚动到活动行。
+    await act(async () => { document.querySelector<HTMLElement>(".mdstudio-dir-row")!.click(); });
+    await flush();
+    expect(document.querySelector('[data-mdstudio-file-key="dir:dir1:a.md"]')).toBeNull();
+    (Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>).mockClear();
+    await act(async () => { pathButton.click(); });
+    await flush(120);
+    const row = document.querySelector<HTMLElement>('[data-mdstudio-file-key="dir:dir1:a.md"]')!;
+    expect(row).not.toBeNull();
+    expect(row.classList.contains("active")).toBe(true);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    // 历史打开：显示对应根名。
+    await act(async () => { tempRow("loose.md").click(); });
+    await flush(20);
+    pathButton = document.querySelector<HTMLButtonElement>(".mdstudio-filepath")!;
+    expect(pathButton.textContent).toBe("历史打开");
+    expect(pathButton.getAttribute("aria-label")).toContain("/tmp/loose.md");
+  });
+
+  it("F2 编辑 / 源码命名与状态栏提示同步（渲染态 tooltip 写明可编辑）", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    const edit = document.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!;
+    expect(edit).not.toBeNull();
+    expect(document.querySelector('[aria-label="阅读"]')).toBeNull();
+    expect(edit.getAttribute("aria-pressed")).toBe("true");
+    expect(statusBar()?.textContent).toContain("所见即所得编辑，可切换源码");
+    await act(async () => { edit.focus(); });
+    await flush(340);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("所见即所得，可编辑");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!.click(); });
+    await flush(30);
+    expect(editor.props?.sourceMode).toBe(true);
+    expect(statusBar()?.textContent).toContain("源码模式，直接编辑 Markdown 原文");
+  });
+
+  it("F3 文内查找：⌘F 打开共用查找条，输入 / 计数 / 上下 / Enter / Esc，切模式保留查询（不做替换）", async () => {
+    await openWithContent("hello world hello", "a.md");
+    await pressKey(window, "f", { metaKey: true });
+    expect(findBar()).not.toBeNull();
+    expect(findBar()!.getAttribute("role")).toBe("search");
+    expect(findBar()!.textContent).not.toContain("替换");
+    expect(document.activeElement).toBe(findInput());
+    await setInputValue(findInput()!, "hello");
+    await flush(30);
+    expect(editor.props?.findQuery).toBe("hello");
+    // 编辑器报告命中数（真实渲染态 / 源码态由 decoration 实现；此处验证查找条与工作区接线）。
+    await act(async () => { (editor.props!.onFindMatches as (report: { count: number; truncated: boolean }) => void)({ count: 3, truncated: false }); });
+    expect(document.querySelector("[data-find-count]")?.textContent).toBe("1/3");
+    await pressKey(findInput()!, "Enter");
+    expect(document.querySelector("[data-find-count]")?.textContent).toBe("2/3");
+    await pressKey(findInput()!, "Enter", { shiftKey: true });
+    expect(document.querySelector("[data-find-count]")?.textContent).toBe("1/3");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="下一个匹配"]')!.click(); });
+    await flush(10);
+    expect(document.querySelector("[data-find-count]")?.textContent).toBe("2/3");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="上一个匹配"]')!.click(); });
+    await flush(10);
+    expect(document.querySelector("[data-find-count]")?.textContent).toBe("1/3");
+    // 切到源码态：查询保留并重新定位；查找条保持。
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!.click(); });
+    await flush(30);
+    expect(editor.props?.sourceMode).toBe(true);
+    expect(editor.props?.findQuery).toBe("hello");
+    expect(findBar()).not.toBeNull();
+    await pressKey(findInput()!, "Escape");
+    expect(findBar()).toBeNull();
+    expect(editor.props?.findQuery).toBe("");
+    // 再次 ⌘F 重新打开，保留上次查询并聚焦输入框。
+    await pressKey(window, "f", { metaKey: true });
+    expect(findBar()).not.toBeNull();
+    expect(findInput()?.value).toBe("hello");
+    expect(document.activeElement).toBe(findInput());
+  });
+
+  it("F4 大纲：标题列表 / 当前高亮 / 点击跳转 / 折叠 / 筛选 / 顶栏停靠 / 随正文更新", async () => {
+    await openWithContent("# 标题一\n\n正文\n\n## 小节\n\n### 细节\n\n# 标题二\n");
+    expect(outlineTexts()).toEqual(["标题一", "小节", "细节", "标题二"]);
+    expect(outlineRows().map((row) => row.querySelector(".outline-item__level")?.textContent)).toEqual(["H1", "H2", "H3", "H1"]);
+    // 当前高亮：渲染态/源码态统一由编辑器句柄返回标题序号（mock 默认 0）。
+    await flush(120);
+    expect(outlineRows()[0].classList.contains("outline-item--selected")).toBe(true);
+    // 点击第二项 → 跳转（源码态用 Markdown 行号 5）；当前高亮切换。
+    await act(async () => { outlineRows()[1].click(); });
+    await flush(20);
+    expect(editor.jumpCalls).toEqual([{ order: 1, line: 5 }]);
+    expect(outlineRows()[1].classList.contains("outline-item--selected")).toBe(true);
+    // 折叠父级：后代隐藏；展开全部恢复。
+    await act(async () => { outlineRows()[0].querySelector<HTMLButtonElement>(".outline-item__fold")!.click(); });
+    await flush(10);
+    expect(outlineTexts()).toEqual(["标题一", "标题二"]);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="展开全部大纲"]')!.click(); });
+    await flush(10);
+    expect(outlineTexts()).toEqual(["标题一", "小节", "细节", "标题二"]);
+    // 筛选只保留命中项及祖先。
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="筛选大纲"]')!.click(); });
+    await flush(10);
+    const filterInput = document.querySelector<HTMLInputElement>(".mdstudio-outline .dock-filter-input")!;
+    await setInputValue(filterInput, "细节");
+    await flush(10);
+    expect(outlineTexts()).toEqual(["标题一", "小节", "细节"]);
+    await setInputValue(filterInput, "不存在");
+    await flush(10);
+    expect(document.querySelector(".mdstudio-outline .ln-empty")?.textContent).toBe("无匹配条目");
+    await setInputValue(filterInput, "");
+    await flush(10);
+    // 滚动 → 当前标题按编辑器返回序号更新（mock activeOrder = 2）。
+    editor.activeOrder = 2;
+    await act(async () => { document.querySelector(".mdstudio-main")!.dispatchEvent(new Event("scroll")); });
+    await flush(120);
+    expect(outlineRows()[2].classList.contains("outline-item--selected")).toBe(true);
+    // 顶栏入口：隐藏 / 显示大纲并记设备本地偏好。
+    const outlineButton = () => document.querySelector<HTMLButtonElement>('.mdstudio-topbar-actions [aria-label="大纲"]')!;
+    expect(outlineButton().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { outlineButton().click(); });
+    await flush(10);
+    expect(document.querySelector(".mdstudio-outline")).toBeNull();
+    expect(window.localStorage.getItem("lakex.localMarkdown.outlineOpen")).toBe("0");
+    await act(async () => { outlineButton().click(); });
+    await flush(10);
+    expect(document.querySelector(".mdstudio-outline")).not.toBeNull();
+    // 正文变更（onMarkdownChange，防抖 220ms）→ 大纲更新。
+    await act(async () => { (editor.props!.onMarkdownChange as (markdown: string) => void)("# 新标题\n\n正文"); });
+    await flush(320);
+    expect(outlineTexts()).toEqual(["新标题"]);
+  });
+
+  it("F4 大纲空态：本文没有标题；无标题文档也提供顶栏开关", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(30);
+    expect(outlineRows()).toHaveLength(0);
+    expect(document.querySelector(".mdstudio-outline .ln-empty")?.textContent).toBe("本文没有标题");
+    expect(document.querySelector('.mdstudio-topbar-actions [aria-label="大纲"]')).not.toBeNull();
+  });
+
+
+
+  it("F5 侧栏可拖宽：自己的宽度键 + 键盘 / 双击复位 + aria", async () => {
+    window.localStorage.setItem("lakex.localMarkdown.sidebarWidth", "320");
+    await render();
+    const mdstudio = document.querySelector<HTMLElement>(".mdstudio")!;
+    expect(mdstudio.style.getPropertyValue("--mdstudio-sidebar-width")).toBe("320px");
+    const handle = document.querySelector<HTMLElement>('[role="separator"][aria-label="调整本地文件侧栏宽度"]')!;
+    expect(handle).not.toBeNull();
+    expect(handle.getAttribute("aria-valuenow")).toBe("320");
+    await pressKey(handle, "ArrowRight");
+    expect(mdstudio.style.getPropertyValue("--mdstudio-sidebar-width")).toBe("328px");
+    expect(window.localStorage.getItem("lakex.localMarkdown.sidebarWidth")).toBe("328");
+    expect(handle.getAttribute("aria-valuenow")).toBe("328");
+    // 双击复位：回到默认 260 并删掉本机键。
+    await act(async () => { handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true })); });
+    await flush(10);
+    expect(mdstudio.style.getPropertyValue("--mdstudio-sidebar-width")).toBe("260px");
+    expect(window.localStorage.getItem("lakex.localMarkdown.sidebarWidth")).toBeNull();
+    expect(handle.getAttribute("aria-valuenow")).toBe("260");
+  });
+
+  it("F6 最近打开：成功打开后记入空态；点击直接打开；清空记录", async () => {
+    h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(30);
+    const stored = JSON.parse(window.localStorage.getItem("lakex.localMarkdown.recent") ?? "[]");
+    expect(stored).toEqual([expect.objectContaining({ kind: "file", path: "/tmp/vault/a.md", name: "a.md" })]);
+    await act(async () => { tab("a.md").querySelector<HTMLElement>(".tab-close")!.click(); });
+    await flush(30);
+    expect(document.querySelector(".mdstudio-recent__title")?.textContent).toBe("最近打开");
+    const row = document.querySelector<HTMLButtonElement>(".mdstudio-recent__row")!;
+    expect(row.getAttribute("aria-label")).toBe("打开 文件 a.md");
+    expect(row.textContent).toContain("a.md");
+    expect(row.textContent).toContain("/tmp/vault/a.md");
+    expect(document.querySelector(".mdstudio-recent__time")?.textContent).toBe("刚刚");
+    await act(async () => { row.click(); });
+    await flush(30);
+    expect(h.localMdReadFile).toHaveBeenCalledTimes(2);
+    expect(h.localMdReadFile).toHaveBeenLastCalledWith({ kind: "directory", directoryId: "dir1", relPath: "a.md" });
+    expect(tabLabels()).toEqual(["a.md"]);
+    await act(async () => { tab("a.md").querySelector<HTMLElement>(".tab-close")!.click(); });
+    await flush(30);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="清空最近记录"]')!.click(); });
+    await flush(10);
+    expect(document.querySelector(".mdstudio-recent")).toBeNull();
+    expect(window.localStorage.getItem("lakex.localMarkdown.recent")).toBeNull();
+  });
+
+  it("F6 最近打开：打开目录也记入最近；有效目录项点击在文件列表定位", async () => {
+    h.localMdOpenDirectoryDialog.mockResolvedValue({ state: { directories: [DIRECTORY, DIRECTORY2], tempFiles: [TEMP] }, directoryId: "dir2", tree: TREE2 });
+    await render();
+    await act(async () => { openAction("打开目录").click(); });
+    await flush(30);
+    const stored = JSON.parse(window.localStorage.getItem("lakex.localMarkdown.recent") ?? "[]");
+    expect(stored[0]).toMatchObject({ kind: "directory", path: "/tmp/notes", name: "notes" });
+    const row = document.querySelector<HTMLButtonElement>(".mdstudio-recent__row")!;
+    expect(row.getAttribute("aria-label")).toBe("打开 目录 notes");
+    (Element.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>).mockClear();
+    await act(async () => { row.click(); });
+    await flush(120);
+    expect(document.querySelector('[data-mdstudio-root-key="root:dir2"]')).not.toBeNull();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("F6 最近打开：失效项置灰、点击重新走系统选择框、可移除 / 清空", async () => {
+    const now = Date.now();
+    window.localStorage.setItem("lakex.localMarkdown.recent", JSON.stringify([
+      { kind: "directory", path: "/tmp/removed", name: "removed", openedAt: now - 60_000 },
+      { kind: "file", path: "/tmp/vault/missing.md", name: "missing.md", openedAt: now - 120_000 },
+    ]));
+    await render();
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".mdstudio-recent__row")];
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["重新选择 目录 removed", "重新选择 文件 missing.md"]);
+    expect(rows()[0].textContent).toContain("目录或记录已失效，点击重新选择");
+    expect(rows()[1].textContent).toContain("文件已移动或删除，点击重新选择");
+    expect(rows()[0].textContent).toContain("1 分钟前");
+    await act(async () => { rows()[0].click(); });
+    await flush(20);
+    expect(h.localMdOpenDirectoryDialog).toHaveBeenCalledTimes(1);
+    await act(async () => { rows()[1].click(); });
+    await flush(20);
+    expect(h.localMdOpenTempFilesDialog).toHaveBeenCalledTimes(1);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="移除最近记录 missing.md"]')!.click(); });
+    await flush(10);
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["重新选择 目录 removed"]);
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="清空最近记录"]')!.click(); });
+    await flush(10);
+    expect(document.querySelector(".mdstudio-recent")).toBeNull();
+  });
+
+  it("F7 顶层新建 Markdown：空态入口 + 目录选择 + 存储位置预览（不新增更多菜单）", async () => {
+    h.localMdGetState.mockResolvedValue({ directories: [DIRECTORY, DIRECTORY2], tempFiles: [] });
+    h.localMdCreateFile.mockResolvedValue({ directoryId: "dir2", tree: [...TREE2, { name: "idea.md", relPath: "idea.md", type: "file" }], relPath: "idea.md", name: "idea.md" });
+    h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
+    await render();
+    expect(document.querySelector('[aria-label="更多"]')).toBeNull();
+    expect(headerActionLabels()).toEqual(["隐藏附件目录", "刷新目录", "全部收起", "打开目录", "打开文件"]);
+    expect(document.querySelector(".mdstudio-open-actions")).toBeNull();
+    expect(byText(".mdstudio-center button", "打开本地目录")).toBeUndefined();
+    expect(byText(".mdstudio-center button", "打开 Markdown 文件")).toBeUndefined();
+    const create = byText(".mdstudio-center-actions button", "新建 Markdown")!;
+    expect(create).toBeTruthy();
+    await act(async () => { create.click(); });
+    await flush(20);
+    const dialog = document.querySelector<HTMLElement>(".mdstudio-newfile-dialog")!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector("[data-newfile-preview]")?.textContent).toBe("将创建：/tmp/vault/未命名.md");
+    const select = dialog.querySelector<HTMLSelectElement>("select")!;
+    await act(async () => { select.value = "dir2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    const nameInput = dialog.querySelector<HTMLInputElement>('input[aria-label="文件名"]')!;
+    await setInputValue(nameInput, "idea");
+    await flush(10);
+    expect(dialog.querySelector("[data-newfile-preview]")?.textContent).toBe("将创建：/tmp/notes/idea.md");
+    await act(async () => { byText(".mdstudio-newfile-dialog .ln-btn--primary", "创建并打开")!.click(); });
+    await flush(50);
+    expect(h.localMdCreateFile).toHaveBeenCalledWith("dir2", "", "idea");
+    expect(tabLabels()).toEqual(["idea.md"]);
+    expect(document.querySelector(".mdstudio-newfile-dialog")).toBeNull();
+  });
+
+  it("F8 快速打开已按用户第四轮反馈移除：无入口、无浮层、⌘P 不再被本地空间拦截", async () => {
+    await render();
+    expect(document.querySelector(".mdstudio-quickopen-trigger")).toBeNull();
+    expect(document.querySelector(".mdstudio-quickopen")).toBeNull();
+    const event = new KeyboardEvent("keydown", { key: "p", metaKey: true, bubbles: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(event); });
+    await flush(20);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector(".mdstudio-quickopen")).toBeNull();
+    expect(document.body.textContent).not.toContain("快速打开");
+  });
+
+  it("F9 历史打开 + assets 默认折叠 / 隐藏附件目录开关（设备本地，只隐藏不删）", async () => {
+    const assetTree = [
+      {
+        name: "assets", relPath: "assets", type: "directory" as const, assetDir: true,
+        children: [{ name: "a", relPath: "assets/a", type: "directory" as const, assetDir: true, children: [{ name: "pic.png", relPath: "assets/a/pic.png", type: "image" as const }] }],
+      },
+      { name: "a.md", relPath: "a.md", type: "file" as const },
+    ];
+    h.localMdListDirectory.mockResolvedValue(assetTree);
+    await render();
+    // 根目录默认展开，assets 附件目录默认折叠；图片不铺出来。
+    expect(document.querySelectorAll<HTMLElement>(".mdstudio-tree-assets")).toHaveLength(1);
+    expect(document.querySelector(".mdstudio-tree-asset")).toBeNull();
+    // 261231 第四轮追加：历史打开说明文字已移除（A9 不再出现该说明）；空态操作提示另测。
+    expect(document.body.textContent).not.toContain("只登记引用");
+    expect(document.body.textContent).not.toContain("移除记录不会删除磁盘文件");
+    const toggle = () => document.querySelector<HTMLButtonElement>('.mdstudio-sidebar .space-head [aria-label$="附件目录"]')!;
+    expect(toggle().getAttribute("aria-label")).toBe("隐藏附件目录");
+    await act(async () => { toggle().click(); });
+    await flush(10);
+    expect(document.querySelectorAll<HTMLElement>(".mdstudio-tree-assets")).toHaveLength(0);
+    expect(window.localStorage.getItem("lakex.localMarkdown.hideAssetDirs")).toBe("1");
+    expect(toggle().getAttribute("aria-label")).toBe("显示附件目录");
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { toggle().click(); });
+    await flush(10);
+    expect(document.querySelectorAll<HTMLElement>(".mdstudio-tree-assets")).toHaveLength(1);
+    expect(window.localStorage.getItem("lakex.localMarkdown.hideAssetDirs")).toBe("0");
+  });
+
+  it("F10 状态栏：只读编码 / 行尾 / 阅读时长，保留字数 / 字符 / 行", async () => {
+    h.localMdReadFile.mockResolvedValue({ name: "a.md", content: "# 标题\n\n你好 world", mtimeMs: 1, size: 5, sha256: "sha1", eol: "crlf", bom: true });
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(30);
+    const bar = statusBar()!;
+    expect(bar.textContent).toContain("UTF-8 BOM");
+    expect(bar.textContent).toContain("CRLF");
+    expect(bar.textContent).toMatch(/约 \d+ 分钟/);
+    expect(bar.textContent).toContain("字");
+    expect(bar.textContent).toContain("字符");
+    expect(bar.textContent).toContain("行");
+    expect(bar.textContent).toContain("所见即所得编辑，可切换源码");
+    // 只读元信息，没有编码 / 行尾切换控件。
+    expect(bar.querySelector("select")).toBeNull();
+    expect(bar.querySelector("button")).toBeNull();
+    // 切源码后提示同步。
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="源码"]')!.click(); });
+    await flush(30);
+    expect(statusBar()!.textContent).toContain("源码模式，直接编辑 Markdown 原文");
+  });
+
+  it("F11 写作专注：隐藏侧栏 / 页签条 / 大纲 / 状态栏，保留正文与退出；Esc 与快捷键退出恢复", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(30);
+    const space = () => document.querySelector<HTMLElement>(".mdstudio-space")!;
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="专注写作"]')!.click(); });
+    await flush(20);
+    expect(space().getAttribute("data-mdstudio-focus")).toBe("true");
+    expect(document.querySelector(".tab-items")).toBeNull();
+    expect(document.querySelector(".mdstudio-outline")).toBeNull();
+    expect(document.querySelector("[data-testid=md-editor]")).not.toBeNull();
+    expect(document.querySelector('[aria-label="退出专注"]')).not.toBeNull();
+    await pressKey(window, "Escape");
+    expect(space().getAttribute("data-mdstudio-focus")).toBeNull();
+    expect(document.querySelector(".tab-items")).not.toBeNull();
+    expect(tabLabels()).toEqual(["a.md"]);
+    expect(document.querySelector(".mdstudio-outline")).not.toBeNull();
+    // 快捷键 ⌘⇧Enter 切换（本地空间内壳层快捷键已挂起）。
+    await pressKey(window, "Enter", { metaKey: true, shiftKey: true });
+    expect(space().getAttribute("data-mdstudio-focus")).toBe("true");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="退出专注"]')!.click(); });
+    await flush(20);
+    expect(space().getAttribute("data-mdstudio-focus")).toBeNull();
+    expect(document.querySelector(".tab-items")).not.toBeNull();
+  });
+
+
+
+  it("261231 第四轮：拖入 .md / .markdown 多文件登记为历史打开、展开根并激活第一个", async () => {
+    h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
+    await render();
+    // 先收起历史打开根，验证 drop 后重新展开并可见。
+    await act(async () => { document.querySelector<HTMLElement>(".mdstudio-temp-row")!.click(); });
+    await flush();
+    expect(document.querySelector<HTMLElement>(".mdstudio-temp-row")!.getAttribute("aria-expanded")).toBe("false");
+    const root = document.querySelector<HTMLElement>(".mdstudio-space")!;
+    const files = [dropFile("drop-a.md", "/tmp/drop-a.md", "text/markdown"), dropFile("drop-b.markdown", "/tmp/drop-b.markdown")];
+    const over = await fireDrag(root, "dragover", files);
+    expect(over.event.defaultPrevented).toBe(true);
+    expect(document.querySelector(".mdstudio-drop-overlay")?.textContent).toContain("松开以打开 Markdown 文件");
+    const drop = await fireDrag(root, "drop", files);
+    await flush(80);
+    expect(drop.event.defaultPrevented).toBe(true);
+    expect(document.querySelector(".mdstudio-drop-overlay")).toBeNull();
+    expect(h.localMdGetDroppedFilePath).toHaveBeenCalledTimes(2);
+    expect(h.localMdRegisterDroppedFiles).toHaveBeenCalledWith(["/tmp/drop-a.md", "/tmp/drop-b.markdown"]);
+    expect(tabLabels()).toEqual(["drop-a.md", "drop-b.markdown"]);
+    expect(tab("drop-a.md").getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector<HTMLElement>(".mdstudio-temp-row")!.getAttribute("aria-expanded")).toBe("true");
+    const histories = [...document.querySelectorAll<HTMLElement>(".mdstudio-temp-file")].map((el) => el.textContent?.trim());
+    expect(histories).toEqual(expect.arrayContaining(["drop-a.md", "drop-b.markdown"]));
+  });
+
+  it("261231 第四轮：拖入非 md 不调用 IPC、不当作 md 打开，仅轻提示且阻止导航", async () => {
+    await render();
+    const root = document.querySelector<HTMLElement>(".mdstudio-space")!;
+    const txt = [dropFile("note.txt", "/tmp/note.txt", "text/plain")];
+    const over = await fireDrag(root, "dragover", txt);
+    expect(over.event.defaultPrevented).toBe(true);
+    expect(document.querySelector(".mdstudio-drop-overlay")?.textContent).toContain("仅支持拖入 .md / .markdown 文件");
+    const drop = await fireDrag(root, "drop", txt);
+    await flush(20);
+    expect(drop.event.defaultPrevented).toBe(true);
+    expect(h.localMdRegisterDroppedFiles).not.toHaveBeenCalled();
+    expect(h.localMdGetDroppedFilePath).not.toHaveBeenCalled();
+    expect(document.querySelector(".mdstudio-drop-overlay")).toBeNull();
+    expect(document.querySelector(".mdstudio-banner--error")).toBeNull();
+    expect(document.querySelector(".mdstudio-banner[role=status]")?.textContent).toContain("仅支持拖入 .md / .markdown 文件");
+    expect(tabLabels()).toEqual([]);
+  });
+
+  it("261231 第四轮：不破坏编辑器事件；md 丢在编辑区也能打开；非文件拖拽完全放行", async () => {
+    await openWithContent("hello");
+    const editorEl = document.querySelector<HTMLElement>("[data-testid=md-editor]")!;
+    const childEvents: string[] = [];
+    const childHandler = (event: Event) => { childEvents.push(event.type); event.preventDefault(); };
+    editorEl.addEventListener("dragover", childHandler);
+    editorEl.addEventListener("drop", childHandler);
+    const image = [dropFile("photo.png", "/tmp/photo.png", "image/png")];
+    const overImage = await fireDrag(editorEl, "dragover", image);
+    expect(childEvents).toEqual(["dragover"]);
+    expect(overImage.event.defaultPrevented).toBe(true);
+    expect(document.querySelector(".mdstudio-drop-overlay")).toBeNull();
+    const dropImage = await fireDrag(editorEl, "drop", image);
+    await flush(20);
+    expect(childEvents).toEqual(["dragover", "drop"]);
+    expect(dropImage.event.defaultPrevented).toBe(true);
+    expect(h.localMdRegisterDroppedFiles).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("仅支持拖入");
+    editorEl.removeEventListener("dragover", childHandler);
+    editorEl.removeEventListener("drop", childHandler);
+    // 非文件拖拽（编辑器内文本 / 图片拖动）不拦截、不提示、不调 IPC。
+    const nonFile = await fireDrag(editorEl, "dragover", [], ["text/plain"]);
+    expect(nonFile.event.defaultPrevented).toBe(false);
+    expect(document.querySelector(".mdstudio-drop-overlay")).toBeNull();
+    // .md 丢在编辑区：即使子层已 preventDefault，也由工作区根接管登记并打开。
+    const editorChild = (event: Event) => event.preventDefault();
+    editorEl.addEventListener("dragover", editorChild);
+    editorEl.addEventListener("drop", editorChild);
+    const md = [dropFile("on-editor.md", "/tmp/on-editor.md", "text/markdown")];
+    await fireDrag(editorEl, "dragover", md);
+    const dropMd = await fireDrag(editorEl, "drop", md);
+    await flush(80);
+    expect(dropMd.event.defaultPrevented).toBe(true);
+    expect(h.localMdRegisterDroppedFiles).toHaveBeenCalledWith(["/tmp/on-editor.md"]);
+    expect(tabLabels()).toContain("on-editor.md");
+    editorEl.removeEventListener("dragover", editorChild);
+    editorEl.removeEventListener("drop", editorChild);
+  });
+
+  it("261231 第四轮：拖入 md 复用保存闸（先保存；冲突不登记；成功后登记并激活）", async () => {
+    h.localMdReadFile.mockImplementation(async (target) => fileContent(target as never));
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    editor.content = "dirty drop";
+    act(() => { (editor.props!.onDocChange as () => void)(); });
+    h.localMdWriteFile.mockResolvedValueOnce({ ok: false, reason: "conflict", mtimeMs: 9, size: 9, sha256: "disk-new" });
+    const root = document.querySelector<HTMLElement>(".mdstudio-space")!;
+    await fireDrag(root, "drop", [dropFile("blocked.md", "/tmp/blocked.md", "text/markdown")]);
+    await flush(50);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(1);
+    expect(h.localMdRegisterDroppedFiles).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("磁盘上的文件已被其他程序修改");
+    h.localMdWriteFile.mockResolvedValue({ ok: true, mtimeMs: 2, size: 13, sha256: "sha2" });
+    await fireDrag(root, "drop", [dropFile("allowed.md", "/tmp/allowed.md", "text/markdown")]);
+    await flush(80);
+    expect(h.localMdWriteFile).toHaveBeenCalledTimes(2);
+    expect(h.localMdRegisterDroppedFiles).toHaveBeenCalledWith(["/tmp/allowed.md"]);
+    expect(tabLabels()).toContain("allowed.md");
+  });
+
+  it("261231 第四轮：拖入 md 但取不到路径时轻提示，不调用登记 IPC", async () => {
+    await render();
+    h.localMdGetDroppedFilePath.mockReturnValue("");
+    const root = document.querySelector<HTMLElement>(".mdstudio-space")!;
+    await fireDrag(root, "drop", [dropFile("no-path.md", "", "text/markdown")]);
+    await flush(20);
+    expect(h.localMdRegisterDroppedFiles).not.toHaveBeenCalled();
+    expect(document.querySelector(".mdstudio-banner[role=status]")?.textContent).toContain("无法读取拖入文件的路径");
+    expect(document.querySelector(".mdstudio-banner--error")).toBeNull();
+  });
+
 });

@@ -465,6 +465,7 @@ try {
     storeResult();
   };
   await trial("directory-expanded");
+  // 261231 用户二改：知识库恢复原有目录按钮；全部收起直接点空间头按钮。
   await click(`document.querySelector('.collapse-all-btn')`);
   await wait(300);
   await trial("directory-collapsed");

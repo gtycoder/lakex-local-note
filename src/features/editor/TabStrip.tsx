@@ -8,7 +8,7 @@
  * 分屏组语义（Edge 式合并标签）见 MultiTabEditor 头注释与 splitView.test。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Columns2, File, Pin, X } from "lucide-react";
+import { ChevronDown, Columns2, File, Pin, RotateCcw, X } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
 import { useHeldValue } from "../../hooks/useHeldValue";
 import { escapeId } from "../../lib/cssEscape";
@@ -46,6 +46,9 @@ export interface TabStripProps {
   /** 拖拽排序：给出新的 noteId 顺序。 */
   onTabsReorder?: (noteIds: string[]) => void;
   onTogglePin?: (noteId: string) => void;
+  /** 刚关闭的知识库页签数（K2）：>0 时在切换器与标签右键菜单给「重新打开关闭的页签」。 */
+  closedTabCount?: number;
+  onReopenClosedTab?: () => void;
   /** 是否显示「钉住」菜单项（默认 true；本地文件标签不钉住）。 */
   allowPin?: boolean;
   /** 标签列表的无障碍名称。 */
@@ -67,7 +70,7 @@ export interface TabStripProps {
 export function TabStrip({
   tabs, activeNoteId, pinned,
   splitPair, splitFirstNote, splitActive, splitLeftTab, splitRightTab,
-  onTabChange, onTabClose, onTabsClose, onTabsReorder, onTogglePin,
+  onTabChange, onTabClose, onTabsClose, onTabsReorder, onTogglePin, closedTabCount = 0, onReopenClosedTab,
   allowPin = true, tabsLabel = "打开的文档",
   onActivateSplit, onCloseSplit, onExitSplit, onSwapSplit,
   topbarLeading, topbarTrailing,
@@ -247,7 +250,7 @@ export function TabStrip({
                 }}
               >
                 <span className="tab-split-tab__half">
-                  {splitLeftTab && pinned.has(splitLeftTab.noteId) && <Pin size={12} className="tab-pin" aria-hidden="true" />}
+                  {splitLeftTab && pinned.has(splitLeftTab.noteId) && <span className="tab-pin" aria-hidden="true" title="钉住页签，关闭其他时保留"><Pin size={12} /></span>}
                   {splitLeftTab?.icon && <span className="tab-custom-icon" aria-hidden="true"><NodeIconGlyph value={splitLeftTab.icon} /></span>}
                   <span className="tab-title ln-ellipsis">{splitLeftTab?.title || "无标题"}</span>
                   {splitLeftTab?.dirty && <span className="tab-dirty-dot" aria-label="有未保存更改" />}
@@ -256,7 +259,7 @@ export function TabStrip({
                 <span className="tab-split-tab__divider" aria-hidden="true" />
                 <span className="tab-split-tab__half">
                   <Columns2 size={12} className="tab-split-tab__glyph" aria-hidden="true" />
-                  {splitRightTab && pinned.has(splitRightTab.noteId) && <Pin size={12} className="tab-pin" aria-hidden="true" />}
+                  {splitRightTab && pinned.has(splitRightTab.noteId) && <span className="tab-pin" aria-hidden="true" title="钉住页签，关闭其他时保留"><Pin size={12} /></span>}
                   {/* 261012 用户点单：**两半各自带上自己文档的图标**（此前只有左半有，右半丢图标）。 */}
                   {splitRightTab?.icon && <span className="tab-custom-icon" aria-hidden="true"><NodeIconGlyph value={splitRightTab.icon} /></span>}
                   <span className="tab-title ln-ellipsis">{splitRightTab?.title || "无标题"}</span>
@@ -356,6 +359,21 @@ export function TabStrip({
                 </div>
               ))}
             </div>
+            {closedTabCount > 0 && onReopenClosedTab && (
+              <>
+                <div className="ln-menu__sep" role="separator" />
+                <button
+                  className="ln-menu__item"
+                  role="menuitem"
+                  onClick={() => { setTabMenuOpen(false); onReopenClosedTab(); }}
+                  title="重新打开刚关闭的页签（⇧⌘T）"
+                >
+                  <RotateCcw size={15} aria-hidden="true" />
+                  <span className="ln-menu__label">重新打开关闭的页签</span>
+                  <span className="ln-menu__hint">⇧⌘T</span>
+                </button>
+              </>
+            )}
           </Menu>
         </div>
       )}
@@ -399,6 +417,8 @@ export function TabStrip({
           // 思源行为：关闭全部也跳过钉住的标签
           closeTabs(tabs.filter((t) => !pinned.has(t.noteId)).map((t) => t.noteId));
         }}
+        closedTabCount={closedTabCount}
+        onReopenClosedTab={onReopenClosedTab}
         onClose={() => setTabCtx(null)}
       />
     )}

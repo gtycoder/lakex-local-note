@@ -15,7 +15,7 @@ export interface UseSplitTabsOptions {
   setActiveNoteId: Dispatch<SetStateAction<string | null>>;
   openTabs: readonly Pick<OpenTab, "noteId">[];
   closeMenus: () => void;
-  closeTabBase: (noteId: string) => void;
+  closeTabBase: (noteId: string) => Promise<boolean> | boolean | void;
 }
 
 export function useSplitTabs({
@@ -53,9 +53,12 @@ export function useSplitTabs({
   /** 合并标签上的 ×：**取消分屏、两个标签都保留**（不做任何分屏替换/连带关闭）。 */
   const closeSplit = useCallback(() => setSplitPair(null), [setSplitPair]);
   /** 关闭分屏中的标签：先退出分屏（标签本身照常关闭/淘汰）。 */
-  const closeTab = useCallback((noteId: string) => {
+  /** 返回值：true = 真的关掉了；false = 保存闸拦下 / 未找到（K2 据此决定是否记入「重开」栈）。
+   *  注意：closeTabBase 同步调用（不先 await），保持既有调用方「点关闭立即退分屏/起关」的时序。 */
+  const closeTab = useCallback((noteId: string): Promise<boolean> => {
     if (splitPair && (noteId === splitPair.left || noteId === splitPair.right)) setSplitPair(null);
-    void closeTabBase(noteId);
+    const result = closeTabBase(noteId);
+    return Promise.resolve(result).then((closed) => closed !== false);
   }, [splitPair, setSplitPair, closeTabBase]);
 
   return { enterSplit, exitSplit, swapSplit, activateSplit, closeSplit, closeTab };

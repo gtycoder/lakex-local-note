@@ -46,6 +46,11 @@ import { useWorkspaceState } from "./hooks/useWorkspaceState";
 import { useSavePipelineGlue } from "./hooks/useSavePipelineGlue";
 import { useDesktopHandlers } from "./hooks/useDesktopHandlers";
 import { useBootstrap } from "./hooks/useBootstrap";
+import { useClosedLibraryTabs } from "./hooks/useClosedLibraryTabs";
+import { useBreadcrumbAncestor } from "./hooks/useBreadcrumbAncestor";
+import { useLibraryRecent } from "./hooks/useLibraryRecent";
+import { isLibraryClosedTab } from "./features/editor/closedTabs";
+import { resolveNewNoteParent } from "./features/sidebar/newDocumentTarget";
 import { useTreeActions } from "./hooks/useTreeActions";
 import { useTabLifecycle } from "./hooks/useTabLifecycle";
 import { useNoteLifecycle } from "./hooks/useNoteLifecycle";
@@ -76,7 +81,9 @@ import { DesktopOverlays } from "./desktop/DesktopOverlays";
 import { AiAssistantHost } from "./features/ai/AiAssistantHost";
 import { openAiAssistant } from "./features/ai/aiAssistantSession";
 import { DesktopLibrary } from "./desktop/DesktopLibrary";
-import { DesktopQuickNotes } from "./desktop/DesktopQuickNotes";
+// 261231：小记工作区改为按需加载（首屏预算）。保持常驻挂载语义不变（quickNotesRef / 隐藏时不建内核实例），
+// 只是不再把整份 QuickNotesWorkspace 及其选择器静态打进入口图。
+const DesktopQuickNotes = lazy(() => import("./desktop/DesktopQuickNotes").then((m) => ({ default: m.DesktopQuickNotes })));
 // AI 写作空间按需加载（261109 发版前 review P2-4）：静态 import 会把入口 +28KB、首屏余量压到 13.9KB。
 const AiWritingWorkspace = lazy(() => import("./features/aiWriting/AiWritingWorkspace").then((m) => ({ default: m.AiWritingWorkspace })));
 import { useDesktopShell } from "./desktop/useDesktopShell";
@@ -115,6 +122,8 @@ export function App() {
   });
   const [infoNote, setInfoNote] = useState<TreeNode | null>(null);
   const [revealNodeId, setRevealNodeId] = useState<string | null>(null);
+  /** K1：目录树已读回（bootstrap 完成 listTreeNodes 后置 true）——用作空态分型的加载门，避免先闪「开始写第一篇」。 */
+  const [treeLoaded, setTreeLoaded] = useState(false);
   /** 261217：全局搜索命中 AI 写作会话 → 切到 AI 写作后由空间消费这个 pending id 打开会话。 */
   const [pendingAiWritingConversationId, setPendingAiWritingConversationId] = useState<string | null>(null);
   /**
@@ -134,6 +143,7 @@ export function App() {
     merge: async (sourceId: string, targetId: string) => { await native.mergeQuickNoteTags(sourceId, targetId); },
     remove: async (id: string) => { await native.deleteQuickNoteTag(id); },
     reorder: async (ids: string[]) => { await native.reorderQuickNoteTags(ids); },
+    reset: async () => { await native.resetQuickNoteTagOrder(); },
   }), []);
   /** 标签页只读预览取正文（文档 = readNote；小记 = readQuickNote 的 lake body）。 */
   const loadTagPreview = useCallback(async (item: TagAggregateItem): Promise<string | null> => {
@@ -153,6 +163,19 @@ export function App() {
     }
     const quick = tagSpace.quickNotes.find((note) => note.id === item.id);
     await native.setQuickNoteTags(item.id, (quick?.tagIds ?? []).filter((id) => id !== tagId));
+  }, [tagSpace.links, tagSpace.quickNotes]);
+  /** T6 批量「添加标签…」：给一条内容补一个已存在的标签（关系幂等；不重复、不改正文）。 */
+  const addTagToItem = useCallback(async (item: TagAggregateItem, tagId: string): Promise<void> => {
+    if (item.kind === "doc") {
+      const current = tagSpace.links[item.id] ?? [];
+      if (current.includes(tagId)) return;
+      await native.setNoteTags(item.id, [...current, tagId]);
+      return;
+    }
+    const quick = tagSpace.quickNotes.find((note) => note.id === item.id);
+    const current = quick?.tagIds ?? [];
+    if (current.includes(tagId)) return;
+    await native.setQuickNoteTags(item.id, [...current, tagId]);
   }, [tagSpace.links, tagSpace.quickNotes]);
   const {
     // sidebar
@@ -435,7 +458,7 @@ export function App() {
 
   useBootstrap({
     setWorkspace, setNotes, setSync, setCloudEnabled, setS3Settings, setCloudConfigured,
-    setConflictSnapshotNotice, setPendingSummary, setDraftEntries, setTreeNodes, setError, openNote, restoreTabs,
+    setConflictSnapshotNotice, setPendingSummary, setDraftEntries, setTreeNodes, onTreeLoaded: () => setTreeLoaded(true), setError, openNote, restoreTabs,
   });
 
   // 桌面标签会话（device-local）：标签/活动页变化即落盘；开启「退出时关闭全部标签」时清掉、不恢复。
@@ -669,6 +692,52 @@ export function App() {
   const sidebarTreeNodes = useMemo(() => documentTreeWithoutDiary(treeNodes), [treeNodes]);
   /** 日记条目 id 集合：知识库同篇去重（见 libraryTabs）与「打开某天」判定共用。 */
   const diaryNoteIds = useMemo(() => diaryEntryIds(treeNodes), [treeNodes]);
+  /** K1 空态分型：目录树已读回才判「库内是否有活跃文档」；null = 还在加载（不闪错误空态）。 */
+  const libraryHasDocs = treeLoaded ? sidebarTreeNodes.some((node) => node.nodeType === "note") : null;
+
+  /** 261231 第四轮：知识库活跃文档投影（sidebarTreeNodes 已排除日记；回收站不在树里）——
+   *  最近打开只记这些，标题取当前目录树（改名即时生效）；树加载中由 hook 跳过记录/裁剪/展示。 */
+  const libraryRecentDocuments = useMemo(
+    () => sidebarTreeNodes
+      .filter((node) => node.nodeType === "note" && node.noteFileId)
+      .map((node) => ({ noteId: node.noteFileId as string, title: node.title || "无标题" })),
+    [sidebarTreeNodes],
+  );
+  const {
+    recentNotes: libraryRecentNotes,
+    removeRecentNote: removeLibraryRecentNote,
+    clearRecentNotes: clearLibraryRecentNotes,
+  } = useLibraryRecent({ documents: libraryRecentDocuments, treeLoaded, activeNoteId });
+
+  // ---- K2：重新打开刚关闭的知识库页签（会话内栈；⌘⇧T / 标签右键 / 切换器 / 空态）----
+  const { rememberClosedTab, forgetClosedTab, reopenLastClosedTab, closedTabCount } = useClosedLibraryTabs({
+    openTabsRef,
+    readNote: (noteId) => native.readNote(noteId),
+    openNote,
+    focusOpenTab: handleTabChangeBase,
+    ensureLibrary: () => switchDesktopWorkspace("library"),
+    showNotice,
+  });
+  /** 关闭页签统一入口：乐观记入「重开」栈；保存闸拦下（实际没关）时撤回，不留下假记录。 */
+  const closeTabAndRemember = useCallback(async (noteId: string): Promise<boolean> => {
+    const tab = openTabsRef.current.find((item) => item.noteId === noteId);
+    const remember = Boolean(tab) && isLibraryClosedTab(tab!, diaryNoteIds);
+    if (remember && tab) rememberClosedTab({ noteId: tab.noteId, title: tab.title });
+    const closed = await closeTab(noteId);
+    if (!closed && remember) forgetClosedTab(noteId);
+    return closed;
+  }, [closeTab, diaryNoteIds, forgetClosedTab, openTabsRef, rememberClosedTab]);
+
+  /** K3：点面包屑祖先文档 —— 先走既有保存/冲突闸（失败或冲突中止，留在当前文档），再切到知识库并打开/聚焦该祖先。 */
+  const openBreadcrumbAncestor = useBreadcrumbAncestor({
+    activeNoteId,
+    openTabsRef,
+    persistTab,
+    switchToLibrary: () => switchDesktopWorkspace("library"),
+    focusOpenTab: handleTabChangeBase,
+    openNote,
+    showNotice,
+  });
 
   // 8 个 handleDiary* 在 hooks/useDiarySpaceHandlers（D-05 纯搬家；showNotice/setError 等调用面在此注入）。
   const {
@@ -684,11 +753,13 @@ export function App() {
   const [newNoteBusy, setNewNoteBusy] = useState(false);
   const [newNoteError, setNewNoteError] = useState<string | null>(null);
   const submitNewNote = useCallback(async (title: string) => {
-    const notebookId = treeNodes.find((node) => node.nodeType === "notebook")?.id ?? null;
+    // K8：新建文档落点 = 当前活动文档的父级（同父级兄弟）；找不到/无活动文档 ⇒ null，
+    // 由主进程 createNote 回落默认笔记本 /「未分类」（认固定 id）。位置仍走 settings.newNotePosition。
+    const parentId = resolveNewNoteParent(sidebarTreeNodes, activeNoteId);
     setNewNoteBusy(true);
     setNewNoteError(null);
     try {
-      const id = await createNoteIn(notebookId, title);
+      const id = await createNoteIn(parentId, title);
       setNewNoteOpen(false);
       if (id) setRevealNodeId(id);
     } catch (reason) {
@@ -696,7 +767,7 @@ export function App() {
     } finally {
       setNewNoteBusy(false);
     }
-  }, [treeNodes, createNoteIn]);
+  }, [sidebarTreeNodes, activeNoteId, createNoteIn]);
   /** 壳层快捷键 ⌘N（注册表 new-document）：知识库 = 复用「新建文档」弹窗（261105 用户验收：要写名字的都弹窗）；
    *  日记 = 今天新建（一天可多篇，无名字可写）；其它空间先回知识库再弹窗。 */
   const handleShortcutNewDocument = useCallback(() => {
@@ -860,7 +931,8 @@ export function App() {
       "global-search": () => { setSearchPanelQuery(""); setSearchPanelOpen(true); closeMenus(); },
       "focus-mode": () => { setFocusMode((value) => !value); closeMenus(); },
       "toggle-sidebar": () => { toggleSidebarDock(); closeMenus(); },
-      "close-tab": () => { if (activeNoteId) closeTab(activeNoteId); },
+      "close-tab": () => { if (activeNoteId) void closeTabAndRemember(activeNoteId); },
+      "reopen-closed-tab": () => { void reopenLastClosedTab(); },
       "prev-tab": () => cycleTab(-1),
       "next-tab": () => cycleTab(1),
       "sync": () => { void runSync(); },
@@ -874,7 +946,7 @@ export function App() {
 
   // 字数/图片统计（W-2-A）：从渲染体移出，避免每次按键对整篇正文跑两次 O(n) 正则。
   const {
-    activeNodeDirty, activeNodeConflict, editorPrefs, notePathTitle,
+    activeNodeDirty, activeNodeConflict, editorPrefs, notePathTitle, notePathAncestors,
     tabInfos, outlineVisible, lockedNoteIds, cloudDeletedNoteIds, effectiveOutlineMode, shellStyle, activeKind,
   } = deriveDesktopView({
     activeNoteId, treeNodes, notes, openTabs, iconByNoteId,
@@ -986,6 +1058,7 @@ export function App() {
       {/* keep-alive：Sidebar 常驻，小记/回收站空间由 shell class 隐藏（避免切回时重建目录树） */}
       <Sidebar nodes={sidebarTreeNodes} activeId={activeNoteId} mode={sidebarRenderMode} width={sidebarWidth} minWidth={SIDEBAR_MIN_WIDTH} maxWidth={SIDEBAR_MAX_WIDTH} onRefreshTree={refreshTree} onSelect={sidebarSelect} onCreate={sidebarCreate} onRename={sidebarRename} onMoveNode={sidebarMove} onRequestDelete={sidebarRequestDelete} onCopyMarkdown={copyMarkdownFromCache} onExportAs={exportAs} onCopyPaths={copyNotePaths} onBeforeDuplicate={flushNotesBeforeDuplicate} onSetIcon={sidebarSetIcon} onShowInfo={(node) => setInfoNote(node)} onOpenHistory={sidebarOpenHistory} lockedNoteIds={lockedNoteIds} onToggleLockNote={(node) => { if (node.noteFileId) void toggleNoteLock(node.noteFileId); }} revealNodeId={revealNodeId} onRevealConsumed={() => setRevealNodeId(null)} pendingRenameId={pendingRenameId} onPendingRenameConsumed={sidebarPendingRenameConsumed} onPreviewEnter={showSidebarPreview} onPreviewLeave={hideSidebarPreview} onResizeActiveChange={handleSidebarResizeActiveChange} onWidthChange={updateSidebarWidth} onWidthCommit={commitSidebarWidth} onToggleDock={toggleSidebarDock} docked={sidebarMode === "docked"} onSidebarHold={holdSidebarExpanded}
         holdForDialog={desktopWorkspace === "library" && !!(confirmDelete || infoNote || historyOpen)}
+        onCreateDocument={() => { setNewNoteError(null); setNewNoteOpen(true); }}
         onTagsChanged={() => { void tagSpace.reload(); }} />
       <main className="workspace" onPointerDownCapture={(event) => {
         const clickedDocument = (event.target as HTMLElement).closest(".document-pane, .empty-workspace");
@@ -1030,6 +1103,8 @@ export function App() {
             wideMode={wideMode}
             editorPrefs={editorPrefs}
             notePathTitle={notePathTitle}
+            notePathAncestors={notePathAncestors}
+            onOpenAncestor={(noteId) => { void openBreadcrumbAncestor(noteId); }}
             moreMenuWrapRef={moreMenuWrapRef}
             onToggleMoreMenu={() => { setTopMenuOpen((o) => !o); }}
             lockedNoteIds={lockedNoteIds}
@@ -1041,7 +1116,15 @@ export function App() {
             onTabChange={handleTabChangeBase}
             onActivateSplit={activateSplit}
             onCloseSplit={closeSplit}
-            onTabClose={closeTab}
+            onTabClose={closeTabAndRemember}
+            closedTabCount={closedTabCount}
+            onReopenClosedTab={() => { void reopenLastClosedTab(); }}
+            libraryHasDocs={libraryHasDocs}
+            onOpenSearch={sidebarOpenSearch}
+            recentNotes={libraryRecentNotes}
+            onOpenRecentNote={(noteId) => { void openNote(noteId); }}
+            onRemoveRecentNote={removeLibraryRecentNote}
+            onClearRecentNotes={clearLibraryRecentNotes}
             onTabsReorder={reorderTabs}
             onTogglePin={handleTogglePin}
             onContentChange={handleContentChange}
@@ -1100,6 +1183,7 @@ export function App() {
             onDirtyChange={setQuickNotesDirty}
             onConverted={(note) => void handleQuickNoteConverted(note)}
             editorPrefs={editorPrefs}
+            onOpenGlobalSearch={() => sidebarOpenSearch()}
             />
           </DesktopRecoveryBoundary>
         </div>
@@ -1170,6 +1254,9 @@ export function App() {
                 onOpenQuickNote={(id) => void openQuickNoteFromSearch(id)}
                 onLoadPreview={loadTagPreview}
                 onRemoveTagFromItem={removeTagFromItem}
+                onAddTagToItem={addTagToItem}
+                onResetTagOrder={tagSpaceActions.reset}
+                onNotify={showNotice}
                 onError={setError}
               />
             </DesktopRecoveryBoundary>
@@ -1198,7 +1285,7 @@ export function App() {
             leading={topBarLeadingFor("diary")}
             trailing={topBarTrailingFor("diary")}
             onOpenTab={(noteId) => { void openNote(noteId, "", false, "diary"); }}
-            onCloseTab={closeTab}
+            onCloseTab={closeTabAndRemember}
             onTogglePin={(noteId) => {
               const next = new Set(pinnedNoteIds);
               if (next.has(noteId)) next.delete(noteId);

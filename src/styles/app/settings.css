@@ -113,8 +113,7 @@
 /* UI 标题断行均衡（仅面板/页头，不作用于编辑器正文） */
 .history-panel h2,
 .trash-panel h2,
-.settings-panel h2,
-.quick-notes-header h1 {
+.settings-panel h2 {
   text-wrap: balance;
 }
 

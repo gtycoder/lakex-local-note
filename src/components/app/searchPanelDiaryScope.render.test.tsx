@@ -79,4 +79,27 @@ describe("SearchPanel 日记空间筛选（261217 空间筛选后的同口径）
     expect(document.body.textContent).not.toContain("日记里的命中");
     expect(document.body.textContent).not.toContain("小记命中");
   });
+
+  it("D7 复核：日记空间默认筛选 + 关键词 <mark> 高亮", async () => {
+    mocks.searchNotes.mockResolvedValue([
+      { id: "d1", kind: "note", title: "日记里的命中", snippet: "正文里有<mark>命中</mark>的段落", matchType: "title", updatedAt: "2026-11-09" },
+    ]);
+    render({ initialSpace: "diary", diaryNoteIds: new Set(["d1"]) });
+    await flush();
+    // 默认空间筛选 = 日记（本次打开按 initialSpace 重置）
+    const activeTab = [...document.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]')]
+      .map((el) => (el.textContent ?? "").trim());
+    expect(activeTab).toEqual(["日记"]);
+    // 命中高亮（<mark>）仍由既有搜索面板渲染
+    expect(document.body.querySelector("mark")?.textContent).toBe("命中");
+  });
+
+  it("D7 复核：日记空间无结果时只提示当前空间，不提供「搜索全部范围」", async () => {
+    // 无结果时引导只在当前空间，不提供「搜索全部范围」
+    mocks.searchNotes.mockResolvedValue([{ id: "n2", kind: "note", title: "普通文档命中", snippet: "", matchType: "title", updatedAt: "2026-11-08" }]);
+    render({ initialSpace: "diary", diaryNoteIds: new Set(["d1"]) });
+    await flush();
+    expect(document.body.textContent).toContain("当前只在「日记」中搜索");
+    expect([...document.querySelectorAll("button")].some((btn) => (btn.textContent ?? "").trim() === "搜索全部范围")).toBe(false);
+  });
 });

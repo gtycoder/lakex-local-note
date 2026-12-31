@@ -110,11 +110,11 @@ describe("标签空间接线（P1）", () => {
     expect(TAGS_WORKSPACE).toContain("resolveTagColumns(containerWidth, widths)");
     expect(TAGS_WORKSPACE).toContain("TAG_LAYOUT_STORAGE_KEY");
     expect(TAGS_WORKSPACE).toContain("writeLocalStorage(TAG_LAYOUT_STORAGE_KEY");
-    // 头部：左栏头部两个 icon 按钮（＋在前、刷新在后），页面级刷新已移除
-    expect(TAGS_WORKSPACE).toContain('<header className="tags-dir__head">');
+    // 头部：261231 统一空间头（图标 + 名称 + 计数）；新建/管理/刷新三个 icon 按钮，页面级刷新已移除
+    expect(TAGS_WORKSPACE).toContain('<SpaceHeader glyph="tags" name="标签" meta={directory.length} className="tags-dir__head">');
     expect(TAGS_WORKSPACE).not.toContain("tags-space__head");
     expect(TAGS_WORKSPACE.split('aria-label="刷新标签"').length - 1).toBe(1);
-    const headBlock = TAGS_WORKSPACE.slice(TAGS_WORKSPACE.indexOf('<header className="tags-dir__head">'), TAGS_WORKSPACE.indexOf("</header>"));
+    const headBlock = TAGS_WORKSPACE.slice(TAGS_WORKSPACE.indexOf("<SpaceHeader"), TAGS_WORKSPACE.indexOf("</SpaceHeader>"));
     expect(headBlock.indexOf("新建标签")).toBeLessThan(headBlock.indexOf("刷新标签"));
     // 左栏行：只剩名称（条数/时间只在选中后的中栏摘要）
     // 261110 第二批：行主区改为 .ln-row__main--row（钩子类名仍是 tags-dir__select）⇒ 按类名定位

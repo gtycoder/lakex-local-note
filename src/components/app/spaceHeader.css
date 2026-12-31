@@ -1,0 +1,59 @@
+/* 一级空间统一空间头（261231 用户定稿）：六空间共用同一套“空间类型 + 名称”展示。
+   34px 工具行（左 12 / 右 6）+ 0.5px 底线；图标 15、名称 14/600、meta 12/500、动作 26。
+   组件自带（与 components/app 其余 CSS 同档，随组件引入）；只作用于 .space-head / .space-title 命名空间。 */
+.space-head {
+  display: flex;
+  flex: 0 0 34px;
+  min-height: 34px;
+  align-items: center;
+  gap: var(--lake-space-md);
+  padding: 0 var(--lake-space-sm) 0 var(--lake-space-lg);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+.space-head--plain { border-bottom: 0; }
+.space-head > .space-title { flex: 1 1 auto; }
+.space-head__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--lake-space-xxs);
+  margin-left: auto;
+}
+.space-title { display: flex; align-items: center; min-width: 0; }
+.space-title__glyph {
+  display: inline-flex;
+  flex: none;
+  margin-right: var(--lake-space-sm);
+  color: var(--lake-text-3);
+}
+.space-title__name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-body);
+  font-weight: var(--lake-font-weight-semibold);
+  line-height: var(--lake-line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-title__meta {
+  flex: none;
+  margin-left: var(--lake-space-xs);
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-tiny);
+  font-weight: var(--lake-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lake-line-height-tight);
+  white-space: nowrap;
+}
+/* 状态（如“不同步”）用中性 chip，不再塞进名称括号；计数保持纯文字。 */
+.space-title__chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 var(--lake-space-sm);
+  border: 0.5px solid var(--lake-border-2);
+  border-radius: var(--lake-radius-pill);
+}

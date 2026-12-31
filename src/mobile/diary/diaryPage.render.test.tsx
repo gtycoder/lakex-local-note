@@ -3,7 +3,10 @@
  * 日记页（261109 v1）渲染判据：
  *  · 分组**只来自 core.diary.groupDiaryEntries**（组件里不重算）⇒ 年 → 月 两层标题与计数对得上；
  *  · 「写今天」= bridge.diaryOpenDate(今天, "open")（幂等 ensure 在 data 层）→ 进现有工作区（mode=editor）；
- *  · 右上角 ＋ = 今天新建（mode="new"）、日历 = 选任意日期新建（mode="new"）；连点只发一次请求；
+ *  · 右上角 ＋ = 今天新建（mode="new"）；连点只发一次请求；
+ *  · 261231 D5：日历 = 选择日期（共享月历 + D9 打点）→ 点日期先识别当天已有条目：
+ *    ≥1 篇展示当天面板（diaryEntriesOnDate 新→旧、显示时刻）＋ 打开最新一篇（openEntry）/ 再写一篇（mode="new"）；
+ *    0 篇进新建确认（点「新建」才 mode="new"，不无提示写库）；都可返回日历；
  *  · 点条目 → 现有工作区（mode=viewer）；
  *  · 条目 ⋯ →「转为文档…」= **移动**到选中笔记本：调 bridge.moveTreeNodeOrdered，orderedIds =
  *    目标笔记本现有子节点排序 + 本条追加末尾（与 useTreeActions.moveTreeNode 的 inside 同口径）；
@@ -40,7 +43,8 @@ vi.mock("../ui/toastBus", () => ({ showToast: mocks.showToast }));
 vi.mock("../ui/ConfirmDialog", () => ({ confirmMobile: mocks.confirmMobile }));
 
 import type { TreeNode } from "../../lib/types";
-import { formatDiaryDateKey } from "../../core/diary.js";
+import { formatDiaryDateKey, formatDiaryDayLabel } from "../../core/diary.js";
+import { formatHm } from "../../core/dateFormat.js";
 import { DiaryPage } from "./DiaryPage";
 
 const T = "2025-12-31T09:00:00.000Z";
@@ -77,6 +81,19 @@ const render = async (nodes: TreeNode[] = NODES): Promise<void> => {
 const text = (): string => host.textContent ?? "";
 const button = (label: string): HTMLButtonElement | undefined =>
   [...host.querySelectorAll<HTMLButtonElement>("button")].find((el) => (el.getAttribute("aria-label") ?? "") === label);
+/** SheetFooter 按钮没有 aria-label：按可见文案找（返回日历 / 再写一篇 / 新建 / 打开最新一篇）。 */
+const sheetButton = (label: string): HTMLButtonElement | undefined =>
+  [...host.querySelectorAll<HTMLButtonElement>(".mb-sheet__foot button")].find((el) => (el.textContent ?? "").trim() === label);
+const calendarCell = (dateKey: string): HTMLButtonElement | undefined =>
+  [...host.querySelectorAll<HTMLButtonElement>(".mb-calendar-day")].find((el) => el.getAttribute("aria-label") === dateKey);
+const todayKey = formatDiaryDateKey();
+/** 今天所在月里一个没有日记的日期（15/16 号避开今天；固定夹具 2025-12-30/31 也不会撞上）。 */
+const emptyDateKey = todayKey.slice(0, 8) + (todayKey.slice(8, 10) === "15" ? "16" : "15");
+/** 当前月内「今天」的多篇条目（挂在现有 m12 下即可被 diaryEntries 扫到；日期键以标题为准）。 */
+const withTodayEntries = (entries: Array<{ id: string; createdAt: string }>): TreeNode[] => [
+  ...NODES,
+  ...entries.map((entry) => node({ id: entry.id, title: todayKey, parentId: "m12", createdAt: entry.createdAt, updatedAt: entry.createdAt })),
+];
 /** 点一下并让 effect/微任务跑完（弹层有位移动画，但不依赖动画结束）。 */
 const click = async (el: Element): Promise<void> => {
   await act(async () => { (el as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -141,27 +158,113 @@ describe("日记页（移动端 v1）", () => {
     expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "new-note", notebookId: "nb-diary", mode: "editor" });
   });
 
-  it("右上角日历 = 选任意日期新建（mode='new'，可多篇）；外壳是既有底部 Sheet + 共享月历", async () => {
+  it("D5/D9：日历入口 aria/title=「选择日期」；共享月历 42 格，有日记的日期打点（D9 保持）", async () => {
     // 今天所在月里已有日记（月历打开时定位到今天的月份）⇒ 该日应打点（hasDot 复用共享原语）。
-    const todayKey = formatDiaryDateKey();
     await render([...NODES, node({ id: "d-today", title: todayKey, parentId: "m12" })]);
-    const calendar = button("按日期新建日记");
-    expect(calendar, "页头右上角必须有日历入口").toBeTruthy();
+    const calendar = button("选择日期");
+    expect(calendar, "页头日历入口 aria-label = 选择日期（不再写按日期新建日记）").toBeTruthy();
+    expect(calendar!.getAttribute("title")).toBe("选择日期");
+    expect(button("按日期新建日记")).toBeUndefined();
     await click(calendar!);
+    // 标题同步：按月历阶段的旧标题「按日期新建」→「选择日期」
+    expect(host.querySelector(".mb-sheet__title")?.textContent).toBe("选择日期");
     // 共享月历原语：42 格（周一起始，来自 core.calendarMonthDays）
     const cells = [...host.querySelectorAll<HTMLButtonElement>(".mb-calendar-day")];
     expect(cells.length).toBe(42);
-    // 已有日记的日期在月历上打点（复用共享原语的 hasDot；不另画一套日历）
-    const dotted = [...host.querySelectorAll<HTMLButtonElement>(".mb-calendar-day")].filter((el) => el.querySelector(".mb-calendar-day__dot"));
+    // D9：有日记的日期打点（复用共享原语 hasDot）；没有日记的日期不打点
+    const dotted = cells.filter((el) => el.querySelector(".mb-calendar-day__dot"));
     expect(dotted.map((el) => el.getAttribute("aria-label"))).toContain(todayKey);
-    const cell = cells.find((el) => !el.classList.contains("is-out"))!;
-    const dateKey = cell.getAttribute("aria-label")!;
-    await act(async () => { cell.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(mocks.diaryOpenDate).toHaveBeenCalledTimes(1);
-    expect(mocks.diaryOpenDate).toHaveBeenCalledWith(dateKey, "new");
-    // 选完即关面板，并直接进工作区
+    expect(calendarCell(emptyDateKey)?.querySelector(".mb-calendar-day__dot")).toBeNull();
+    // 仅打开月历不写库、不新建
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+  });
+
+  it("D5 ≥1 篇：点有日记的日期先展示当天面板（diaryEntriesOnDate 新→旧、显示时刻），不直接写库；打开最新一篇复用 openEntry(viewer)", async () => {
+    const entries = withTodayEntries([
+      { id: "d-today-old", createdAt: "2026-01-01T01:00:00.000Z" },
+      { id: "d-today-new", createdAt: "2026-01-01T03:00:00.000Z" },
+    ]);
+    await render(entries);
+    await click(button("选择日期")!);
+    const cell = calendarCell(todayKey)!;
+    expect(cell.querySelector(".mb-calendar-day__dot")).toBeTruthy();
+    await click(cell);
+    // 选日期先识别已有条目：不写库、不新建，切换为当天面板
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    expect(host.querySelector(".mb-sheet__title")?.textContent).toBe(formatDiaryDayLabel(todayKey));
+    const rows = [...host.querySelectorAll<HTMLButtonElement>(".mb-sheet .mb-list-item")];
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => /写于 \d{2}:\d{2}/.test(row.textContent ?? ""))).toBe(true);
+    // 新→旧：03:00Z 那篇（d-today-new）排第一，01:00Z 那篇排第二
+    const newestClock = formatHm(new Date("2026-01-01T03:00:00.000Z"));
+    const olderClock = formatHm(new Date("2026-01-01T01:00:00.000Z"));
+    expect(rows[0].textContent).toContain(newestClock);
+    expect(rows[1].textContent).toContain(olderClock);
+    // 「打开最新一篇」= 第一项 + openEntry 口径（viewer）
+    const latest = sheetButton("打开最新一篇");
+    expect(latest, "当天面板必须有「打开最新一篇」").toBeTruthy();
+    await click(latest!);
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "d-today-new", notebookId: "nb-diary", mode: "viewer" });
     expect(host.querySelector(".mb-sheet")).toBeNull();
+  });
+
+  it("D5 当天面板：可返回日历；点某条条目 = 打开该篇（viewer）；「再写一篇」= 既有新建语义 mode:'new'", async () => {
+    await render([...NODES, node({ id: "d-today", title: todayKey, parentId: "m12" })]);
+    await click(button("选择日期")!);
+    await click(calendarCell(todayKey)!);
+    // 返回日历：面板不关闭、不写库，回到月历阶段
+    expect(sheetButton("返回日历"), "当天面板必须可返回日历").toBeTruthy();
+    await click(sheetButton("返回日历")!);
+    expect(host.querySelector(".mb-calendar-grid")).toBeTruthy();
+    expect(host.querySelector(".mb-sheet__title")?.textContent).toBe("选择日期");
+    expect(host.querySelector(".mb-sheet .mb-list-item")).toBeNull();
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    // 再次进入当天面板：点条目行 = 打开该篇（openEntry viewer）
+    await click(calendarCell(todayKey)!);
+    const row = host.querySelector<HTMLButtonElement>(".mb-sheet .mb-list-item")!;
+    expect(row).toBeTruthy();
+    await click(row);
+    expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "d-today", notebookId: "nb-diary", mode: "viewer" });
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    expect(host.querySelector(".mb-sheet")).toBeNull();
+    // 重新打开 → 当天面板 →「再写一篇」= 显式新建（mode:"new"）
+    onOpenEntry.mockClear();
+    await click(button("选择日期")!);
+    await click(calendarCell(todayKey)!);
+    expect(sheetButton("再写一篇"), "当天面板必须有「再写一篇」").toBeTruthy();
+    await click(sheetButton("再写一篇")!);
+    expect(mocks.diaryOpenDate).toHaveBeenCalledTimes(1);
+    expect(mocks.diaryOpenDate).toHaveBeenCalledWith(todayKey, "new");
     expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "new-note", notebookId: "nb-diary", mode: "editor" });
+    expect(host.querySelector(".mb-sheet")).toBeNull();
+  });
+
+  it("D5 0 篇：点无日记日期 → 新建确认（不无提示写库）；可返回日历；点「新建」才走 mode:'new'", async () => {
+    await render();
+    await click(button("选择日期")!);
+    const emptyCell = calendarCell(emptyDateKey)!;
+    expect(emptyCell, "今天所在月里应能找到空日期格").toBeTruthy();
+    expect(emptyCell.querySelector(".mb-calendar-day__dot")).toBeNull();
+    await click(emptyCell);
+    // 0 篇：先给新建确认，不直接写库
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    expect(host.querySelector(".mb-sheet__title")?.textContent).toBe(formatDiaryDayLabel(emptyDateKey));
+    expect(host.querySelector(".mb-sheet .mb-empty")?.textContent).toContain("这一天还没有日记");
+    expect(sheetButton("返回日历")).toBeTruthy();
+    expect(sheetButton("新建")).toBeTruthy();
+    // 返回日历：不写库、月历还在
+    await click(sheetButton("返回日历")!);
+    expect(host.querySelector(".mb-calendar-grid")).toBeTruthy();
+    expect(host.querySelector(".mb-sheet__title")?.textContent).toBe("选择日期");
+    expect(mocks.diaryOpenDate).not.toHaveBeenCalled();
+    // 再选同一日期 → 点「新建」才写库（保留 mode:"new"）
+    await click(calendarCell(emptyDateKey)!);
+    await click(sheetButton("新建")!);
+    expect(mocks.diaryOpenDate).toHaveBeenCalledTimes(1);
+    expect(mocks.diaryOpenDate).toHaveBeenCalledWith(emptyDateKey, "new");
+    expect(onOpenEntry).toHaveBeenCalledWith({ noteId: "new-note", notebookId: "nb-diary", mode: "editor" });
+    expect(host.querySelector(".mb-sheet")).toBeNull();
   });
 
   it("连点防重：在途期间再点 ＋ 只发一次写请求（不会一天建出两篇）", async () => {
@@ -209,7 +312,8 @@ describe("日记页（移动端 v1）", () => {
       node({ id: "d1231b", title: "2025-12-31", parentId: "m12", createdAt: "2025-12-31T02:30:00.000Z", updatedAt: "2025-12-31T02:30:00.000Z" }),
     ];
     await render(sameDay);
-    const rows = [...host.querySelectorAll(".mb-set-item__main")].map((el) => el.textContent ?? "");
+    // 只数年段里的日记行：今日卡在每年 12-31 也会出现「12 月 31 日」，不能把今日卡算进来。
+    const rows = [...host.querySelectorAll('.mb-set-section[aria-label="2025 年"] .mb-set-item__main')].map((el) => el.textContent ?? "");
     const sameDayRows = rows.filter((text) => text.includes("12 月 31 日"));
     expect(sameDayRows.length).toBe(2);
     // 同一日期两篇 ⇒ 靠行内时刻区分（不会出现两行一模一样的"更新于 …"）

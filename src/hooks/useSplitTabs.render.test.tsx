@@ -86,12 +86,12 @@ describe("分屏控制器 useSplitTabs", () => {
     expect(api.state().tabs).toEqual(["n1", "n2", "n3"]);
   });
 
-  it("关闭分屏中的标签：先退分屏再走既有 closeTabBase（其它标签保持分屏）", () => {
+  it("关闭分屏中的标签：先退分屏再走既有 closeTabBase（其它标签保持分屏）", async () => {
     mount(["n1", "n2", "n3"], "n1", { left: "n1", right: "n2" });
-    act(() => api.closeTab("n3"));
+    await act(async () => { await api.closeTab("n3"); });
     expect(api.state().splitPair).toEqual({ left: "n1", right: "n2" });
     expect(api.state().closed).toEqual(["n3"]);
-    act(() => api.closeTab("n2"));
+    await act(async () => { await api.closeTab("n2"); });
     expect(api.state().splitPair).toBeNull();
     expect(api.state().closed).toEqual(["n3", "n2"]);
     expect(api.state().tabs).toEqual(["n1"]);

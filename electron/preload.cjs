@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 const IPC_ERROR_MARKER = "__LAKE_IPC_ERROR__";
 const parseIpcError = (rawMessage) => {
@@ -116,6 +116,18 @@ contextBridge.exposeInMainWorld("lakeNative", {
   localMdCloseDirectory: (directoryId) => invoke("local_md_close_directory", directoryId),
   localMdOpenDirectoryDialog: () => invoke("local_md_open_directory_dialog"),
   localMdOpenTempFilesDialog: () => invoke("local_md_open_temp_files_dialog"),
+  // 261231 本地 Markdown 第四轮：拖入 .md 打开。路径桥必须同步（webUtils.getPathForFile），不是 IPC 通道；
+  // 异常 / 无路径 / 非桌面桥一律返回空串，由渲染层提示；register 走新通道 local_md_register_dropped_files。
+  localMdGetDroppedFilePath: (file) => {
+    try {
+      if (!webUtils || typeof webUtils.getPathForFile !== "function") return "";
+      const value = webUtils.getPathForFile(file);
+      return typeof value === "string" ? value : "";
+    } catch {
+      return "";
+    }
+  },
+  localMdRegisterDroppedFiles: (paths) => invoke("local_md_register_dropped_files", paths),
   localMdCreateFile: (directoryId, parentRelPath, name) => invoke("local_md_create_file", directoryId, parentRelPath, name),
   localMdRemoveTempFile: (tempFileId) => invoke("local_md_remove_temp_file", tempFileId),
   localMdReadFile: (target) => invoke("local_md_read_file", target),
@@ -213,6 +225,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   getSyncPendingSummary: () => invoke("get_sync_pending_summary"),
   checkSyncRemote: () => invoke("check_sync_remote"),
   listQuickNotes: () => invoke("list_quick_notes"),
+  searchQuickNotes: (query, limit) => invoke("search_quick_notes", query, limit),
   readQuickNote: (id) => invoke("read_quick_note", id),
   createQuickNote: (input) => invoke("create_quick_note", input),
   updateQuickNote: (id, input) => invoke("update_quick_note", id, input),
@@ -222,6 +235,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   createQuickNoteTag: (name) => invoke("create_quick_note_tag", name),
   updateQuickNoteTag: (id, patch) => invoke("update_quick_note_tag", id, patch),
   reorderQuickNoteTags: (ids) => invoke("reorder_quick_note_tags", ids),
+  resetQuickNoteTagOrder: () => invoke("reset_quick_note_tag_order"),
   mergeQuickNoteTags: (sourceId, targetId) => invoke("merge_quick_note_tags", sourceId, targetId),
   deleteQuickNoteTag: (id) => invoke("delete_quick_note_tag", id),
   stageQuickNoteImage: (draftId, input) => invoke("stage_quick_note_image", draftId, input),
@@ -283,6 +297,7 @@ contextBridge.exposeInMainWorld("lakeNative", {
   aiWritingExportArchive: (pinnedIds) => invoke("ai_writing_export_archive", pinnedIds),
   aiWritingClear: () => invoke("ai_writing_clear"),
   aiWritingList: () => invoke("ai_writing_list"),
+  aiWritingSearch: (query) => invoke("ai_writing_search", query),
   aiWritingGet: (id) => invoke("ai_writing_get", id),
   aiWritingCreate: (input) => invoke("ai_writing_create", input),
   aiWritingRename: (id, title) => invoke("ai_writing_rename", id, title),

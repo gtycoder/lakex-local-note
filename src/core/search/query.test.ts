@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildMatchExpression, escapeLike } from "./query.js";
+import { buildMatchExpression, buildPhraseMatchExpression, escapeLike } from "./query.js";
+import { segmentToIndexText } from "./segment.js";
 
 describe("buildMatchExpression", () => {
   it("单字 → 单短语", () => {
@@ -75,5 +76,62 @@ describe("buildMatchExpression 在真实 FTS5 上可执行", () => {
 describe("escapeLike", () => {
   it("转义 % _ 反斜杠", () => {
     expect(escapeLike("50%_x\\y")).toBe("50\\%\\_x\\\\y");
+  });
+});
+
+describe("buildPhraseMatchExpression（Q6b 整条短语匹配，不按空白拆词 AND）", () => {
+  it("多词不拆 AND：整条查询只产出一个引号短语", () => {
+    expect(buildPhraseMatchExpression("alpha beta")).toBe('"alpha beta"');
+    expect(buildPhraseMatchExpression("  alpha   beta  ")).toBe('"alpha beta"');
+  });
+
+  it("中文多字 / 中英混合仍是一条相邻短语", () => {
+    expect(buildPhraseMatchExpression("编辑器")).toBe('"编 辑 器"');
+    expect(buildPhraseMatchExpression("Lake 编辑器")).toBe('"Lake 编 辑 器"');
+  });
+
+  it("单个拉丁/数字词沿用前缀（Lak 命中 Lake）；单字符与 FTS5 保留字走引号短语", () => {
+    expect(buildPhraseMatchExpression("Lak")).toBe("Lak*");
+    expect(buildPhraseMatchExpression("2024")).toBe("2024*");
+    expect(buildPhraseMatchExpression("L")).toBe('"L"');
+    expect(buildPhraseMatchExpression("AND")).toBe('"AND"');
+    expect(buildPhraseMatchExpression("not")).toBe('"not"');
+  });
+
+  it("引号 / 保留字 / 特殊字符安全（无裸操作符 / 裸引号）；空白与纯符号 → null", () => {
+    expect(buildPhraseMatchExpression('a"b')).toBe('"a b"');
+    expect(buildPhraseMatchExpression('" OR "')).toBe('"OR"');
+    expect(buildPhraseMatchExpression("alpha AND beta")).toBe('"alpha AND beta"');
+    expect(buildPhraseMatchExpression("   ")).toBeNull();
+    expect(buildPhraseMatchExpression("%_*\"")).toBeNull();
+  });
+});
+
+describe("buildPhraseMatchExpression 在真实 FTS5 上可执行（短语 ≠ 多词 AND）", () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE VIRTUAL TABLE notes_fts USING fts5(body, tokenize='unicode61');");
+  for (const body of ["alpha beta gamma", "gamma beta alpha", "alpha xx beta", "Lake 编辑器很好", "and or not near"]) {
+    // 与生产索引一致：写入前按共享分词器切分（中文单字 + 拉丁整词），查询端同一函数。
+    db.prepare("INSERT INTO notes_fts(body) VALUES (?)").run(segmentToIndexText(body));
+  }
+  afterAll(() => db.close());
+  const count = (query: string): number => {
+    const expression = buildPhraseMatchExpression(query);
+    if (!expression) return 0;
+    return (db.prepare("SELECT count(*) AS n FROM notes_fts WHERE notes_fts MATCH ?").get(expression) as { n: number }).n;
+  };
+
+  it("只命中相邻短语；不做 alpha AND beta 的拆词匹配", () => {
+    expect(count("alpha beta")).toBe(1); // 仅 alpha beta gamma（alpha xx beta 不算）
+    expect(count("beta alpha")).toBe(1); // 仅 gamma beta alpha
+    expect(count("alpha gamma")).toBe(0);
+    expect(count("Lake 编辑器")).toBe(1);
+  });
+
+  it("保留字 / 引号 / 特殊字符 / 纯符号都不抛 syntax error", () => {
+    for (const query of ["AND", "OR", "NOT", "NEAR", 'a"b', '" OR "', "alpha AND beta", "%_*", "   "]) {
+      expect(() => count(query)).not.toThrow();
+    }
+    expect(count("and or")).toBe(1); // 相邻字面短语命中 and or not near
   });
 });

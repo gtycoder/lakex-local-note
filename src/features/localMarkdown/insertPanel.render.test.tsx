@@ -8,7 +8,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CALLOUT_TYPES } from "./calloutBlock";
 import { LocalMarkdownInsertPanel, type LocalMarkdownInsertPanelProps } from "./LocalMarkdownInsertPanel";
-import { LOCAL_MD_INSERT_RECENT_STORAGE_KEY } from "./insertMenuData";
+import {
+  LAKEX_INSERT_ITEM_BY_KEY,
+  LAKEX_SLASH_GROUPS,
+  LAKEX_SLASH_ITEM_BY_KEY,
+  LAKEX_SLASH_QUICK_ITEMS,
+  LOCAL_MD_INSERT_RECENT_STORAGE_KEY,
+  searchLakexSlashItems,
+} from "./insertMenuData";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -245,5 +252,76 @@ describe("Lakex 风格 + 插入面板", () => {
     expect(host.querySelector(".mdstudio-insert-menu")?.getAttribute("data-insert-view")).toBe("root");
     expect(onSelectCallout).not.toHaveBeenCalled();
     act(() => { root.unmount(); });
+  });
+});
+
+describe("Lakex 风格 / 斜杠面板（261231 第四轮，同一组件）", () => {
+  const slashOverrides: PanelOverrides = {
+    groups: LAKEX_SLASH_GROUPS,
+    quickIcons: LAKEX_SLASH_QUICK_ITEMS,
+    searchItems: searchLakexSlashItems,
+    recentCatalog: LAKEX_SLASH_ITEM_BY_KEY,
+    initialActiveIndex: 0,
+  };
+
+  it("顶部 12 个 Lakex 图标快捷项（title/aria 对齐 Lakex）+ 分组；初始选中第一项（正文）", () => {
+    const { host, root, onInsert } = mountPanel(slashOverrides);
+    const quick = [...host.querySelectorAll<HTMLButtonElement>("[data-insert-group=\"quick\"] [data-insert-key]")];
+    expect(quick.map((el) => el.getAttribute("data-insert-key"))).toEqual(LAKEX_SLASH_QUICK_ITEMS.map((item) => item.key));
+    expect(quick.map((el) => el.getAttribute("aria-label"))).toEqual(LAKEX_SLASH_QUICK_ITEMS.map((item) => item.label));
+    expect(quick.map((el) => el.getAttribute("title"))).toEqual(LAKEX_SLASH_QUICK_ITEMS.map((item) => item.label));
+    expect(quick[0].classList.contains("selected")).toBe(true);
+    expect(quick[0].querySelector("use")?.getAttribute("xlink:href")).toBe("#md-icon-editor-paragraph");
+    expect(quick[11].querySelector("use")?.getAttribute("xlink:href")).toBe("#md-icon-editor-inlinecode");
+    // 分组：基础 / 布局和样式 / 程序员 / 文档；全部条目键 = 12 图标 + 8 分组项（顺序稳定、无重复）。
+    const groupTitles = [...host.querySelectorAll(".ne-menu-item-group-title")].map((el) => el.textContent);
+    expect(groupTitles).toEqual(["基础", "布局和样式", "程序员", "文档"]);
+    const allKeys = itemKeys();
+    expect(allKeys).toEqual([...LAKEX_SLASH_QUICK_ITEMS.map((item) => item.key), ...LAKEX_SLASH_GROUPS.flatMap((group) => group.items.map((item) => item.key))]);
+    // 共享的图片/表格等仍是 + 面板同款彩色 -light 图标。
+    expect(host.querySelector("[data-insert-key=\"image\"] use")?.getAttribute("xlink:href")).toBe("#md-icon-图片-light");
+    expect(host.querySelector("[data-insert-key=\"frontmatter\"] use")?.getAttribute("xlink:href")).toBe("#md-icon-editor-card");
+    // 点击图标项：回调收到完整 item；remember 记录到共享最近使用。
+    click("[data-insert-group=\"quick\"] [data-insert-key=\"heading2\"]");
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    expect(onInsert.mock.calls[0]?.[0]).toMatchObject({ key: "heading2", label: "标题2", command: "heading2" });
+    expect(JSON.parse(window.localStorage.getItem(LOCAL_MD_INSERT_RECENT_STORAGE_KEY) ?? "[]")).toEqual(["heading2"]);
+    setQuery(host, "");
+    expect([...host.querySelectorAll("[data-insert-group=\"recent\"] [data-insert-key]")].map((el) => el.getAttribute("data-insert-key"))).toEqual(["heading2"]);
+    act(() => { root.unmount(); });
+  });
+
+  it("搜索：拼音/中文命中图标项与分组；无结果保留与 + 面板同一空态（不关闭、Enter/点击不插入）", () => {
+    const { host, root, onInsert } = mountPanel(slashOverrides);
+    setQuery(host, "wxlb");
+    expect(itemKeys()).toEqual(["unorderedList"]);
+    expect(host.querySelector(".ne-menu-item-container.selected")?.getAttribute("data-insert-key")).toBe("unorderedList");
+    setQuery(host, "文档属性");
+    expect(itemKeys()).toEqual(["frontmatter"]);
+    setQuery(host, "zzzz");
+    expect(itemKeys()).toEqual([]);
+    expect(host.querySelector(".mdstudio-insert-menu .empty-result-text")?.textContent).toBe("暂无匹配的搜索结果");
+    expect(host.querySelector(".mdstudio-insert-menu")?.classList.contains("empty")).toBe(true);
+    // 图标行/分组在搜索时隐藏，空态下也不会误触发插入。
+    expect(host.querySelector("[data-insert-group=\"quick\"]")).toBeNull();
+    pressKey(input(host), "Enter");
+    expect(onInsert).not.toHaveBeenCalled();
+    setQuery(host, "");
+    expect(itemKeys()).toContain("heading2");
+    act(() => { root.unmount(); });
+  });
+
+  it("最近使用与 + 面板共用存储：slash 专属项只在斜杠菜单出现，+ 面板按自己的目录过滤", () => {
+    window.localStorage.setItem(LOCAL_MD_INSERT_RECENT_STORAGE_KEY, JSON.stringify(["heading2", "image", "frontmatter"]));
+    const slash = mountPanel(slashOverrides);
+    expect([...slash.host.querySelectorAll("[data-insert-group=\"recent\"] [data-insert-key]")].map((el) => el.getAttribute("data-insert-key"))).toEqual(["heading2", "image", "frontmatter"]);
+    act(() => { slash.root.unmount(); });
+    document.body.innerHTML = "";
+    window.localStorage.setItem(LOCAL_MD_INSERT_RECENT_STORAGE_KEY, JSON.stringify(["heading2", "image", "frontmatter"]));
+    const plus = mountPanel();
+    // + 面板只认识自己的 7 项：heading2 / frontmatter 被过滤掉，只剩 image。
+    expect([...plus.host.querySelectorAll("[data-insert-group=\"recent\"] [data-insert-key]")].map((el) => el.getAttribute("data-insert-key"))).toEqual(["image"]);
+    expect(Object.keys(LAKEX_INSERT_ITEM_BY_KEY)).toEqual(["image", "table", "quote", "hr", "callout", "codeBlock", "mathBlock"]);
+    act(() => { plus.root.unmount(); });
   });
 });

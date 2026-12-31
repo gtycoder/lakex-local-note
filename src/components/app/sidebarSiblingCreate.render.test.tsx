@@ -97,7 +97,7 @@ const createFrom = async (sub: HTMLElement, label: string) => {
 describe("目录右键 上下方新建（二级菜单）", () => {
   it("两个入口各带我们自己的新建清单（6 项），且没有第三个独立「新建」", () => {
     rightClick("n1");
-    const labels = submenus().map((s) => (s.querySelector("[data-submenu-label]")?.textContent ?? "").trim()).filter((t) => t !== "导出");
+    const labels = submenus().map((s) => (s.querySelector("[data-submenu-label]")?.textContent ?? "").trim()).filter((t) => t !== "导出" && t !== "排序方式");
     expect(labels).toEqual(["在上方新建", "在下方新建"]);
     const items = [...submenuByLabel("在上方新建").querySelectorAll("button")].map((b) => (b.textContent ?? "").trim());
     expect(items).toEqual(["新建文档", "新建表格", "新建多维表", "新建画板", "新建手写板", "新建分组"]);
@@ -121,12 +121,13 @@ describe("目录右键 上下方新建（二级菜单）", () => {
 
   it("笔记本 / 分组行没有任何新建入口", () => {
     rightClick("nb");
-    expect(submenus().length).toBe(0);
+    // K6：右键多了「排序方式」子菜单（全局视图偏好），但没有创建入口。
+    expect(submenus().map((s) => (s.querySelector("[data-submenu-label]")?.textContent ?? "").trim())).toEqual(["排序方式"]);
     expect(menuButtons().some((b) => (b.textContent ?? "").includes("新建"))).toBe(false);
     act(() => { document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
 
     rightClick("g1");
-    expect(submenus().length).toBe(0);
+    expect(submenus().map((s) => (s.querySelector("[data-submenu-label]")?.textContent ?? "").trim())).toEqual(["排序方式"]);
     expect(menuButtons().some((b) => (b.textContent ?? "").includes("新建"))).toBe(false);
   });
 });

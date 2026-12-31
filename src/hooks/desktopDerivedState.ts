@@ -29,6 +29,12 @@ export interface DesktopViewInput {
   outlineSidebarWidth: number;
 }
 
+/** 面包屑父文档链的一段（只含祖先文档，不含笔记本与当前文档）。 */
+export interface NotePathAncestor {
+  noteId: string;
+  title: string;
+}
+
 /**
  * 从 App 状态派生的「视图模型」：面包屑/大纲/锁/标签信息/顶栏样式（纯计算，从 App.tsx 抽出）。
  *
@@ -55,10 +61,28 @@ export function deriveDesktopView(input: DesktopViewInput) {
   // 编辑器面包屑：活动文档路径（思源 protyle-breadcrumb）
   const activePath = activeNoteId ? treeNodePath(treeNodes, activeNoteId) : [];
 
+  // 面包屑按 tab 取路径：同一轮派生里缓存，避免每个 tab 各建一次 5k 节点 Map（K3 加了祖先链后翻倍）。
+  const pathCache = new Map<string, TreeNode[]>();
+  const pathOf = (noteId: string): TreeNode[] => {
+    const cached = pathCache.get(noteId);
+    if (cached) return cached;
+    const path = treeNodePath(treeNodes, noteId);
+    pathCache.set(noteId, path);
+    return path;
+  };
+
   /** 每个文档 tab 的**笔记本名**（面包屑首段）：EditorTab 按自己的 noteId 取，不再依赖活动文档。 */
   const notePathTitle = (noteId: string): string | null => {
-    const path = treeNodePath(treeNodes, noteId);
+    const path = pathOf(noteId);
     return path.length > 0 ? (path[0].title || "无标题") : null;
+  };
+
+  /** 每个文档 tab 的父文档链（K3）：来自现有 treeNodes 父链，不含笔记本与当前文档；只取 note 祖先。 */
+  const notePathAncestors = (noteId: string): NotePathAncestor[] => {
+    const path = pathOf(noteId);
+    return path.slice(1, -1)
+      .filter((node) => node.nodeType === "note" && node.noteFileId)
+      .map((node) => ({ noteId: node.noteFileId as string, title: node.title || "无标题" }));
   };
 
   const tabInfos: TabInfo[] = openTabs.map((tab) => ({
@@ -104,7 +128,7 @@ export function deriveDesktopView(input: DesktopViewInput) {
   } as CSSProperties;
 
   return {
-    activeNodeDirty, activeNodeConflict, editorPrefs, activePath, notePathTitle,
+    activeNodeDirty, activeNodeConflict, editorPrefs, activePath, notePathTitle, notePathAncestors,
     tabInfos, outlineVisible, lockedNoteIds, cloudDeletedNoteIds, effectiveOutlineMode, shellStyle, activeKind,
   };
 }

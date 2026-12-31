@@ -43,6 +43,7 @@ export const localMarkdownHighlighting = syntaxHighlighting(
     { tag: t.emphasis, fontStyle: "italic" },
     { tag: t.strong, fontWeight: "700" },
     { tag: t.strikethrough, textDecoration: "line-through" },
+    // 261231 与 Lakex 对齐：源码模式正文走 MiSans（.cm-scroller），代码 token 恢复 JetBrains Mono，字号仍收 0.92em。
     { tag: t.monospace, fontFamily: "var(--lake-font-family-mono)", fontSize: "0.92em" },
     { tag: t.quote, color: "var(--lake-text-2)" },
     { tag: t.heading, fontWeight: "700" },

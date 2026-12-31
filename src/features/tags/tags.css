@@ -14,35 +14,6 @@
   background: var(--lake-bg-panel);
 }
 
-/* 左目录栏头部（像文档目录栏）：标题 + 总数 +「＋新建标签」「刷新」两个 icon 按钮 */
-.tags-dir__head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  /* 左侧与列表同一条内距（标题/按钮与行首对齐）；右侧保持原值。 */
-  padding: var(--lake-space-xs) var(--lake-space-sm) var(--lake-space-xs) calc(var(--lake-space-lg) + var(--lake-space-md));
-  border-bottom: 0.5px solid var(--lake-border-1);
-}
-
-.tags-space__title {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--lake-space-xs);
-  margin: 0;
-  color: var(--lake-text-1);
-  font-size: var(--lake-font-size-body);
-  font-weight: var(--lake-font-weight-semibold);
-}
-
-.tags-space__count {
-  margin-right: auto;
-  color: var(--lake-text-3);
-  font-size: var(--lake-font-size-tiny);
-  font-variant-numeric: tabular-nums;
-}
-
 /* 默认 = 窄窗兜底：固定比例、三条栅格（不渲染分隔条列） */
 .tags-space__cols {
   display: grid;
@@ -116,6 +87,66 @@
 .tags-dir__rename { flex: 1 1 auto; min-width: 0; }
 .tags-dir__danger { color: var(--lake-status-error); }
 
+/* ===== T3/T7 目录工具行：搜索 + 排序 + 未使用筛选 ===== */
+.tags-dir__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  padding: var(--lake-space-xs) 0;
+}
+
+.tags-dir__search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tags-dir__search-count {
+  flex: none;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-tiny);
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-dir__sort { flex: none; }
+.tags-dir__sort.is-active { background: var(--lake-bg-hover); }
+
+.tags-dir__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  padding-bottom: var(--lake-space-xs);
+}
+
+.tags-dir__hint {
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-nano);
+}
+
+.tags-dir__unused-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  margin-bottom: var(--lake-space-xs);
+  padding: var(--lake-space-xs) 0;
+  border-top: 0.5px solid var(--lake-border-1);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+
+.tags-dir__unused-count {
+  margin-right: auto;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-tiny);
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-dir__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lake-space-xs);
+}
+
 /* 空目录 CTA 与内联新建输入行 */
 .tags-dir__empty {
   display: flex;
@@ -151,12 +182,91 @@
   font-variant-numeric: tabular-nums;
 }
 
+.tags-aggregate__hint-tag {
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-tiny);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+.tags-aggregate__select-toggle { flex: none; }
+
 .tags-aggregate__hint-meta {
   margin-left: auto;
   color: var(--lake-text-4);
   font-size: var(--lake-font-size-nano);
   font-variant-numeric: tabular-nums;
 }
+
+/* ===== T5 多标签：已选标签 chips + 同时满足/任一满足 + 清除 ===== */
+.tags-aggregate__multi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  padding-bottom: var(--lake-space-xs);
+  border-bottom: 0.5px solid var(--lake-border-1);
+}
+
+.tags-aggregate__multi-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lake-space-xs);
+  min-width: 0;
+}
+
+.tags-aggregate__multi-chip {
+  gap: var(--lake-space-xs);
+  padding-right: var(--lake-space-xs);
+}
+
+.tags-aggregate__chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lake-text-3);
+  cursor: pointer;
+}
+.tags-aggregate__chip-remove:hover { color: var(--lake-text-1); }
+
+.tags-aggregate__multi-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lake-space-xs);
+}
+
+.tags-aggregate__multi > .tags-aggregate__clear-btn { margin-left: auto; }
+
+/* T1：筛选后空结果（真实总数 > 0）的清除入口 */
+.tags-aggregate__empty-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lake-space-sm);
+}
+
+/* ===== T6 聚合行多选 + 批量条 ===== */
+.tags-aggregate__batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lake-space-xs);
+  padding: var(--lake-space-xs) var(--lake-space-sm);
+  border: 0.5px solid var(--lake-border-1);
+  border-radius: var(--lake-radius-sm);
+  background: var(--lake-bg-subtle);
+}
+
+.tags-aggregate__batch-count {
+  margin-right: auto;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-tiny);
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-aggregate__check { flex: none; }
 
 .tags-aggregate__groups { display: flex; flex-direction: column; gap: var(--lake-space-md); }
 
@@ -183,6 +293,8 @@
   width: 100%;
   padding-right: 2px;
 }
+
+.tags-aggregate__row.is-checked { background: var(--lake-bg-hover); }
 
 /* 聚合行主区 = kit 的 .ln-row__main--row（261110 第二批）。 */
 
@@ -227,6 +339,76 @@
 .tags-preview__title { flex: 1 1 auto; min-width: 0; color: var(--lake-text-1); }
 
 .tags-preview__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-top: var(--lake-space-sm); }
+
+/* ===== T4② 标签概览（未选中条目时的右栏，不自动读正文） ===== */
+.tags-preview__overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-sm);
+}
+
+.tags-preview__overview-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-xxs);
+}
+
+.tags-preview__overview-title {
+  color: var(--lake-text-1);
+  font-size: var(--lake-font-size-bodyLg);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+.tags-preview__overview-meta {
+  margin: 0;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-tiny);
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-preview__overview-heading {
+  margin: var(--lake-space-sm) 0 0;
+  color: var(--lake-text-3);
+  font-size: var(--lake-font-size-tiny);
+  font-weight: var(--lake-font-weight-semibold);
+}
+
+.tags-preview__overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lake-space-xxs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tags-preview__overview-item {
+  width: 100%;
+  min-width: 0;
+}
+
+.tags-preview__overview-item-title { flex: 1 1 auto; min-width: 0; }
+
+.tags-preview__overview-item-time {
+  flex: none;
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-tiny);
+  font-variant-numeric: tabular-nums;
+}
+
+/* T4④ 预览头全部标签 chips */
+.tags-preview__tags {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lake-space-xs);
+}
+
+.tags-preview__tags-empty {
+  color: var(--lake-text-4);
+  font-size: var(--lake-font-size-tiny);
+}
 
 .tags-empty {
   margin: var(--lake-space-md) 0;

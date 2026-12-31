@@ -106,6 +106,63 @@ export const AI_WRITING_SUGGESTIONS: Record<AiWritingMode, readonly AiWritingSug
   ],
 };
 
+/**
+ * 空态建议收敛（261231 A7）：默认只露 4–6 个，其余收进「更多建议」；完整清单仍可达。
+ * chat：6 个；docs：选好资料后 4 个（未选资料先给「选择文档」主操作，不显示会编造的建议入口）。
+ */
+export const AI_WRITING_SUGGESTION_PREVIEW_COUNT: Record<AiWritingMode, number> = { chat: 6, docs: 4 };
+
+/** 空态默认展示的建议（docs 未选文档 = 空数组，由空态先给「选择文档」主操作）。 */
+export function featuredAiWritingSuggestions(mode: AiWritingMode, hasDocs: boolean): readonly AiWritingSuggestion[] {
+  if (mode === "docs" && !hasDocs) return [];
+  return AI_WRITING_SUGGESTIONS[mode].slice(0, AI_WRITING_SUGGESTION_PREVIEW_COUNT[mode]);
+}
+
+/**
+ * A5：回答后的快捷改写 / 追问（本地固定指令，不额外调用模型）。
+ * 3 个改写 + 2 个轻追问；点击只**写入输入框**（空则填入，有内容换行追加），用户可改再发——
+ * 与空态建议「点击直接开始」区分（视觉用 kit 的 .ln-chip，文案写明「填入输入框」）。
+ */
+export interface AiWritingQuickAction {
+  id: string;
+  label: string;
+  prompt: string;
+  group: "rewrite" | "followup";
+}
+
+export const AI_WRITING_QUICK_ACTIONS: readonly AiWritingQuickAction[] = [
+  {
+    id: "concise",
+    label: "更简洁",
+    group: "rewrite",
+    prompt: "请把上面的回答改得更简洁：保留关键结论与必要信息，删掉重复和铺垫，只输出改写后的内容。",
+  },
+  {
+    id: "expand",
+    label: "扩写",
+    group: "rewrite",
+    prompt: "请把上面的回答扩写得更充分：补充必要的细节、依据或例子，保持原有结论与结构，只输出改写后的内容。",
+  },
+  {
+    id: "outline",
+    label: "改成要点或表格",
+    group: "rewrite",
+    prompt: "请把上面的回答改写成要点清单或表格（哪种更清楚就用哪种）：只保留关键信息，只输出改写后的内容。",
+  },
+  {
+    id: "specific",
+    label: "再具体一点",
+    group: "followup",
+    prompt: "再具体一点：请针对上面的回答补充可落地的步骤、数字或例子。",
+  },
+  {
+    id: "example",
+    label: "举个例子",
+    group: "followup",
+    prompt: "请举一个具体的例子来说明上面的观点。",
+  },
+];
+
 /** 空态标题：和 <供应商名> 对话写作。 */
 export function aiWritingChatTitle(providerLabel: string): string {
   return "和 " + providerLabel + " 对话写作";

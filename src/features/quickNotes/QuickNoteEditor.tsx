@@ -10,6 +10,7 @@ import { useEditorContextMenu } from "../editor/editorContextMenu";
 import { useKernelDarkTheme } from "../editor/useKernelDarkTheme";
 import { BookmarkToolbar } from "@dlient/lakex-doc-react";
 import { isDesktop } from "../../lib/native";
+import { syncQuickNotePlaceholder } from "./quickNotePlaceholder";
 
 /** 交给父组件的取正文句柄（「有没有内容」与「保存什么」用**同一个来源**，避免两套口径打架）。 */
 export interface QuickNoteEditorApi {
@@ -64,6 +65,12 @@ interface QuickNoteEditorProps {
   /** 文档编辑器的同一份浮动工具栏设置（桌面传 settings.floatingToolbar）。 */
   floatingToolbar?: boolean;
   /**
+   * 空草稿占位文案（261231 Q5）。走内核占位同一套 DOM 契约：在空段落节点上挂 `data-placeholder`，
+   * 由内核样式 `.ne-engine [data-placeholder]::before` 画出；**不写正文、不改模型**，有内容即摘掉。
+   * 不传 = 零变化（移动端与文档编辑器不受影响）。
+   */
+  placeholder?: string;
+  /**
    * 把小记的**内核实例**交给宿主（移动端 dock 要拿它执行命令）。
    * 与 `DocumentEditor` 的 `onEditorInstance` 同一模式；桌面不传即可（保持不受影响）。
    */
@@ -81,7 +88,7 @@ interface QuickNoteEditorProps {
  * `editor.getDocument("text/plain")` 可能拿不到内容 ⇒ 必须再加 DOM `input` 兜底 + DOM 文本回退，
  * 否则「输入了字但判定为空、点发布没反应」。
  */
-export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = true, uploadResource, onTextChange, onReady, showToolbar = true, onEditorInstance, imageThumbWidth, fontSize, floatingToolbar }: QuickNoteEditorProps) {
+export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = true, uploadResource, onTextChange, onReady, showToolbar = true, onEditorInstance, imageThumbWidth, fontSize, floatingToolbar, placeholder }: QuickNoteEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   // 261218：小记编辑右键菜单与文档编辑一致（与 EditorTab 共用同一份：卡片菜单 / 文字菜单 / 重命名）。
   // 仅桌面：移动端文档编辑也没有 onContextMenu 入口，不改变移动端小记的现行为。
@@ -173,6 +180,33 @@ export function QuickNoteEditor({ ownerId, initialBody, ui = "card", active = tr
     // 设置面板切换会重渲染这里，但 initialBody 只是进入编辑时的快照（实时正文在 editor 里），
     // 重建会拿旧 body 覆盖未保存编辑。设置变化从下一次进入/换小记起生效。
   }, [everActive, ownerId, initialBody, ui, imageThumbWidth]);
+
+  /**
+   * Q5 空草稿 placeholder：只用属性表达展示态（与内核 placeholder 插件同一 DOM 契约），
+   * 内容一出现（或出现卡片/媒体）就摘掉；DOM 由内核重绘，故用 MutationObserver 跟随。
+   * 仅当调用方传了 placeholder 才启用；不改内核、不写正文。
+   */
+  useEffect(() => {
+    if (!placeholder) return;
+    const host = hostRef.current;
+    if (!host) return;
+    let timer: number | null = null;
+    const sync = () => syncQuickNotePlaceholder(host, placeholder);
+    const schedule = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(() => { timer = null; sync(); }, 0);
+    };
+    sync();
+    const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(schedule) : null;
+    observer?.observe(host, { childList: true, subtree: true, characterData: true });
+    host.addEventListener("input", schedule, true);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      observer?.disconnect();
+      host.removeEventListener("input", schedule, true);
+      for (const node of host.querySelectorAll<HTMLElement>("[data-placeholder]")) node.removeAttribute("data-placeholder");
+    };
+  }, [placeholder]);
 
   return (
     <>

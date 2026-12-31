@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, ArrowDownToLine, ArrowUpToLine, Copy, FolderInput, History, Info, Lock, LockOpen, Pencil, Pin, Tag as TagIcon, Trash } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDownToLine, ArrowUpToLine, ArrowUpDown, Check, Copy, FolderInput, History, Info, Lock, LockOpen, Pencil, Pin, Tag as TagIcon, Trash } from "lucide-react";
 import { Menu, Submenu } from "../../ui/Overlay";
 import { ExportSubmenuItem, type ExportFormat } from "../../ui/ExportSubmenuItem";
 import { CreateChildItems, type CreateChildKind } from "./CreateChildItems";
 import type { TreeNode } from "../../../lib/types";
+import { TREE_SORT_OPTIONS, type TreeSortMode } from "../../../features/sidebar/treeSort";
 
 export interface ContextMenuProps {
   /** 常驻组件（261208 D1）：关闭时先由 Overlay 播 150ms 退场再卸载，所以不能靠调用方条件渲染。 */
@@ -40,10 +41,13 @@ export interface ContextMenuProps {
   /** 261120：在上方 / 在下方新建（与当前文档同父级紧邻插入；只有文档行提供）。
    *  kind = 我们自己的六种新建之一（CREATE_CHILD_ITEMS 单一来源，二级菜单直接复用）。 */
   onCreateSibling: (position: "above" | "below", kind: CreateChildKind) => void;
+  /** K6 纯视图排序（设备本地；不改数据层）：目录右键「排序方式」子菜单。 */
+  sortMode?: TreeSortMode;
+  onChangeSortMode?: (mode: TreeSortMode) => void;
   onClose: () => void;
 }
 
-export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCopyMarkdown, onExportAs, onCopyPaths, onShowInfo, onOpenHistory, locked, onToggleLock, onAddTags, onDuplicate, pinned, onTogglePin, collapsible, collapsed, onToggleCollapse, onCreateSibling, busy, onClose }: ContextMenuProps) => {
+export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCopyMarkdown, onExportAs, onCopyPaths, onShowInfo, onOpenHistory, locked, onToggleLock, onAddTags, onDuplicate, pinned, onTogglePin, collapsible, collapsed, onToggleCollapse, onCreateSibling, sortMode, onChangeSortMode, busy, onClose }: ContextMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // 视口边缘翻转：按光标先挂载，量出菜单真实尺寸后再定位——下方放不下就向上展开，保证整张菜单可点。
@@ -88,7 +92,7 @@ export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCo
         <>
           {/* 分组 1：行本身的命名与固定 */}
           <button className="ln-menu__item" role="menuitem" onClick={() => { onRename(); onClose(); }}><Pencil size={15} /><span>重命名</span></button>
-          <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }}><Pin size={15} /><span>{pinned ? "取消置顶" : "置顶"}</span></button>
+          <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }} title={pinned ? "取消置顶（仅本机）" : "置顶到目录顶部（仅本机）"}><Pin size={15} aria-hidden="true" /><span>{pinned ? "取消置顶" : "置顶"}</span></button>
           <div className="context-menu-sep" role="separator" />
           {/* 分组 2：树结构 / 内容复制 */}
           <button className="ln-menu__item" role="menuitem" disabled={busy} title={busy ? "正在执行其他操作，请稍候" : undefined}
@@ -110,7 +114,7 @@ export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCo
       ) : node.nodeType === "group" ? (
         <>
           <button className="ln-menu__item" role="menuitem" onClick={() => { onRename(); onClose(); }}><Pencil size={15} /><span>重命名</span></button>
-          <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }}><Pin size={15} /><span>{pinned ? "取消置顶" : "置顶"}</span></button>
+          <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }} title={pinned ? "取消置顶（仅本机）" : "置顶到目录顶部（仅本机）"}><Pin size={15} aria-hidden="true" /><span>{pinned ? "取消置顶" : "置顶"}</span></button>
           <button className="ln-menu__item" role="menuitem" onClick={() => { onMove(); onClose(); }}><FolderInput size={15} /><span>移动…</span></button>
         </>
       ) : (
@@ -124,6 +128,26 @@ export const ContextMenu = ({ open, node, x, y, onRename, onMove, onDelete, onCo
               <span>{collapsed ? "取消收起" : "收起"}</span>
             </button>
           )}
+        </>
+      )}
+      {/* K6（261231 批准）：纯视图排序入口放目录右键「排序方式」子菜单，不占空间头常驻图标、不新增「更多」。 */}
+      {sortMode && onChangeSortMode && (
+        <>
+          <div className="context-menu-sep" role="separator" />
+          <Submenu label={<><ArrowUpDown size={15} aria-hidden="true" /><span>排序方式</span></>}>
+            {TREE_SORT_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                className="ln-menu__item"
+                role="menuitemradio"
+                aria-checked={sortMode === option.id}
+                onClick={() => { onChangeSortMode(option.id); onClose(); }}
+              >
+                <span className="ln-menu__check" aria-hidden="true">{sortMode === option.id ? <Check size={14} /> : null}</span>
+                <span className="ln-menu__label">{option.label}</span>
+              </button>
+            ))}
+          </Submenu>
         </>
       )}
       <div className="context-menu-sep" role="separator" />

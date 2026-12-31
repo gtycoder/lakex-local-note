@@ -162,3 +162,69 @@ describe("嵌套嵌入 Lake 的选区不归外层浮栏（261226）", () => {
     expect(HOOK).toContain("data-embedded-lake");
   });
 });
+
+describe("浮栏结构：标题/列表分开 + 列表三合一 + 更多收低频项（261231 用户定稿）", () => {
+  it("一级顺序：清除格式 → 正文/标题 → B/I/S/U → 颜色 → 列表▾ → 更多 → AI", () => {
+    // 旧的「格式」合并父菜单与其专用常量整条退场（不再把标题和列表混在一起）。
+    expect(SRC).not.toContain("blockformat");
+    expect(SRC).not.toContain("TOOLBAR_BLOCK_TYPE_ITEMS");
+    expect(SRC).toContain("PARAGRAPH_STYLES.map");
+    expect(SRC).toContain("TOOLBAR_LIST_ITEMS.map");
+    expect(SRC).not.toContain('name="fontsize"');
+    expect(SRC).toContain('name="more"');
+    expect(SRC).toContain('icon="more-horizontal"');
+    expect(SRC).toContain('toggleMenu("style", e.currentTarget)');
+    expect(SRC).toContain('toggleMenu("list", e.currentTarget)');
+    expect(SRC).toContain('toggleMenu("more", e.currentTarget)');
+    // 源码顺序：正文/标题 → 列表▾ → 更多 → AI（AI 仍收尾）。
+    expect(SRC.indexOf('name="list"')).toBeGreaterThan(SRC.indexOf('name="format"'));
+    expect(SRC.indexOf('name="more"')).toBeGreaterThan(SRC.indexOf('name="list"'));
+    expect(SRC.indexOf('name="ai"')).toBeGreaterThan(SRC.indexOf('name="more"'));
+  });
+
+  it("正文/标题触发图标只跟段落样式走（列表有自己的下拉，不再污染入口图标）", () => {
+    expect(SRC).toContain('const styleIcon = styleActive && activeStyle ? "editor-" + activeStyle.value : "editor-paragraph";');
+    expect(SRC).not.toContain("activeBlockTypeItem");
+    expect(SRC).toContain('checked={menu === "style" || styleActive}');
+  });
+
+  it("列表三合一：无序/有序/待办共用一个「列表▾」入口（无序第一位），菜单切换 + 图标跟当前列表类型", () => {
+    expect(SRC).toContain('if (menu === "list")');
+    expect(SRC).toContain('TOOLBAR_LIST_ITEMS.map((item) => (');
+    expect(SRC).toContain('const activeListItem = TOOLBAR_LIST_ITEMS.find((item) => state.blocks[item.name]);');
+    expect(SRC).toContain('const listIcon = activeListItem?.icon ?? "editor-unorderedList";');
+    expect(SRC).toContain('checked={menu === "list" || listActive}');
+    expect(SRC).toContain('selection-toolbar__menubtn');
+    // 三项的 active / disabled 仍走内核固定栏同判据；点选后执行命令并收起菜单。
+    expect(SRC).toContain('selected={Boolean(state.blocks[item.name])}');
+    expect(SRC).toContain('disabled={Boolean(state.itemDisabled[item.name])}');
+    expect(SRC).toContain('onClick={() => { run(item.name); setMenu(null); }}');
+  });
+
+  it("颜色按钮只在弹层打开时垫浅底：queryCommandValue('color') 的默认色不能当 active", () => {
+    expect(SRC).toContain('label="文字颜色" variant="text" color={currentColor(editor, "text")} active={menu === "color"}');
+    expect(SRC).toContain('label="背景色" variant="bg" color={currentColor(editor, "bg")} active={menu === "bgcolor"}');
+    expect(SRC).not.toContain('active={menu === "color" || Boolean(state.color)}');
+    expect(SRC).not.toContain('active={menu === "bgcolor" || Boolean(state.bgColor)}');
+  });
+
+  it("更多菜单：字号二级（显示当前值）+ 上标/下标/行内代码 + 引用/链接；入口 active 覆盖其中生效项", () => {
+    expect(SRC).toContain('const fontOpen = subMenu === "fontsize"');
+    expect(SRC).toContain('<KMenu menu="fontsize" sub');
+    expect(SRC).toContain('FONT_SIZE_OPTIONS.map');
+    expect(SRC).toContain('TOOLBAR_MORE_ITEMS.filter((item) => item.kind === "mark")');
+    expect(SRC).toContain('TOOLBAR_MORE_ITEMS.filter((item) => item.kind !== "mark")');
+    expect(SRC).toContain('const moreActive = Boolean(menu === "more" || state.blocks.quote || state.marks.code || state.marks.sup || state.marks.sub || state.linkActive);');
+    expect(SRC).toContain('if (item.kind === "link") { openLinkEditor(menuTriggerRef.current); return; }');
+    // 字号行当前值（菜单里仍可见，不因收起而丢反馈）。
+    expect(SRC).toContain('<span className="selection-toolbar__mi-value">{sizeLabel}px</span>');
+  });
+
+  it("状态读取：上下标/行内代码走 queryCommandState（与内核 mixedTextStyle 同源），链接 active 接 link state", () => {
+    expect(HOOK).toContain('for (const name of ["sup", "sub"] as const)');
+    expect(HOOK).toContain('marks[name] = isCommandExecuted(v)');
+    expect(HOOK).toContain('itemDisabled[name] = isCommandUnavailable(v)');
+    expect(HOOK).toContain('linkActive: isCommandExecuted(st("link"))');
+    expect(HOOK).not.toMatch(/sup[^\n]*isMarkActive|sub[^\n]*isMarkActive/);
+  });
+});

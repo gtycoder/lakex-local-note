@@ -116,14 +116,14 @@ describe("Markdown 导入：菜单与目标父级", () => {
     expect(sidebar).not.toContain("pickMarkdownFolder");
   });
 
-  it("目录栏头部「＋」菜单：只剩「新建笔记本」，不再提供「导入」（用户 261111）", () => {
+  it("目录栏头部「＋」菜单：K8 二选一「新建文档 / 新建笔记本」，不再提供「导入」（用户 261111）", () => {
     render();
     act(() => { document.querySelector<HTMLButtonElement>(".create-btn")!.click(); });
     const menu = document.querySelector('[role="menu"]');
     expect(menu).not.toBeNull();
     const items = [...menu!.querySelectorAll<HTMLButtonElement>("button")].map((b) => (b.textContent ?? "").trim());
-    // 头部「＋」只保留「新建笔记本」；「导入」属于行级「＋」（目标语义不同）
-    expect(items).toEqual(["新建笔记本"]);
+    // K8（261231 批准）：头部「＋」= 新建文档（首项）/ 新建笔记本；「导入」仍属于行级「＋」（目标语义不同）
+    expect(items).toEqual(["新建文档", "新建笔记本"]);
     // 源码级：表面/条目改成与目录右键同款；头部导入的派生数据与子菜单已删干净
     const sidebar = readFileSync(path.resolve("src/components/app/Sidebar.tsx"), "utf8");
     expect(sidebar).not.toContain("importTargetOfActive");

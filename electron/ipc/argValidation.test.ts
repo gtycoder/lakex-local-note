@@ -192,4 +192,15 @@ describe("IPC 入参运行时校验", () => {
     expect(() => validateIpcArgs("local_md_reveal_in_folder", [target])).not.toThrow();
     expect(() => validateIpcArgs("local_md_reveal_in_folder", ["bad"])).toThrow(IpcInputError);
   });
+
+  it("本地 Markdown 拖入文件：容器必须是数组且最多 50 条；单条非法交给 handler 跳过（261231 第四轮）", () => {
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [[]])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [["/tmp/a.md", "/tmp/b.markdown"]])).not.toThrow();
+    // 单条非字符串 / 空 / 超长在 handler 里跳过（不整批拒绝）；校验层只卡容器与总量。
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [["/tmp/a.md", 42, "", "x".repeat(4097)]])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_register_dropped_files", ["not-an-array"])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [])).toThrow(IpcInputError);
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [Array.from({ length: 50 }, (_, i) => "/tmp/f" + i + ".md")])).not.toThrow();
+    expect(() => validateIpcArgs("local_md_register_dropped_files", [Array.from({ length: 51 }, (_, i) => "/tmp/f" + i + ".md")])).toThrow(IpcInputError);
+  });
 });

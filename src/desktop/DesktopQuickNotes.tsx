@@ -20,10 +20,12 @@ export interface DesktopQuickNotesProps {
   onConverted: (note: import("../lib/types").NoteDocument) => void;
   /** 云同步可用（canTouchNetwork(cloudStateOf(...))）：false ⇒「保存并同步」置灰（判据在 App 里算，单一来源）。 */
   cloudReady?: boolean;
+  /** Q6 空结果出口：打开全局搜索（App 注入；不传则隐藏「用全局搜索」按钮）。 */
+  onOpenGlobalSearch?: () => void;
 }
 
 export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
-  const { notebooks, visible = true, quickNotesRef, topbarLeading, topbarTrailing, onDirtyChange, onConverted, cloudReady = true, editorPrefs } = props;
+  const { notebooks, visible = true, quickNotesRef, topbarLeading, topbarTrailing, onDirtyChange, onConverted, cloudReady = true, editorPrefs, onOpenGlobalSearch } = props;
   return (
     <>
       <header className="tab-bar desktop-only" aria-label="顶栏">
@@ -31,7 +33,7 @@ export function DesktopQuickNotes(props: DesktopQuickNotesProps) {
         <div className="tab-items" />
         {topbarTrailing && <div className="tabbar-trailing">{topbarTrailing}</div>}
       </header>
-      <QuickNotesWorkspace ref={quickNotesRef as Ref<QuickNotesWorkspaceHandle>} notebooks={notebooks} visible={visible} cloudReady={cloudReady} onDirtyChange={onDirtyChange} onConverted={onConverted} editorPrefs={editorPrefs} />
+      <QuickNotesWorkspace ref={quickNotesRef as Ref<QuickNotesWorkspaceHandle>} notebooks={notebooks} visible={visible} cloudReady={cloudReady} onDirtyChange={onDirtyChange} onConverted={onConverted} editorPrefs={editorPrefs} onOpenGlobalSearch={onOpenGlobalSearch} />
     </>
   );
 }

@@ -7,7 +7,7 @@ import { fetchQuickNoteFromV3 } from "../s3v3/quickNotesRecovery.js";
 import type { QuickNotePushOutcome } from "../../src/core/quickNoteSyncTypes.js";
 import { canTouchNetwork, cloudStateOf, cloudStateHint } from "../../src/core/cloudState.js";
 import { getQuickNotesAvailability } from "../quickNotesAvailability.js";
-import { IpcInputError } from "../ipcLimits.js";
+import { IpcInputError, clampSearchLimit } from "../ipcLimits.js";
 import type { Store } from "../store.js";
 import type { IpcRegistrar } from "./registrar.js";
 import { toUint8Array } from "./bytes.js";
@@ -34,6 +34,16 @@ export function registerQuickNotesIpc(
   // DT-05：列表只回 summary（不读正文）；编辑/预览按 id 取单条完整文档。
   ipc.handle("list_quick_notes", () => quickNotes.listQuickNotes());
   ipc.handle("read_quick_note", (id: string) => quickNotes.readQuickNote(id));
+  // Q6b：小记空间内正文搜索——复用既有 quick_notes_fts（不建第二索引）；整条查询按短语匹配，不拆词 AND。
+  // 失败（索引异常）如实抛错，由渲染层降级为轻量搜索并给重试入口。
+  ipc.handle("search_quick_notes", (query: string, limit?: number) => {
+    const capped = clampSearchLimit(limit);
+    try {
+      return quickNotes.searchPhrase(query, capped);
+    } catch {
+      throw new IpcInputError("正文搜索暂不可用，可在设置中重建搜索索引");
+    }
+  });
   // 261224：小记历史快照（冲突归档；与文档历史同模型，仅本机）。
   ipc.handle("list_quick_note_history", (noteId: string) => quickNotes.listQuickNoteHistory(noteId));
   ipc.handle("preview_quick_note_history", (historyId: number) => quickNotes.previewQuickNoteHistory(historyId));
@@ -47,6 +57,7 @@ export function registerQuickNotesIpc(
   ipc.handle("create_quick_note_tag", (name: string) => quickNotes.tagService.create(name));
   ipc.handle("update_quick_note_tag", (id: string, patch: { name?: string }) => quickNotes.tagService.update(id, patch));
   ipc.handle("reorder_quick_note_tags", (ids: string[]) => quickNotes.tagService.reorder(ids));
+  ipc.handle("reset_quick_note_tag_order", () => quickNotes.tagService.resetOrder());
   ipc.handle("merge_quick_note_tags", (sourceId: string, targetId: string) => quickNotes.tagService.merge(sourceId, targetId));
   ipc.handle("delete_quick_note_tag", (id: string) => quickNotes.tagService.delete(id));
   // 文档标签目录与关系均由小记库提供。

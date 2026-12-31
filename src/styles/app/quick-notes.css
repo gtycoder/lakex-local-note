@@ -17,10 +17,8 @@
 /* 头部与两栏同栅格：右侧工具区起点 = 卡片列起点，多选全选框因此与卡片勾选框同列（用户 260915） */
 .quick-notes-header { display: grid; grid-template-columns: minmax(290px, 36%) minmax(0, 1fr); align-items: center; gap: 18px; margin-bottom: 12px; }
 
-.quick-notes-header h1 {margin: 0; letter-spacing: -.02em;}
-
 /* 标题 + 版式切换（对齐云端小记：分段控件紧挨标题右侧） */
-.quick-notes-title { display: flex; align-items: center; gap: var(--lake-space-lg); min-width: 0; }
+.quick-notes-title { display: flex; align-items: center; gap: var(--lake-space-md); min-width: 0; }
 
 .quick-notes-header-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
@@ -86,17 +84,21 @@
    没拖过 var 缺省 → 走原 minmax(220px, 300px) 默认（>560 视口下实测即 300）。 */
 .quick-notes-list-handle { position: relative; width: 0; }
 .quick-notes-split--list.is-resizing { user-select: none; }
-.quick-notes-index-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.quick-notes-index-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
 /* 标签行（对齐云端）：左侧「标签 ▾」，右侧条数/排序 */
 /* 列表视图左栏头：标题/版式切换/新建小记（对齐语雀：新建在左，右侧编辑区从顶部开始） */
-.quick-notes-list-head { display: flex; align-items: center; gap: 8px; min-height: 31px; margin-bottom: 12px; }
-.quick-notes-index-tools { display: flex; align-items: center; gap: 6px; padding: 0 2px 6px; border-bottom: 0.5px solid var(--lake-border-2); margin-bottom: 6px; }
-/* 「标签 ▾」筛选触发器 = ln-btn--ghost + compact（261110 第二批）；本类只留作 JSX/测试钩子。 */
+.quick-notes-list-head { display: flex; align-items: center; gap: var(--lake-space-xs); min-height: 31px; margin-bottom: 12px; }
 
 
-.quick-notes-tag-filter-menu { min-width: 220px; max-height: 320px; overflow-y: auto; }
-.quick-notes-tag-filter-menu button > .quick-notes-tag-ellipsis { flex: 1 1 auto; min-width: 0; }
-.quick-notes-tag-filter-menu__count { margin-left: auto; color: var(--lake-text-3); font-variant-numeric: tabular-nums; }
+/* 261231 Q3+Q7：筛选摘要栏（同一条工具行；默认快筛 / 摘要 chips + 清除全部 + 结果计数）。
+   横向滚动 + 两端渐隐（复用 --lake-scroll-fade-* 遮罩采样，不引入颜色字面量）；计数固定在最右不随滚动。 */
+.quick-notes-filterbar { display: flex; align-items: center; gap: var(--lake-space-sm); flex: 0 0 auto; min-width: 0; margin: 0 0 10px; --ln-chip-height: 30px; --ln-chip-font-size: var(--lake-font-size-body); }
+.quick-notes-filterbar__scroll { display: flex; align-items: center; gap: var(--lake-space-sm); flex: 1 1 auto; min-width: 0; margin: 0 calc(-1 * var(--lake-space-sm)); padding: 0 var(--lake-space-sm); overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, var(--lake-scroll-fade-100) var(--lake-space-sm), var(--lake-scroll-fade-100) calc(100% - var(--lake-space-sm)), transparent); }
+.quick-notes-filterbar__scroll::-webkit-scrollbar { display: none; }
+.quick-notes-filterbar__count { flex: 0 0 auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 列表视图左栏窄（220–300）：同一组 chip 只收一档高度/字号，仍是同一套视觉。 */
+.quick-notes-split--list .quick-notes-filterbar { --ln-chip-height: var(--lake-ctl-h); --ln-chip-font-size: var(--lake-font-size-tiny); }
+.quick-notes-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--lake-space-sm); }
 /* 列表视图搜索：放大镜点击后替换「标签」位（对齐语雀）；Enter 过滤、× 清空、Esc 收起。
    输入外壳/图标/焦点环走 kit 的 .ln-input--search（单一来源），这里只留宽度与占位。 */
 .quick-notes-index-search { flex: 1 1 auto; min-width: 0; }
@@ -139,8 +141,6 @@
 /* 卡片左侧 30px 是勾选框槽位；timeline 自己滚动后必须把这条槽位包进滚动容器，
    否则 overflow 会把 left:-30px 的 .quick-note-select 裁掉（261021 用户报「批量态没了」）。 */
 .quick-notes-list .quick-notes-timeline { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-left: calc(-1 * var(--quick-notes-gutter)); padding-left: var(--quick-notes-gutter); }
-
-.quick-notes-count { flex: 0 0 auto; padding: 5px 9px; border-radius: var(--lake-radius-pill); color: var(--lake-accent-text); background: color-mix(in srgb, var(--lake-accent) 12%, transparent); font-size: var(--lake-font-size-micro); font-weight: var(--lake-font-weight-semibold); }
 
 .quick-notes-error { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding: 9px 11px; border: 0.5px solid color-mix(in srgb, var(--lake-status-error) 20%, transparent); border-radius: var(--lake-radius-sm); color: var(--lake-status-error); background: color-mix(in srgb, var(--lake-status-error) 6%, transparent); font-size: var(--lake-font-size-tiny); }
 
@@ -311,9 +311,21 @@
 .quick-notes-pane .ne-ui-exit-fullscreen { position: absolute; top: 6px; right: 6px; }
 
 /* 261110 用户报「小记展示不能左右滑动、要自动适应可视宽度」：
-   时间线是单列网格，隐式轨道默认按**最宽卡片**（= max-content）定宽 ⇒ 整列被撑出可视区、内容右侧被裁。
-   显式钉成 minmax(0, 1fr) 让轨道等于容器宽，长文本/代码/表格由卡片内部自己换行或滚动。 */
-.quick-notes-timeline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; align-content: start; padding-bottom: 4px; }
+   时间线是单列（flex 列），卡片随容器宽收缩，长文本/代码/表格由卡片内部自己换行或滚动。
+   261231 Q8：改 flex 列是为了让日期组头（position: sticky）能在流内跨兄弟吸顶——grid 子项的
+   sticky 会被自己的 grid area 约束，滚不过下一条。卡片仍是一列 + 13px 间隙，视觉不变。 */
+.quick-notes-timeline { display: flex; flex-direction: column; gap: 13px; padding-bottom: 4px; }
+
+/* Q8 时间线日期分段：组头吸顶（今天 / 昨天 / 本周 / 更早；置顶单独成组）并显示条数。
+   非窗口化（≤24）组头是流内 flex 子项 → 真 sticky；窗口化（>24）行绝对定位，sticky 会被行盒约束，
+   改由 .quick-notes-group-sticky（零高 sticky 覆盖层）显示当前组（见 QuickNotesVirtualList）。 */
+.quick-notes-group-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--lake-space-sm); min-height: var(--lake-ctl-h); padding: 0 var(--lake-space-xs); background: var(--lake-bg-window); color: var(--lake-text-2); font-size: var(--lake-font-size-tiny); font-weight: var(--lake-font-weight-semibold); }
+.quick-notes-group-head__count { color: var(--lake-text-3); font-size: var(--lake-font-size-micro); font-weight: var(--lake-font-weight-regular); font-variant-numeric: tabular-nums; }
+.quick-notes-group-sticky { position: sticky; top: 0; z-index: 2; height: 0; }
+/* Q4b：仅置顶组头可交互（chevron + aria-expanded）；其它组头保持静态，视觉同一套 .quick-notes-group-head。 */
+.quick-notes-group-head--toggle { width: 100%; border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+.quick-notes-group-head--toggle:hover { color: var(--lake-text-1); }
+.quick-notes-group-head--toggle:focus-visible { outline: var(--lake-focus-ring-width) solid var(--lake-accent); outline-offset: -2px; }
 
 /* min-width:0 = 允许卡片比内容窄（否则 grid/flex 子项按 min-content 撑开）；
    overflow-wrap:anywhere = 超长 URL / 无空格串也在卡片内换行，不撑破宽度。 */
@@ -429,24 +441,33 @@
  * 261110 第二批按钮审计：chip 的视觉/几何（普通 / 选中 / 添加 / 移除 / 禁用五态）全部上收到
  * kit 的 `.ln-chip`（与移动端 `.mb-chip` 同口径）；本文件只留「标签条」布局 + 30px 档的容器变量，
  * 不再出现 `.feature .ln-chip` 这种跨所有权覆盖（primitives.test.ts 基线 0）。 */
-.quick-notes-tagbar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0 0 10px;
-  padding: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  /* 右侧筛选条上的标签 chip：对齐语雀的 30px 档 / 正文档字号（卡片内仍用原语默认 24）。 */
-  --ln-chip-height: 30px;
-  --ln-chip-gap: 0;
-  --ln-chip-font-size: var(--lake-font-size-body);
-}
-.quick-notes-tagbar::-webkit-scrollbar { display: none; }
 .quick-note-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; min-height: 24px; }
 .quick-note-card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+/* Q4 置顶标记（12px 图钉，卡片与列表行常显；仅本机偏好）。 */
+.quick-note-pin { display: inline-flex; flex: 0 0 auto; align-items: center; color: var(--lake-text-3); }
+/* Q9 列表行第二层：最多 2 个标签 chip + 图片 / 附件 / 待办计数（窄栏按容器宽度隐藏标签，只留图标）。 */
+.quick-note-index-main__body { display: flex; flex-direction: column; gap: var(--lake-space-xs); flex: 1 1 auto; min-width: 0; }
+.quick-note-index-meta { display: flex; align-items: center; gap: var(--lake-space-xs); min-width: 0; overflow: hidden; --ln-chip-max: 88px; }
+.quick-note-index-tag { pointer-events: none; }
+.quick-note-index-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-note-index-tag-more { flex: 0 0 auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); font-variant-numeric: tabular-nums; }
+.quick-note-index-stat { display: inline-flex; align-items: center; gap: var(--lake-space-xxs); flex: 0 0 auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); font-variant-numeric: tabular-nums; }
+@container (max-width: 240px) {
+  .quick-note-index-tag, .quick-note-index-tag-more { display: none; }
+}
+/* Q5 空草稿 placeholder（内核 [data-placeholder]::before 同一 DOM 契约，只把颜色换成本仓文字令牌）。 */
+.quick-note-editor [data-placeholder]::before { color: var(--lake-text-4); }
+/* Q6 搜索命中高亮（只改展示，不改正文/索引）。 */
+.quick-note-hit { border-radius: var(--lake-radius-2xs); background: var(--lake-accent-tint); color: inherit; }
+/* Q6b 正文命中摘要（列表行 / 卡片）：buildSnippet 产物（已转义、只含 <mark>）；高亮与标题命中同一组语义色。 */
+.quick-note-index-snippet, .quick-note-card-snippet { display: block; min-width: 0; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-note-card-snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; margin-top: var(--lake-space-sm); white-space: normal; }
+.quick-note-index-snippet mark, .quick-note-card-snippet mark { border-radius: var(--lake-radius-2xs); background: var(--lake-accent-tint); color: inherit; }
+/* Q6b 搜索状态条：正文搜索中 / 失败降级（可重试）/ 关键词过长。 */
+.quick-notes-search-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lake-space-xs); flex: 0 0 auto; margin: 0 0 8px; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); }
+.quick-notes-search-status--error { color: var(--lake-status-error); }
+/* Q5 写作卡行内轻提示（已保存 HH:MM）：不弹 toast；与动作行同排、靠右弱化。 */
+.quick-note-saved-hint { margin-left: auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 全局搜索定位：短暂高亮目标卡片/行（只定位，不进编辑态） */
 .quick-note-entry.is-revealed { border-color: var(--lake-accent); box-shadow: 0 0 0 2px var(--lake-accent-tint); }
 .quick-note-index-row.is-revealed { background: var(--lake-bg-selected); }
@@ -462,6 +483,10 @@
 .quick-note-tag-picker__section { margin-top: 2px; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); }
 .quick-note-tag-picker__list { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow-y: auto; }
 .quick-note-tag-picker__empty { padding: 8px 6px; color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
+/* Q2 批量标签选择器：复用 .quick-note-tag-picker 表面/输入/列表；只补三态行文案与页脚。 */
+.quick-note-batch-tag-picker__hint { margin-left: auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); }
+.quick-note-batch-tag-picker__state { flex: 0 0 auto; color: var(--lake-text-3); font-size: var(--lake-font-size-micro); }
+.quick-note-batch-tag-picker__footer { display: flex; align-items: center; justify-content: flex-end; gap: var(--lake-space-sm); margin-top: var(--lake-space-xs); }
 
 /* 标签管理（261024）：标签表是唯一来源；行 = 拖拽柄 + 置顶 + 名称 + 计数 + 动作 */
 

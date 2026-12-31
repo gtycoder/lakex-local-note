@@ -4,7 +4,8 @@
  * 职责（**不新造输入面**：正文输入仍走工作区 + dock）：
  *  · 页头右上角三个入口（左 → 右）= **搜索 / 日历 / ＋**：
  *      ＋ = 今天新建（`mode:"new"`，永远新建一篇）；
- *      日历 = 选任意日期新建（应用内月历 = 共享原语 `ui/MonthCalendar`，包在既有 `MobileSheet` 里）；
+ *      日历 = 选择日期（261231 D5：先识别当天已有条目 —— ≥1 篇展示当天面板「打开最新一篇 / 再写一篇」，
+ *      0 篇进新建确认，不无提示直接写库；应用内月历 = 共享原语 `ui/MonthCalendar`，包在既有 `MobileSheet` 里）；
  *      搜索 = 复用移动端既有全库搜索（宿主按日记条目 id 过滤，不新建索引）；
  *  · 今日卡主按钮「写今天 / 继续写今天」= `mode:"open"` **幂等**（当天已有就开最新那篇）；
  *  · 时间线 = 年（分组卡标题）→ 月（卡内小节）→ 条目行；同日多篇按行内时刻区分（docs/DIARY.md 决策 4）；
@@ -12,6 +13,7 @@
  *
  * 判据全部来自 `src/core/diary`（**组件里不重算**）：
  *  · 日记本/条目 = diaryNotebookId + diaryEntries；分组 = groupDiaryEntries；今天 = formatDiaryDateKey；
+ *  · D5 日历选日期后的面板分流 = `diaryEntriesOnDate`（新→旧，只用于展示当天条目，不参与建/开判据）；
  *  · 「新建 vs 幂等」= 数据层按 mode 选 planDiaryCreate / planDiaryOpen（本页只传 mode，不自己判"当天有没有"）；
  *  · 可承接的笔记本 = diaryConvertTargets；移动前校验 = planDiaryConvert（UI 不另写一套）。
  * 写入只走既有写域：`bridge.diaryOpenDate(dateKey, mode)`（runWrite("diaryOpenDate")）/
@@ -26,6 +28,7 @@ import { CalendarDays, Feather, FileText, MoreVertical, Pencil, Plus, Trash2 } f
 import {
   diaryConvertTargets,
   diaryEntries,
+  diaryEntriesOnDate,
   diaryNotebookId,
   formatDiaryDateKey,
   groupDiaryEntries,
@@ -39,6 +42,7 @@ import { bridge, type DiaryOpenMode } from "../bridge";
 import { dismissNoteTabs } from "../notebook/tabDismissal";
 import { EmptyState } from "../ui/EmptyState";
 import { MobileSheet } from "../ui/MobileSheet";
+import { SheetFooter } from "../ui/SheetFooter";
 import { MonthCalendar } from "../ui/MonthCalendar";
 import { MobileSheetMenu } from "../ui/MobileSheetMenu";
 import { MoveTargetTreeSheet } from "../ui/MoveTargetTreeSheet";
@@ -142,30 +146,63 @@ export function DiaryPage({ nodes, onOpenEntry, onChanged, scroll: scrollProp }:
   const writeToday = useCallback((): void => { void openDate(todayKey, "open", "打开今天的日记"); }, [openDate, todayKey]);
   const createToday = useCallback((): void => { void openDate(todayKey, "new", "新建今天的日记"); }, [openDate, todayKey]);
 
-  // ---- 日历：选任意日期新建（复用月历原语 + 既有 MobileSheet 浮层） ----
+  const openEntry = useCallback((entry: DiaryEntry): void => {
+    const notebookId = diaryNotebookId(nodes);
+    if (!notebookId) return;
+    onOpenEntry({ noteId: entry.noteId, notebookId, mode: "viewer" });
+  }, [nodes, onOpenEntry]);
+
+  // ---- 选择日期（261231 D5）：先识别当天已有条目（diaryEntriesOnDate，新→旧）；不直接写库 ----
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [cursor, setCursor] = useState(() => monthOf(todayKey));
+  /** 当前在日历里选中的日期；null = 仍在月历阶段。 */
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const openCalendar = useCallback((): void => {
     setCursor(monthOf(todayKey));
+    setSelectedDate(null);
     setCalendarOpen(true);
   }, [todayKey]);
+  const closeCalendar = useCallback((): void => {
+    setCalendarOpen(false);
+    setSelectedDate(null);
+  }, []);
   const shiftMonth = useCallback((delta: number): void => {
     setCursor((current) => {
       const next = new Date(current.year, current.month - 1 + delta, 1);
       return { year: next.getFullYear(), month: next.getMonth() + 1 };
     });
   }, []);
-  /** 选中日期 = **新建**（一天允许多篇，所以不做"已存在就打开"的分支）。 */
-  const createOnDate = useCallback((dateKey: string): void => {
+  /** 选日期只记录选中日期：由下方 calendarStage 决定「当天面板 / 新建确认 / 月历」，不无提示直接写库。 */
+  const pickCalendarDate = useCallback((dateKey: string): void => {
+    setSelectedDate(dateKey);
+  }, []);
+  const selectedDayEntries = useMemo(
+    () => (selectedDate ? diaryEntriesOnDate(entries, selectedDate) : []),
+    [entries, selectedDate],
+  );
+  /** 选中日期后的阶段（D5）：null = 月历；有条目 = 当天面板；无条目 = 新建确认。 */
+  const calendarStage: "calendar" | "day" | "confirm" = selectedDate === null
+    ? "calendar"
+    : selectedDayEntries.length > 0 ? "day" : "confirm";
+  const backToCalendar = useCallback((): void => { setSelectedDate(null); }, []);
+  const openDayEntry = useCallback((entry: DiaryEntry): void => {
     setCalendarOpen(false);
+    setSelectedDate(null);
+    openEntry(entry);
+  }, [openEntry]);
+  /** 「打开最新一篇」= 复用 openEntry（viewer）；selectedDayEntries 已按创建时间新→旧。 */
+  const openLatestOnSelectedDate = useCallback((): void => {
+    const latest = selectedDayEntries[0];
+    if (latest) openDayEntry(latest);
+  }, [selectedDayEntries, openDayEntry]);
+  /** 「再写一篇 / 新建」= 既有新建语义 mode:"new"（必须由用户显式点按钮才写库）。 */
+  const createOnSelectedDate = useCallback((): void => {
+    if (!selectedDate) return;
+    const dateKey = selectedDate;
+    setCalendarOpen(false);
+    setSelectedDate(null);
     void openDate(dateKey, "new", "新建这一天的日记");
-  }, [openDate]);
-
-  const openEntry = useCallback((entry: DiaryEntry): void => {
-    const notebookId = diaryNotebookId(nodes);
-    if (!notebookId) return;
-    onOpenEntry({ noteId: entry.noteId, notebookId, mode: "viewer" });
-  }, [nodes, onOpenEntry]);
+  }, [selectedDate, openDate]);
 
   // ---- 条目操作：转为文档（= 移动到选中的笔记本；同一个 note，不复制正文/历史） ----
   /** 可承接的笔记本：判据在 core（已排除日记本/分组），这里只做投影。 */
@@ -274,7 +311,7 @@ export function DiaryPage({ nodes, onOpenEntry, onChanged, scroll: scrollProp }:
               <MoreVertical size={18} />
             </button>
           )}
-          <button type="button" className="mb-iconbtn" aria-label="按日期新建日记" onClick={openCalendar}>
+          <button type="button" className="mb-iconbtn" aria-label="选择日期" title="选择日期" onClick={openCalendar}>
             <CalendarDays size={18} />
           </button>
           <button type="button" className="mb-iconbtn" aria-label="今天新建日记" disabled={busy} onClick={createToday}>
@@ -352,17 +389,58 @@ export function DiaryPage({ nodes, onOpenEntry, onChanged, scroll: scrollProp }:
         ))}
       </div>
 
-      {/* 日历 = 选任意日期**新建**（应用内月历 = 共享原语；外壳 = 既有底部 Sheet，不引桌面日历）。 */}
-      <MobileSheet open={calendarOpen} title="按日期新建" onClose={() => setCalendarOpen(false)}>
-        <MonthCalendar
-          year={cursor.year}
-          month={cursor.month}
-          selected={null}
-          today={todayKey}
-          onShiftMonth={shiftMonth}
-          onPick={createOnDate}
-          hasDot={(dateKey) => entryDateKeys.has(dateKey)}
-        />
+      {/* 选择日期（261231 D5）：共享月历原语 → 选日期先识别当天已有条目（不直接写库）。
+          ≥1 篇 = 当天面板（打开最新一篇 / 再写一篇）；0 篇 = 新建确认；两者都能返回月历。
+          外壳 = 既有 MobileSheet + SheetFooter，不引桌面日历/组件，不新造第二套日期选择器。 */}
+      <MobileSheet
+        open={calendarOpen}
+        title={calendarStage === "calendar" ? "选择日期" : dayLabel(selectedDate ?? todayKey)}
+        onClose={closeCalendar}
+        footer={calendarStage === "day" ? (
+          <SheetFooter
+            cancel={{ label: "返回日历", onClick: backToCalendar }}
+            confirm={{ label: "打开最新一篇", onClick: openLatestOnSelectedDate }}
+          >
+            <button type="button" className="mb-btn mb-btn--secondary" onClick={createOnSelectedDate}>再写一篇</button>
+          </SheetFooter>
+        ) : calendarStage === "confirm" ? (
+          <SheetFooter
+            cancel={{ label: "返回日历", onClick: backToCalendar }}
+            confirm={{ label: "新建", onClick: createOnSelectedDate }}
+          />
+        ) : undefined}
+      >
+        {calendarStage === "calendar" ? (
+          <MonthCalendar
+            year={cursor.year}
+            month={cursor.month}
+            selected={null}
+            today={todayKey}
+            onShiftMonth={shiftMonth}
+            onPick={pickCalendarDate}
+            hasDot={(dateKey) => entryDateKeys.has(dateKey)}
+          />
+        ) : calendarStage === "day" ? (
+          <div className="mb-list">
+            {selectedDayEntries.map((entry) => {
+              const clock = entryClock(entry);
+              return (
+                <button
+                  key={entry.noteId}
+                  type="button"
+                  className="mb-list-item"
+                  onClick={() => openDayEntry(entry)}
+                  aria-label={"打开 " + entry.dateKey + (clock ? " " + clock : "") + " 的日记"}
+                >
+                  <span className="mb-list-item__text">{clock ? "写于 " + clock : entry.dateKey.slice(5)}</span>
+                  <span className="mb-list-item__meta">打开</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState inset>这一天还没有日记，要新建一篇吗？</EmptyState>
+        )}
       </MobileSheet>
 
       {/* 条目 ⋯ 菜单：转文档 / 删除（用户 261112 裁决：**不做**整本「取消日记标记」，日记本就是日记本）。 */}

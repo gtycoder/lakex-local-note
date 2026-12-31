@@ -112,6 +112,22 @@
 
 .empty-workspace-hint { margin: 0 0 6px; color: var(--lake-text-3); font-size: var(--lake-font-size-small); }
 
+/* K1（261231）：空态可用动作组（新建文档 / 重新打开关闭的页签 / 搜索笔记）。
+   全部复用 kit 的 .ln-btn 梯队，这里只负责横排与间距。 */
+.empty-workspace-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--lake-space-sm); margin-top: var(--lake-space-sm); }
+
+/* 261231 第四轮：知识库空态「最近打开」（参考本地文件 F6；复用 kit .ln-row / .ln-btn / .ln-iconbtn）。
+   只在知识库空态出现：标题 + 清空记录；行 = 文档图标 + 当前标题 + 相对时间 + 移除 ×；无有效记录时不渲染。 */
+.library-recent { width: min(560px, calc(100% - 2 * var(--lake-space-lg))); margin-top: var(--lake-space-xl); text-align: left; }
+.library-recent__head { display: flex; align-items: center; justify-content: space-between; gap: var(--lake-space-sm); margin-bottom: var(--lake-space-xs); }
+.library-recent__title { margin: 0; color: var(--lake-text-2); font-size: var(--lake-font-size-small); font-weight: var(--lake-font-weight-semibold); }
+.library-recent__list { display: flex; flex-direction: column; gap: 2px; max-height: min(320px, 34vh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.library-recent__item { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.library-recent__row { flex: 1 1 auto; min-width: 0; }
+.library-recent__name { text-overflow: ellipsis; font-weight: var(--lake-font-weight-medium); }
+.library-recent__time { flex: none; color: var(--lake-text-4); font-size: var(--lake-font-size-tiny); }
+.library-recent__remove { flex: none; }
+
 .create-menu { opacity: 1; transform: scale(1); }
 
 @starting-style { .create-menu { opacity: 0; transform: scale(0.96); } }

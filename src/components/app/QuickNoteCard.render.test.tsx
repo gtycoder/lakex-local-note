@@ -34,6 +34,7 @@ const onlyPrimitive = (el: Element): boolean => classesOf(el).every((name) => na
 function render(overrides: Partial<Parameters<typeof QuickNoteCard>[0]> = {}) {
   const props = {
     item, onNeedDetail: vi.fn(), revealed: false, deletePending: false, selecting: false, checked: false,
+    pinned: false, onTogglePin: vi.fn(),
     onToggleSelect: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onConvert: vi.fn(), onHistory: vi.fn(), onCopyText: vi.fn(),
     onAddTag: vi.fn(), onFilterTag: vi.fn(), onToggleTask: vi.fn(),
     ...overrides,
@@ -68,19 +69,35 @@ describe("QuickNoteCard（261110 第二批）", () => {
     const openMenu = () => act(() => actions[2]!.click());
     const menuItems = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     openMenu();
-    expect(menuItems().map((b) => (b.textContent ?? "").trim())).toEqual(["复制文本", "转为正式笔记", "历史版本", "删除小记"]);
-    expect(menuItems()[3]!.className).toContain("ln-menu__item--danger");
-    act(() => menuItems()[0]!.click());
+    expect(menuItems().map((b) => (b.textContent ?? "").trim())).toEqual(["置顶", "复制文本", "转为正式笔记", "历史版本", "删除小记"]);
+    expect(menuItems()[4]!.className).toContain("ln-menu__item--danger");
+    act(() => menuItems()[1]!.click());
     expect(props.onCopyText).toHaveBeenCalledTimes(1);
 
-    openMenu(); act(() => menuItems()[1]!.click());
+    openMenu(); act(() => menuItems()[2]!.click());
     expect(props.onConvert).toHaveBeenCalledTimes(1);
 
-    openMenu(); act(() => menuItems()[2]!.click());
+    openMenu(); act(() => menuItems()[3]!.click());
     expect(props.onHistory).toHaveBeenCalledTimes(1);
 
-    openMenu(); act(() => menuItems()[3]!.click());
+    openMenu(); act(() => menuItems()[4]!.click());
     expect(props.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("Q4 置顶：已置顶卡片常显 12px 图钉标记（不只在 hover），⋯ 首项为「取消置顶」并可切换", () => {
+    const props = render({ pinned: true });
+    const pin = document.body.querySelector<HTMLElement>(".quick-note-card-actions")!.closest("article")!.querySelector<HTMLElement>(".quick-note-pin")!;
+    expect(pin).not.toBeNull();
+    expect(pin.getAttribute("aria-label")).toBe("已置顶");
+    expect(pin.querySelector("svg")?.getAttribute("width")).toBe("12");
+    // 标记在 header 里、不在 hover 才显形的动作条内
+    expect(pin.closest(".quick-note-card-actions")).toBeNull();
+    const actions = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-card-actions button")];
+    act(() => actions[2]!.click());
+    const first = document.body.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(first.textContent).toBe("取消置顶");
+    act(() => first.click());
+    expect(props.onTogglePin).toHaveBeenCalledTimes(1);
   });
 
   it("溢出菜单的删除在 deletePending 时禁用", () => {
@@ -96,5 +113,19 @@ describe("QuickNoteCard（261110 第二批）", () => {
     const check = document.body.querySelector<HTMLButtonElement>(".quick-note-select")!;
     expect(check.className).toContain("is-on");
     expect(onlyPrimitive(check)).toBe(true);
+  });
+
+  it("Q6b 正文命中摘要：bodySnippet 渲染在 header 下（含 <mark> 高亮），未命中不渲染", () => {
+    const props = render({ bodySnippet: "记得买 <mark>牛奶</mark> 和面包" });
+    const snippet = document.body.querySelector<HTMLElement>(".quick-note-card-snippet")!;
+    expect(snippet).not.toBeNull();
+    expect(snippet.innerHTML).toBe("记得买 <mark>牛奶</mark> 和面包");
+    expect(snippet.querySelector("mark")?.textContent).toBe("牛奶");
+    // 摘要是可解释信息，不在 hover 动作条里；卡片根仍只有一个 article
+    expect(snippet.closest(".quick-note-card-actions")).toBeNull();
+    expect(snippet.closest("article")).toBe(document.body.querySelector("article.quick-note-entry"));
+    // 非正文命中（null）⇒ 不渲染空摘要
+    act(() => root.render(createElement(QuickNoteCard, { ...props, bodySnippet: null })));
+    expect(document.body.querySelector(".quick-note-card-snippet")).toBeNull();
   });
 });

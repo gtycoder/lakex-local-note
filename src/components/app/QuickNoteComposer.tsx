@@ -6,9 +6,13 @@ import { addQuickNoteTagId, removeQuickNoteTagId } from "../../core/quickNoteTag
 import type { QuickNoteEditorApi } from "../../features/quickNotes/QuickNoteEditor";
 import { QuickNoteTagPicker } from "../../features/quickNotes/QuickNoteTagPicker";
 import { EditorLoadingSkeleton } from "../../features/editor/EditorLoadingSkeleton";
+import { Tooltip } from "../ui/Tooltip";
 import type { DraftState } from "../model/quickNoteDraft";
 // 仅写作时加载内核，工作区仍常驻以接收搜索定位。
 const QuickNoteEditor = lazy(() => import("../../features/quickNotes/QuickNoteEditor").then(m => ({ default: m.QuickNoteEditor })));
+
+/** 写作卡空草稿的占位文案（Q5：连续记录不打断）。 */
+export const QUICK_NOTE_EMPTY_DRAFT_PLACEHOLDER = "记下此刻的想法…";
 
 interface ComposerProps {
   /** 编辑器版式：card＝小卡片（分块视图）；full＝文档样式（列表视图右侧）。 */
@@ -39,9 +43,11 @@ interface ComposerProps {
   /** 保存到本机，再按高优先级发起整轮 v3 同步。 */
   onSaveAndSync(): void;
   onCancel(): void;
+  /** Q5 行内轻提示：「已保存 HH:MM」（只给写作卡用；不弹 toast）。 */
+  savedHint?: string | null;
 }
 
-export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant, ui = "card", active = true, editorPrefs, uploadResource, tagOptions, onTextChange, onTagIdsChange, onCreateTag, onEditorReady, onSave, onSaveAndSync, onCancel }: ComposerProps) {
+export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant, ui = "card", active = true, editorPrefs, uploadResource, tagOptions, onTextChange, onTagIdsChange, onCreateTag, onEditorReady, onSave, onSaveAndSync, onCancel, savedHint = null }: ComposerProps) {
   const [tagPickerAnchor, setTagPickerAnchor] = useState<HTMLElement | null>(null);
   const tagNameOf = (id: string) => tagOptions.find((tag) => tag.id === id)?.name ?? "已删除标签";
   /** ⌘/Ctrl + Enter 触发主按钮（发布/保存）：编辑器可能吞键，故挂捕获阶段兜底。
@@ -62,9 +68,11 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
    * （主按钮 +「保存并同步」），主按钮再走中性就分不出主次了。
    */
   const primary = (
-    <button className="ln-btn ln-btn--primary quick-note-publish" disabled={busy} onClick={onSave}>
-      {saving ? <LoaderCircle className="spin" size={15} /> : null}{saving ? "保存中" : publishLabel}
-    </button>
+    <Tooltip label={publishLabel} hint="⌘/Ctrl + Enter">
+      <button className="ln-btn ln-btn--primary quick-note-publish" disabled={busy} aria-keyshortcuts="Meta+Enter Control+Enter" onClick={onSave}>
+        {saving ? <LoaderCircle className="spin" size={15} /> : null}{saving ? "保存中" : publishLabel}
+      </button>
+    </Tooltip>
   );
   /** 「保存并同步」= **普通按钮**（不强调，与「取消」同族的中性描边），夹在主按钮与取消之间（用户 261013 定稿）。 */
   const saveAndSync = (
@@ -104,6 +112,7 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
       <QuickNoteEditor
         ownerId={draft.id}
         initialBody={draft.body}
+        placeholder={variant === "pane" ? QUICK_NOTE_EMPTY_DRAFT_PLACEHOLDER : undefined}
         ui={ui}
         active={active}
         uploadResource={uploadResource}
@@ -123,6 +132,7 @@ export function QuickNoteComposer({ draft, saving, syncing, cloudReady, variant,
         {primary}
         {saveAndSync}
         {cancel}
+        {savedHint ? <span className="quick-note-saved-hint" role="status">{savedHint}</span> : null}
       </> : <>
         {/* 编辑既有小记（261111 用户点单）：**标签靠左、按钮靠右，同在一行**；按钮组仍按「次级在左、主按钮在右」。 */}
         {tagsRow}

@@ -115,6 +115,15 @@ export class QuickNoteTagsStore {
   }
 
   /**
+   * 261231（标签空间 T3/T7）：恢复默认顺序 = 只清本机手动序标记。
+   * 排序是设备本地视图：不写同步、不动 sort_order 值；删标记后 list() 回到「新→旧 → 名称」。
+   */
+  resetManualOrder(): QuickNoteTag[] {
+    this.db.prepare("DELETE FROM device_state WHERE key=?").run(MANUAL_ORDER_KEY);
+    return this.list();
+  }
+
+  /**
    * 目录列表（本地展示顺序）：手动排序过按 sort_order，否则新→旧 → 名称。
    * 表里只剩 active 行（删除 = 缺席，物理删行）⇒ 不需要任何墓碑过滤。
    */

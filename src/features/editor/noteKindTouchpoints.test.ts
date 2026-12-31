@@ -39,7 +39,7 @@ const PINNED_KINDS = ["doc", "usheet", "bitable", "board", "ink"];
  * 取值 = 本测试第二条断言失败信息里的「最新实际值」；生成口径见 `branchCounts()`。
  */
 const TOUCHPOINTS: Record<string, number> = {
-  "src/App.tsx": 2,
+  "src/App.tsx": 3,
   "src/components/app/AssetsBrowser.tsx": 1,
   "src/components/app/DesktopStatusBar.tsx": 4,
   "src/components/app/HistoryPanel.tsx": 4,
@@ -57,7 +57,8 @@ const TOUCHPOINTS: Record<string, number> = {
   "src/core/tagAggregate.ts": 1,
   "src/features/editor/MultiTabEditor.tsx": 4,
   "src/features/editor/noteRef.ts": 1,
-  "src/features/tags/TagsWorkspace.tsx": 6, // 标签详情分组和关闭预览后的焦点反馈
+  "src/features/tags/TagsWorkspace.tsx": 10, // 标签详情分组和关闭预览后的焦点反馈；261231 T8 文档行按 docKind 选图标（+4）
+  "src/features/tags/tagsModel.ts": 1, // 261231 T8：标签聚合行文档类型图标映射（doc/usheet/bitable/board/ink 同一套 treeIcons 语义；只决定行图标，不碰正文）
   "src/hooks/desktopDerivedState.ts": 1,
   "src/hooks/saveConflictCopy.ts": 4,
   "src/hooks/useTreeActions.ts": 4,

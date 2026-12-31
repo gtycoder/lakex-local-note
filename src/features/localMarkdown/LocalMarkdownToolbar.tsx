@@ -3,13 +3,14 @@
  *
  * 视觉/顺序对齐 Lakex 文档工具栏：
  *  · 顶部：+ | 撤销 重做 格式刷 清除格式 | 正文▾ 加粗 斜体 删除线 下划线 更多文本样式▾ | 文字颜色 背景色 | 无序列表 有序列表 | 待办 链接 引用 分割线
- *    （Lakex 里 Markdown 不能承载的字号/对齐/缩进/行高/查找/校对/排版/翻译/大纲/素材库 不渲染；
+ *    （Lakex 里 Markdown 不能承载的排版/校对/翻译/素材库等不渲染；查找与大纲由工作区自建，见 LOCAL-MARKDOWN.md；
  *      图片/表格/代码块/公式/高亮块等插入项按 Lakex 归入 + 面板：搜索框 + 最近使用 + 基础/布局和样式/程序员，
  *      只保留 Markdown 能落盘的 7 项，见 LocalMarkdownInsertPanel.tsx）；
- *  · 浮动：清除格式 | 格式▾ | 加粗 斜体 删除线 下划线 | 文字颜色 背景色（与 Lakex 浮栏同序，去掉字号/AI）；
+ *  · 浮动（261231 与 Lakex 浮栏同构）：清除格式 | 正文/标题▾ | 加粗 斜体 删除线 下划线 |
+ *    文字颜色 高亮 | 列表▾（无序/有序/待办）| 更多（字号›、上标/下标/行内代码、引用/链接）；
  *  · 复用 Lakex 的 .ne-ui-toolbar / .ne-ui-toolbar-* / .ne-icon 类与图标 sprite（lakexToolbarIcons.ts）。
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import { EditorStatus, editorViewCtx, type Editor } from "@milkdown/kit/core";
 import type { Ctx } from "@milkdown/kit/ctx";
 import { NodeSelection } from "@milkdown/kit/prose/state";
@@ -28,7 +29,6 @@ import {
   LOCAL_MD_HIGHLIGHT_LABEL,
   LOCAL_MD_TEXT_COLORS,
   LOCAL_MD_TEXT_COLOR_LABEL,
-  activeBlockIcon,
   applyCalloutType,
   applyFontSizeAtSelection,
   applyFormatPainterFormat,
@@ -146,15 +146,16 @@ function FontSizeMenu({ activeSize, disabled, onPick }: {
   );
 }
 
-function ToolbarPopover({ open, anchor, onDismiss, children, className, label }: {
+function ToolbarPopover({ open, anchor, onDismiss, children, className, label, side = "below" }: {
   open: boolean;
   anchor: HTMLElement | null;
   onDismiss: () => void;
   children: ReactNode | ((state: { placed: boolean }) => ReactNode);
   className?: string;
   label?: string;
+  side?: "below" | "right";
 }) {
-  const { surfaceRef, style, placed } = usePopoverPosition({ open, anchor, align: "start", gap: 4 });
+  const { surfaceRef, style, placed } = usePopoverPosition({ open, anchor, align: "start", side, gap: 4 });
   if (!open) return null;
   return (
     <Overlay
@@ -200,20 +201,24 @@ const HEADING_OPTIONS: readonly { readonly level: number | null; readonly label:
   { level: 6, label: "标题6", icon: "editor-h6" },
 ];
 
-const FLOAT_FORMAT_ITEMS: readonly { readonly key: string; readonly label: string; readonly icon: LocalMdLakexIconKey; readonly action: string }[] = [
-  { key: "paragraph", label: "正文", icon: "editor-paragraph", action: "paragraph" },
-  { key: "heading1", label: "标题1", icon: "editor-h1", action: "heading1" },
-  { key: "heading2", label: "标题2", icon: "editor-h2", action: "heading2" },
-  { key: "heading3", label: "标题3", icon: "editor-h3", action: "heading3" },
-  { key: "heading4", label: "标题4", icon: "editor-h4", action: "heading4" },
-  { key: "heading5", label: "标题5", icon: "editor-h5", action: "heading5" },
-  { key: "heading6", label: "标题6", icon: "editor-h6", action: "heading6" },
-  { key: "orderedList", label: "有序列表", icon: "editor-orderedList", action: "orderedList" },
-  { key: "unorderedList", label: "无序列表", icon: "editor-unorderedList", action: "unorderedList" },
-  { key: "taskList", label: "待办列表", icon: "editor-taskList", action: "taskList" },
-  { key: "quote", label: "引用", icon: "editor-quote", action: "quote" },
-  { key: "inlineCode", label: "行内代码", icon: "t-code", action: "inlineCode" },
-  { key: "link", label: "链接", icon: "editor-link", action: "link" },
+/** 浮栏「列表」下拉：无序第一位（261231 用户定稿，与 Lakex 同序）。 */
+const FLOAT_LIST_ITEMS: readonly { readonly key: "unorderedList" | "orderedList" | "taskList"; readonly label: string; readonly icon: LocalMdLakexIconKey }[] = [
+  { key: "unorderedList", label: "无序列表", icon: "editor-unorderedList" },
+  { key: "orderedList", label: "有序列表", icon: "editor-orderedList" },
+  { key: "taskList", label: "待办列表", icon: "editor-taskList" },
+];
+
+/** 浮栏「更多」行内组：与 Lakex 固定栏「更多文本样式」同组同序（上标/下标/行内代码）。 */
+const FLOAT_MORE_INLINE_ITEMS: readonly { readonly key: "superscript" | "subscript" | "inlineCode"; readonly label: string; readonly icon: LocalMdLakexIconKey }[] = [
+  { key: "superscript", label: "上标", icon: "t-superscript" },
+  { key: "subscript", label: "下标", icon: "t-subscript" },
+  { key: "inlineCode", label: "行内代码", icon: "t-code" },
+];
+
+/** 浮栏「更多」其余组：引用/链接（低频，收进更多）。 */
+const FLOAT_MORE_OTHER_ITEMS: readonly { readonly key: "quote" | "link"; readonly label: string; readonly icon: LocalMdLakexIconKey }[] = [
+  { key: "quote", label: "引用", icon: "editor-quote" },
+  { key: "link", label: "链接", icon: "editor-link" },
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -312,9 +317,11 @@ export interface LocalMarkdownTopBarProps {
   editor: Editor | null;
   version: number;
   hostRef: RefObject<HTMLDivElement | null>;
+  /** 261231 第四轮：`+` 面板「图片」直接弹系统文件选择器（缺省时退回旧空图片块占位，供既有嵌入/测试）。 */
+  onPickImages?: () => void;
 }
 
-export function LocalMarkdownTopBar({ editor, version, hostRef }: LocalMarkdownTopBarProps) {
+export function LocalMarkdownTopBar({ editor, version, hostRef, onPickImages }: LocalMarkdownTopBarProps) {
   const state = useToolbarState(editor, version);
   const [openMenu, setOpenMenu] = useState<{ kind: TopMenuKind; anchor: HTMLElement } | null>(null);
   const [lastTextColor, setLastTextColor] = useState<string>(LOCAL_MD_TEXT_COLORS[1]?.color ?? LOCAL_MD_TEXT_COLORS[0]?.color ?? "#ff4d4f");
@@ -475,6 +482,11 @@ export function LocalMarkdownTopBar({ editor, version, hostRef }: LocalMarkdownT
             activeCalloutType={state.calloutType}
             calloutLabel={state.calloutLabel}
             onInsert={(item) => {
+              if (item.key === "image" && onPickImages) {
+                onPickImages();
+                closeMenu();
+                return;
+              }
               if (item.command) exec(editor, item.command);
               closeMenu();
             }}
@@ -554,7 +566,7 @@ export function LocalMarkdownTopBar({ editor, version, hostRef }: LocalMarkdownT
 /* 选区浮动工具栏                                                             */
 /* -------------------------------------------------------------------------- */
 
-type FloatMenuKind = "format" | "fontSize" | "color" | "bg";
+type FloatMenuKind = "style" | "list" | "more" | "color" | "bg";
 
 export interface LocalMarkdownFloatingToolbarProps {
   editor: Editor | null;
@@ -579,14 +591,37 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
   const [lastTextColor, setLastTextColor] = useState<string>(LOCAL_MD_TEXT_COLORS[1]?.color ?? "#ff4d4f");
   const [lastHighlight, setLastHighlight] = useState<HighlightColorId>("yellow");
   const [reposition, setReposition] = useState(0);
+  /** 「更多」里的字号二级菜单（anchor = 字号行）；关闭/切换主菜单时一并清理。 */
+  const [moreSub, setMoreSub] = useState<{ anchor: HTMLElement } | null>(null);
+  const moreSubTimer = useRef<number | null>(null);
+  /** 指针按住/拖选过程中不显示浮栏：与 Lakex 选区浮栏同口径，等松开再出现（261231 用户报）。 */
+  const pressingRef = useRef(false);
+  const [selectionTick, setSelectionTick] = useState(0);
+  const cancelMoreSubTimer = useCallback(() => {
+    if (moreSubTimer.current !== null) { window.clearTimeout(moreSubTimer.current); moreSubTimer.current = null; }
+  }, []);
+  const closeMoreSub = useCallback(() => { cancelMoreSubTimer(); setMoreSub(null); }, [cancelMoreSubTimer]);
+  const closeMenu = useCallback(() => { cancelMoreSubTimer(); setMoreSub(null); setOpenMenu(null); }, [cancelMoreSubTimer]);
+  const openMoreSub = useCallback((anchorEl: HTMLElement) => { cancelMoreSubTimer(); setMoreSub({ anchor: anchorEl }); }, [cancelMoreSubTimer]);
+  const scheduleMoreSubClose = useCallback(() => {
+    cancelMoreSubTimer();
+    moreSubTimer.current = window.setTimeout(() => { moreSubTimer.current = null; setMoreSub(null); }, 140);
+  }, [cancelMoreSubTimer]);
+  const toggleMoreSub = (anchorEl: HTMLElement) => { if (moreSub) closeMoreSub(); else openMoreSub(anchorEl); };
+  const toggleFloatMenu = (kind: FloatMenuKind, anchorEl: HTMLElement) => {
+    cancelMoreSubTimer(); setMoreSub(null);
+    setOpenMenu((current) => current?.kind === kind && current.anchor === anchorEl ? null : { kind, anchor: anchorEl });
+  };
 
   useEffect(() => { ensureLocalMdLakexIconSprite(); }, []);
-  useEffect(() => { setOpenMenu(null); setAnchor(null); setPos(null); }, [editor]);
+  useEffect(() => { closeMenu(); setAnchor(null); setPos(null); }, [closeMenu, editor]);
+  useEffect(() => () => cancelMoreSubTimer(), [cancelMoreSubTimer]);
 
   const readSelectionAnchor = useCallback((): SelectionAnchor | null => {
     if (!editor || editor.status !== EditorStatus.Created) return null;
     const host = hostRef.current;
     if (!host) return null;
+    if (pressingRef.current) return null;
     try {
       const editable = editor.action((ctx) => ctx.get(editorViewCtx).editable);
       if (!editable) return null;
@@ -608,13 +643,39 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
   }, [editor, hostRef]);
 
   useEffect(() => {
+    const onPointerDown = (event: Event) => {
+      const host = hostRef.current;
+      const target = event.target as Node | null;
+      if (!host || !target || !host.contains(target)) return;
+      pressingRef.current = true;
+      setAnchor(null);
+    };
+    const endPress = () => {
+      if (!pressingRef.current) return;
+      pressingRef.current = false;
+      setSelectionTick((value) => value + 1);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", endPress, true);
+    document.addEventListener("pointercancel", endPress, true);
+    document.addEventListener("mouseup", endPress, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", endPress, true);
+      document.removeEventListener("pointercancel", endPress, true);
+      document.removeEventListener("mouseup", endPress, true);
+      pressingRef.current = false;
+    };
+  }, [hostRef]);
+
+  useEffect(() => {
     const next = openMenu ? anchor : readSelectionAnchor();
     setAnchor((current) => {
       if (!next) return current === null ? current : null;
       if (sameSelectionAnchor(current, next)) return current;
       return next;
     });
-  }, [editor, version, openMenu, anchor, readSelectionAnchor]);
+  }, [editor, version, openMenu, anchor, readSelectionAnchor, selectionTick]);
 
   useEffect(() => {
     if (!anchor) return;
@@ -670,17 +731,13 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
   const formatDisabled = state.inFrontmatter;
   const blockDisabled = state.touchesFrontmatter;
   const style: CSSProperties = pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 };
-  const closeMenu = () => setOpenMenu(null);
-  const onPickFormat = (action: string) => {
-    if (action === "paragraph") execAction(editor, (ctx) => { setHeadingAtSelection(ctx, null); });
-    else if (action.startsWith("heading")) {
-      const level = Number(action.slice("heading".length));
-      execAction(editor, (ctx) => { setHeadingAtSelection(ctx, level); });
-    } else if (action === "orderedList" || action === "unorderedList" || action === "taskList" || action === "quote" || action === "inlineCode" || action === "link") {
-      exec(editor, action);
-    }
-    closeMenu();
-  };
+  const styleIcon: LocalMdLakexIconKey = state.headingLevel === null ? "editor-paragraph" : (`editor-h${state.headingLevel}` as LocalMdLakexIconKey);
+  const styleTitle = state.headingLevel === null ? "正文/标题" : `正文/标题：标题${state.headingLevel}`;
+  const activeList = state.unorderedList ? "unorderedList" : state.orderedList ? "orderedList" : state.taskList ? "taskList" : null;
+  const activeListItem = activeList ? FLOAT_LIST_ITEMS.find((item) => item.key === activeList) : undefined;
+  const listIcon: LocalMdLakexIconKey = activeListItem?.icon ?? "editor-unorderedList";
+  const listTitle = activeListItem ? "列表：" + activeListItem.label : "列表";
+  const moreActive = state.quote || state.superscript || state.subscript || state.inlineCode || state.link;
 
   return (
     <>
@@ -689,22 +746,12 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
         <span className="mdstudio-float-toolbar__sep" />
         <button
           type="button"
-          className={BTN_SELECT + " mdstudio-float-toolbar__fmtbtn" + (openMenu?.kind === "format" ? " ant-dropdown-open" : "")}
-          title="格式" aria-label="格式" aria-haspopup="menu" aria-expanded={openMenu?.kind === "format"}
+          className={BTN_SELECT + " mdstudio-float-toolbar__fmtbtn" + (state.headingLevel !== null ? " checked" : "") + (openMenu?.kind === "style" ? " ant-dropdown-open" : "")}
+          title={styleTitle} aria-label="正文/标题" aria-haspopup="menu" aria-expanded={openMenu?.kind === "style"}
           disabled={blockDisabled}
-          onClick={(event) => setOpenMenu((current) => current?.kind === "format" ? null : { kind: "format", anchor: event.currentTarget })}
+          onClick={(event) => toggleFloatMenu("style", event.currentTarget)}
         >
-          <LakexIcon icon={activeBlockIcon(state) as LocalMdLakexIconKey} />
-          <Arrow />
-        </button>
-        <button
-          type="button"
-          className={BTN_SELECT + " mdstudio-float-toolbar__fmtbtn mdstudio-float-toolbar__fontbtn" + (openMenu?.kind === "fontSize" ? " ant-dropdown-open" : "")}
-          title={LOCAL_MD_FONT_SIZE_LABEL} aria-label={LOCAL_MD_FONT_SIZE_LABEL} aria-haspopup="menu" aria-expanded={openMenu?.kind === "fontSize"}
-          disabled={formatDisabled}
-          onClick={(event) => setOpenMenu((current) => current?.kind === "fontSize" ? null : { kind: "fontSize", anchor: event.currentTarget })}
-        >
-          <div className="ne-ui-toolbar-select-value">{fontSizeLabel(state.fontSize)}</div>
+          <LakexIcon icon={styleIcon} />
           <Arrow />
         </button>
         <span className="mdstudio-float-toolbar__sep" />
@@ -722,7 +769,7 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
             if (state.textColor) execAction(editor, (ctx) => { applyTextColorAtSelection(ctx, null); });
             else execAction(editor, (ctx) => { applyTextColorAtSelection(ctx, lastTextColor); });
           }}
-          onOpen={(anchorEl) => setOpenMenu((current) => current?.kind === "color" ? null : { kind: "color", anchor: anchorEl })}
+          onOpen={(anchorEl) => toggleFloatMenu("color", anchorEl)}
         />
         <ColorSplitButton
           variant="bg" label={LOCAL_MD_HIGHLIGHT_LABEL}
@@ -733,33 +780,111 @@ export function LocalMarkdownFloatingToolbar({ editor, version, hostRef }: Local
             if (state.highlight !== undefined) execAction(editor, (ctx) => { setHighlightAtSelection(ctx, "clear"); });
             else execAction(editor, (ctx) => { setHighlightAtSelection(ctx, lastHighlight); });
           }}
-          onOpen={(anchorEl) => setOpenMenu({ kind: "bg", anchor: anchorEl })}
+          onOpen={(anchorEl) => toggleFloatMenu("bg", anchorEl)}
         />
+        <span className="mdstudio-float-toolbar__sep" />
+        <button
+          type="button"
+          className={BTN_SELECT + " mdstudio-float-toolbar__fmtbtn" + (activeListItem ? " checked" : "") + (openMenu?.kind === "list" ? " ant-dropdown-open" : "")}
+          title={listTitle} aria-label="列表" aria-haspopup="menu" aria-expanded={openMenu?.kind === "list"}
+          disabled={blockDisabled}
+          onClick={(event) => toggleFloatMenu("list", event.currentTarget)}
+        >
+          <LakexIcon icon={listIcon} />
+          <Arrow />
+        </button>
+        <span className="mdstudio-float-toolbar__sep" />
+        <button
+          type="button"
+          className={BTN_TOGGLE + " mdstudio-float-toolbar__fmtbtn" + (moreActive || openMenu?.kind === "more" ? " checked" : "") + (openMenu?.kind === "more" ? " ant-dropdown-open" : "")}
+          title="更多" aria-label="更多" aria-haspopup="menu" aria-expanded={openMenu?.kind === "more"}
+          onClick={(event) => toggleFloatMenu("more", event.currentTarget)}
+        >
+          <LakexIcon icon="more-horizontal" />
+        </button>
       </div>
-      <ToolbarPopover open={openMenu?.kind === "format"} anchor={openMenu?.anchor ?? null} onDismiss={closeMenu} className="mdstudio-toolbar-popover--menu" label="格式">
-        <ToolbarMenu ariaLabel="格式">
-          {FLOAT_FORMAT_ITEMS.map((item, index) => (
-            <Fragment key={item.key}>
-              {index === 7 || index === 11 ? <li className="ant-dropdown-menu-item-divider mdstudio-toolbar-menu__divider" role="separator" /> : null}
-              <MenuItem
-                icon={item.icon} label={item.label}
-                selected={item.icon === activeBlockIcon(state)}
-                disabled={item.key === "link" || item.key === "inlineCode" ? formatDisabled : blockDisabled}
-                onClick={() => onPickFormat(item.action)}
-              />
-            </Fragment>
+      <ToolbarPopover open={openMenu?.kind === "style"} anchor={openMenu?.anchor ?? null} onDismiss={closeMenu} className="mdstudio-toolbar-popover--menu" label="正文/标题">
+        <ToolbarMenu ariaLabel="正文/标题">
+          {HEADING_OPTIONS.map((option) => (
+            <MenuItem
+              key={option.label}
+              icon={option.icon}
+              label={option.label}
+              selected={state.headingLevel === option.level}
+              disabled={blockDisabled}
+              onClick={() => { execAction(editor, (ctx) => { setHeadingAtSelection(ctx, option.level); }); closeMenu(); }}
+            />
           ))}
         </ToolbarMenu>
       </ToolbarPopover>
-      <ToolbarPopover open={openMenu?.kind === "fontSize"} anchor={openMenu?.anchor ?? null} onDismiss={closeMenu} className="mdstudio-toolbar-popover--menu mdstudio-toolbar-popover--fontsize" label={LOCAL_MD_FONT_SIZE_LABEL}>
-        <FontSizeMenu
-          activeSize={state.fontSize}
-          disabled={formatDisabled}
-          onPick={(size) => {
-            execAction(editor, (ctx) => { applyFontSizeAtSelection(ctx, size); });
-            closeMenu();
-          }}
-        />
+      <ToolbarPopover open={openMenu?.kind === "list"} anchor={openMenu?.anchor ?? null} onDismiss={closeMenu} className="mdstudio-toolbar-popover--menu" label="列表">
+        <ToolbarMenu ariaLabel="列表">
+          {FLOAT_LIST_ITEMS.map((item) => (
+            <MenuItem
+              key={item.key}
+              icon={item.icon}
+              label={item.label}
+              selected={state[item.key]}
+              disabled={blockDisabled}
+              onClick={() => { exec(editor, item.key); closeMenu(); }}
+            />
+          ))}
+        </ToolbarMenu>
+      </ToolbarPopover>
+      <ToolbarPopover open={openMenu?.kind === "more"} anchor={openMenu?.anchor ?? null} onDismiss={closeMenu} className="mdstudio-toolbar-popover--menu" label="更多">
+        <ToolbarMenu ariaLabel="更多">
+          <li
+            role="menuitem"
+            aria-label={LOCAL_MD_FONT_SIZE_LABEL}
+            aria-haspopup="menu"
+            aria-expanded={moreSub !== null}
+            aria-disabled={formatDisabled || undefined}
+            className={"ant-dropdown-menu-item ne-ui-select-item mdstudio-toolbar-menu__item mdstudio-toolbar-menu__item--sub" + (formatDisabled ? " mdstudio-toolbar-menu__item--disabled" : "") + (moreSub ? " is-open" : "")}
+            onMouseEnter={(event) => { if (!formatDisabled) openMoreSub(event.currentTarget); }}
+            onMouseLeave={scheduleMoreSubClose}
+            onClick={(event) => { event.stopPropagation(); if (!formatDisabled) toggleMoreSub(event.currentTarget); }}
+          >
+            <span className="mdstudio-toolbar-menu__check" />
+            <span className="mdstudio-toolbar-menu__icon"><LakexIcon icon="editor-fontsize" /></span>
+            <span className="mdstudio-toolbar-menu__label">{LOCAL_MD_FONT_SIZE_LABEL}</span>
+            <span className="mdstudio-toolbar-menu__value">{fontSizeLabel(state.fontSize)}</span>
+            <span className="mdstudio-toolbar-menu__arrow"><LakexIcon icon="arrow-right" /></span>
+          </li>
+          <li className="ant-dropdown-menu-item-divider mdstudio-toolbar-menu__divider" role="separator" />
+          {FLOAT_MORE_INLINE_ITEMS.map((item) => (
+            <MenuItem
+              key={item.key}
+              icon={item.icon}
+              label={item.label}
+              selected={state[item.key]}
+              disabled={formatDisabled}
+              onClick={() => { exec(editor, item.key); closeMenu(); }}
+            />
+          ))}
+          <li className="ant-dropdown-menu-item-divider mdstudio-toolbar-menu__divider" role="separator" />
+          {FLOAT_MORE_OTHER_ITEMS.map((item) => (
+            <MenuItem
+              key={item.key}
+              icon={item.icon}
+              label={item.label}
+              selected={state[item.key]}
+              disabled={item.key === "quote" ? blockDisabled : formatDisabled}
+              onClick={() => { exec(editor, item.key); closeMenu(); }}
+            />
+          ))}
+        </ToolbarMenu>
+      </ToolbarPopover>
+      <ToolbarPopover open={openMenu?.kind === "more" && moreSub !== null} anchor={moreSub?.anchor ?? null} onDismiss={closeMoreSub} side="right" className="mdstudio-toolbar-popover--menu mdstudio-toolbar-popover--fontsize" label={LOCAL_MD_FONT_SIZE_LABEL}>
+        <div onMouseEnter={cancelMoreSubTimer} onMouseLeave={scheduleMoreSubClose}>
+          <FontSizeMenu
+            activeSize={state.fontSize}
+            disabled={formatDisabled}
+            onPick={(size) => {
+              execAction(editor, (ctx) => { applyFontSizeAtSelection(ctx, size); });
+              closeMenu();
+            }}
+          />
+        </div>
       </ToolbarPopover>
       {openMenu?.kind === "color" ? (
         <AppColorPalette

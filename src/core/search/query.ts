@@ -38,3 +38,25 @@ export function buildMatchExpression(query: string): string | null {
   }
   return parts.length > 0 ? parts.join(" ") : null;
 }
+
+/**
+ * 整条查询按**单个字符串/短语**匹配（小记空间内正文搜索 Q6b）：**不按空白拆词做 AND**。
+ * - 整串只产出一个 FTS5 词项：CJK 单字序列 / 多词 / 中英混合都包成一条双引号短语（token 相邻）；
+ * - 单个拉丁/数字词（≥2 字符，非 FTS5 保留字）沿用前缀查询（与既有搜索一致：Lak 命中 Lake）；
+ * - 保留字（AND/OR/NOT/NEAR）与含空白/引号的查询一律走引号短语，转义双引号，不拼裸操作符；
+ * - 纯空白 / 纯符号（分词后无 token）→ null（调用方短路，不产生裸引号 / syntax error）。
+ */
+export function buildPhraseMatchExpression(query: string): string | null {
+  const term = query.trim();
+  if (!term) return null;
+  const tokens = segmentText(term);
+  if (tokens.length === 0) return null;
+  if (tokens.length === 1) {
+    const token = tokens[0]!;
+    if (token.length >= 2 && !isCjkChar(token) && !FTS5_RESERVED_WORDS.has(token.toLowerCase())) {
+      return token + "*";
+    }
+    return '"' + token.replace(/"/g, '""') + '"';
+  }
+  return '"' + tokens.join(" ").replace(/"/g, '""') + '"';
+}

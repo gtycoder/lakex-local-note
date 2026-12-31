@@ -13,6 +13,8 @@
  * 数据不变量：**标题就是日期**。所以"补写某天"= 按该日期建文档，不需要新字段。
  */
 
+import { formatHm } from "./dateFormat.js";
+
 /** 日记笔记本在 wire 上的标记值。 */
 export const DIARY_FOLDER_SPACE = "diary" as const;
 export type DiaryFolderSpace = typeof DIARY_FOLDER_SPACE;
@@ -308,9 +310,11 @@ export function planDiaryOpen(nodes: readonly DiaryTreeNode[], dateKey: string):
   const monthGroup = yearGroup ? findChildGroup(nodes, yearGroup.id, month) : null;
   if (!monthGroup) groupsToCreate.push({ parentId: effectiveYearId, title: month, nodeType: "group" });
 
+  // 261231 D1/D5：「打开最新」与时间线/当天面板同一口径 = 创建时间倒序（同日多篇最新写的在前），
+  // 缺 createdAt 的旧数据回落 updatedAt；不按 updatedAt 抢排（编辑旧篇不顶乱列表与「打开最新」）。
   const existing = diaryNotesOnDate(nodes, notebookId, normalized)
     .slice()
-    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   return {
     ...base,
     existingNoteId: existing[0]?.id ?? null,
@@ -331,6 +335,106 @@ export function recentDiaryDays(entries: readonly DiaryEntry[], todayKey: string
     out.push({ dateKey: key, wrote: wrote.has(key) });
   }
   return out;
+}
+
+/* ── 日期的人话展示（桌面 + 移动同一口径；261231 D1–D9） ─────────────────────
+ * 移动端 DiaryPage 原先私有实现（dayLabel / entryClock）上收到这里，桌面今日卡、条目行、
+ * 日历当天面板与阅读头部共用；**不读正文、不写存储**，存储标题始终是 `YYYY-MM-DD`。 */
+
+const DIARY_WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+function weekdayIndex(dateKey: string): number | null {
+  const normalized = parseDiaryDateKey(dateKey);
+  if (!normalized) return null;
+  const year = Number(normalized.slice(0, 4));
+  const month = Number(normalized.slice(5, 7));
+  const day = Number(normalized.slice(8, 10));
+  return new Date(year, month - 1, day).getDay();
+}
+
+/** 日期键 → 星期短标签（"周一"…"周日"）；非法日期返回空串。 */
+export function diaryWeekdayLabel(dateKey: string): string {
+  const index = weekdayIndex(dateKey);
+  return index === null ? "" : DIARY_WEEKDAY_LABELS[index] ?? "";
+}
+
+/** 不带年份的人话日期："12 月 31 日 周四"（今日卡 / 条目行 / 日历当天面板；与移动端 dayLabel 同口径）。 */
+export function formatDiaryDayLabel(dateKey: string): string {
+  const normalized = parseDiaryDateKey(dateKey);
+  if (!normalized) return "";
+  const month = Number(normalized.slice(5, 7));
+  const day = Number(normalized.slice(8, 10));
+  const weekday = diaryWeekdayLabel(normalized);
+  return `${month} 月 ${day} 日 ${weekday}`.trim();
+}
+
+/** 完整人话日期："2026 年 12 月 31 日 周四"（D8 阅读头部；仅展示层，存储标题仍是日期键）。 */
+export function formatDiaryHumanDate(dateKey: string): string {
+  const normalized = parseDiaryDateKey(dateKey);
+  if (!normalized) return "";
+  const year = Number(normalized.slice(0, 4));
+  const month = Number(normalized.slice(5, 7));
+  const day = Number(normalized.slice(8, 10));
+  const weekday = diaryWeekdayLabel(normalized);
+  return `${year} 年 ${month} 月 ${day} 日 ${weekday}`.trim();
+}
+
+/** 条目时刻（HH:mm）：优先创建时刻，历史条目缺失回落更新时刻；坏值返回空串（不显示该行说明）。 */
+export function diaryEntryClock(entry: Pick<DiaryEntry, "createdAt" | "updatedAt">): string {
+  const iso = entry.createdAt || entry.updatedAt;
+  if (!iso) return "";
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "" : formatHm(at);
+}
+
+/** 同一天多篇的统一排序：日期倒序 → 创建时间倒序 → 更新时间倒序（与 `diaryEntries` 同源）。 */
+function compareDiaryEntryNewestFirst(a: DiaryEntry, b: DiaryEntry): number {
+  return b.dateKey.localeCompare(a.dateKey) || b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** 某一天的条目（新→旧；D5 打开「最新一篇」取第一项）。保留调用方条目类型（桌面 DiaryEntryView）。 */
+export function diaryEntriesOnDate<T extends DiaryEntry>(entries: readonly T[], dateKey: string): T[] {
+  return entries.filter((entry) => entry.dateKey === dateKey).slice().sort(compareDiaryEntryNewestFirst);
+}
+
+/** 今日卡状态（D3）：口径与移动端今日卡一致（formatDiaryDateKey + entries 过滤 + dayLabel）。 */
+export interface DiaryTodaySummary<T extends DiaryEntry = DiaryEntry> {
+  todayKey: string;
+  todayEntries: T[];
+  todayCount: number;
+  wroteToday: boolean;
+  dayLabel: string;
+}
+
+export function diaryTodaySummary<T extends DiaryEntry>(entries: readonly T[], todayKey: string): DiaryTodaySummary<T> {
+  const todayEntries = diaryEntriesOnDate(entries, todayKey);
+  return {
+    todayKey,
+    todayEntries,
+    todayCount: todayEntries.length,
+    wroteToday: todayEntries.length > 0,
+    dayLabel: formatDiaryDayLabel(todayKey),
+  };
+}
+
+/**
+ * 往年今日（D6）：同月同日、不同年份。按年份倒序、同日多篇按创建时间倒序；
+ * 纯 `dateKey` 月日匹配（2 月 29 日只在当天也是 02-29 时命中，不会落到 02-28）。
+ */
+export function diaryOnThisDay<T extends DiaryEntry>(entries: readonly T[], todayKey: string): T[] {
+  const normalized = parseDiaryDateKey(todayKey);
+  if (!normalized) return [];
+  const monthDay = normalized.slice(5);
+  const year = normalized.slice(0, 4);
+  return entries
+    .filter((entry) => entry.dateKey.slice(5) === monthDay && entry.dateKey.slice(0, 4) !== year)
+    .slice()
+    .sort(compareDiaryEntryNewestFirst);
+}
+
+/** 有日记的日期集合（D9 月历点标记；只做集合投影，不读正文）。 */
+export function diaryEntryDateKeys(entries: readonly DiaryEntry[]): Set<string> {
+  return new Set(entries.map((entry) => entry.dateKey));
 }
 
 /** 「转为文档」：日记条目 → 文档空间的某本笔记本（换父节点 = 移动，不复制正文/历史）。 */

@@ -24,14 +24,17 @@ import { AiWritingSidebar } from "./AiWritingSidebar";
 import { AiComposer } from "./AiComposer";
 import { AiMessageList } from "./AiMessageList";
 import { PublishDocDialog } from "../../components/app/PublishDocDialog";
-import { selectableNotebooks } from "./aiWritingDocs";
+import { selectableNotebooks, toggleDocRef } from "./aiWritingDocs";
 import { SaveQuickNoteDialog } from "./SaveQuickNoteDialog";
-import { AI_WRITING_SUGGESTIONS, aiWritingChatTitle, aiWritingDocsTitle } from "./aiWritingPrompts";
+import { AI_WRITING_SUGGESTIONS, aiWritingChatTitle, aiWritingDocsTitle, featuredAiWritingSuggestions } from "./aiWritingPrompts";
 import { useAiWriting } from "./useAiWriting";
 import { useStickToBottom } from "../../hooks/useStickToBottom";
+import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { loadPinnedIds, prunePinnedIds, savePinnedIds, togglePinnedId } from "./aiWritingPins";
 import { subscribeAiWritingHistory } from "./aiWritingHistoryTransfer";
 import { AiWritingDialogueNav } from "./AiWritingDialogueNav";
+import { AiDocPicker } from "./AiDocPicker";
+import { Popover } from "../../components/ui/Overlay";
 import { SplitPane } from "../../components/ui/SplitPane";
 
 const SIDEBAR_COLLAPSED_KEY = "lakex-local-notes-v3.aiwriting.sidebar-collapsed";
@@ -58,7 +61,7 @@ export interface AiWritingWorkspaceProps {
 }
 
 export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTrailing, pendingOpenConversationId, onPendingOpenConversationConsumed, onOpenSettings, onNotice, onOpenNote }: AiWritingWorkspaceProps) {
-  const controller = useAiWriting({ active });
+  const controller = useAiWriting({ active, onNotice });
   /** 261217：搜索结果打开会话 = App 设 pending id → 这里消费一次 → 回调清 pending。 */
   const consumedPendingOpenIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -106,6 +109,31 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
     if (cleared) resetHistoryView();
     else if (active) void reloadHistory().catch((error) => onNotice(getNativeErrorMessage(error) || "读取历史记录失败"));
   }), [active, onNotice, reloadHistory, resetHistoryView]);
+
+  /** A7：空态「更多建议」气泡（完整清单仍可达，不全堆在空态里）。 */
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const morePos = usePopoverPosition({ open: Boolean(moreAnchor), anchor: moreAnchor, gap: 6, margin: 10, width: 360 });
+  /** A7：docs 空态未选文档时的「选择文档」主操作锚点。 */
+  const [emptyDocAnchor, setEmptyDocAnchor] = useState<HTMLElement | null>(null);
+  /** A5：快捷改写 / 追问写入输入框后聚焦输入框（值变化触发一次）。 */
+  const [composerFocusKey, setComposerFocusKey] = useState(0);
+  const activeConversationId = controller.activeConversation?.id ?? null;
+  useEffect(() => {
+    setMoreAnchor(null);
+    setEmptyDocAnchor(null);
+  }, [activeConversationId, active, controller.mode, controller.docRefs.length]);
+  const { appendInput } = controller;
+  const applyQuickAction = useCallback((prompt: string) => {
+    appendInput(prompt);
+    setComposerFocusKey((key) => key + 1);
+  }, [appendInput]);
+  /** A9：完整首条提问检索（IPC 提问检索 / native.aiWritingSearch）；回调保持稳定，避免侧栏防抖 effect 重跑。 */
+  const searchQuestions = useCallback((query: string) => native.aiWritingSearch(query), []);
+  /** A7：chat 空态默认 6 个、docs 选好资料后 4 个；docs 未选文档 = 空（先给「选择文档」主操作）。 */
+  const featuredSuggestions = useMemo(
+    () => featuredAiWritingSuggestions(controller.mode, controller.docRefs.length > 0),
+    [controller.mode, controller.docRefs.length],
+  );
 
   const [publish, setPublish] = useState<{ open: boolean; content: string; busy: boolean; error: string | null }>({ open: false, content: "", busy: false, error: null });
   const [quickNote, setQuickNote] = useState<{ open: boolean; content: string; busy: boolean; error: string | null }>({ open: false, content: "", busy: false, error: null });
@@ -211,7 +239,7 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
     : { title: "还没有配置 AI 供应商", desc: "到「设置 → AI 助手」填好服务地址、模型与 API Key 后即可使用。", action: "去配置" };
   const toggleLabel = sidebarCollapsed ? "展开侧栏" : "收起侧栏";
   const sidebarToggle = (
-    <button ref={sidebarToggleRef} type="button" className="ln-iconbtn" aria-controls={sidebarId}
+    <button ref={sidebarToggleRef} type="button" className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent" aria-controls={sidebarId}
       aria-expanded={!sidebarCollapsed} aria-label={toggleLabel} title={toggleLabel} onClick={() => {
         focusSidebarToggle.current = true;
         setSidebarCollapsed((collapsed) => !collapsed);
@@ -249,6 +277,8 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
         conversations={controller.conversations}
         activeId={controller.activeConversation?.id ?? null}
         pinnedIds={pinnedIds}
+        draftIds={controller.draftIds}
+        searchQuestions={searchQuestions}
         onNew={controller.newConversation}
         onSelect={controller.selectConversation}
         onRename={(id, value) => { void controller.renameConversation(id, value); }}
@@ -302,6 +332,15 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
                     attachRefs={controller.attachRefs}
                     treeNodes={treeNodes}
                     thinking={controller.thinking}
+                    thinkingUnsupported={controller.thinking === undefined}
+                    model={controller.modelName}
+                    modelOptions={controller.modelOptions}
+                    modelListLoading={controller.modelListLoading}
+                    onLoadModels={controller.loadModels}
+                    onSelectModel={controller.selectModel}
+                    onOpenSettings={onOpenSettings}
+                    attachRestoreHint={controller.attachRestoreHint}
+                    focusSignal={composerFocusKey}
                     onInput={controller.setInput}
                     onSend={() => controller.send()}
                     onStop={controller.stop}
@@ -313,22 +352,79 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
                     onPickLocalFiles={() => { void controller.pickLocalFiles(); }}
                     onPasteImages={(files) => { void controller.pasteImages(files); }}
                   />
-                  <div className="aiw-suggest">
-                    <p className="aiw-suggest__label">点一点试试：</p>
-                    <div className="aiw-suggest__chips">
-                      {AI_WRITING_SUGGESTIONS[controller.mode].map((item) => (
-                        <button key={item.label} type="button" className="ln-btn ln-btn--secondary ln-btn--compact aiw-suggest__chip" onClick={() => controller.send(item.prompt)}>
-                          {item.label}
-                        </button>
-                      ))}
+                  {controller.mode === "docs" && controller.docRefs.length === 0 ? (
+                    /* A7：docs 空态未选文档时先给「选择文档」主操作（没有资料不提供会编造的回答入口）。 */
+                    <div className="aiw-suggest">
+                      <p className="aiw-suggest__label">先选几篇文档作为资料，再基于资料提问（正文只在发送时读取）。</p>
+                      <button
+                        type="button"
+                        className="ln-btn ln-btn--primary aiw-suggest__pick"
+                        onClick={(event) => setEmptyDocAnchor(emptyDocAnchor ? null : event.currentTarget)}
+                      >
+                        选择文档
+                      </button>
+                      <AiDocPicker
+                        open={Boolean(emptyDocAnchor)}
+                        anchor={emptyDocAnchor}
+                        treeNodes={treeNodes}
+                        selected={controller.docRefs}
+                        onToggle={(ref) => controller.setDocRefs(toggleDocRef(controller.docRefs, ref))}
+                        onReplace={controller.setDocRefs}
+                        onDismiss={() => setEmptyDocAnchor(null)}
+                      />
                     </div>
-                  </div>
+                  ) : featuredSuggestions.length > 0 ? (
+                    /* A7：空态建议收敛（chat 6 个 / docs 4 个）；「更多建议」保留完整清单，点击即发送。 */
+                    <div className="aiw-suggest">
+                      <div className="aiw-suggest__head">
+                        <p className="aiw-suggest__label">点一点试试（点击直接开始）：</p>
+                        <button
+                          type="button"
+                          className="ln-btn ln-btn--ghost ln-btn--compact aiw-suggest__more"
+                          aria-expanded={Boolean(moreAnchor)}
+                          onClick={(event) => setMoreAnchor(moreAnchor ? null : event.currentTarget)}
+                        >
+                          更多建议
+                        </button>
+                      </div>
+                      <div className="aiw-suggest__chips">
+                        {featuredSuggestions.map((item) => (
+                          <button key={item.label} type="button" className="ln-btn ln-btn--secondary ln-btn--compact aiw-suggest__chip" onClick={() => controller.send(item.prompt)}>
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                      <Popover
+                        open={Boolean(moreAnchor)}
+                        onDismiss={() => setMoreAnchor(null)}
+                        label="更多建议"
+                        className="aiw-more"
+                        style={morePos.style ?? undefined}
+                        surfaceRef={morePos.surfaceRef}
+                      >
+                        {AI_WRITING_SUGGESTIONS[controller.mode].map((item) => (
+                          <button
+                            key={item.label}
+                            type="button"
+                            className="aiw-more__item"
+                            onClick={() => { setMoreAnchor(null); controller.send(item.prompt); }}
+                          >
+                            <span className="aiw-more__label ln-ellipsis">{item.label}</span>
+                            <span className="aiw-more__prompt ln-ellipsis">{item.prompt}</span>
+                          </button>
+                        ))}
+                      </Popover>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <AiMessageList
                   messages={controller.messages}
                   stream={controller.stream}
                   busy={controller.busy}
+                  docsNoticeIds={controller.docsNoticeIds}
+                  onQuickAction={applyQuickAction}
+                  onRetryInPlace={controller.retryInPlace}
                   onRegenerate={controller.regenerate}
                   onEditPrompt={controller.editPrompt}
                   onCopy={copyContent}
@@ -350,6 +446,15 @@ export function AiWritingWorkspace({ active, treeNodes, topbarLeading, topbarTra
                   attachRefs={controller.attachRefs}
                   treeNodes={treeNodes}
                   thinking={controller.thinking}
+                  thinkingUnsupported={controller.thinking === undefined}
+                  model={controller.modelName}
+                  modelOptions={controller.modelOptions}
+                  modelListLoading={controller.modelListLoading}
+                  onLoadModels={controller.loadModels}
+                  onSelectModel={controller.selectModel}
+                  onOpenSettings={onOpenSettings}
+                  attachRestoreHint={controller.attachRestoreHint}
+                  focusSignal={composerFocusKey}
                   onInput={controller.setInput}
                   onSend={() => controller.send()}
                   onStop={controller.stop}

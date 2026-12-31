@@ -13,6 +13,7 @@ import {
   type AiWritingDocRef,
   type AiWritingMessage,
   type AiWritingMode,
+  type AiWritingQuestionMatch,
 } from "../src/core/aiWriting.js";
 import type { AiWritingAttachment } from "../src/core/aiWriting.js";
 import type { ImportedChat } from "../src/lib/chatArchive/history.js";
@@ -81,6 +82,28 @@ function nowIso(): string {
 
 function newId(prefix: string): string {
   return prefix + "-" + crypto.randomUUID();
+}
+
+const QUESTION_SEARCH_SNIPPET_RADIUS = 24;
+
+/** A9：LIKE 字面量转义（\\ % _）；整条查询按单个字符串匹配，不做多词拆分。 */
+function escapeLikeLiteral(value: string): string {
+  let out = "";
+  for (const ch of value) {
+    if (ch === "\\" || ch === "%" || ch === "_") out += "\\";
+    out += ch;
+  }
+  return out;
+}
+
+/** A9：命中片段 = 围绕首次命中位置取前后 ~24 字，折叠空白并加首尾省略号（用于行内「提问命中」tooltip）。 */
+function questionMatchSnippet(content: string, keyword: string): string {
+  const index = content.toLowerCase().indexOf(keyword.toLowerCase());
+  const center = index >= 0 ? index : 0;
+  const start = Math.max(0, center - QUESTION_SEARCH_SNIPPET_RADIUS);
+  const end = Math.min(content.length, center + keyword.length + QUESTION_SEARCH_SNIPPET_RADIUS);
+  const body = content.slice(start, end).replace(/\s+/g, " ").trim();
+  return (start > 0 ? "…" : "") + body + (end < content.length ? "…" : "");
 }
 
 function normalizeMode(value: string): AiWritingMode {
@@ -168,6 +191,34 @@ export class AiWritingRepository {
       .prepare("SELECT id, mode, title, prompt_text, doc_refs, created_at, updated_at FROM ai_writing_conversations ORDER BY updated_at DESC")
       .all() as ConversationRow[];
     return rows.map(toConversation);
+  }
+
+  /**
+   * A9（261231）：按「完整首条用户提问」检索会话（只读既有消息表 LIKE；不建 FTS / 索引、不做多词拆分）。
+   * - 空查询 / 没有首条 user 消息的会话安全返回（不进结果）；
+   * - 整条查询按单个字符串匹配，% _ \\ 按字面量转义（SQLite LIKE ... ESCAPE '\\'）；
+   * - 大小写沿用 SQLite LIKE 的 ASCII 不敏感；返回会话 id + 单行片段，顺序 = 会话最近更新倒序。
+   */
+  searchFirstQuestion(query: string): AiWritingQuestionMatch[] {
+    const keyword = query.trim();
+    if (!keyword) return [];
+    const rows = this.db
+      .prepare(
+        "SELECT c.id AS conversationId, m.content AS content " +
+        "FROM ai_writing_conversations c " +
+        "JOIN ai_writing_messages m ON m.id = (" +
+        "  SELECT u.id FROM ai_writing_messages u " +
+        "  WHERE u.conversation_id = c.id AND u.role = 'user' " +
+        "  ORDER BY u.sort_order ASC, u.created_at ASC, u.id ASC LIMIT 1" +
+        ") " +
+        "WHERE m.content LIKE ? ESCAPE '\\' " +
+        "ORDER BY c.updated_at DESC",
+      )
+      .all("%" + escapeLikeLiteral(keyword) + "%") as Array<{ conversationId: string; content: string }>;
+    return rows.map((row) => ({
+      conversationId: row.conversationId,
+      snippet: questionMatchSnippet(row.content ?? "", keyword),
+    }));
   }
 
   getConversation(id: string): AiWritingConversation | null {

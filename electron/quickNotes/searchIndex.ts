@@ -12,7 +12,7 @@ import type { QuickNotesQueries } from "../quickNotesQueries.js";
 import type { QuickNoteTagsStore } from "../quickNoteTagsStore.js";
 import type { QuickNoteTagLinksStore } from "../quickNoteTagLinksStore.js";
 import { QUICK_NOTES_SEARCH_LEDGER_TABLE } from "../../src/core/search/schema.js";
-import { buildMatchExpression, buildSnippet, segmentToIndexText } from "../../src/core/search/index.js";
+import { buildMatchExpression, buildPhraseMatchExpression, buildSnippet, segmentToIndexText } from "../../src/core/search/index.js";
 import type { SearchResult } from "../../src/core/searchTypes.js";
 import type { QuickNoteDocument } from "../quickNoteTypes.js";
 import { nowIso, sha256Hex } from "./context.js";
@@ -47,12 +47,8 @@ export function decodeIndexTags(raw: string): string[] {
   return raw.split(" ").filter(Boolean);
 }
 
-/** 小记全文搜索（独立 FTS，不混入文档 notes_fts）。 */
-export function searchQuickNotes(deps: QuickNoteSearchDeps, query: string, limit = 20): Array<SearchResult & { kind: "quick-note" }> {
-  const normalized = query.trim();
-  if (!normalized) return [];
-  const match = buildMatchExpression(normalized);
-  if (!match) return [];
+/** 执行一条已构建好 MATCH 表达式的 FTS 查询（两个入口共用，返回结构一致）。 */
+function runQuickNoteSearch(deps: QuickNoteSearchDeps, match: string, normalized: string, limit: number): Array<SearchResult & { kind: "quick-note" }> {
   const rows = deps.db.prepare(
     "SELECT q.id AS id, q.preview_text AS preview_text, q.updated_at AS updated_at, i.text_cache AS text_cache, i.tags AS tags " +
     "FROM quick_notes_fts f " +
@@ -74,6 +70,27 @@ export function searchQuickNotes(deps: QuickNoteSearchDeps, query: string, limit
       kind: "quick-note" as const,
     };
   });
+}
+
+/** 小记全文搜索（独立 FTS，不混入文档 notes_fts）。多词按空白拆分 AND（全局搜索口径，未改）。 */
+export function searchQuickNotes(deps: QuickNoteSearchDeps, query: string, limit = 20): Array<SearchResult & { kind: "quick-note" }> {
+  const normalized = query.trim();
+  if (!normalized) return [];
+  const match = buildMatchExpression(normalized);
+  if (!match) return [];
+  return runQuickNoteSearch(deps, match, normalized, limit);
+}
+
+/**
+ * 小记空间内**正文搜索**（Q6b）：整条查询按单个字符串/短语匹配，**不按空白拆词做 AND**；
+ * 复用同一张 quick_notes_fts / 同一账本，不建第二索引。
+ */
+export function searchQuickNotesPhrase(deps: QuickNoteSearchDeps, query: string, limit = 20): Array<SearchResult & { kind: "quick-note" }> {
+  const normalized = query.trim();
+  if (!normalized) return [];
+  const match = buildPhraseMatchExpression(normalized);
+  if (!match) return [];
+  return runQuickNoteSearch(deps, match, normalized, limit);
 }
 
 /** 设置页「重建索引」/启动对账用：只重建小记自己的 FTS。 */

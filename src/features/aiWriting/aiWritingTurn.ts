@@ -42,6 +42,8 @@ export interface StartAiWritingTurnInput {
   /** 流式增量回调（每次增量一次；渲染与落库由调用方决定节奏）。 */
   onPartial?: (content: string) => void;
   thinking?: AiThinkingMode;
+  /** 本次请求的模型覆盖（会话模型选择；不传 = 用 provider 当前 model）。 */
+  model?: string;
   /** 助手消息创建时刻（毫秒），用作显示耗时的起点。 */
   startedAt?: number;
   now?: () => number;
@@ -68,7 +70,7 @@ export function startAiWritingTurn(input: StartAiWritingTurnInput): AiWritingTur
       onPartial?.(content);
     },
     undefined,
-    { thinking: input.thinking, streamReasoning: false },
+    { thinking: input.thinking, streamReasoning: false, ...(input.model ? { model: input.model } : {}) },
   ).then(
     (value) => {
       // 主进程把供应商错误编码成 { ok:false, error }（不 reject）——必须按失败落库，

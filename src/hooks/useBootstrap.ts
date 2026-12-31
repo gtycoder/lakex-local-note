@@ -22,6 +22,8 @@ export interface UseBootstrapOptions {
   setPendingSummary: Dispatch<SetStateAction<SyncPendingSummary>>;
   setDraftEntries: Dispatch<SetStateAction<DraftJournalEntry[]>>;
   setTreeNodes: Dispatch<SetStateAction<TreeNode[]>>;
+  /** 目录树已读回（K1：空态分型要等树加载完再判「库内是否有文档」，避免先闪「开始写第一篇」）。 */
+  onTreeLoaded?: () => void;
   setError: Dispatch<SetStateAction<string | null>>;
   openNote: (id: string) => Promise<boolean>;
   /**
@@ -34,7 +36,7 @@ export interface UseBootstrapOptions {
 /** 启动 bootstrap（从 App.tsx 抽出）：初始化工作区/同步/S3/草稿/树 → 恢复上次标签；**没有标签就保持空态**（261114 用户裁决，不再冷启动硬开文档）。 */
 export function useBootstrap({
   setWorkspace, setNotes, setSync, setCloudEnabled, setS3Settings, setCloudConfigured,
-  setConflictSnapshotNotice, setPendingSummary, setDraftEntries, setTreeNodes, setError, openNote, restoreTabs,
+  setConflictSnapshotNotice, setPendingSummary, setDraftEntries, setTreeNodes, onTreeLoaded, setError, openNote, restoreTabs,
 }: UseBootstrapOptions) {
   // 261217：远端变更提醒。manual 模式下开应用不会自动同步 ⇒ 启动 / 窗口重新聚焦时轻量探一次 pointer
   // （1 个 GET；只比 epoch/generation/commits）。有云端变更 ⇒ sync.remoteAhead=true，
@@ -84,8 +86,14 @@ export function useBootstrap({
         setDraftEntries(entries.filter((entry) => liveIds.has(entry.noteId)));
         void Promise.all(orphaned.map((entry) => native.deleteDraftJournal(entry.noteId).catch((error) => reportNativeActionError("删除孤儿草稿", error))));
       }).catch((error) => reportNativeActionError("启动读取", error));
-      const treeNodes = await native.listTreeNodes();
-      setTreeNodes(treeNodes);
+      let treeNodes: TreeNode[] = [];
+      try {
+        treeNodes = await native.listTreeNodes();
+        setTreeNodes(treeNodes);
+      } finally {
+        // 即使目录读取失败也结束「空态加载中」占位，避免永远停在读取中；错误照旧向上传播（既有行为）。
+        onTreeLoaded?.();
+      }
       // 恢复上次打开的标签（261027）：先过滤已删除/已 purge 的文档，再按 maxOpenTabs 截断（DT-15：
       // 会话按打开顺序存，只恢复最近 N 个——先全开再逐次淘汰会静默丢标签且线性拉长首屏）。
       // P2-C：判据收敛到 readSafeModeStatus（fail-closed）——

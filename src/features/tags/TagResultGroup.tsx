@@ -9,10 +9,15 @@ interface Props {
   scrollRef: RefObject<HTMLDivElement>;
   returnFocusId: string | null;
   onFocusReturned: () => void;
+  /**
+   * 右栏已打开预览：↑/↓（及 Home/End）交给标签空间统一处理（同步切预览 + 滚动行），
+   * 本组只保留 Tab 行内循环，避免两处各走一步。见 TagsWorkspace 的预览键盘联动（T4）。
+   */
+  previewOpen?: boolean;
   renderItem: (item: TagAggregateItem) => ReactNode;
 }
 
-export function TagResultGroup({ items, label, icon, scrollRef, returnFocusId, onFocusReturned, renderItem }: Props) {
+export function TagResultGroup({ items, label, icon, scrollRef, returnFocusId, onFocusReturned, previewOpen = false, renderItem }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   const [offset, setOffset] = useState(0);
   const [height, setHeight] = useState(32);
@@ -84,6 +89,8 @@ export function TagResultGroup({ items, label, icon, scrollRef, returnFocusId, o
     const row = target.closest<HTMLLIElement>("li[data-index]");
     const index = Number(row?.dataset.index);
     if (!Number.isInteger(index)) return;
+    // 预览打开时：上下切换预览由 TagsWorkspace 的统一键盘处理（跨文档/小记两组连续移动）。
+    if (previewOpen && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End")) return;
     let next: number;
     let last = false;
     if (event.key === "ArrowDown") next = index + 1;
@@ -115,6 +122,7 @@ export function TagResultGroup({ items, label, icon, scrollRef, returnFocusId, o
       }}
       onBlur={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocused(null); }}>
       {rows.map(row => <li key={row.key} data-index={row.index}
+        data-item-kind={items[row.index].kind} data-item-id={items[row.index].id}
         ref={windowed ? virtual.measureElement : undefined} aria-posinset={row.index + 1} aria-setsize={items.length}
         style={windowed ? { top: row.start - offset } : undefined}>{renderItem(items[row.index])}</li>)}
     </ul>

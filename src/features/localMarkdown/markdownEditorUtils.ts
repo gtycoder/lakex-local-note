@@ -9,6 +9,13 @@ export function countMarkdownStats(text: string): LocalMarkdownStats {
   return { chars: text.replace(/\s/g, "").length, words: cjk + latin, lines };
 }
 
+/** 阅读时长估算（F10，只读参考）：中文按字、英文按词计入 words，约 400 词/分钟，非空至少 1 分钟。 */
+export const LOCAL_MARKDOWN_READING_WORDS_PER_MINUTE = 400;
+
+export function estimateReadingMinutes(stats: Pick<LocalMarkdownStats, "words">): number {
+  return Math.max(1, Math.ceil(Math.max(0, stats.words) / LOCAL_MARKDOWN_READING_WORDS_PER_MINUTE));
+}
+
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

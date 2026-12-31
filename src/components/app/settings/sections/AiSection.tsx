@@ -8,6 +8,7 @@ import { AI_PROVIDERS, AI_REASONING_EFFORTS, AI_THINKING_MODES, type AiReasoning
 import { confirmClearAiWritingHistory, transferAiWritingHistory, type AiWritingHistoryAction } from "../../../../features/aiWriting/aiWritingHistoryTransfer";
 import { getNativeErrorMessage } from "../../../../lib/nativeErrors";
 import { saveAiEnabled } from "../../../../lib/aiEnabled";
+import { notifyAiSettingsChanged } from "../../../../lib/aiSettingsEvents";
 import { settingLabel } from "../../../model/settingsCatalog";
 
 export function AiSection({ c }: { c: SettingsPanelContext }) {
@@ -130,6 +131,8 @@ export function AiSection({ c }: { c: SettingsPanelContext }) {
                         setAiEnableAlert(null);
                         saveAiEnabled(checked);
                         setAiEnabled(checked);
+                        // 总开关变化也立即通知 AI 写作刷新门禁（不新增通道，复用同一轻量事件）。
+                        notifyAiSettingsChanged();
                       }}
                     />
                   </Section>

@@ -64,6 +64,15 @@ describe("快捷键注册表（261114）", () => {
     expect(formatChord("Alt+KeyH", "mac")).toBe("⌥H");
   });
 
+  it("K2：⌘⇧T 重新打开刚关闭的标签（其它平台 Ctrl+Shift+T）", () => {
+    expect(matchShellCommand({ key: "t", code: "KeyT", metaKey: true, shiftKey: true }, "mac")).toBe("reopen-closed-tab");
+    expect(matchShellCommand({ key: "T", code: "KeyT", ctrlKey: true, shiftKey: true }, "other")).toBe("reopen-closed-tab");
+    expect(matchShellCommand({ key: "t", code: "KeyT", metaKey: true }, "mac")).toBeNull();
+    const reopen = SHELL_COMMANDS.find((command) => command.id === "reopen-closed-tab")!;
+    expect(formatCommandKeys(reopen, "mac")).toBe("⇧⌘T");
+    expect(formatCommandKeys(reopen, "other")).toBe("Ctrl+Shift+T");
+  });
+
   it("未注册组合返回 null（不抢内核/系统键）", () => {
     expect(matchShellCommand({ key: "s", code: "KeyS", metaKey: true }, "mac")).toBeNull();
     expect(matchShellCommand({ key: "f", code: "KeyF", metaKey: true }, "mac")).toBeNull();

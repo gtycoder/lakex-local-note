@@ -64,6 +64,7 @@ async function input(selector, value) {
   await wait(100);
 }
 async function refresh() {
+  // 261231 用户二改：知识库恢复原有目录按钮；刷新目录直接点空间头图标。
   await click(
     `document.querySelector('.sidebar button[aria-label="刷新目录"]')`,
   );

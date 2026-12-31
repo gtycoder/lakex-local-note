@@ -116,4 +116,52 @@ describe("AiMessageList · 渲染边界（P1-2）", () => {
     expect(historyRenders()).toBe(before);
     expect(h.markdownRenders.length).toBe(beforeAll);
   });
+
+  it("A3/A5：只有最新一条助手回复带 aiw-msg--latest 与快捷改写 / 追问；A4 脚注按消息 id 命中", () => {
+    const items: AiWritingMessage[] = [
+      message("a-old", "旧回答"),
+      { ...message("u-2", "问题"), role: "user", content: "第二问" },
+      message("a-new", "新回答"),
+    ];
+    act(() => {
+      root!.render(<AiMessageList messages={items} stream={null} busy={false} docsNoticeIds={["a-new"]} onQuickAction={() => undefined} {...CALLBACKS} />);
+    });
+    const latest = document.querySelectorAll(".aiw-msg--latest");
+    expect(latest.length).toBe(1);
+    expect(latest[0].getAttribute("data-aiw-message-id")).toBe("a-new");
+    expect(document.querySelectorAll(".aiw-quick").length).toBe(1);
+    expect(document.querySelector(".aiw-quick")?.closest("[data-aiw-message-id]")?.getAttribute("data-aiw-message-id")).toBe("a-new");
+    expect(document.querySelectorAll(".aiw-msg__docs-note").length).toBe(1);
+    expect(document.querySelector(".aiw-msg__docs-note")?.closest("[data-aiw-message-id]")?.getAttribute("data-aiw-message-id")).toBe("a-new");
+  });
+
+  it("A10：重试只挂在「最后一条消息 = 助手且前一条是用户提问」上；最后是用户消息 / 无回调时不显示", () => {
+    const withRetry: AiWritingMessage[] = [
+      message("a-old", "旧回答"),
+      { ...message("u-2", "问题"), role: "user", content: "第二问" },
+      message("a-new", "新回答"),
+    ];
+    act(() => {
+      root!.render(<AiMessageList messages={withRetry} stream={null} busy={false} onRetryInPlace={() => undefined} {...CALLBACKS} />);
+    });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[title^="重试（覆盖当前回复"]')];
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].closest("[data-aiw-message-id]")?.getAttribute("data-aiw-message-id")).toBe("a-new");
+
+    // 最后一条是用户消息（例如助手占位写入失败）⇒ 不提供重试，避免误覆盖上一条旧回复
+    const endsWithUser: AiWritingMessage[] = [
+      message("a-old", "旧回答"),
+      { ...message("u-2", "问题"), role: "user", content: "第二问" },
+    ];
+    act(() => {
+      root!.render(<AiMessageList messages={endsWithUser} stream={null} busy={false} onRetryInPlace={() => undefined} {...CALLBACKS} />);
+    });
+    expect(document.querySelector('button[title^="重试（覆盖当前回复"]')).toBeNull();
+
+    // 旧调用没有 onRetryInPlace 回调 ⇒ 不显示
+    act(() => {
+      root!.render(<AiMessageList messages={withRetry} stream={null} busy={false} {...CALLBACKS} />);
+    });
+    expect(document.querySelector('button[title^="重试（覆盖当前回复"]')).toBeNull();
+  });
 });

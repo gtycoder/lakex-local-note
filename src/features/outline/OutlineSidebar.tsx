@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronsDownUp, ChevronsUpDown, Filter, Focus, Pin } from "lucide-react";
-import { ExpandLevelIcon } from "./ExpandLevelIcon";
+import { Check, ChevronDown, Filter, Pin } from "lucide-react";
 import { DockFilterRow, useDockFilter } from "../../components/ui/DockFilterBar";
 import type { OutlineMode } from "./OutlineController";
 import { OutlineList } from "./OutlineList";
@@ -54,6 +53,7 @@ export function OutlineSidebar({
   const version = useSyncExternalStore(subscribeOutlineTabs, getOutlineTabsVersion, getOutlineTabsVersion);
   const handle = getOutlineTab(activeNoteId);
   const controller = handle?.controller ?? null;
+  const keepCurrent = controller?.isKeepCurrentExpand() ?? false;
   // 头部按钮（保持当前/展开状态等）也需随 controller 变更刷新
   const controllerVersion = useSyncExternalStore(
     controller ? controller.subscribe : noopSubscribe,
@@ -66,7 +66,8 @@ export function OutlineSidebar({
   const filterTimer = useRef<number | null>(null);
   const [railHovered, setRailHovered] = useState(false);
   const hideHoverTimerRef = useRef<number | null>(null);
-  // 「展开到级别」菜单（DT-12）：开关/锚点/aria 由 hook 管；定位仍测量真实尺寸（DT-03，不再传 132x220 估算值）。
+  // 「层级」菜单（K4 收口，261231）：固定大纲 / 筛选留在头部，其余动作收进一个菜单；
+  // 开关/锚点/aria 由 useAnchoredMenu 管，定位仍测量真实尺寸（DT-03）。
   const levelMenu = useAnchoredMenu({ gap: 6, margin: 6 });
   const asideRef = useRef<HTMLElement>(null);
   // 拖拽生命周期只用来挡住"悬停预览关闭"（拖拽中指针会暂时离开 aside）。
@@ -218,37 +219,31 @@ export function OutlineSidebar({
           >
             <Filter size={14} />
           </button>
-          <button
-            className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent keep-current-btn${controller?.isKeepCurrentExpand() ? " is-active" : ""}`}
-            title="保持当前展开（选中项自动展开祖先）"
-            onClick={() => controller?.setKeepCurrentExpand(!controller.isKeepCurrentExpand())}
-          >
-            <Focus size={14} />
-          </button>
-          <button
-            className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent"
-            title="展开全部"
-            onClick={() => controller?.expandAll()}
-          >
-            <ChevronsUpDown size={14} />
-          </button>
-          <button
-            className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent"
-            title="折叠全部"
-            onClick={() => controller?.collapseAll()}
-          >
-            <ChevronsDownUp size={14} />
-          </button>
           <div className="outline-sidebar__level">
             <button
-              className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent level-btn${levelMenu.open ? " is-active" : ""}`}
-              title="展开到级别"
+              className={`ln-btn ln-btn--ghost ln-btn--compact level-btn${levelMenu.open ? " is-selected" : ""}`}
+              title="大纲层级"
+              aria-label="大纲层级"
               {...levelMenu.anchorProps()}
             >
-              <ExpandLevelIcon size={14} />
+              <span>层级</span>
+              <ChevronDown size={12} aria-hidden="true" />
             </button>
             {levelMenu.menu(<>
-              <button className="ln-menu__item" role="menuitem" onClick={() => { controller?.expandAll(); levelMenu.close(); }}>全部展开</button>
+              <button className="ln-menu__item" role="menuitem" onClick={() => { controller?.collapseAll(); levelMenu.close(); }}>折叠全部</button>
+              <button className="ln-menu__item" role="menuitem" onClick={() => { controller?.expandAll(); levelMenu.close(); }}>展开全部</button>
+              <div className="ln-menu__sep" role="separator" />
+              <button
+                className={`ln-menu__item${keepCurrent ? " is-selected" : ""}`}
+                role="menuitemradio"
+                aria-checked={keepCurrent}
+                title="保持当前展开（选中项自动展开祖先）"
+                onClick={() => { controller?.setKeepCurrentExpand(!keepCurrent); levelMenu.close(); }}
+              >
+                <span className="ln-menu__check" aria-hidden="true">{keepCurrent ? <Check size={14} /> : null}</span>
+                <span className="ln-menu__label">保持当前展开</span>
+              </button>
+              <div className="ln-menu__sep" role="separator" />
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <button className="ln-menu__item" key={n} role="menuitem" onClick={() => { controller?.expandToLevel(n); levelMenu.close(); }}>
                   展开到 {n} 级

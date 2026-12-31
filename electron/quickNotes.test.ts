@@ -290,6 +290,9 @@ describe("QuickNotesStore", () => {
     // 远端改名只更新名称/时间，**不搬家**（顺序是设备本地视图）。
     quickNotes.mergeQuickTags([{ id: newId, name: "新2", createdAt: at2, updatedAt: at3 }]);
     expect(quickNotes.tagService.list().map((tag) => tag.name)).toEqual(["旧", "新2", "更晚"]);
+    // 261231：恢复默认顺序 = 清本机手动序标记，回到「新→旧 → 名称」；不改 sort_order 数据层。
+    expect(quickNotes.tagService.resetOrder().map((tag) => tag.name)).toEqual(["更晚", "新2", "旧"]);
+    expect(quickNotes.tagService.list().map((tag) => tag.name)).toEqual(["更晚", "新2", "旧"]);
   });
 
   it("冲突归档 = 同篇小记历史快照（不新建回收站副本）；标签仍留原条目", () => {
@@ -801,6 +804,32 @@ describe("小记全文搜索（独立 FTS）", () => {
     const hit = quickNotes.search("项目A")[0];
     expect(hit.id).toBe(saved.id);
     expect(hit.matchType).toBe("body");
+  });
+
+  it("Q6b 正文短语搜索：整条查询按短语匹配（不拆词 AND），snippet 带高亮；引号/保留字/特殊字符安全", () => {
+    const make = (text: string) => quickNotes.createQuickNote({ text, draftId: crypto.randomUUID(), stagedImageIds: [] });
+    const adjacent = make("alpha beta gamma");
+    const reversed = make("gamma beta alpha");
+    const separated = make("alpha xx beta");
+    const chinese = make("Lake 编辑器很好");
+
+    // 短语：只命中 token 相邻的；alpha xx beta 不算；也不做 beta AND alpha
+    expect(quickNotes.searchPhrase("alpha beta").map((hit) => hit.id)).toEqual([adjacent.id]);
+    expect(quickNotes.searchPhrase("beta alpha").map((hit) => hit.id)).toEqual([reversed.id]);
+    expect(quickNotes.searchPhrase("alpha gamma")).toEqual([]);
+    expect(quickNotes.searchPhrase("Lake 编辑器").map((hit) => hit.id)).toEqual([chinese.id]);
+    const hit = quickNotes.searchPhrase("alpha beta")[0]!;
+    expect(hit.snippet).toContain("<mark>");
+
+    // 保留字 / 引号 / 特殊字符 / 空查询：不抛错
+    for (const query of ["AND", "OR", "NOT", "NEAR", 'a"b', '" OR "', "alpha AND beta", "%_*", "   ", "\""]) {
+      expect(() => quickNotes.searchPhrase(query)).not.toThrow();
+    }
+    expect(quickNotes.searchPhrase("   ")).toEqual([]);
+    expect(quickNotes.searchPhrase('" OR "')).toEqual([]);
+
+    // 全局搜索（search）保持原多词 AND 口径，未被 Q6b 改动
+    expect(quickNotes.search("alpha beta").map((item) => item.id).sort()).toEqual([adjacent.id, reversed.id, separated.id].sort());
   });
 });
 

@@ -3,6 +3,7 @@ import type { IpcRegistrar } from "./registrar.js";
 import { Store } from "../store.js";
 import { assertMessages } from "../ai/aiChatMessages.js";
 import { parseThinkingOverride } from "../ai/aiThinking.js";
+import { parseModelOverride } from "../ai/aiModel.js";
 import { createAiStreamFramer } from "../ai/aiStreamFramer.js";
 import { importColdModule } from "../lazyImport.js";
 import { activeAiProvider, aiBaseUrlChangeError, aiSettingsView, mergeAiSettings, validateAiBaseUrl, type AiChatRequestOptions, type AiProviderConfig, type AiProviderPatch, type AiSettings, type AiSettingsPatch } from "../../src/core/aiProviders.js";
@@ -105,6 +106,10 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
     inflight.set(id, { controller, flushStream: () => stream.flush() });
     const options = requestOptions as AiChatRequestOptions | undefined;
     const streamReasoning = options?.streamReasoning !== false;
+    // 模型请求级覆盖（261231 第三轮 AI 写作模型选择）：只替换本次 provider.model，不改 Key/baseUrl/provider id；
+    // 不传 / 非法值 ⇒ chatProvider 就是原 provider 对象（行为逐字节不变）。
+    const modelOverride = parseModelOverride(requestOptions);
+    const chatProvider = modelOverride ? { ...provider, model: modelOverride } : provider;
     const startedAt = performance.now();
     let prepareMs: number | undefined;
     let firstTextMs: number | undefined;
@@ -123,7 +128,7 @@ export function registerAiIpc(ipc: IpcRegistrar, store: Store): void {
       // 「深度思考」开关（261116 用户裁决）：只在 provider 支持 thinking 时生效，否则忽略（不伪造参数）。
       const thinkingOverride = parseThinkingOverride(requestOptions);
       const text = await aiChat({
-        provider,
+        provider: chatProvider,
         messages: resolved,
         signal: controller.signal,
         thinkingOverride,

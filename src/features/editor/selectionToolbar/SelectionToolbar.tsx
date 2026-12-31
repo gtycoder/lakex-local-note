@@ -1,9 +1,9 @@
 /**
  * 桌面编辑态「浮动工具栏」（选区气泡）——三种形态：
- *   · 文字选区（对齐内核固定工具栏的 Lake 风格，顺序 260924 用户定）：
- *     清除格式 · 字号 · 加粗 · 倾斜 · 中划线 · 下划线 · 文字颜色 · 背景色 · 格式 · AI
- *     （「格式」= 260930 起把 段落样式(正文/标题1–6) + 有序/无序/待办/引用/行内代码/链接 并成
- *      **一个父入口 + 菜单**；父入口图标跟着当前块类型走，正文时是内核的「正文」图标）
+ *   · 文字选区（对齐内核固定工具栏的 Lake 风格；261231 用户定稿：标题与列表分开、字号收进更多）：
+ *     清除格式 · 正文/标题（独立下拉）· 加粗 倾斜 中划线 下划线 · 文字颜色 背景色 ·
+ *     列表▾（无序/有序/待办）· 更多 · AI
+ *     「更多」= 字号（二级菜单）+ 上标/下标/行内代码（沿用内核 mixedTextStyle 同组）+ 引用/链接。
  *   · 图片选中：裁剪 / 旋转 / 宽高 / 链接 / 描述 / 对齐 / 样式 / 边距 / 批量应用 / 复制 / 下载 / 删除
  *   · 视频选中：原始宽度百分比缩放 / 左中右对齐（值持久化到视频 cardValue，桌面与 Android 共用）
  *
@@ -14,11 +14,11 @@
  *     不用第三方（钉钉）风格；active 态用内核的 .checked 类。
  *   - 容器 onMouseDown preventDefault：点按钮不丢选区；定位自算 + 避开固定工具栏；表格/代码块内不出现。
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { reportNativeActionError } from "../../../lib/nativeErrors";
 import { native } from "../../../lib/native";
 import {
-  FONT_SIZE_OPTIONS, TOOLBAR_BLOCK_TYPE_ITEMS, TOOLBAR_FORMAT_ITEMS, type ToolbarBlockTypeItem,
+  FONT_SIZE_OPTIONS, PARAGRAPH_STYLES, TOOLBAR_LIST_ITEMS, TOOLBAR_MORE_ITEMS, type ToolbarMoreItem,
 } from "../editorCommands";
 import type { LakeEditorInstance } from "../lakeRuntime";
 import { IMAGE_STYLE_OPTIONS, deleteCardNative, enterImageCrop, readImageMeta, setImageSpacing } from "./imageCardOps";
@@ -222,7 +222,7 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
   const linkTargetRef = useRef<LinkEditorTarget>({ range: null, selected: "" });
   /** 每次打开浮层自增：同一个菜单名换触发项再开时也要重新定位。 */
   const [menuSeq, setMenuSeq] = useState(0);
-  /** 二级菜单（目前只有「标题」，见 blockformat 菜单）。 */
+  /** 二级菜单（目前只有「字号」，见「更多」菜单）。 */
   const [subMenu, setSubMenu] = useState<string | null>(null);
   /** 打开浮层的触发元素（已解到真实按钮）：既当定位锚点，也供菜单项「链接」弹内核链接编辑层。 */
   const menuTriggerRef = useRef<HTMLElement | null>(null);
@@ -353,7 +353,7 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
     if (keyRef.current !== key) { keyRef.current = key; setMenu(null); setSubMenu(null); setDraft(""); setLinkText(""); setLinkSrc(""); }
   }, [key]);
   /** 主菜单收起/换项时一并收起二级菜单（否则下次打开会残留上一次的展开态）。 */
-  useEffect(() => { if (!menu) setSubMenu(null); }, [menu]);
+  useEffect(() => { if (menu !== "more") setSubMenu(null); }, [menu]);
 
   const pick = useCallback((name: string, value: unknown) => { run(name, value); setMenu(null); }, [run]);
 
@@ -672,80 +672,109 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
   if (!target) return <>{aiSelectionOverlay}{null}{null}</>;
 
   const renderTextMenu = () => {
-    if (menu === "fontsize") {
+    // 261231 用户定稿：恢复独立的「正文/标题」下拉（走内核样式命令与 .ne-ui-item-* 预览），
+    // 不再把标题、列表、引用、行内代码、链接混进一个「格式」父菜单。
+    if (menu === "style") {
       return (
-        <KMenu menu="fontsize" surfaceRef={setPopoverRef} style={popoverStyle ?? OFFSCREEN}>
-          {FONT_SIZE_OPTIONS.map((v) => (
-            <KMenuItem key={v} label={v + "px"} labelClass="ne-ui-font-size-item" selected={state.fontSize === v} onClick={() => pick("fontsize", v)} />
+        <KMenu menu="style" surfaceRef={setPopoverRef} style={popoverStyle ?? OFFSCREEN}>
+          {PARAGRAPH_STYLES.map((b) => (
+            <KMenuItem key={b.value} label={b.menuLabel} selected={state.style === b.value} shortcut={b.keys}
+              labelClass={b.menuClass}
+              onClick={() => pick("style", b.value)} />
           ))}
         </KMenu>
       );
     }
-    if (menu === "blockformat") {
-      // 父入口菜单（260930 用户第二次调整）：正文留在主菜单、「标题1–6」收进二级菜单；
-      //   主菜单 = 正文 · 标题› ｜ 有序/无序/待办/引用 ｜ 行内代码/链接。
-      const plainItem = TOOLBAR_BLOCK_TYPE_ITEMS.find((item) => item.kind === "style" && item.value === "p");
-      const headingItems = TOOLBAR_BLOCK_TYPE_ITEMS.filter((item) => item.kind === "style" && item.value !== "p");
-      const otherItems = TOOLBAR_BLOCK_TYPE_ITEMS.filter((item) => item.kind !== "style");
-      const headingActive = headingItems.find((item) => item === activeBlockTypeItem);
-      const headingOpen = subMenu === "heading";
+    // 261231 用户二改：无序/有序/待办三个列表类收成一个「列表」下拉，菜单里切换（不再各占一级按钮）。
+    if (menu === "list") {
       return (
-        <KMenu menu="blockformat" surfaceRef={setPopoverRef} style={popoverStyle ?? OFFSCREEN}>
-          {plainItem && (
-            <KMenuItem icon={plainItem.icon} label={plainItem.label} labelClass="selection-toolbar__mi-label"
-              // 260930 用户：默认（正文）也要打勾 —— 没有任何块级/行内格式、也不是标题时，当前就是正文。
-              shortcut={plainItem.shortcut} selected={!activeBlockTypeItem}
-              onClick={() => pickBlockTypeItem(plainItem)} />
-          )}
-          {/* 「标题」二级菜单：悬停展开（移入子菜单时行仍处于 hover ⇒ 不会误关），点击也可切换（触屏/键盘）。 */}
+        <KMenu menu="list" surfaceRef={setPopoverRef} style={popoverStyle ?? OFFSCREEN}>
+          {TOOLBAR_LIST_ITEMS.map((item) => (
+            <KMenuItem
+              key={item.name}
+              icon={item.icon}
+              label={item.label}
+              labelClass="selection-toolbar__mi-label"
+              shortcut={hot(item.name)}
+              selected={Boolean(state.blocks[item.name])}
+              disabled={Boolean(state.itemDisabled[item.name])}
+              onClick={() => { run(item.name); setMenu(null); }}
+            />
+          ))}
+        </KMenu>
+      );
+    }
+    if (menu === "more") {
+      const sizeLabel = String(state.fontSize ?? 15);
+      const fontDisabled = !canCommand("fontsize");
+      const fontOpen = subMenu === "fontsize";
+      const inlineItems = TOOLBAR_MORE_ITEMS.filter((item) => item.kind === "mark");
+      const otherItems = TOOLBAR_MORE_ITEMS.filter((item) => item.kind !== "mark");
+      const moreItemDisabled = (item: ToolbarMoreItem): boolean =>
+        item.kind === "link" ? (!canCommand("link") && !canCommand("insertLink"))
+          : Boolean(state.itemDisabled[item.key]);
+      const moreItemSelected = (item: ToolbarMoreItem): boolean =>
+        item.kind === "link" ? state.linkActive
+          : item.kind === "block" ? Boolean(state.blocks[item.key])
+            : Boolean(state.marks[item.key]);
+      const pickMoreItem = (item: ToolbarMoreItem) => {
+        if (item.kind === "link") { openLinkEditor(menuTriggerRef.current); return; }
+        run(item.key);
+        setMenu(null);
+      };
+      const renderMoreItem = (item: ToolbarMoreItem) => (
+        <KMenuItem
+          key={item.key}
+          icon={item.icon}
+          label={item.label}
+          labelClass="selection-toolbar__mi-label"
+          shortcut={hot(item.key)}
+          selected={moreItemSelected(item)}
+          disabled={moreItemDisabled(item)}
+          onClick={() => pickMoreItem(item)}
+        />
+      );
+      return (
+        <KMenu menu="more" surfaceRef={setPopoverRef} style={popoverStyle ?? OFFSCREEN}>
+          {/* 字号：低频改动收进「更多」，保留当前值并作为二级菜单（12 档复用固定栏菜单样式与定位）。 */}
           <li
             role="menuitem"
             aria-haspopup="menu"
-            aria-expanded={headingOpen}
-            className={"ant-dropdown-menu-item ne-ui-select-item" + (headingActive ? " ant-dropdown-menu-item-selected" : "")}
-            onMouseEnter={() => setSubMenu("heading")}
+            aria-expanded={fontOpen}
+            aria-disabled={fontDisabled || undefined}
+            className={"ant-dropdown-menu-item ne-ui-select-item" + (fontDisabled ? " ant-dropdown-menu-item-disabled" : "")}
+            onMouseEnter={() => { if (!fontDisabled) setSubMenu("fontsize"); }}
             onMouseLeave={() => setSubMenu(null)}
-            onClick={(event) => { event.stopPropagation(); setSubMenu((current) => (current === "heading" ? null : "heading")); }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (!fontDisabled) setSubMenu((current) => (current === "fontsize" ? null : "fontsize"));
+            }}
           >
-            <div className="ne-ui-select-item-check-icon">{headingActive ? <KIcon type="check" /> : null}</div>
+            <div className="ne-ui-select-item-check-icon" />
             <div className="ne-ui-select-item-label">
               <div className="ne-ui-select-content">
                 <span className="selection-toolbar__mi-label">
-                  <span className="selection-toolbar__mi-icon"><KIcon type={headingActive?.icon ?? "editor-h1"} size={15} /></span>
-                  {headingActive ? headingActive.label : "标题"}
+                  <span className="selection-toolbar__mi-icon"><KIcon type="editor-fontsize" size={15} /></span>
+                  字号
                 </span>
-                <span className="selection-toolbar__mi-arrow"><KIcon type="right-arrow" size={14} /></span>
+                <span className="selection-toolbar__mi-meta">
+                  <span className="selection-toolbar__mi-value">{sizeLabel}px</span>
+                  <span className="selection-toolbar__mi-arrow"><KIcon type="right-arrow" size={14} /></span>
+                </span>
               </div>
             </div>
-            {headingOpen && (
-              <KMenu menu="blockformat-heading" sub surfaceRef={setSubMenuRef} style={subStyle ?? OFFSCREEN}>
-                {headingItems.map((item) => (
-                  <KMenuItem key={item.key} icon={item.icon} label={item.label} labelClass="selection-toolbar__mi-label"
-                    shortcut={item.shortcut} selected={activeBlockTypeItem === item}
-                    onClick={() => pickBlockTypeItem(item)} />
+            {fontOpen && (
+              <KMenu menu="fontsize" sub surfaceRef={setSubMenuRef} style={subStyle ?? OFFSCREEN}>
+                {FONT_SIZE_OPTIONS.map((v) => (
+                  <KMenuItem key={v} label={v + "px"} labelClass="ne-ui-font-size-item" selected={state.fontSize === v} onClick={() => pick("fontsize", v)} />
                 ))}
               </KMenu>
             )}
           </li>
           <li className="ant-dropdown-menu-item-divider" role="separator" />
-          {otherItems.map((item, i) => (
-            <Fragment key={item.key}>
-              {i > 0 && item.kind !== "block" && otherItems[i - 1].kind === "block" ? (
-                <li className="ant-dropdown-menu-item-divider" role="separator" />
-              ) : null}
-              <KMenuItem
-                icon={item.icon}
-                label={item.label}
-                // `.selection-toolbar__mi-label`（inline-flex + gap）给「图标 + 文字」留间距；菜单统一 13px
-                // —— 内核那种"标题按 28/24/20px 预览"的字号在浮栏这种紧凑气泡里会让图标也跟着要放大，不用。
-                labelClass="selection-toolbar__mi-label"
-                shortcut={hot(item.key)}
-                selected={activeBlockTypeItem === item}
-                disabled={blockTypeItemDisabled(item)}
-                onClick={() => pickBlockTypeItem(item)}
-              />
-            </Fragment>
-          ))}
+          {inlineItems.map(renderMoreItem)}
+          <li className="ant-dropdown-menu-item-divider" role="separator" />
+          {otherItems.map(renderMoreItem)}
         </KMenu>
       );
     }
@@ -781,68 +810,70 @@ export function SelectionToolbar({ editor, container, allowAi = true }: {
 
   /** 与固定工具栏逐类对齐（真身见 .ne-ui-toolbar 实测）：内核 ToolbarButton 自加 ant-btn/ne-ui-t-button。 */
   const TOGGLE = "ne-toolbar-widget ne-ui-toolbar-status-button ne-ui-toolbar-toggle-button";
-  // 段落样式/字号是「纯按钮 + 自锚定菜单」（不是内核 Select）⇒ 用内核标准工具条按钮类
-  // .ne-ui-toolbar-button（已定义 26×26 / padding:0，单一起源），不再自写尺寸覆盖。
-  const VALUE = "ant-dropdown-trigger ne-ui-toolbar-button ne-toolbar-widget";
 
   /** hover 说明 / 菜单快捷键列 = 名称 + 内核快捷键（短，无 markdown 行；见 kernelUiAtoms.KTooltip）。 */
   const hot = (name: string) => kernelHotkey(editor, name);
-  /** 父入口当前生效项：**块级/行内优先**（列表项同时是「正文」段落样式），其次标题；都没有 = 正文。 */
-  const activeFormatItem = TOOLBAR_FORMAT_ITEMS.find((item) =>
-    item.kind === "block" ? state.blocks[item.name] : item.kind === "mark" ? state.marks[item.name] : false);
-  const activeStyleItem = state.style && state.style !== "p"
-    ? TOOLBAR_BLOCK_TYPE_ITEMS.find((item) => item.kind === "style" && item.value === state.style)
-    : undefined;
-  const activeBlockTypeItem: ToolbarBlockTypeItem | undefined = activeFormatItem
-    ? TOOLBAR_BLOCK_TYPE_ITEMS.find((item) => item.key === activeFormatItem.name)
-    : activeStyleItem;
-  /** 菜单项可用性：块级/行内沿用内核状态；链接同内核 link descriptor（link 与 insertLink 都不可用才置灰）；
-   *  段落样式（正文/标题）恒可用（内核固定栏的正文下拉 likewise）。 */
-  const blockTypeItemDisabled = (item: ToolbarBlockTypeItem): boolean =>
-    item.kind === "link" ? (!canCommand("link") && !canCommand("insertLink"))
-      : item.kind === "style" ? false
-        : Boolean(state.itemDisabled[item.key]);
-  /** 选中菜单项：段落样式走内核 style 命令；链接弹内核链接编辑层（锚点 = 父入口按钮）；其余直接执行命令。 */
-  const pickBlockTypeItem = (item: ToolbarBlockTypeItem) => {
-    if (item.kind === "style") { pick("style", item.value); return; }
-    if (item.kind === "link") { setMenu(null); openLinkEditor(menuTriggerRef.current); return; }
-    run(item.key);
-    setMenu(null);
-  };
+  /** 当前段落样式（正文/标题）→ 触发按钮图标；列表状态由旁边的「列表」下拉表示。 */
+  const activeStyle = PARAGRAPH_STYLES.find((b) => b.value === state.style);
+  const styleActive = Boolean(activeStyle && activeStyle.value !== "p");
+  const styleIcon = styleActive && activeStyle ? "editor-" + activeStyle.value : "editor-paragraph";
+  /** 「列表」下拉：入口图标跟当前列表类型（无序/有序/待办）；无列表时用无序列表图标作泛列表标志。 */
+  const activeListItem = TOOLBAR_LIST_ITEMS.find((item) => state.blocks[item.name]);
+  const listActive = Boolean(activeListItem);
+  const listIcon = activeListItem?.icon ?? "editor-unorderedList";
+  /** 「更多」入口 active：引用/上标/下标/行内代码/链接任一生效（字号太常见，不参与）。 */
+  const moreActive = Boolean(menu === "more" || state.blocks.quote || state.marks.code || state.marks.sup || state.marks.sub || state.linkActive);
 
   const renderText = () => {
-    const sizeLabel = String(state.fontSize ?? 15);   // 260924 用户口径：字号只显示数值（如 16），不带 px
     return (
       <>
         <KToolbarButton name="clearFormat" icon="editor-clearFormat" title="清除格式" hotkey={hot("clearFormat")} className="ne-ui-toolbar-button ne-ui-toolbar-clear-format ne-toolbar-widget" onClick={() => run("clearFormat")} />
         <span className="selection-toolbar__sep" />
-        {/* 260930 用户（第二次调整）：把「段落样式」与「有序/无序/待办/引用/行内代码/链接」并成**一个**父入口 + 菜单，
-            且父入口回到**原「段落样式」按钮的位置**（字号左边，而不是末尾）。
-            父入口图标 = 当前生效的块类型（列表/引用/代码 → 对应图标；标题 → H1..H6 图标；正文 → editor-paragraph），
-            尾部箭头用文字色/背景色同款的内核下拉箭头（.ne-ui-toolbar-color-dropdown-arrow，16×16 背景图，
-            本地 public/vendor 已镜像、离线可用）；当前类型同时写进 tooltip。 */}
+        {/* 261231 用户定稿：正文/标题独立入口（原「段落样式」）回到字号原位置；列表由旁边的「列表」下拉表示。
+            触发图标只跟段落样式走（正文→editor-paragraph，H1–H6→editor-h1..h6），不再显示列表/引用图标；
+            尾部箭头沿用文字色/背景色同款内核箭头（本地 public/vendor 已镜像、离线可用）。 */}
         <KToolbarButton
-          name="formatBlock"
-          icon={activeBlockTypeItem?.icon ?? "editor-paragraph"}
+          name="format"
+          icon={styleIcon}
           caret
           caretClass="ne-ui-toolbar-color-dropdown-arrow"
-          title={activeBlockTypeItem ? "格式：" + activeBlockTypeItem.label : "格式"}
-          checked={Boolean(activeBlockTypeItem)}
-          className={TOGGLE + " ant-dropdown-trigger selection-toolbar__fmtbtn"}
-          onClick={(e) => toggleMenu("blockformat", e.currentTarget)}
+          title={styleActive && activeStyle ? "正文/标题：" + activeStyle.menuLabel : "正文/标题"}
+          checked={menu === "style" || styleActive}
+          className={TOGGLE + " ant-dropdown-trigger selection-toolbar__menubtn"}
+          onClick={(e) => toggleMenu("style", e.currentTarget)}
         />
-        {/* 内核 getUIState：字号按钮 disabled = !queryCommandEnabled('fontsize')（标题是固定样式 ⇒ 不可调）。 */}
-        <KToolbarButton name="fontsize" title="字号" disabled={!canCommand("fontsize")} checked={menu === "fontsize"} className={VALUE + " ne-ui-toolbar-fontsize"} onClick={(e) => toggleMenu("fontsize", e.currentTarget)}>
-          <div className="ne-ui-toolbar-select-value">{sizeLabel}</div>
-        </KToolbarButton>
         <span className="selection-toolbar__sep" />
         <KToolbarButton name="bold" icon="bold" checked={state.marks.bold} title="加粗" hotkey={hot("bold")} className={TOGGLE} onClick={() => run("bold")} />
         <KToolbarButton name="italic" icon="italic" checked={state.marks.italic} title="倾斜" hotkey={hot("italic")} className={TOGGLE} onClick={() => run("italic")} />
         <KToolbarButton name="strikethrough" icon="strikethrough" checked={state.marks.strikethrough} title="中划线" hotkey={hot("strikethrough")} className={TOGGLE} onClick={() => run("strikethrough")} />
         <KToolbarButton name="underline" icon="underline" checked={state.marks.underline} title="下划线" hotkey={hot("underline")} className={TOGGLE} onClick={() => run("underline")} />
         <span className="selection-toolbar__sep" />
-        <KColorButton label="文字颜色" variant="text" color={currentColor(editor, "text")} active={menu === "color" || Boolean(state.color)} hotkey={hot("color")} onApply={() => applyCurrentColor("text")} onOpen={(e) => toggleMenu("color", e.currentTarget)} />
-        <KColorButton label="背景色" variant="bg" color={currentColor(editor, "bg")} active={menu === "bgcolor" || Boolean(state.bgColor)} hotkey={hot("bgColor")} onApply={() => applyCurrentColor("bg")} onOpen={(e) => toggleMenu("bgcolor", e.currentTarget)} />
+        {/* 颜色按钮的「垫浅底」只在弹层打开时亮（内核同款）；A 下划线/高亮条已经负责显示当前色，
+            不能拿 queryCommandValue('color') 判 active——普通正文它也返回默认色 #000000，会常亮（261231 用户报）。 */}
+        <KColorButton label="文字颜色" variant="text" color={currentColor(editor, "text")} active={menu === "color"} hotkey={hot("color")} onApply={() => applyCurrentColor("text")} onOpen={(e) => toggleMenu("color", e.currentTarget)} />
+        <KColorButton label="背景色" variant="bg" color={currentColor(editor, "bg")} active={menu === "bgcolor"} hotkey={hot("bgColor")} onApply={() => applyCurrentColor("bg")} onOpen={(e) => toggleMenu("bgcolor", e.currentTarget)} />
+        <span className="selection-toolbar__sep" />
+        {/* 列表：无序/有序/待办收成一个「列表▾」下拉切换（无序第一位）；入口图标跟当前列表类型，无列表时用无序列表图标。 */}
+        <KToolbarButton
+          name="list"
+          icon={listIcon}
+          caret
+          caretClass="ne-ui-toolbar-color-dropdown-arrow"
+          title={activeListItem ? "列表：" + activeListItem.label : "列表"}
+          checked={menu === "list" || listActive}
+          className={TOGGLE + " ant-dropdown-trigger selection-toolbar__menubtn"}
+          onClick={(e) => toggleMenu("list", e.currentTarget)}
+        />
+        <span className="selection-toolbar__sep" />
+        {/* 更多：字号› + 上标/下标/行内代码 + 引用/链接。入口用 ⋯（t-moremark 留给内核 mixedTextStyle 语义）。 */}
+        <KToolbarButton
+          name="more"
+          icon="more-horizontal"
+          title="更多"
+          checked={moreActive}
+          className={TOGGLE + " ant-dropdown-trigger"}
+          onClick={(e) => toggleMenu("more", e.currentTarget)}
+        />
         {allowAi && (<>
         <span className="selection-toolbar__sep" />
         {/* AI 助手：结果只进对话框，用户再决定复制/替换（不自动改写正文）。 */}

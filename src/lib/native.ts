@@ -18,6 +18,7 @@ import type { FirstEncounterChoice } from "../core/firstEncounter";
 import type { TrashItem } from "../core/trashPolicy";
 import type { NoteKind } from "../core/noteKind";
 import type { QuickNoteHistoryPreview, QuickNoteHistorySummary } from "../core/quickNoteHistory";
+import type { QuickNoteBodySearchHit } from "../core/quickNoteSearch";
 import type { NoteInsertPosition } from "../core/treeRules";
 import type { MissingBodyDoc, MissingQuickNoteDoc } from "../core/missingBody";
 import type { AiChatMessage, AiChatRequestOptions, AiChatResult, AiListModelsResult, AiLocalFileRef, AiProviderPatch, AiSettingsPatch, AiSettingsView, AiStreamEvent, AiTestResult } from "../core/aiProviders";
@@ -29,6 +30,7 @@ import type {
   AiWritingMessage,
   AiWritingMessageAppendInput,
   AiWritingMessagePatch,
+  AiWritingQuestionMatch,
 } from "../core/aiWriting";
 import type { S3TransferSummary } from "../core/s3ConfigTransfer";
 import type { HostCapabilityFlags } from "./hostCapabilities";
@@ -198,6 +200,8 @@ export interface LakeNative {
   aiWritingExportArchive(pinnedIds: readonly string[]): Promise<boolean>;
   aiWritingClear(): Promise<{ deleted: number }>;
   aiWritingList(): Promise<AiWritingConversation[]>;
+  /** A9（261231）：按完整首条用户提问检索（本机会话消息表 LIKE；空查询返回 []）。 */
+  aiWritingSearch(query: string): Promise<AiWritingQuestionMatch[]>;
   aiWritingGet(id: string): Promise<AiWritingConversationDetail | null>;
   aiWritingCreate(input: AiWritingConversationCreateInput): Promise<AiWritingConversation>;
   aiWritingRename(id: string, title: string): Promise<AiWritingConversation | null>;
@@ -294,6 +298,10 @@ export interface LakeNative {
   localMdCloseDirectory(directoryId: string): Promise<import("../core/localMarkdown").LocalMarkdownState>;
   localMdOpenDirectoryDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenDirectoryResult | null>;
   localMdOpenTempFilesDialog(): Promise<import("../core/localMarkdown").LocalMarkdownOpenTempResult | null>;
+  /** 261231：桌面 preload 同步桥（webUtils.getPathForFile）——拖入的 File → 真实路径；无该桥 / 异常返回空串。 */
+  localMdGetDroppedFilePath?(file: File): string;
+  /** 261231：拖入 .md/.markdown 登记到历史打开（服务端 realpath / 扩展名 / 去重 / 持久化）。 */
+  localMdRegisterDroppedFiles(paths: string[]): Promise<import("../core/localMarkdown").LocalMarkdownOpenTempResult>;
   localMdCreateFile(directoryId: string, parentRelPath: string, name: string): Promise<import("../core/localMarkdown").LocalMarkdownCreateResult>;
   localMdRemoveTempFile(tempFileId: string): Promise<import("../core/localMarkdown").LocalMarkdownState>;
   localMdReadFile(target: import("../core/localMarkdown").LocalMarkdownTarget): Promise<import("../core/localMarkdown").LocalMarkdownReadResult>;
@@ -443,6 +451,8 @@ export interface LakeNative {
   checkSyncRemote(): Promise<import("./types").SyncRemoteProbe | null>;
   /** 列表只回投影（DT-05：不读正文）；单条完整文档用 readQuickNote。 */
   listQuickNotes(): Promise<QuickNoteListSummary[]>;
+  /** Q6b：小记空间内正文搜索（复用 quick_notes_fts；整条查询按短语匹配，不拆词 AND；只回 id + snippet）。 */
+  searchQuickNotes(query: string, limit?: number): Promise<QuickNoteBodySearchHit[]>;
   readQuickNote(id: string): Promise<QuickNoteDocument>;
   createQuickNote(input: SaveQuickNoteInput): Promise<QuickNoteDocument>;
   updateQuickNote(id: string, input: SaveQuickNoteInput): Promise<QuickNoteDocument>;
@@ -454,6 +464,8 @@ export interface LakeNative {
   createQuickNoteTag(name: string): Promise<QuickNoteTag>;
   updateQuickNoteTag(id: string, patch: { name?: string }): Promise<QuickNoteTag>;
   reorderQuickNoteTags(ids: string[]): Promise<QuickNoteTag[]>;
+  /** 恢复默认标签顺序（设备本地；只清本机手动序标记）。 */
+  resetQuickNoteTagOrder(): Promise<QuickNoteTag[]>;
   mergeQuickNoteTags(sourceId: string, targetId: string): Promise<{ updated: number; failed: number }>;
   deleteQuickNoteTag(id: string): Promise<{ updated: number; failed: number }>;
   /** 字节走 Electron 结构化克隆：传 Uint8Array（大附件时 number[] 会凭空多出几百 MB 的数组）。 */
@@ -600,6 +612,7 @@ export const native = {
   aiWritingExportArchive: (pinnedIds: readonly string[]) => api().aiWritingExportArchive(pinnedIds),
   aiWritingClear: () => api().aiWritingClear(),
   aiWritingList: () => api().aiWritingList(),
+  aiWritingSearch: (query: string) => api().aiWritingSearch(query),
   aiWritingGet: (id: string) => api().aiWritingGet(id),
   aiWritingCreate: (input: AiWritingConversationCreateInput) => api().aiWritingCreate(input),
   aiWritingRename: (id: string, title: string) => api().aiWritingRename(id, title),
@@ -658,6 +671,18 @@ export const native = {
   localMdCloseDirectory: (directoryId: string) => api().localMdCloseDirectory(directoryId),
   localMdOpenDirectoryDialog: () => api().localMdOpenDirectoryDialog(),
   localMdOpenTempFilesDialog: () => api().localMdOpenTempFilesDialog(),
+  /** 261231：拖入文件路径同步桥（桌面 preload 的 webUtils；无该桥 / 非桌面 / 异常 ⇒ 空串，由渲染层提示）。 */
+  localMdGetDroppedFilePath: (file: File): string => {
+    try {
+      const bridge = window.lakeNative?.localMdGetDroppedFilePath;
+      if (typeof bridge !== "function") return "";
+      const path = bridge.call(window.lakeNative, file);
+      return typeof path === "string" ? path : "";
+    } catch {
+      return "";
+    }
+  },
+  localMdRegisterDroppedFiles: (paths: string[]) => api().localMdRegisterDroppedFiles(paths),
   localMdCreateFile: (directoryId: string, parentRelPath: string, name: string) => api().localMdCreateFile(directoryId, parentRelPath, name),
   localMdRemoveTempFile: (tempFileId: string) => api().localMdRemoveTempFile(tempFileId),
   localMdReadFile: (target: import("../core/localMarkdown").LocalMarkdownTarget) => api().localMdReadFile(target),
@@ -753,6 +778,7 @@ export const native = {
   getSyncPendingSummary: () => api().getSyncPendingSummary(),
   checkSyncRemote: () => api().checkSyncRemote(),
   listQuickNotes: () => api().listQuickNotes(),
+  searchQuickNotes: (query: string, limit?: number) => api().searchQuickNotes(query, limit),
   readQuickNote: (id: string) => api().readQuickNote(id),
   createQuickNote: (input: SaveQuickNoteInput) => api().createQuickNote(input),
   updateQuickNote: (id: string, input: SaveQuickNoteInput) => api().updateQuickNote(id, input),
@@ -762,6 +788,7 @@ export const native = {
   createQuickNoteTag: (name: string) => api().createQuickNoteTag(name),
   updateQuickNoteTag: (id: string, patch: { name?: string }) => api().updateQuickNoteTag(id, patch),
   reorderQuickNoteTags: (ids: string[]) => api().reorderQuickNoteTags(ids),
+  resetQuickNoteTagOrder: () => api().resetQuickNoteTagOrder(),
   mergeQuickNoteTags: (sourceId: string, targetId: string) => api().mergeQuickNoteTags(sourceId, targetId),
   deleteQuickNoteTag: (id: string) => api().deleteQuickNoteTag(id),
   stageQuickNoteImage: (draftId: string, input: QuickNoteStageInput) => api().stageQuickNoteImage(draftId, input),

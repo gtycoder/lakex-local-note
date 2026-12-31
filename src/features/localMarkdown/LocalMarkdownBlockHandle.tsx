@@ -34,6 +34,12 @@ import {
   type BlockTurnTarget,
 } from "./blockHandleOps";
 import { ensureLocalMdLakexIconSprite, LOCAL_MD_LAKEX_ICON_META, type LocalMdLakexIconKey } from "./lakexToolbarIcons";
+import type { LocalMdImageInsertTarget } from "./localImageInsert";
+
+/** 261231 第四轮：块菜单「图片」优先弹系统文件选择器直选；未提供时保留旧空图片块占位。 */
+export interface LocalMdBlockHandleOptions {
+  readonly pickImages?: (target: LocalMdImageInsertTarget) => void;
+}
 
 /* -------------------------------------------------------------------------- */
 /* 菜单                                                                       */
@@ -48,6 +54,8 @@ export interface LocalMarkdownBlockMenuProps {
   anchor: HTMLElement | null;
   /** block = 非空块操作菜单；insert = 空行「+」直接打开插入面板。 */
   initialView: "block" | "insert";
+  /** 261231 第四轮：图片直选（空块 + 替换 / 「在下方添加」插到后面）。 */
+  onPickImages?: (target: LocalMdImageInsertTarget) => void;
   ignoreOutside?: (target: Node) => boolean;
   onClose: (reason: BlockMenuCloseReason) => void;
 }
@@ -62,6 +70,7 @@ export function LocalMarkdownBlockMenu({
   blockNode,
   anchor,
   initialView,
+  onPickImages,
   ignoreOutside,
   onClose,
 }: LocalMarkdownBlockMenuProps) {
@@ -122,6 +131,12 @@ export function LocalMarkdownBlockMenu({
     onClose(ok ? "action" : "dismiss");
   };
   const runInsert = (key: string, calloutType?: string) => {
+    if (key === "image" && onPickImages) {
+      // 图片直接弹系统选择器（不再先插空图片占位）；取消/失败不改文档。
+      onPickImages({ mode: insertTarget === "replace" ? "replace" : "below", pos: blockPos });
+      onClose("action");
+      return;
+    }
     const ok = insertTarget === "replace"
       ? fillEmptyBlockByKey(ctx, blockPos, blockNode, key, calloutType)
       : insertMenuKeyBelow(ctx, blockPos, blockNode, key, calloutType);
@@ -302,6 +317,7 @@ function createHandleButton(content: HTMLDivElement): HTMLDivElement {
 
 class LocalBlockHandleView implements PluginView {
   readonly #ctx: Ctx;
+  readonly #options: LocalMdBlockHandleOptions;
   readonly #view: EditorView;
   readonly #content: HTMLDivElement;
   readonly #button: HTMLDivElement;
@@ -314,8 +330,9 @@ class LocalBlockHandleView implements PluginView {
   #initTimer: number | null = null;
   #initAttempts = 0;
 
-  constructor(ctx: Ctx, view: EditorView) {
+  constructor(ctx: Ctx, view: EditorView, options: LocalMdBlockHandleOptions = {}) {
     this.#ctx = ctx;
+    this.#options = options;
     this.#view = view;
     ensureLocalMdLakexIconSprite();
     const content = document.createElement("div");
@@ -421,6 +438,7 @@ class LocalBlockHandleView implements PluginView {
         blockNode={blockNode}
         anchor={this.#button}
         initialView={initialView}
+        onPickImages={this.#options.pickImages}
         ignoreOutside={(target) => this.#content.contains(target)}
         onClose={this.#closeMenu}
       />,
@@ -477,13 +495,13 @@ class LocalBlockHandleView implements PluginView {
   };
 }
 
-/** 在 LocalMarkdownEditor 上覆盖 Crepe BlockEdit 的句柄 view / 过滤规则（保留 BlockProvider 拖拽与 slash 菜单）。 */
-export function configureLocalMdBlockHandle(ctx: Ctx): void {
+/** 在 LocalMarkdownEditor 上覆盖 Crepe BlockEdit 的句柄 view / 过滤规则（保留 BlockProvider 拖拽；slash 菜单由自有插件接管）。 */
+export function configureLocalMdBlockHandle(ctx: Ctx, options: LocalMdBlockHandleOptions = {}): void {
   ctx.set(blockConfig.key, {
     showInReadonly: false,
     filterNodes: localMdBlockFilterNodes,
   });
   ctx.set(blockPlugin.key, {
-    view: (view) => new LocalBlockHandleView(ctx, view),
+    view: (view) => new LocalBlockHandleView(ctx, view, options),
   });
 }

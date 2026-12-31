@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   AI_WRITING_QUICK_GROUPS,
+  aiWritingDocsBudgetTruncated,
+  buildDocNotebookMap,
   docRefKey,
   notebookSelectionState,
   refsForNotebook,
@@ -10,6 +12,7 @@ import {
   toggleDocRef,
   toggleNotebookRefs,
 } from "./aiWritingDocs";
+import { AI_WRITING_DOC_CHARS, AI_WRITING_MAX_DOCS, AI_WRITING_TOTAL_DOC_CHARS } from "../../core/aiWriting";
 import { TRASH_NOTEBOOK_ID } from "../../core/syncDecisions";
 import type { QuickNoteListSummary, TreeNode } from "../../lib/types";
 
@@ -161,5 +164,30 @@ describe("refsForNotebook / toggleDocRef / docRefKey", () => {
     expect(once).toEqual([ref]);
     expect(toggleDocRef(once, ref)).toEqual([]);
     expect(docRefKey(ref)).toBe("note:n1");
+  });
+});
+
+describe("A4 资料清单与预算截断（只读 core 输出，不改预算阈值）", () => {
+  it("buildDocNotebookMap：沿父链取最近 notebook 标题；无父链的文档不填", () => {
+    const nodes = [
+      node({ id: "nb", nodeType: "notebook", title: "产品笔记", noteFileId: null, parentId: null }),
+      node({ id: "grp", nodeType: "group", title: "分组", noteFileId: null, parentId: "nb" }),
+      node({ id: "doc", noteFileId: "n1", title: "需求文档", parentId: "grp" }),
+      node({ id: "orphan", noteFileId: "n2", title: "裸文档", parentId: null }),
+    ];
+    const map = buildDocNotebookMap(nodes);
+    expect(map.get("n1")).toBe("产品笔记");
+    expect(map.has("n2")).toBe(false);
+  });
+
+  it("aiWritingDocsBudgetTruncated：小资料 false；单篇 / 合计 / 篇数超限 true", () => {
+    expect(aiWritingDocsBudgetTruncated([])).toBe(false);
+    expect(aiWritingDocsBudgetTruncated([{ title: "短", text: "一小段" }])).toBe(false);
+    expect(aiWritingDocsBudgetTruncated([{ title: "长", text: "字".repeat(AI_WRITING_DOC_CHARS + 10) }])).toBe(true);
+    const many = Array.from({ length: AI_WRITING_MAX_DOCS + 1 }, (_, index) => ({ title: "文档" + index, text: "内容" }));
+    expect(aiWritingDocsBudgetTruncated(many)).toBe(true);
+    const total = Array.from({ length: 4 }, (_, index) => ({ title: "文档" + index, text: "字".repeat(AI_WRITING_DOC_CHARS) }));
+    expect(total.length * AI_WRITING_DOC_CHARS).toBeGreaterThan(AI_WRITING_TOTAL_DOC_CHARS);
+    expect(aiWritingDocsBudgetTruncated(total)).toBe(true);
   });
 });

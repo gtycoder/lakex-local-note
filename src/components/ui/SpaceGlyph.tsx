@@ -1,8 +1,9 @@
-import { SPACE_GLYPH_PATHS, type SpaceGlyphId, type SpaceGlyphShape } from "../lib/spaceGlyphPaths";
+import { SPACE_GLYPH_PATHS, type SpaceGlyphId, type SpaceGlyphShape } from "../../lib/spaceGlyphPaths";
 
 /**
- * 桌面活动轨的五空间图标（261213 用户裁决：改用思源图标 + 语雀鸟形，与移动端同源）。
- * 只画线稿（不做实心）；选中态由外层活动轨按钮给主题色图标 + --lake-bg-selected 淡底（261218 用户改口）。
+ * 一级空间图标（261213 用户裁决：改用思源图标 + 语雀鸟形，与移动端同源；261231 起活动轨与空间头共用）。
+ * 只画线稿（不做实心）；活动轨选中态由外层按钮给主题色图标 + --lake-bg-selected 淡底（261218 用户改口）。
+ * 空间头用它作为“空间类型”的统一标识（DesktopActivityRail / SpaceHeader）。
  */
 export interface SpaceGlyphProps {
   name: SpaceGlyphId;

@@ -92,3 +92,34 @@ describe("deriveDesktopView — 大纲增强关闭时的零占位（260923 W6）
     expect(insetOf(r.shellStyle)).toBe("280px");
   });
 });
+
+/** K3（261231）：面包屑父文档链只来自现有 treeNodes 父链，不含笔记本与当前文档。 */
+describe("deriveDesktopView — K3 父文档链", () => {
+  const node = (id: string, nodeType: "notebook" | "group" | "note", parentId: string | null, noteFileId: string | null, title = id) => ({
+    id, workspaceId: "default", parentId, nodeType, title, noteFileId, sortOrder: 0,
+    createdAt: "t", updatedAt: "t", isConflict: false,
+  });
+  const tree = [
+    node("nb", "notebook", null, null, "笔记本"),
+    node("g1", "group", "nb", null, "分组"),
+    node("p-node", "note", "nb", "p-note", "外层文档"),
+    node("p2-node", "note", "p-node", "p2-note", "直接父文档"),
+    node("cur-node", "note", "p2-node", "cur-note", "当前文档"),
+    node("g-cur", "note", "g1", "g-note", "分组下的文档"),
+  ];
+  const run = (noteId: string) => deriveDesktopView({ ...input([]), activeNoteId: noteId, treeNodes: tree });
+
+  it("祖先文档按从外到内给出，排除笔记本/分组/当前文档", () => {
+    const view = run("cur-note");
+    expect(view.notePathTitle("cur-note")).toBe("笔记本");
+    expect(view.notePathAncestors("cur-note")).toEqual([
+      { noteId: "p-note", title: "外层文档" },
+      { noteId: "p2-note", title: "直接父文档" },
+    ]);
+  });
+
+  it("分组不混入父文档链；没有祖先或不在树里返回空", () => {
+    expect(run("g-note").notePathAncestors("g-note")).toEqual([]);
+    expect(run("missing").notePathAncestors("missing")).toEqual([]);
+  });
+});

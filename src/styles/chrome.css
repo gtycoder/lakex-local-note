@@ -426,6 +426,9 @@
 .protyle-breadcrumb__item:hover { color: var(--lake-text-1); }
 .protyle-breadcrumb__item--notebook { color: var(--lake-text-2); font-weight: var(--lake-font-weight-semibold); }
 .protyle-breadcrumb__item--current { color: var(--lake-text-2); font-weight: var(--lake-font-weight-semibold); }
+/* K3（261231）：父文档链链接（行内可点文本，沿用面包屑既有条目口径、不并入 ln-row）与中段省略号；不增行高。 */
+.protyle-breadcrumb__item--ancestor { color: var(--lake-text-3); }
+.protyle-breadcrumb__ellipsis { flex: 0 0 auto; color: var(--lake-text-4); }
 .protyle-breadcrumb__divider { display: inline-flex; align-items: center; margin: 0 2px; color: var(--lake-text-4); }
 .protyle-breadcrumb__outline { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .protyle-breadcrumb__h { margin-right: 3px; font-weight: var(--lake-font-weight-semibold); color: var(--lake-text-2); }
@@ -505,6 +508,13 @@
 /* ── 目录树行（P5-e；设计 COMPONENTS.md 03 列表与列表项）─────────────────
  * 产品既有决策一律保留：标题超长**直接裁切不打省略号**；行内动作（⋯ ＋）**仅 hover/聚焦显形**
  * （选中态不常驻，用户 260914）；拖拽落点样式不动。 */
+/* K6（261231）：非手动排序提示行（仅排序态出现；不占空间头、不新增「更多」）+ 一键恢复手动。 */
+.tree-sort-hint { display: flex; align-items: center; justify-content: space-between; gap: var(--lake-space-xs); padding: var(--lake-space-xxs) var(--lake-space-sm); color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
+.tree-sort-hint > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* K9（261231）：目录多选轻量批量条（仅多选时出现；复用 kit .ln-btn，不常驻）。 */
+.tree-batch-bar { display: flex; flex-direction: column; flex: 0 0 auto; gap: var(--lake-space-xxs); padding: var(--lake-space-xs) var(--lake-space-sm); border-top: 0.5px solid var(--lake-border-2); }
+.tree-batch-bar__count { color: var(--lake-text-3); font-size: var(--lake-font-size-tiny); }
+.tree-batch-bar__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lake-space-xxs); }
 .note-list { padding: 0 5px; }
 /* 261120 用户点单：目录底部「已收起」笔记本分区（= 置顶的反向：置底）。
    默认收起（展开态记忆见 features/sidebar/collapsedNotebooks），展开后行行为与目录完全一致。

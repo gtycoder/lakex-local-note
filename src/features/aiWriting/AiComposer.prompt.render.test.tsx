@@ -10,12 +10,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ listNoteImageAssets: vi.fn(), listAllNoteImages: vi.fn(), openImagePreview: vi.fn() }));
-vi.mock("../../lib/native", () => ({ native: { listNoteImageAssets: h.listNoteImageAssets, listAllNoteImages: h.listAllNoteImages } }));
+const h = vi.hoisted(() => ({ listNoteImageAssets: vi.fn(), listAllNoteImages: vi.fn(), listQuickNotes: vi.fn(async () => []), openImagePreview: vi.fn() }));
+vi.mock("../../lib/native", () => ({ native: { listNoteImageAssets: h.listNoteImageAssets, listAllNoteImages: h.listAllNoteImages, listQuickNotes: h.listQuickNotes } }));
 vi.mock("../editor/imagePreview", () => ({ openImagePreview: h.openImagePreview }));
 
 import { AiComposer } from "./AiComposer";
 import { AI_WRITING_PROMPT_CARDS } from "./aiWritingPrompts";
+import type { TreeNode } from "../../lib/types";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -36,8 +37,18 @@ interface RenderOptions {
   busy?: boolean;
   thinking?: boolean;
   mode?: "chat" | "docs";
-  docRefs?: never[];
+  docRefs?: Array<{ kind: "note" | "quick-note"; id: string; title: string }>;
+  treeNodes?: TreeNode[];
   attachRefs?: Array<{ noteId: string; filename: string; name?: string } | { kind: "local"; token: string; name: string; size: number; mimeType: string; pages?: number }>;
+  thinkingUnsupported?: boolean;
+  model?: string;
+  modelOptions?: string[];
+  modelListLoading?: boolean;
+  onLoadModels?: () => void;
+  onSelectModel?: (model: string) => void;
+  onOpenSettings?: () => void;
+  attachRestoreHint?: boolean;
+  focusSignal?: number;
   onAddAttachments?: (refs: readonly unknown[]) => void;
   onRemoveAttachment?: (asset: unknown) => void;
   onPickLocalFiles?: () => void;
@@ -45,7 +56,9 @@ interface RenderOptions {
 }
 
 async function renderComposer(options: RenderOptions = {}) {
-  const { input = "", promptText = null, busy = false, thinking = true, mode = "chat", attachRefs = [], onAddAttachments = vi.fn(), onRemoveAttachment = vi.fn(), onPickLocalFiles = vi.fn(), onPasteImages = vi.fn() } = options;
+  const { input = "", promptText = null, busy = false, mode = "chat", attachRefs = [], docRefs = [], treeNodes = [], thinkingUnsupported = false, model, modelOptions, modelListLoading = false, onLoadModels, onSelectModel, onOpenSettings, attachRestoreHint = false, focusSignal, onAddAttachments = vi.fn(), onRemoveAttachment = vi.fn(), onPickLocalFiles = vi.fn(), onPasteImages = vi.fn() } = options;
+  /** 允许用例显式传 thinking: undefined（= 供应商不支持思考）；未传属性才默认 true。 */
+  const thinking = "thinking" in options ? options.thinking : true;
   const onInput = vi.fn();
   const onSetPrompt = vi.fn();
   const onThinkingChange = vi.fn();
@@ -61,10 +74,19 @@ async function renderComposer(options: RenderOptions = {}) {
         input={input}
         busy={busy}
         promptText={promptText}
-        docRefs={[]}
+        docRefs={docRefs}
         attachRefs={attachRefs}
-        treeNodes={[]}
+        treeNodes={treeNodes}
         thinking={thinking}
+        thinkingUnsupported={thinkingUnsupported}
+        model={model}
+        modelOptions={modelOptions}
+        modelListLoading={modelListLoading}
+        onLoadModels={onLoadModels}
+        onSelectModel={onSelectModel}
+        onOpenSettings={onOpenSettings}
+        attachRestoreHint={attachRestoreHint}
+        focusSignal={focusSignal}
         onInput={onInput}
         onSend={onSend}
         onStop={onStop}
@@ -78,7 +100,7 @@ async function renderComposer(options: RenderOptions = {}) {
       />,
     );
   });
-  return { onInput, onSetPrompt, onThinkingChange, onSend, onStop, onAddAttachments, onRemoveAttachment, onPickLocalFiles, onPasteImages };
+  return { onInput, onSetPrompt, onThinkingChange, onSend, onStop, onAddAttachments, onRemoveAttachment, onPickLocalFiles, onPasteImages, onLoadModels, onSelectModel, onOpenSettings };
 }
 
 function buttonByLabel(label: string): HTMLButtonElement | null {
@@ -307,5 +329,209 @@ describe("AiComposer · 粘贴图片（第三方剪贴板）", () => {
     act(() => { area.dispatchEvent(textEvent); });
     expect(onPasteImages).toHaveBeenCalledTimes(1);
     expect(textEvent.defaultPrevented).toBe(false);
+  });
+});
+
+describe("AiComposer · A4 已选资料 chip 可展开", () => {
+  const treeNodes = [
+    { id: "nb1", parentId: null, nodeType: "notebook", title: "产品笔记", noteFileId: null },
+    { id: "t1", parentId: "nb1", nodeType: "note", title: "需求文档", noteFileId: "n1" },
+    { id: "t2", parentId: "nb1", nodeType: "note", title: "项目复盘", noteFileId: "n2" },
+  ] as unknown as TreeNode[];
+  const docRefs = [
+    { kind: "note" as const, id: "n1", title: "需求文档：一个非常非常长的标题用来验证单行省略" },
+    { kind: "quick-note" as const, id: "q1", title: "一条小记" },
+  ];
+
+  it("点击「N 篇文档」chip 展开：类型图标 / 标题 / 篇数 / 所在笔记本 + 更换文档（输入阶段不显示字数截断）", async () => {
+    await renderComposer({ mode: "docs", docRefs, treeNodes });
+    const chip = document.querySelector(".aiw-doc-chip")!;
+    expect(chip.textContent).toContain("2 篇文档");
+    expect(document.querySelector(".aiw-docs")).toBeNull();
+    const toggle = document.querySelector<HTMLButtonElement>(".aiw-doc-chip__toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { toggle.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    await flush();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const pop = document.querySelector(".aiw-docs")!;
+    expect(pop).toBeTruthy();
+    expect(pop.textContent).toContain("2 篇");
+    expect(pop.textContent).toContain("需求文档：一个非常非常长的标题用来验证单行省略");
+    expect(pop.textContent).toContain("产品笔记");
+    expect(pop.textContent).toContain("一条小记");
+    expect(pop.textContent).toContain("小记");
+    expect(pop.querySelectorAll(".aiw-docs__row").length).toBe(2);
+    // 长标题省略走 kit .ln-ellipsis；类型图标是既有 lucide（文档 FileText / 小记 Feather）
+    expect(pop.querySelector(".aiw-docs__name")!.className).toContain("ln-ellipsis");
+    expect(pop.querySelectorAll(".aiw-docs__icon").length).toBe(2);
+    // 输入阶段只展示现有数据，没有字数 / 截断宣传
+    expect(pop.textContent).not.toContain("字");
+    expect(pop.textContent).not.toContain("截断");
+
+    const replace = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "更换文档")!;
+    await act(async () => { replace.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    await flush(260);
+    expect(document.querySelector(".aiw-docs")).toBeNull();
+    expect(document.body.textContent).toContain("快捷选择文档组");
+  });
+
+  it("chat 模式不渲染资料 chip（纯对话判据 = caps.docs）", async () => {
+    await renderComposer({ mode: "chat", docRefs, treeNodes });
+    expect(document.querySelector(".aiw-doc-chip")).toBeNull();
+    expect(document.querySelector(".aiw-docs")).toBeNull();
+  });
+});
+
+describe("AiComposer · 261231 第三轮模型选择器（右侧发送组、附件左侧）", () => {
+  const modelButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>(".aiw-model-pill");
+  const modelMenu = (): HTMLElement | null => document.querySelector<HTMLElement>('[role="menu"][aria-label="选择模型"]');
+  const openModelMenu = async () => {
+    await act(async () => { modelButton()!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    await flush();
+  };
+
+  it("模型药丸在右侧发送组、附件左侧（不在提示词后）；左组 = 深度思考 → 提示词 → 请选择文档；文本=当前模型名 + 下拉箭头；A6 只读行已移除", async () => {
+    const onSelectModel = vi.fn();
+    const onLoadModels = vi.fn();
+    const onOpenSettings = vi.fn();
+    await renderComposer({
+      mode: "docs", thinking: true, model: "deepseek-v4-pro",
+      modelOptions: ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat"],
+      onSelectModel, onLoadModels, onOpenSettings,
+    });
+    // A6 只读行（底部第二行）已移除：不再有 .aiw-composer__meta / .aiw-provider
+    expect(document.querySelector(".aiw-composer__meta")).toBeNull();
+    expect(document.querySelector(".aiw-provider")).toBeNull();
+    const labelOf = (button: HTMLButtonElement) => button.getAttribute("aria-label") || (button.textContent ?? "").trim();
+    const tools = [...document.querySelectorAll<HTMLButtonElement>(".aiw-composer__tools > button")];
+    expect(tools.map(labelOf)).toEqual(["深度思考", "提示词", "请选择文档"]);
+    const send = [...document.querySelectorAll<HTMLButtonElement>(".aiw-composer__send > button")];
+    expect(send.map(labelOf)).toEqual(["模型：deepseek-v4-pro", "添加附件", "发送"]);
+    const pill = modelButton()!;
+    expect(send[0]).toBe(pill); // 模型药丸 = 右侧发送组第一个（附件与发送在它之后）
+    expect(pill.closest(".aiw-composer__tools")).toBeNull(); // 不再留在「提示词」后
+    expect(pill.nextElementSibling?.getAttribute("aria-label")).toBe("添加附件");
+    expect(pill.className).toContain("ln-pill");
+    expect(pill.textContent).toContain("deepseek-v4-pro");
+    // 模型名走 ln-ellipsis（超长省略、不换行）；下拉箭头固定在尾部
+    expect(pill.querySelector(".aiw-model-pill__name")?.className).toContain("ln-ellipsis");
+    expect(pill.querySelector(".aiw-model-pill__chevron")).toBeTruthy();
+    expect(pill.getAttribute("title")).toContain("默认模型在设置");
+    expect(pill.disabled).toBe(false);
+    // 仍在底部控制行同一行（不新起行）
+    expect(document.querySelectorAll(".aiw-composer__bar").length).toBe(1);
+    expect(document.querySelector(".aiw-composer__bar")?.contains(pill)).toBe(true);
+    expect(tools[tools.length - 1].compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("点击打开既有 Overlay 菜单：懒加载触发、同供应商选项 + 选中勾、选中回调并关菜单；底部「管理模型…」进设置", async () => {
+    const onSelectModel = vi.fn();
+    const onLoadModels = vi.fn();
+    const onOpenSettings = vi.fn();
+    await renderComposer({
+      model: "deepseek-v4-pro",
+      modelOptions: ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat"],
+      modelListLoading: true,
+      onSelectModel, onLoadModels, onOpenSettings,
+    });
+    await openModelMenu();
+    expect(onLoadModels).toHaveBeenCalledTimes(1);
+    const menu = modelMenu()!;
+    expect(menu).toBeTruthy();
+    expect(menu.className).toContain("ln-menu");
+    expect(menu.className).toContain("aiw-models");
+    expect(menu.textContent).toContain("正在获取模型列表…");
+    expect(menu.textContent).toContain("默认模型在设置");
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    expect(items.map((item) => (item.textContent ?? "").trim())).toEqual(["deepseek-flash", "deepseek-v4-pro", "deepseek-chat"]);
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(items[1].className).toContain("is-selected");
+    expect(items[1].querySelector(".aiw-models__check")).toBeTruthy();
+    expect(items[0].querySelector(".aiw-models__check")).toBeNull();
+
+    // 选一项：只回调 + 关菜单（不自动发送；不改设置）
+    await act(async () => { items[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    expect(onSelectModel).toHaveBeenCalledTimes(1);
+    expect(onSelectModel).toHaveBeenCalledWith("deepseek-flash");
+    await flush(250);
+    expect(modelMenu()).toBeNull();
+
+    // 再开 → 底部管理模型…进设置
+    await openModelMenu();
+    const management = [...modelMenu()!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => (item.textContent ?? "").includes("管理模型"));
+    expect(management).toBeTruthy();
+    expect(modelMenu()!.querySelector(".context-menu-sep")).toBeTruthy();
+    await act(async () => { management!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    await flush(250);
+    expect(modelMenu()).toBeNull();
+  });
+
+  it("选项始终包含当前模型（即使列表缺省）；不可用 / 忙碌时禁用；无 onSelectModel 的旧调用不渲染药丸", async () => {
+    // 当前值不在 controller 给的列表里也补进来
+    await renderComposer({ model: "custom-model", modelOptions: ["static-a"], onSelectModel: vi.fn() });
+    await openModelMenu();
+    expect([...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].map((item) => (item.textContent ?? "").trim())).toEqual(["static-a", "custom-model"]);
+    act(() => { root!.unmount(); });
+    host.remove();
+
+    // 未配置模型（model 为空）⇒ 禁用药丸 + 文案「未配置模型」
+    await renderComposer({ model: "", onSelectModel: vi.fn() });
+    const unconfigured = modelButton()!;
+    expect(unconfigured.textContent).toContain("未配置模型");
+    expect(unconfigured.disabled).toBe(true);
+    act(() => { root!.unmount(); });
+    host.remove();
+
+    // 生成中 ⇒ 禁用（与深度思考同口径）；点击不打开菜单
+    const onLoadModels = vi.fn();
+    await renderComposer({ busy: true, model: "deepseek-v4-pro", modelOptions: ["deepseek-v4-pro"], onLoadModels, onSelectModel: vi.fn() });
+    expect(modelButton()!.disabled).toBe(true);
+    await openModelMenu();
+    expect(modelMenu()).toBeNull();
+    expect(onLoadModels).not.toHaveBeenCalled();
+    act(() => { root!.unmount(); });
+    host.remove();
+
+    // 旧调用（未传 onSelectModel）：不渲染模型药丸、不新增行；未传 thinkingUnsupported 不支持提示也不出现
+    await renderComposer({ model: "deepseek-v4-pro" });
+    expect(modelButton()).toBeNull();
+    act(() => { root!.unmount(); });
+    host.remove();
+    await renderComposer();
+    expect(modelButton()).toBeNull();
+    expect(document.querySelector(".aiw-composer__meta")).toBeNull();
+  });
+
+  it("当前供应商不支持思考：保留禁用的深度思考药丸 + 原因；支持时是正常开关", async () => {
+    await renderComposer({ thinking: undefined, thinkingUnsupported: true });
+    const pill = buttonByLabel("深度思考（当前供应商不支持）")!;
+    expect(pill).toBeTruthy();
+    expect(pill.disabled).toBe(true);
+    expect(pill.getAttribute("title")).toBe("当前供应商不支持深度思考");
+    act(() => { root!.unmount(); });
+    host.remove();
+    await renderComposer({ thinking: true, thinkingUnsupported: true });
+    expect(buttonByLabel("深度思考")).toBeTruthy();
+    expect(buttonByLabel("深度思考（当前供应商不支持）")).toBeNull();
+  });
+});
+
+describe("AiComposer · A1 草稿附件提示 + A5 聚焦", () => {
+  it("attachRestoreHint=true 显示「请重新添加附件」；默认不显示", async () => {
+    await renderComposer({ attachRestoreHint: true });
+    expect(document.querySelector(".aiw-draft-hint")?.textContent).toContain("请重新添加附件");
+    act(() => { root!.unmount(); });
+    host.remove();
+    await renderComposer({ attachRestoreHint: false });
+    expect(document.querySelector(".aiw-draft-hint")).toBeNull();
+  });
+
+  it("focusSignal 变化后聚焦输入框并把光标放到末尾（快捷改写/追问写入后可继续改）", async () => {
+    await renderComposer({ input: "已有草稿", focusSignal: 1 });
+    const area = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(document.activeElement).toBe(area);
+    expect(area.selectionStart).toBe(4);
+    expect(area.selectionEnd).toBe(4);
   });
 });

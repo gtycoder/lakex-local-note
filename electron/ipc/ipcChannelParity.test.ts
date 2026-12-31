@@ -186,8 +186,12 @@ describe("IPC 通道三方一致性（C2-2）", () => {
     // → 219（261229 本地 Markdown 编辑器：local_md_import_asset 写入 assets/ 的粘贴/拖入图片）。
     // → 220（261230 本地 Markdown：local_md_import_remote_asset 复用 Lakex 下载核心把网络图片落到 assets/<笔记名>/）。
     // → 225（261230 本地 Markdown 更多选项：rename / move / delete / open_external / reveal_in_folder）。
-    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(225);
-    expect(preloadChannels().size).toBe(225);
-    expect(Object.keys(WEB_METHODS).length).toBe(225);
+    // → 226（261231 标签空间 T3/T7：reset_quick_note_tag_order —— 恢复默认标签顺序，仅清本机手动序标记）。
+    // → 228（261231 后续裁决补齐：search_quick_notes —— 小记空间内正文短语搜索；ai_writing_search —— AI 会话首条提问检索）。
+    // → 229（261231 本地 Markdown 第四轮：local_md_register_dropped_files —— 拖入 .md/.markdown 登记到历史打开；
+    //    preload 的 localMdGetDroppedFilePath 是 webUtils 同步桥、不走 invoke，不计通道）。
+    expect(registrarChannels().size, "通道数变了 ⇒ 请确认是有意的并在 commit 里说明").toBe(229);
+    expect(preloadChannels().size).toBe(229);
+    expect(Object.keys(WEB_METHODS).length).toBe(229);
   });
 });

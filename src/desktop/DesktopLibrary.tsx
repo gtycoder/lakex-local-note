@@ -5,6 +5,7 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useEditorTopVar } from "../hooks/useEditorTopVar";
 import { MultiTabEditor, type TabInfo } from "../features/editor/MultiTabEditor";
+import type { LibraryRecentNote } from "../features/editor/libraryRecent";
 import type { LakeEditorInstance } from "../features/editor/lakeRuntime";
 import type { EditorCaptureRegistrar } from "../core/editorCapture";
 
@@ -20,6 +21,10 @@ export interface DesktopLibraryProps {
   editorPrefs: { fontSize: number; showToolbar?: boolean; floatingToolbar?: boolean; blockHandle?: boolean };
   /** 每个文档 tab 的笔记本名（面包屑首段）：透传给 EditorTab，由它自渲染面包屑。 */
   notePathTitle: (noteId: string) => string | null;
+  /** 每个文档 tab 的父文档链（K3 面包屑，不含笔记本与当前文档）：透传给 EditorTab。 */
+  notePathAncestors?: (noteId: string) => ReadonlyArray<{ noteId: string; title: string }>;
+  /** 点面包屑祖先文档（K3）：上层先走保存闸再在当前页签打开。 */
+  onOpenAncestor?: (noteId: string) => void;
   /** 工作区级可见性（keep-alive：小记模式隐藏知识库但不卸载，切回时避免重建全部 Lake 编辑器） */
   visible?: boolean;
   moreMenuWrapRef: RefObject<HTMLDivElement>;
@@ -61,6 +66,18 @@ export interface DesktopLibraryProps {
   /** 文档标题左侧图标改名（261214）：复用目录树 setNodeIcon。 */
   onChangeIcon?: (noteId: string, icon: string | null) => void;
   onCreateNote: () => void;
+  /** 知识库空态分型（K1）：false = 库内无活跃文档；true = 有文档没开页签；null = 目录尚未加载完。 */
+  libraryHasDocs?: boolean | null;
+  /** 空态次级「搜索笔记」= 打开搜索面板（⌘K）。 */
+  onOpenSearch?: () => void;
+  /** 刚关闭的知识库页签数（K2）：给空态/切换器/标签右键菜单的「重新打开关闭的页签」。 */
+  closedTabCount?: number;
+  onReopenClosedTab?: () => void;
+  /** 知识库空态「最近打开」（261231 第四轮）：设备本地，最多 8 条；无有效记录不占位。 */
+  recentNotes?: readonly LibraryRecentNote[];
+  onOpenRecentNote?: (noteId: string) => void;
+  onRemoveRecentNote?: (noteId: string) => void;
+  onClearRecentNotes?: () => void;
   /**
    * 增强大纲：作为「编辑区内部的一块」渲染在 .document-pane 里（260922 A 方案）。
    * 由 App 传入（它持有大纲状态/回调），但 DOM 落在编辑区内 ⇒ 与编辑区同一块表面、
@@ -73,12 +90,14 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
   const {
     tabs, activeNoteId, tocEnabled, outlineEnhance, topbarLeading, topbarTrailing,
     wideMode, editorPrefs,
-    moreMenuWrapRef, onToggleMoreMenu, notePathTitle,
+    moreMenuWrapRef, onToggleMoreMenu, notePathTitle, notePathAncestors, onOpenAncestor,
     lockedNoteIds, cloudDeletedNoteIds, onToggleNoteLock, onExportBitableCsv, pinnedNoteIds,
     onTabChange, onTabClose, onTabsReorder, onTogglePin, onContentChange,
     splitPair, onActivateSplit, onCloseSplit, onExitSplit, onSwapSplit,
     onEditorReady,
   onEditorCapture, onReloadNote, onCreateNote, onOpenTrash, outlineSlot, onRenameTitle, onChangeIcon,
+    libraryHasDocs, onOpenSearch, closedTabCount, onReopenClosedTab,
+    recentNotes, onOpenRecentNote, onRemoveRecentNote, onClearRecentNotes,
     visible = true,
   } = props;
 
@@ -99,6 +118,8 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
         topbarLeading={topbarLeading}
         topbarTrailing={topbarTrailing}
         notePathTitle={notePathTitle}
+        notePathAncestors={notePathAncestors}
+        onOpenAncestor={onOpenAncestor}
         moreMenuWrapRef={moreMenuWrapRef}
         onToggleMoreMenu={onToggleMoreMenu}
         onTabChange={onTabChange}
@@ -126,7 +147,15 @@ export function DesktopLibrary(props: DesktopLibraryProps) {
         onChangeIcon={onChangeIcon}
         onOpenHistory={props.onOpenHistory}
         onRetryBody={props.onRetryBody}
-        emptyAction={<button className="ln-btn ln-btn--primary" onClick={onCreateNote}>新建文档</button>}
+        libraryHasDocs={libraryHasDocs}
+        onCreateNote={onCreateNote}
+        onOpenSearch={onOpenSearch}
+        closedTabCount={closedTabCount}
+        onReopenClosedTab={onReopenClosedTab}
+        recentNotes={recentNotes}
+        onOpenRecentNote={onOpenRecentNote}
+        onRemoveRecentNote={onRemoveRecentNote}
+        onClearRecentNotes={onClearRecentNotes}
       />
       {outlineSlot}
     </section>

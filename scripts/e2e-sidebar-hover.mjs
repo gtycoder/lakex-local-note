@@ -77,7 +77,7 @@ results.insidePanel = await mode();
 // ⑥ 移到正文 ⇒ 过 220ms 收起
 await move(700, 320); await waitFor(isMode("collapsed"), 1500);
 results.afterLeave = await mode();
-// ⑦ 回轨上等浮出，点面板 pin ⇒ 固定
+// ⑦ 回轨上等浮出，点面板 pin ⇒ 固定（261231 二改：知识库恢复原按钮，不再走「更多」菜单）
 await move(railMid.x, railMid.y); await waitFor(isMode("floating"), 2500);
 const pin = await pinPoint();
 if (pin) await click(pin.x, pin.y);

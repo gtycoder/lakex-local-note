@@ -8,9 +8,9 @@ const suspendState = vi.hoisted(() => ({ suspend: false }));
 vi.mock("../../features/quickNotes/QuickNoteEditor", () => {
   const pending = new Promise<void>(() => { /* 永不 resolve：模拟 chunk 未到 */ });
   return {
-    QuickNoteEditor: () => {
+    QuickNoteEditor: (props: { placeholder?: string }) => {
       if (suspendState.suspend) throw pending;
-      return createElement("div", { className: "quick-note-editor-stub" });
+      return createElement("div", { className: "quick-note-editor-stub", "data-placeholder": props.placeholder ?? "" });
     },
   };
 });
@@ -25,6 +25,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -105,6 +106,39 @@ describe("QuickNoteComposer（261110 第二批）", () => {
     expect(onTagIdsChange).toHaveBeenCalledWith([]);
     const publish = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-composer-actions button")].find((b) => (b.textContent ?? "") === "小记一下")!;
     expect(publish.className).toContain("ln-btn--primary");
+  });
+
+  it("Q5 写作卡空草稿把 placeholder 交给编辑器；编辑既有小记（inline）不传", () => {
+    const props = render();
+    expect(document.body.querySelector<HTMLElement>(".quick-note-editor-stub")!.dataset.placeholder).toBe("记下此刻的想法…");
+    expect(document.body.querySelector<HTMLElement>(".quick-note-editor-stub")!.getAttribute("data-placeholder")).toBe("记下此刻的想法…");
+    act(() => root.render(createElement(QuickNoteComposer, { ...props, variant: "inline" as const })));
+    expect(document.body.querySelector<HTMLElement>(".quick-note-editor-stub")!.getAttribute("data-placeholder")).toBe("");
+  });
+
+  it("Q5 保存成功后的行内轻提示「已保存 HH:MM」只在 pane 动作行内显示（role=status），不是 toast", () => {
+    const props = render();
+    expect(document.body.querySelector(".quick-note-saved-hint")).toBeNull();
+    act(() => root.render(createElement(QuickNoteComposer, { ...props, savedHint: "已保存 14:32" })));
+    const hint = document.body.querySelector<HTMLElement>(".quick-note-saved-hint")!;
+    expect(hint).not.toBeNull();
+    expect(hint.getAttribute("role")).toBe("status");
+    expect(hint.textContent).toBe("已保存 14:32");
+    expect(hint.closest(".quick-note-composer-actions")).not.toBeNull();
+    // inline 编辑不显示写作卡提示
+    act(() => root.render(createElement(QuickNoteComposer, { ...props, variant: "inline" as const, savedHint: "已保存 14:32" })));
+    expect(document.body.querySelector(".quick-note-saved-hint")).toBeNull();
+  });
+
+  it("Q5 主按钮提示露出既有快捷键 ⌘/Ctrl+Enter（aria-keyshortcuts + Tooltip）", async () => {
+    render();
+    const publish = [...document.body.querySelectorAll<HTMLButtonElement>(".quick-note-composer-actions button")].find((b) => (b.textContent ?? "") === "小记一下")!;
+    expect(publish.getAttribute("aria-keyshortcuts")).toBe("Meta+Enter Control+Enter");
+    act(() => { publish.focus(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 360)); });
+    const tip = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(tip?.textContent ?? "").toContain("小记一下");
+    expect(tip?.textContent ?? "").toContain("⌘/Ctrl + Enter");
   });
 });
 describe("小记保存快捷键（261121 用户点单：⌘S = 正常保存）", () => {

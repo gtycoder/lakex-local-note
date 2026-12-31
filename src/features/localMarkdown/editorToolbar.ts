@@ -14,7 +14,7 @@ import { redoCommand, undoCommand } from "@milkdown/kit/plugin/history";
 import { isMarkActive } from "@milkdown/kit/prose";
 import { redoDepth, undoDepth } from "@milkdown/kit/prose/history";
 import type { Mark, MarkType } from "@milkdown/kit/prose/model";
-import { NodeSelection, type EditorState } from "@milkdown/kit/prose/state";
+import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import { imageBlockSchema } from "@milkdown/kit/component/image-block";
 import { toggleLinkCommand } from "@milkdown/kit/component/link-tooltip";
 import {
@@ -304,7 +304,10 @@ export type LocalMdCommand =
   | "bold" | "italic" | "strikethrough" | "underline" | "inlineCode" | "superscript" | "subscript"
   | "clearFormat"
   | "unorderedList" | "orderedList" | "taskList" | "quote" | "link" | "hr"
-  | "image" | "table" | "codeBlock" | "mathBlock" | "footnote";
+  | "image" | "table" | "codeBlock" | "mathBlock" | "footnote"
+  /** 261231 第四轮：斜杠菜单的文本块命令（作用于当前块）。 */
+  | "paragraph" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6"
+  | "frontmatter";
 
 /** 清除选区行内格式（Lakex clearFormat 同口径：只清行内 marks，不动块级样式）；空选区清 storedMarks。 */
 export function clearFormatAtSelection(ctx: Ctx): boolean {
@@ -339,6 +342,38 @@ export function setHeadingAtSelection(ctx: Ctx, level: number | null): boolean {
   return true;
 }
 
+/**
+ * 在文档开头插入 Frontmatter（文档属性）并删除触发斜杠的空段落；单事务，可撤销。
+ * 复用 Crepe / plugin-frontmatter 的 `InsertFrontmatter` 命令（不重写 YAML 解析）；已有 frontmatter 时不做。
+ */
+export function insertFrontmatterAtSelection(ctx: Ctx): boolean {
+  const view = ctx.get(editorViewCtx);
+  const state = view.state;
+  if (state.doc.firstChild?.type.name === "frontmatter") return false;
+  const { $from } = state.selection;
+  if (!($from.depth === 1 && $from.parent.type.name === "paragraph" && $from.parent.content.size === 0)) return false;
+  // 先删掉当前的斜杠空段落；命令会在文档头插入 frontmatter 并把选区放进属性里。
+  const tr = state.tr.delete($from.before(1), $from.after(1));
+  const commands = ctx.get(commandsCtx);
+  // commands.get("InsertFrontmatter") 返回命令工厂（与 Crepe insertFrontmatterFromSlash 同口径：.get("InsertFrontmatter")()），
+  // 再以 (state, dispatch) 调用；不能用 SliceType 对象（key 是 { name }，get 只认字符串名）。
+  const factory = commands.get("InsertFrontmatter") as unknown as
+    | ((payload?: unknown) => (state: EditorState, dispatch?: (transaction: Transaction) => void) => boolean)
+    | undefined;
+  if (typeof factory !== "function") return false;
+  const insert = factory();
+  if (typeof insert !== "function") return false;
+  let inserted: Transaction | null = null;
+  const ok = insert(state.apply(tr), (transaction) => { inserted = transaction; });
+  if (!ok || !inserted) return false;
+  const result: Transaction = inserted;
+  result.steps.forEach((step) => { tr.step(step); });
+  tr.setSelection(TextSelection.create(tr.doc, result.selection.from));
+  view.dispatch(tr.scrollIntoView());
+  view.focus();
+  return true;
+}
+
 /** 执行 Lakex 工具栏同名的 Markdown/Obsidian 可承载命令。 */
 export function runLocalMdCommand(ctx: Ctx, command: LocalMdCommand): boolean {
   const commands = ctx.get(commandsCtx);
@@ -370,6 +405,14 @@ export function runLocalMdCommand(ctx: Ctx, command: LocalMdCommand): boolean {
     case "codeBlock": commands.call(setBlockTypeCommand.key, { nodeType: codeBlockSchema.type(ctx) }); return true;
     case "mathBlock": commands.call(addBlockTypeCommand.key, { nodeType: codeBlockSchema.type(ctx), attrs: { language: "LaTeX" } }); return true;
     case "footnote": commands.call(insertFootnoteCommand.key); return true;
+    case "paragraph": commands.call(setBlockTypeCommand.key, { nodeType: paragraphSchema.type(ctx) }); return true;
+    case "heading1": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 1 } }); return true;
+    case "heading2": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 2 } }); return true;
+    case "heading3": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 3 } }); return true;
+    case "heading4": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 4 } }); return true;
+    case "heading5": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 5 } }); return true;
+    case "heading6": commands.call(setBlockTypeCommand.key, { nodeType: headingSchema.type(ctx), attrs: { level: 6 } }); return true;
+    case "frontmatter": return insertFrontmatterAtSelection(ctx);
     default: return false;
   }
 }

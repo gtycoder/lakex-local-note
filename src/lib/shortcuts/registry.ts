@@ -20,6 +20,7 @@ export type ShellCommandId =
   | "global-search"
   | "new-document"
   | "close-tab"
+  | "reopen-closed-tab"
   | "prev-tab"
   | "next-tab"
   | "sync"
@@ -48,6 +49,7 @@ export const SHELL_COMMANDS: readonly ShellCommandDef[] = [
   { id: "global-search", settingId: "shortcut-search", label: "打开全局搜索（标题和正文）", keywords: "搜索 快捷键 ⌘P ⌘K", chords: ["Mod+KeyP", "Mod+KeyK"] },
   { id: "new-document", settingId: "shortcut-new-document", label: "新建文档（知识库=弹窗新建，日记=今天新建）", keywords: "新建 文档 日记 今天 ⌘N 快捷键", chords: ["Mod+KeyN"] },
   { id: "close-tab", settingId: "shortcut-close-tab", label: "关闭当前标签", keywords: "关闭 标签 页签 ⌘W 快捷键", chords: ["Mod+KeyW"] },
+  { id: "reopen-closed-tab", settingId: "shortcut-reopen-closed-tab", label: "重新打开刚关闭的标签", keywords: "重新打开 恢复 关闭 标签 页签 ⇧⌘T 快捷键", chords: ["Mod+Shift+KeyT"] },
   // 标签切换两条通道并存：⇧⌘[ / ⇧⌘]（思源 goToTabPrev/Next）+ ⌃⇥ / ⌃⇧⇥（思源 goToEditTabNext/Prev）。
   { id: "prev-tab", settingId: "shortcut-prev-tab", label: "上一个标签", keywords: "上一个 标签 切换 ⇧⌘[ 快捷键", chords: ["Mod+Shift+BracketLeft", "Ctrl+Shift+Tab"] },
   { id: "next-tab", settingId: "shortcut-next-tab", label: "下一个标签", keywords: "下一个 标签 切换 ⇧⌘] 快捷键", chords: ["Mod+Shift+BracketRight", "Ctrl+Tab"] },

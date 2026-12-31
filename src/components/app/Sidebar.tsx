@@ -11,7 +11,7 @@
  * 新建/重命名只走统一弹窗（261105 用户验收，无内联创建行）。
  */
 import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Book, ChevronsDownUp, Focus, Pin, Plus, RefreshCw } from "lucide-react";
+import { Book, ChevronsDownUp, FilePlus, Focus, Pin, Plus, RefreshCw } from "lucide-react";
 import { escapeId } from "../../lib/cssEscape";
 import type { TreeNode } from "../../lib/types";
 import { buildTreeIndex, visibleTreeChildren, visibleTreeRows } from "../../core/treeIndex";
@@ -23,6 +23,7 @@ import { SIDEBAR_DEFAULT_WIDTH } from "../../core/layoutConstants";
 import { Menu } from "../ui/Overlay";
 import type { ExportFormat } from "../ui/ExportSubmenuItem";
 import { rubberBandWidth, SplitHandle } from "../ui/SplitHandle";
+import { SpaceHeader } from "./SpaceHeader";
 
 /** 261107：图标选择器 + 表情源表按需加载（入口不再静态背约 41KB gzip）。 */
 const NodeIconPicker = lazy(() => import("./NodeIconPicker").then((m) => ({ default: m.NodeIconPicker })));
@@ -60,6 +61,8 @@ import {
 } from "../../features/sidebar/pinnedTree";
 // D-04②（261125）：多选/批量状态机与动作搬到 hooks/useTreeSelectionBatch.ts（纯搬家，本文件只接线）。
 import { useTreeSelectionBatch } from "../../hooks/useTreeSelectionBatch";
+import { resolveNewNoteParent } from "../../features/sidebar/newDocumentTarget";
+import { readTreeSortMode, sortTreeIndex, TREE_SORT_HINT, writeTreeSortMode, type TreeSortMode } from "../../features/sidebar/treeSort";
 
 // 261112 R2 S6：目录行的 7 个内部组件搬到 ./sidebar/（纯搬移，不改 props/行为）。
 import { selectableVisibleOrder } from "../../core/treeSelection";
@@ -128,6 +131,8 @@ interface SidebarProps {
   onSidebarHold?: (active: boolean) => void;
   /** 右键「打标签…」保存后通知宿主（刷新标签空间/筛选数据；与属性面板同一条通路）。 */
   onTagsChanged?: () => void;
+  /** K8：空间头＋菜单「新建文档」= 与空态/⌘N 同一套 App 新建弹窗（落点走当前活动文档父级规则）。 */
+  onCreateDocument?: () => void;
 }
 
 export const Sidebar = memo(function Sidebar(props: SidebarProps) {
@@ -185,6 +190,8 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   }, [expanded]);
 
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** K6（261231 批准）：目录纯视图排序（设备本地偏好；默认手动；不改 sort_order / 不进同步）。 */
+  const [sortMode, setSortMode] = useState<TreeSortMode>(() => readTreeSortMode());
   /** 右键「打标签…」：记录目标文档（id + 标题），用 NoteTagDialog 复用属性面板的标签编辑行。 */
   const [tagEditor, setTagEditor] = useState<{ noteId: string; title: string } | null>(null);
   /** 桌面「置顶」：纯设备本地的入口列表（不改原目录、不写库、不进 S3）。 */
@@ -223,7 +230,9 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
    */
   const [collapsedZoneExpanded, setCollapsedZoneExpanded] = useState<Set<string>>(() => new Set());
   // ===== 目录索引 =====
-  const treeIndex = useMemo(() => buildTreeIndex(props.nodes, ""), [props.nodes]);
+  const rawTreeIndex = useMemo(() => buildTreeIndex(props.nodes, ""), [props.nodes]);
+  /** 渲染/多选/虚拟列表用的树索引（按 K6 排序偏好重排同级；原索引仍用于拖拽落位计算）。 */
+  const treeIndex = useMemo(() => sortTreeIndex(rawTreeIndex, sortMode), [rawTreeIndex, sortMode]);
   const roots = useMemo(() => visibleTreeChildren(treeIndex, null), [treeIndex]);
   // ===== 「已收起」笔记本分区（261120）=====
   const collapsedIdSet = useMemo(() => new Set(collapsedNotebookIds), [collapsedNotebookIds]);
@@ -246,7 +255,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   /** 置顶状态读写（设备本地）；节点 id 与目录树同源。 */
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const refreshPinnedState = useCallback(() => setPinnedIds(readPinnedTreeIds()), []);
-
   // 置顶是快捷入口，每篇文档在批量操作中按原目录行的位置计入一次。
   const activeRows = useMemo(() => visibleTreeRows(treeIndex, activeRoots, expanded), [treeIndex, activeRoots, expanded]);
   const collapsedRows = useMemo(() => (
@@ -309,6 +317,13 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     pinnedSet,
     refreshPinnedState,
   });
+
+  /** K6：切排序方式（设备本地持久化 + 既有轻量提示；非手动时拖拽停用）。 */
+  const changeSortMode = useCallback((mode: TreeSortMode) => {
+    setSortMode(mode);
+    writeTreeSortMode(mode);
+    setBatchNotice(mode === "manual" ? "已恢复手动排序" : TREE_SORT_HINT[mode]);
+  }, [setBatchNotice]);
 
   /** 目录刷新（右上角刷新按钮）：重读整棵树，进行中把图标转起来并禁用，避免连点。 */
   const refreshTree = useCallback(async () => {
@@ -432,6 +447,16 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     if (parentId) setExpanded((current) => expandAncestors(current, props.nodes, parentId));
     openCreateDialog(kind, parentId);
   };
+
+  /** K8：＋ 菜单首项「新建文档」。生产环境走 App 统一新建弹窗（与空态/⌘N 同一入口 + 同一落点规则）；
+   *  独立渲染 Sidebar 的场景（测试/嵌入）回落到本组件的统一新建弹窗，父级同样按当前活动文档父级解析。 */
+  const openNewDocumentDialog = useCallback(() => {
+    setMenuOpen(false);
+    if (props.onCreateDocument) { props.onCreateDocument(); return; }
+    const parentId = resolveNewNoteParent(props.nodes, props.activeId);
+    if (parentId) setExpanded((current) => expandAncestors(current, props.nodes, parentId));
+    openCreateDialog("note", parentId);
+  }, [props.onCreateDocument, props.nodes, props.activeId, openCreateDialog]);
 
   /** 统一弹窗提交：创建 → 关闭 → 选中并滚动到新节点；失败在弹窗内显示且不关闭。 */
   const submitCreate = useCallback(async (title: string) => {
@@ -702,11 +727,16 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     beginTreeDrag, consumeSuppressedClick,
   } = useTreeDrag({
     nodes: props.nodes,
-    treeIndex,
+    treeIndex: rawTreeIndex,
     onMoveNode: props.onMoveNode,
     directoryRef: sidebarRef,
     onExpandDropTarget: expandDropTarget,
   });
+  /** K6：非手动排序时禁用拖拽（点击/展开照常；提示行说明原因，拖拽不再改动手动顺序）。 */
+  const beginTreeDragOrBlock = useCallback((event: React.PointerEvent, id: string) => {
+    if (sortMode !== "manual") return;
+    beginTreeDrag(event, id);
+  }, [beginTreeDrag, sortMode]);
 
   // W-2-B：聚合对象 useMemo 化——props 稳定后 TreeRow memo 才能在按键路径命中
 
@@ -778,7 +808,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
 
     editingId,
     onBeginRename: beginRename,
-    onPointerDown: beginTreeDrag,
+    onPointerDown: beginTreeDragOrBlock,
     consumeSuppressedClick,
     onContext: setContextNode,
     onContextMenu: openContext,
@@ -789,7 +819,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     lockedNoteIds: props.lockedNoteIds,
     selectedIds: selectedIdSet,
     onRowClick: handleRowClick,
-  }), [treeIndex, props.activeId, context?.id ?? null, expanded, draggingId, dragMoved, dropTarget, dropParentId, draggedParentId, releasingId, editingId, beginRename, beginTreeDrag, setContextNode, openContext, openCreateMenu, toggleNode, props.onSelect, setTreeIcon, props.lockedNoteIds, selectedIdSet, handleRowClick]);
+  }), [treeIndex, props.activeId, context?.id ?? null, expanded, draggingId, dragMoved, dropTarget, dropParentId, draggedParentId, releasingId, editingId, beginRename, beginTreeDragOrBlock, setContextNode, openContext, openCreateMenu, toggleNode, props.onSelect, setTreeIcon, props.lockedNoteIds, selectedIdSet, handleRowClick]);
   /**
    * 「已收起」分区的行 props：把展开态/切换换成**分区自己那份**（默认空 = 子级默认收起）。
    * ⚠️ 三角（onToggle）和**行点击**（onRowClick）都要换 —— 目录里点笔记本行本身就是展开/收起，
@@ -825,10 +855,10 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         if (!splitDraggingRef.current) props.onPreviewLeave();
       }}
     >
-      {/* 目录栏头部：左侧「目录」标题 + 右侧操作图标（与大纲栏 header 同一层视觉）。 */}
-      <div className="sidebar-toolbar-row desktop-only">
-        <span className="sidebar-toolbar-title">目录</span>
-        <div className="list-heading">
+      {/* 空间头（261231 六空间统一）：知识库 icon + 名称 + 原有目录动作按钮。
+          261231 用户二改：知识库「用回原来的按钮样式，不要都放在更多里」⇒
+          固定目录 / 刷新目录 / 全部收起 / 定位到当前文档 直接平铺，与新建一起常驻；不再渲染「更多」菜单。 */}
+      <SpaceHeader glyph="library" name="知识库">
         {props.onToggleDock && (
           <button
             className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent pin-btn${props.docked ? " is-active" : ""}`}
@@ -837,28 +867,28 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             aria-label={props.docked ? "取消固定目录" : "固定目录"}
             aria-keyshortcuts="Meta+]"
             aria-pressed={!!props.docked}
-          ><Pin size={14} /></button>
+          ><Pin size={14} aria-hidden="true" /></button>
         )}
-        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent refresh-btn" onClick={() => void refreshTree()} title="刷新目录" aria-label="刷新目录" disabled={refreshing}><RefreshCw size={14} className={refreshing ? "spin" : undefined} /></button>
-        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent collapse-all-btn" onClick={() => setExpanded(new Set())} title="全部收起" disabled={expanded.size === 0}><ChevronsDownUp size={14} /></button>
-        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent locate-btn" onClick={locateActive} title="定位到当前文档" disabled={!props.activeId} aria-label="定位到当前文档"><Focus size={14} /></button>
+        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent refresh-btn" onClick={() => void refreshTree()} title="刷新目录" aria-label="刷新目录" disabled={refreshing}><RefreshCw size={14} className={refreshing ? "spin" : undefined} aria-hidden="true" /></button>
+        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent collapse-all-btn" onClick={() => setExpanded(new Set())} title="全部收起" aria-label="全部收起" disabled={expanded.size === 0}><ChevronsDownUp size={14} aria-hidden="true" /></button>
+        <button className="dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent locate-btn" onClick={locateActive} title="定位到当前文档" aria-label="定位到当前文档" disabled={!props.activeId}><Focus size={14} aria-hidden="true" /></button>
         <div className="create-menu-wrap" ref={menuRef}>
           <button ref={createButtonRef} className={`dock-icon-btn ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent create-btn${menuOpen ? " is-active" : ""}`} onClick={() => {
             if (menuOpen) setMenuOpen(false);
             else { updateCreateMenuPosition(); setMenuOpen(true); }
-          }} title="新建" aria-label="新建" aria-pressed={menuOpen}><Plus size={14} /></button>
+          }} title="新建" aria-label="新建" aria-haspopup="menu" aria-expanded={menuOpen} aria-pressed={menuOpen}><Plus size={14} aria-hidden="true" /></button>
           {/* 261208 D1：常驻渲染（open 传参），关闭时先播 150ms 退场再卸载。 */}
           {createMenuPosition && (
             /* 表面/条目规格与目录右键菜单**同款**（用户 261111）：context-menu 表面 + ln-menu__item + 15px 图标 + span；
-               本菜单只保留「新建笔记本」（user 260918；文档/分组创建走选中节点的右键）。「导入」不属于这个位置（用户 261111 点单移除）。 */
+               K8（261231 批准）：二选一 = 新建文档（首项，⌘N）/ 新建笔记本…；不再有「更多」，导入仍不属于这个位置。 */
             <Menu open={menuOpen} surfaceClassName="context-menu" onDismiss={() => setMenuOpen(false)} surfaceRef={createMenuRef}
               style={{ position: "fixed", top: createMenuPosition.top, left: createMenuPosition.left, width: createMenuPosition.width }}>
+              <button className="ln-menu__item" role="menuitem" onClick={openNewDocumentDialog} title="新建文档（⌘N）" aria-keyshortcuts="Meta+N"><FilePlus size={15} aria-hidden="true" /><span>新建文档</span></button>
               <button className="ln-menu__item" role="menuitem" onClick={() => create("notebook")}><Book size={15} aria-hidden="true" /><span>新建笔记本</span></button>
             </Menu>
           )}
         </div>
-      </div>
-      </div>
+      </SpaceHeader>
       {showPinnedSection && (
         <SidebarPinnedSection
           nodes={props.nodes}
@@ -871,6 +901,12 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           onContextMenu={openPinnedContext}
           onReorder={reorderPinned}
         />
+      )}
+      {sortMode !== "manual" && (
+        <div className="tree-sort-hint" role="note">
+          <span>{TREE_SORT_HINT[sortMode]}</span>
+          <button type="button" className="ln-btn ln-btn--link ln-btn--compact" onClick={() => changeSortMode("manual")}>恢复手动</button>
+        </div>
       )}
       <nav className="note-list tree-list" ref={setTreeScroller} data-directory-row-count={activeRows.length} onClick={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains("tree-window")) cancelSelection(); }}>
         {windowDirectory && activeRows.length > 0
@@ -899,6 +935,19 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
             : collapsedRoots.map(node => <TreeRow key={node.id} node={node} depth={0} {...collapsedZoneRowProps} />)}
         </SidebarCollapsedSection>
       )}
+      {/* K9（261231 批准）：目录多选时出现轻量批量条 —— 已选 n 项 + 移动到… / 删除 / 导出… / 取消，
+          复用现有右键批量动作；仅多选时出现，不常驻。 */}
+      {selection.ids.length > 0 && (
+        <div className="tree-batch-bar" role="group" aria-label="批量操作">
+          <span className="tree-batch-bar__count">已选 {selection.ids.length} 项</span>
+          <div className="tree-batch-bar__actions">
+            <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" disabled={!selectionActions.move || batchBusy} onClick={openMoveDialog}>移动到…</button>
+            <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact ln-btn--danger-text" disabled={!selectionActions.trash || batchBusy} title={selectionActions.trash ? undefined : "只有文档可以删除（分组请先取消选择）"} onClick={() => void trashSelected()}>删除</button>
+            <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" disabled={selection.ids.length === 0 || batchBusy} onClick={() => void exportSelected()}>导出…</button>
+            <button type="button" className="ln-btn ln-btn--ghost ln-btn--compact" disabled={batchBusy} onClick={cancelSelection}>取消</button>
+          </div>
+        </div>
+      )}
       {batchMenu && (
         <TreeSelectionContextMenu
           x={batchMenu.x}
@@ -917,7 +966,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
           onClose={() => setBatchMenu(null)}
         />
       )}
-      {contextNode && shownContextMenu && <ContextMenu open={contextMenu !== null} node={contextNode} x={shownContextMenu.x} y={shownContextMenu.y} onRename={menuRename} onMove={() => { if (contextNode) openMoveForNode(contextNode); }} onDelete={menuDelete} onCopyMarkdown={() => props.onCopyMarkdown(contextNode)} onExportAs={(format) => props.onExportAs(contextNode, format)} onCopyPaths={() => props.onCopyPaths(contextNode)} onShowInfo={() => props.onShowInfo(contextNode)} onOpenHistory={() => props.onOpenHistory(contextNode)} locked={contextNode.noteFileId ? props.lockedNoteIds.has(contextNode.noteFileId) : false} onToggleLock={() => props.onToggleLockNote(contextNode)} onAddTags={() => setTagEditor({ noteId: contextNode.noteFileId ?? contextNode.id, title: contextNode.title })} onDuplicate={() => { if (contextNode) duplicateOne(contextNode); }} pinned={pinnedSet.has(contextNode.id)} onTogglePin={() => togglePinNode(contextNode)} collapsible={canCollapseNotebook(contextNode)} collapsed={collapsedIdSet.has(contextNode.id)} onToggleCollapse={() => toggleCollapseNode(contextNode)} onCreateSibling={(position, kind) => createSibling(contextNode, position, kind)} busy={batchBusy} onClose={() => setContextMenu(null)} />}
+      {contextNode && shownContextMenu && <ContextMenu open={contextMenu !== null} node={contextNode} x={shownContextMenu.x} y={shownContextMenu.y} onRename={menuRename} onMove={() => { if (contextNode) openMoveForNode(contextNode); }} onDelete={menuDelete} onCopyMarkdown={() => props.onCopyMarkdown(contextNode)} onExportAs={(format) => props.onExportAs(contextNode, format)} onCopyPaths={() => props.onCopyPaths(contextNode)} onShowInfo={() => props.onShowInfo(contextNode)} onOpenHistory={() => props.onOpenHistory(contextNode)} locked={contextNode.noteFileId ? props.lockedNoteIds.has(contextNode.noteFileId) : false} onToggleLock={() => props.onToggleLockNote(contextNode)} onAddTags={() => setTagEditor({ noteId: contextNode.noteFileId ?? contextNode.id, title: contextNode.title })} onDuplicate={() => { if (contextNode) duplicateOne(contextNode); }} pinned={pinnedSet.has(contextNode.id)} onTogglePin={() => togglePinNode(contextNode)} collapsible={canCollapseNotebook(contextNode)} collapsed={collapsedIdSet.has(contextNode.id)} onToggleCollapse={() => toggleCollapseNode(contextNode)} onCreateSibling={(position, kind) => createSibling(contextNode, position, kind)} sortMode={sortMode} onChangeSortMode={changeSortMode} busy={batchBusy} onClose={() => setContextMenu(null)} />}
       {/* 261208 D1：常驻渲染（open 传参），关闭时先播 150ms 退场再卸载；目标留在 createMenu 里供退场帧使用。 */}
       {createMenu && <CreateMenu anchor={createMenu.anchor} open={createMenuOpen} onNewChild={(kind) => createChild(createMenu.node, kind)} importTarget={containerAncestorOf(createMenu.node.id)} onImport={(targetId, kind) => void startImport(targetId, kind)} onClose={() => setCreateMenuOpen(false)} />}
       {editingId && <TreeRenameDialog key={editingId} initial={editingTitle} onCancel={cancelRename} onConfirm={submitRename} />}

@@ -17,6 +17,7 @@ import { newDraft, draftOf, hasDraftContent, isDraftDirty, isDraftBodyDirty, has
 import type { QuickNoteImage, QuickNoteListSummary, QuickNoteTag } from "../../lib/types";
 import type { QuickNoteEditorApi } from "./QuickNoteEditor";
 import { listSummaryOf, type QuickNoteListApi } from "./useQuickNoteList";
+import { shouldRestoreCreateFocus } from "./quickNoteSaveFeedback";
 
 export interface QuickNoteDraftSaveApi {
   createDraft: DraftState;
@@ -31,7 +32,7 @@ export interface QuickNoteDraftSaveApi {
   /** 有未保存改动（新建草稿有内容，或编辑中的草稿与载入基线不同）。 */
   dirty: boolean;
   saveDraft(clicked: DraftState): Promise<{ ok: boolean; id: string | null }>;
-  saveDraftAndSync(clicked: DraftState): Promise<void>;
+  saveDraftAndSync(clicked: DraftState): Promise<{ ok: boolean; id: string | null }>;
   saveBeforeSwitch(): Promise<boolean>;
   cancelDraft(draft: DraftState): Promise<void>;
   startEditing(item: QuickNoteListSummary): Promise<void>;
@@ -59,6 +60,9 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
   const [saving, setSaving] = useState(false);
   /** 「保存并同步」的网络阶段（与 saving 分开：保存是本地写，同步是维护域网络操作）。 */
   const [syncing, setSyncing] = useState(false);
+  /** Q5 连续记录：新建小记保存成功后，把焦点还给重挂的新草稿（只认那条新草稿的编辑器就绪；用户没点别处时）。 */
+  const pendingCreateFocusDraftIdRef = useRef<string | null>(null);
+  const pendingCreateFocusTimerRef = useRef<number | null>(null);
 
   /** 编辑器句柄**按草稿 id** 存（写作面板与内联编辑会同时挂两个实例，共用一个 ref 会互相覆盖）。 */
   const draftEditorsRef = useRef(new Map<string, QuickNoteEditorApi>());
@@ -249,7 +253,17 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
         return [listSummaryOf(saved), ...without].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       });
       if (isEditing) settleAfterSave(draft, { text, body, images: saved.content.images.map((image) => ({ image, source: "saved" as const })), tagIds: saved.content.tagIds });
-      else if (createDraft.id === draft.id) setCreateDraft(newDraft());
+      else if (createDraft.id === draft.id) {
+        // Q5：保存后保留列表滚动位置不动，重挂的新草稿就绪时把焦点还回来（不弹 toast，行内提示由宿主给）。
+        const nextDraft = newDraft();
+        pendingCreateFocusDraftIdRef.current = nextDraft.id;
+        if (pendingCreateFocusTimerRef.current !== null) window.clearTimeout(pendingCreateFocusTimerRef.current);
+        pendingCreateFocusTimerRef.current = window.setTimeout(() => {
+          pendingCreateFocusDraftIdRef.current = null;
+          pendingCreateFocusTimerRef.current = null;
+        }, 2000);
+        setCreateDraft(nextDraft);
+      }
       return { ok: true, id: saved.id };
     } catch (reason) { setError(`保存小记失败：${getNativeErrorMessage(reason)}`); return { ok: false, id: null }; }
     finally { setSaving(false); }
@@ -281,10 +295,11 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
   }
 
   /** 先保存（本地写，绝不丢内容）→ 成功才推送这一条；保存失败不推送。 */
-  async function saveDraftAndSync(clicked: DraftState) {
+  async function saveDraftAndSync(clicked: DraftState): Promise<{ ok: boolean; id: string | null }> {
     const result = await saveDraft(clicked);
-    if (!result.ok || !result.id) return;
+    if (!result.ok || !result.id) return result;
     await pushOneNote(result.id);
+    return result;
   }
 
   /**
@@ -405,8 +420,26 @@ export function useQuickNoteDraftSave({ list, viewMode, tagDirectory, confirm, s
 
   /** 编辑器挂载/卸载登记（按草稿 id；两个 composer 并存时互不覆盖）。 */
   function handleEditorReady(draftId: string, api: QuickNoteEditorApi | null) {
-    if (api) draftEditorsRef.current.set(draftId, api);
-    else draftEditorsRef.current.delete(draftId);
+    if (api) {
+      draftEditorsRef.current.set(draftId, api);
+      // Q5：保存新建小记后，新草稿的编辑器挂载就绪 ⇒ 尝试把焦点还给新草稿（用户点了别处/开浮层则不抢）。
+      if (pendingCreateFocusDraftIdRef.current === draftId) {
+        pendingCreateFocusDraftIdRef.current = null;
+        if (pendingCreateFocusTimerRef.current !== null) {
+          window.clearTimeout(pendingCreateFocusTimerRef.current);
+          pendingCreateFocusTimerRef.current = null;
+        }
+        const tryRestore = () => {
+          const active = typeof document === "undefined" ? null : document.activeElement;
+          const overlayOpen = typeof document !== "undefined" && !!document.querySelector("dialog[open], .ln-overlay-surface");
+          if (!shouldRestoreCreateFocus(active, overlayOpen)) return;
+          api.focus();
+        };
+        // 内核就绪瞬间未必吃得下焦点 ⇒ 隔一拍再补一次。
+        window.setTimeout(tryRestore, 0);
+        window.setTimeout(tryRestore, 60);
+      }
+    } else draftEditorsRef.current.delete(draftId);
   }
 
   /**

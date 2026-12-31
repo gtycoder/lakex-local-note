@@ -72,6 +72,23 @@ export function registerLocalMarkdownIpc(ipc: IpcRegistrar, deps: LocalMarkdownI
     const registered = service.registerTempFiles(result.filePaths);
     return { state: registered.state, added: registered.added };
   });
+  /**
+   * 261231：拖入 .md / .markdown 文件（渲染层已用 preload webUtils 取真实路径）。
+   * 复用 service.registerTempFiles（realpath / 扩展名 / 常规文件 / 去重 / 持久化），不新写文件系统逻辑。
+   * 入参上限：最多取前 50 条；非字符串 / 空 / 单路径超过 4096 字符的条目非法跳过。
+   */
+  ipc.handle("local_md_register_dropped_files", (paths: unknown): LocalMarkdownOpenTempResult => {
+    const raw = Array.isArray(paths) ? paths : [];
+    const accepted: string[] = [];
+    for (const item of raw) {
+      if (accepted.length >= 50) break;
+      if (typeof item !== "string" || !item || item.length > 4096) continue;
+      if (accepted.includes(item)) continue; // 同一路径重复拖入只登记一次（已登记文件由 service 去重）
+      accepted.push(item);
+    }
+    const registered = service.registerTempFiles(accepted);
+    return { state: registered.state, added: registered.added };
+  });
 
   ipc.handle("local_md_create_file", (directoryId: string, parentRelPath: string, name: string): LocalMarkdownCreateResult =>
     service.createFile(directoryId, parentRelPath, name));

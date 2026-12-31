@@ -58,9 +58,11 @@ describe("桌面置顶区", () => {
     expect(document.querySelector(".sidebar-pinned")).toBeNull();
   });
 
-  it("顶部独立分组：标题「置顶」+ 分隔线 + 按存储顺序渲染入口", () => {
+  it("顶部独立分组：标题「置顶文档（仅本机）」+ 分隔线 + 按存储顺序渲染入口", () => {
     render(["n2", "n1"]);
-    expect(document.querySelector(".sidebar-pinned__header")?.textContent).toContain("置顶");
+    const header = document.querySelector(".sidebar-pinned__header");
+    expect(header?.textContent).toContain("置顶文档");
+    expect(header?.getAttribute("title")).toBe("置顶文档（仅本机）");
     expect(document.querySelector(".sidebar-pinned__divider")).not.toBeNull();
     expect(rows().map((row) => row.dataset.pinnedNodeId)).toEqual(["n2", "n1"]);
   });

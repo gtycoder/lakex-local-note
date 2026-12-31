@@ -55,7 +55,7 @@ export function useDocumentTabs<T extends DocumentTabLike>({
 
   const closeTab = useCallback(async (noteId: string) => {
     const tab = tabsRef.current.find((item) => item.noteId === noteId);
-    if (!tab) return;
+    if (!tab) return false;
     const pendingTimer = saveTimers.current.get(noteId);
     if (pendingTimer !== undefined) {
       window.clearTimeout(pendingTimer);
@@ -69,12 +69,12 @@ export function useDocumentTabs<T extends DocumentTabLike>({
         flushedCard ? { ...tab, dirty: true } : tab,
         () => persistTab(noteId),
       );
-      if (!proceed) return;
+      if (!proceed) return false;
     }
     clearScrollMemory(noteId);
     const currentTabs = tabsRef.current;
     const closedIndex = currentTabs.findIndex((item) => item.noteId === noteId);
-    if (closedIndex === -1) return;
+    if (closedIndex === -1) return false;
     let nextActiveId: string | null = null;
     if (activeNoteId === noteId) {
       // 261221：只在本空间内选相邻标签。原逻辑从全部 openTabs 取邻居 ⇒ 可能选中另一空间（日记）的 tab，
@@ -87,6 +87,7 @@ export function useDocumentTabs<T extends DocumentTabLike>({
     }
     setTabs((tabs) => tabs.filter((item) => item.noteId !== noteId));
     if (activeNoteId === noteId) setActiveNoteId(nextActiveId);
+    return true;
   }, [activeNoteId, clearScrollMemory, persistTab, saveTimers, setActiveNoteId, setTabs, tabsRef]);
 
   return { handleTabChange, reorderTabs, closeTab };

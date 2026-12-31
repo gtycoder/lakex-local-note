@@ -45,19 +45,21 @@ export function useDiarySpaceHandlers(options: UseDiarySpaceHandlersOptions) {
   /** 原生调用面（注入优先；下面的代码与 App 原文逐字一致，只换宿主）。 */
   const native: DiaryNativeApi = options.native ?? nativeModule;
 
-  /** 写「今天」：已存在就直接打开；否则走主进程 `diary_open_date`（单事务 ensure，连点只产生一篇）。
-   *  IPC 未接线时**明确出声**，绝不静默失败、也不在渲染层自己建文档。 */
+  /** 写「今天」（261231 D1 选 A = open 幂等）：今天已有就打开最新一篇（不新建）；没有才走主进程
+   *  `diary_open_date`（单事务 ensure，连点只产生一篇）。「再写一篇 / 新建今天」走独立入口
+   *  `handleDiaryCreateEntry`（`mode:"new"`）。IPC 未接线时**明确出声**，绝不静默失败、也不在渲染层自己建文档。 */
   const handleDiaryWriteToday = useCallback(async (dateKey: string) => {
     const todayKey = dateKey || formatDiaryDateKey();
     const plan = planDiaryOpen(treeNodes, todayKey);
     // core 的 existingNoteId 是**树节点 id**；打开文档要 noteFileId（两者不同，见 features/diary/diaryTree.ts）。
     const existingDocumentId = documentIdOfTreeNode(treeNodes, plan.existingNoteId);
-    if (existingDocumentId) { await openNote(existingDocumentId); return; }
+    // 261231：两条打开路径都显式按日记空间打开（与 onCreateEntry 同口径，tab 才归日记页签条）。
+    if (existingDocumentId) { await openNote(existingDocumentId, "", false, "diary"); return; }
     const outcome = await requestDiaryOpenDate(todayKey);
     if (!outcome.ok) { showNotice(diaryOpenErrorMessage(outcome)); return; }
     // 树来自主进程（新建的 笔记本/年组/月组/文档 只有重读才可见），随后照既有方式打开。
     await refreshTree();
-    await openNote(outcome.result.noteId);
+    await openNote(outcome.result.noteId, "", false, "diary");
   }, [treeNodes, openNote, refreshTree, showNotice]);
 
   /** 「转为文档」：把日记条目移到目标笔记本（**移动**，同一 note；正文/历史/回收站都跟着走）+ 落标题。

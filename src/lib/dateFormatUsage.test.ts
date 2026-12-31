@@ -81,12 +81,17 @@ describe("日期格式化单一来源（桌面 UI 禁止 toLocale*）", () => {
       "components/app/AssetsBrowser.tsx",
       "components/app/DraftRecoveryDialog.tsx",
       "components/app/RebuildDataBlock.tsx",
-      "features/diary/DiaryWorkspace.tsx",
       "features/editor/tablePasteGuard.ts",
     ];
     for (const rel of migrated) {
       // 6 个文件都在 src 下两级（../.. = src），桌面渲染层的既有 import 口径就是 "../../core/*"。
       expect(readFileSync(path.join(SRC, rel), "utf8"), rel).toContain('from "../../core/dateFormat"');
     }
+    // 261231 日记：人话日期 / 星期 / 时刻统一收口到 core/diary（内部走 core/dateFormat 的 formatHm），
+    // 桌面 DiaryWorkspace 不再直接格式化日期；这里同时钉住两层，防绕过单一来源回退到 toLocale。
+    expect(readFileSync(path.join(SRC, "features/diary/DiaryWorkspace.tsx"), "utf8")).toContain('from "../../core/diary"');
+    const diaryCore = readFileSync(path.join(SRC, "core/diary.ts"), "utf8");
+    expect(diaryCore).toContain('from "./dateFormat.js"');
+    expect(readFileSync(path.join(SRC, "features/diary/DiaryWorkspace.tsx"), "utf8")).not.toMatch(/toLocale(?:Date|Time)String\(/);
   });
 });

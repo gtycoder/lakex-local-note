@@ -56,6 +56,11 @@ export class QuickNoteTagService {
     return this.tags.reorder(orderedIds);
   }
 
+  /** 261231：恢复默认标签顺序（仅清本机手动序标记；设备本地视图，不计待同步、不进 wire）。 */
+  resetOrder(): QuickNoteTag[] {
+    return this.tags.resetManualOrder();
+  }
+
   /**
    * 删除标签（261105 定稿：**删除 = 缺席**）：只清关联，不删小记、不改正文。
    * - 物理删目录行，清除关联并更新文档关系版本；

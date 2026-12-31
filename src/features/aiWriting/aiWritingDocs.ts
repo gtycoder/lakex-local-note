@@ -7,7 +7,7 @@
 import type { QuickNoteListSummary, TreeNode } from "../../lib/types";
 import { TRASH_NOTEBOOK_ID } from "../../core/syncDecisions";
 import { diarySubtreeIds, moveTargetCandidates } from "../../core/diary";
-import type { AiWritingDocRef } from "../../core/aiWriting";
+import { buildAiWritingDocsBlock, type AiWritingDocContext, type AiWritingDocRef } from "../../core/aiWriting";
 
 export type AiWritingQuickGroupId =
   | "today-docs"
@@ -127,6 +127,47 @@ export function buildDocTitleMap(treeNodes: readonly TreeNode[]): Map<string, st
     if (node.nodeType === "note") map.set(node.noteFileId ?? node.id, node.title);
   }
   return map;
+}
+
+/**
+ * 文档 id → 所在笔记本标题（A4 输入卡资料清单：所在笔记本能从 tree 取则取）。
+ * 只收 note 节点；O(全树 × 深度)，调用方必须 useMemo([treeNodes])。
+ */
+export function buildDocNotebookMap(treeNodes: readonly TreeNode[]): Map<string, string> {
+  const byId = new Map(treeNodes.map((node) => [node.id, node]));
+  const map = new Map<string, string>();
+  for (const node of treeNodes) {
+    if (node.nodeType !== "note") continue;
+    const seen = new Set<string>();
+    let parentId = node.parentId;
+    while (parentId) {
+      if (seen.has(parentId)) break; // 防御坏数据环
+      seen.add(parentId);
+      const parent = byId.get(parentId);
+      if (!parent) break;
+      if (parent.nodeType === "notebook") {
+        map.set(node.noteFileId ?? node.id, parent.title);
+        break;
+      }
+      parentId = parent.parentId;
+    }
+  }
+  return map;
+}
+
+/**
+ * 资料是否发生预算截断（A4 发送后轻提示）。
+ *
+ * **不复制预算阈值**：直接看 core `buildAiWritingDocsBlock` 的既有输出——篇数被截
+ * （`【资料 N】` 头数量 < 传入篇数）或正文被截（输出带「…（已截断）」）。
+ * 不改 aiWritingContext 的读取 / 截断，也不改 core 的预算判断。
+ */
+export function aiWritingDocsBudgetTruncated(docs: readonly AiWritingDocContext[]): boolean {
+  if (docs.length === 0) return false;
+  const block = buildAiWritingDocsBlock(docs);
+  const included = block.match(/【资料 \d+】/g)?.length ?? 0;
+  if (included < docs.length) return true;
+  return block.includes("…（已截断）");
 }
 
 export type NotebookSelectionState = "none" | "some" | "all";

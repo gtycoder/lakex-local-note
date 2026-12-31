@@ -2,8 +2,13 @@
  * `+` 插入面板（Lakex SearchCardMenu 同构，261229）。
  *
  * 结构：搜索框（自动聚焦）→ 最近使用（label chips，最多 3 项）→ 基础（两列）/ 布局和样式 / 程序员（单列）
- * → 高亮块二级视图（13 种 Callout 类型 + 移除高亮块）。只收录 Markdown 能落盘的 7 个工具，
+ * → 高亮块二级视图（13 种 Callout 类型 + 移除高亮块）。`+` 面板只收录 Markdown 能落盘的 7 个工具，
  * Lakex 私有的画板 / 数据表 / 日历 / 附件 / 分栏 / 思维导图等不出现。
+ *
+ * 261231 第四轮：同一组件也服务 `/` 斜杠菜单（`groups` / `quickIcons` / `searchItems` / `recentCatalog`
+ * 可覆盖；`+` 面板不传时保持原 7 项与最近使用）。斜杠菜单额外有 Lakex 同款顶部图标行（12 个
+ * 作用在空块上的文本/标题/列表/链接/行内代码图标），搜索无结果时与 `+` 面板一样显示空态。
+ * 关闭统一由外层 Overlay 负责（Esc / 点外）。
  *
  * DOM 复用 Lakex 的 `.ne-ui-search-card-menu` / `.ne-menu-item-*` / `.ne-icon` 类与图标 sprite，
  * 几何来自已加载的 Lakex CSS，本文件只补交互与在 localMarkdown.css 里用 `--lake-*` 令牌覆盖主题。
@@ -18,6 +23,7 @@ import {
   readRecentLakexInsertKeys,
   rememberRecentLakexInsertKey,
   searchLakexInsertItems,
+  type LocalMdLakexInsertGroup,
   type LocalMdLakexInsertItem,
 } from "./insertMenuData";
 
@@ -60,6 +66,16 @@ export interface LocalMarkdownInsertPanelProps {
   readonly activeCalloutType?: string | null;
   /** 当前选区在 Callout 内时给出标签，二级面板提供「移除高亮块」。 */
   readonly calloutLabel?: string | null;
+  /** 分组数据；缺省 = `+` 面板 7 项。 */
+  readonly groups?: readonly LocalMdLakexInsertGroup[];
+  /** 顶部纯图标行（斜杠菜单）；缺省不显示。 */
+  readonly quickIcons?: readonly LocalMdLakexInsertItem[];
+  /** 搜索函数；缺省 `+` 面板搜索。 */
+  readonly searchItems?: (query: string) => readonly LocalMdLakexInsertItem[];
+  /** 最近使用只展示本菜单认识的条目；缺省 `+` 面板目录。 */
+  readonly recentCatalog?: Readonly<Record<string, LocalMdLakexInsertItem>>;
+  /** 初始高亮项（斜杠菜单默认选中第一个图标；`+` 面板保持不选中）。 */
+  readonly initialActiveIndex?: number;
   readonly onInsert: (item: LocalMdLakexInsertItem) => void;
   readonly onSelectCallout: (typeId: string) => void;
   readonly onRemoveCallout: () => void;
@@ -74,6 +90,11 @@ export function LocalMarkdownInsertPanel({
   autoFocusReady = true,
   activeCalloutType = null,
   calloutLabel = null,
+  groups = LAKEX_INSERT_GROUPS,
+  quickIcons = [],
+  searchItems = searchLakexInsertItems,
+  recentCatalog = LAKEX_INSERT_ITEM_BY_KEY,
+  initialActiveIndex = -1,
   onInsert,
   onSelectCallout,
   onRemoveCallout,
@@ -81,8 +102,8 @@ export function LocalMarkdownInsertPanel({
   const [view, setView] = useState<InsertView>("root");
   const [query, setQuery] = useState("");
   const [recentKeys, setRecentKeys] = useState<string[]>(() => readRecentLakexInsertKeys());
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [navMode, setNavMode] = useState<NavMode>("hover");
+  const [activeIndex, setActiveIndex] = useState(initialActiveIndex);
+  const [navMode, setNavMode] = useState<NavMode>(initialActiveIndex >= 0 ? "selected" : "hover");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const backRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -115,12 +136,12 @@ export function LocalMarkdownInsertPanel({
 
   const recentItems = useMemo(
     () => recentKeys
-      .map((key) => LAKEX_INSERT_ITEM_BY_KEY[key])
+      .map((key) => recentCatalog[key])
       .filter((item): item is LocalMdLakexInsertItem => Boolean(item)),
-    [recentKeys],
+    [recentKeys, recentCatalog],
   );
   const hasQuery = query.trim().length > 0;
-  const searchResults = useMemo(() => (hasQuery ? searchLakexInsertItems(query) : []), [hasQuery, query]);
+  const searchResults = useMemo(() => (hasQuery ? searchItems(query) : []), [hasQuery, query, searchItems]);
   const showEmpty = view === "root" && hasQuery && searchResults.length === 0;
 
   const actions = useMemo<InsertAction[]>(() => {
@@ -133,10 +154,11 @@ export function LocalMarkdownInsertPanel({
       return searchResults.map((item) => ({ kind: "item" as const, id: `search:${item.key}`, item }));
     }
     return [
+      ...quickIcons.map((item) => ({ kind: "item" as const, id: `quick:${item.key}`, item })),
       ...recentItems.map((item) => ({ kind: "item" as const, id: `recent:${item.key}`, item })),
-      ...LAKEX_INSERT_GROUPS.flatMap((group) => group.items.map((item) => ({ kind: "item" as const, id: `group:${group.key}:${item.key}`, item }))),
+      ...groups.flatMap((group) => group.items.map((item) => ({ kind: "item" as const, id: `group:${group.key}:${item.key}`, item }))),
     ];
-  }, [view, hasQuery, searchResults, recentItems, calloutLabel]);
+  }, [view, hasQuery, searchResults, recentItems, calloutLabel, quickIcons, groups]);
   const selectedId = activeIndex >= 0 ? actions[activeIndex]?.id ?? null : null;
 
   useEffect(() => {
@@ -314,6 +336,34 @@ export function LocalMarkdownInsertPanel({
         </div>
       ) : (
         <div className="ne-ui-card-menu-content">
+          {view === "root" && !hasQuery && quickIcons.length > 0 ? (
+            <div className="ne-menu-item-group icon" data-insert-group="quick">
+              <div className="ne-menu-item-group-content">
+                {quickIcons.map((item) => {
+                  const actionId = `quick:${item.key}`;
+                  const selected = selectedId === actionId;
+                  return (
+                    <button
+                      key={actionId}
+                      ref={(node) => setActionRef(actionId, node)}
+                      type="button"
+                      className={containerClass("ne-menu-item-container", selected)}
+                      data-insert-key={item.key}
+                      data-insert-quick="true"
+                      title={item.label}
+                      aria-label={item.label}
+                      disabled={disabled}
+                      onClick={() => runAction({ kind: "item", id: actionId, item })}
+                      onMouseEnter={() => handleHover(actionId)}
+                    >
+                      <span className="ne-menu-item-container-icon"><LakexIcon icon={item.icon} /></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {view === "root" && !hasQuery && recentItems.length > 0 ? (
             <div className="ne-menu-item-group label" data-insert-group="recent">
               {renderGroupTitle(RECENT_TITLE)}
@@ -351,7 +401,7 @@ export function LocalMarkdownInsertPanel({
           ) : null}
 
           {view === "root" && !hasQuery
-            ? LAKEX_INSERT_GROUPS.map((group) => (
+            ? groups.map((group) => (
               <div key={group.key} className={`ne-menu-item-group ${group.type}`} data-insert-group={group.key}>
                 {renderGroupTitle(group.title)}
                 <div className="ne-menu-item-group-content">

@@ -5,22 +5,33 @@
  * - 左栏 280px：年 → 月折叠清单。分组与排序**全部来自 core**（`diaryEntries` + `groupDiaryEntries`），
  *   组件里不得再算年/月（护栏见 diaryWorkspace.test.ts）。
  * - 主区：打开当天那篇，**复用 `EditorTab`**（不新写编辑器；内核仍走 React.lazy 边界）。
- * - 空态：一个「写今天」主按钮（懒建：只有用户点才走 IPC，不在进入空间时静默建文档）。
+ * - 今日卡（261231 D3）：替换头下全宽主按钮；主操作 = open 幂等「写今天 / 继续写今天」，
+ *   已写时另给「再写一篇」；主区空态只留温和引导 + 日历次入口（不再放第二个同义「写今天」）。
+ * - 月历（261231 D5/D9）：复用共享 `CalendarPanel`（有日记的日期加中性点）；选日期先识别当天条目，
+ *   0 篇走原新建确认，≥1 篇列当天条目 + 打开最新一篇 / 再写一篇。
+ * - 条目行（D4）：日号 + 星期（今天显示主题色「今天」）+ 同日多篇时刻；行尾常驻 ⋯；右键仍可用。
+ * - 往年今日（D6）：同月同日、跨年、可折叠；无匹配不占位。
+ * - 阅读（D8）：主区顶部人话日期 + 日记作用域阅读列宽/行高；存储标题仍是 `YYYY-MM-DD`。
  * - 左下：日记本状态（只读：图标 + 名字）。日记本固定不可变（261112 用户裁决）——不改名、不换图标、不排序。
  * - 搜索：入口只负责打开**现有全局搜索面板**（日记 = 文档，天然进 FTS；不新增索引）。
- *
- * **不做月历**（v1 明确不做：会与多维表月历撞「同一交互语义只有一套视觉」）。
  */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronRight, Feather, FileText, MoreVertical, NotebookPen, Pencil, Plus, Search, SmilePlus, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronRight, Feather, FileText, MoreHorizontal, NotebookPen, Pencil, Plus, Search, SmilePlus, Trash2 } from "lucide-react";
 import { NodeIconGlyph } from "../../components/ui/NodeIconGlyph";
 import {
+  diaryEntriesOnDate,
+  diaryEntryClock,
+  diaryEntryDateKeys,
+  diaryOnThisDay,
+  diaryTodaySummary,
+  diaryWeekdayLabel,
   formatDiaryDateKey,
+  formatDiaryDayLabel,
+  formatDiaryHumanDate,
   groupDiaryEntries,
   moveTargetCandidates,
   planDiaryConvert,
 } from "../../core/diary";
-import { formatHm } from "../../core/dateFormat";
 import { Menu } from "../../components/ui/Overlay";
 import { Popover } from "../../components/ui/ColorPalette";
 import { CalendarPanel } from "../../components/ui/CalendarPanel";
@@ -29,6 +40,8 @@ import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useConfirm } from "../../hooks/useConfirm";
 import { PublishDocDialog } from "../../components/app/PublishDocDialog";
 import { NamePromptDialog } from "../../components/app/NamePromptDialog";
+import { SpaceHeader } from "../../components/app/SpaceHeader";
+import { diaryPromptForDate } from "./diaryPrompts";
 
 /** 图标选择器（261113 桌面日记本设置）：与侧栏同一个懒加载边界（不把图标资源并进日记空间首屏）。 */
 const NodeIconPicker = lazy(() => import("../../components/app/NodeIconPicker").then((m) => ({ default: m.NodeIconPicker })));
@@ -68,11 +81,11 @@ export interface DiaryWorkspaceProps {
   editorPrefs: { fontSize: number; showToolbar?: boolean; floatingToolbar?: boolean; blockHandle?: boolean };
   /** 打开某篇已有日记（不建文档）。 */
   onOpenEntry: (noteId: string) => void;
-  /** 写今天：App 侧 planDiaryOpen → 已存在就打开，否则走 IPC `diary_open_date`。 */
+  /** 写今天（261231 D1 A）：open 幂等 —— App 侧 planDiaryOpen → 已存在就打开最新，否则走 IPC `diary_open_date`。 */
   onWriteToday: (dateKey: string) => void;
-  /** 新建某一天的日记（261109：一天允许多篇；加号=今天，选日期=任意历史日期，**永远新建**）。 */
+  /** 新建某一天的日记（261109：一天允许多篇；今日卡「再写一篇」/ 日历当天面板「再写一篇」/ 0 篇确认，**永远新建**）。 */
   onCreateEntry: (dateKey: string) => void;
-  /** 打开现有全局搜索面板（v1 全库范围，日记已进 FTS）。 */
+  /** 打开现有全局搜索面板（261217 起默认「日记」空间筛选，日记已进 FTS）。 */
   onOpenSearch: () => void;
   /** 「转为文档」：把该日记条目移到目标笔记本（换父节点 = 移动，不复制正文/历史）+ 落标题。
    *  title = 弹窗里用户确认的标题（默认是日期键，可改；空/未改由宿主决定是否跳过改名）。 */
@@ -94,13 +107,6 @@ interface YearNode {
   year: string;
   count: number;
   months: Array<{ month: string; entries: DiaryEntryView[] }>;
-}
-
-/** 时刻标签（同日多篇用）：只显示 HH:mm，空值回落为空串。 */
-function diaryClock(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return formatHm(date);
 }
 
 export function DiaryWorkspace(props: DiaryWorkspaceProps) {
@@ -128,6 +134,8 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
   const entries = useMemo(() => diaryEntryViews(treeNodes), [treeNodes]);
   const years: YearNode[] = useMemo(() => groupDiaryEntries(entries) as unknown as YearNode[], [entries]);
   const entryDocIds = useMemo(() => new Set(entries.map((entry) => entry.documentId)), [entries]);
+  /** 有日记的日期集合：月历只做中性点标记（D9），不读正文、不建第二套月历。 */
+  const entryDateKeys = useMemo(() => diaryEntryDateKeys(entries), [entries]);
   const notebook = useMemo(() => diaryNotebookOf(treeNodes), [treeNodes]);
   /** 「今天」必须**跨天自动刷新**：debug 版常驻过夜时没有 re-render，闭包里的今天会一直是昨天
    *  （261110 现场：昨天启动的实例今天点「＋」建出昨天的日记）。定时 + 回前台/可见性变化各刷新一次。 */
@@ -144,8 +152,14 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
     };
   }, []);
 
+  /** 今日卡（D3）与往年今日（D6）都来自 core 的同一份派生（与移动端今日卡同口径）。 */
+  const todaySummary = useMemo(() => diaryTodaySummary(entries, todayKey), [entries, todayKey]);
+  const onThisDay = useMemo(() => diaryOnThisDay(entries, todayKey), [entries, todayKey]);
+
   const [collapsedYears, setCollapsedYears] = useState<Set<string>>(() => new Set());
   const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(() => new Set());
+  /** 往年今日默认折叠（D6：侧栏空间有限，不打扰、不自动跳转）。 */
+  const [onThisDayOpen, setOnThisDayOpen] = useState(false);
   /** 日记本图标按钮的 ref 已随「换图标入口」一起删除（261112：日记本固定不可变）。 */
 
   /** 进入空间时**自动打开今天那篇（仅当它已存在）**：不存在就停在空态，等用户点「写今天」。
@@ -157,9 +171,9 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
     if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
     if (!notebook) return;
-    const todayEntry = entries.find((entry) => entry.dateKey === todayKey);
+    const todayEntry = todaySummary.todayEntries[0];
     if (todayEntry && todayEntry.documentId !== activeNoteId) onOpenEntry(todayEntry.documentId);
-  }, [active, notebook, entries, todayKey, activeNoteId, onOpenEntry]);
+  }, [active, notebook, todaySummary, todayKey, activeNoteId, onOpenEntry]);
 
   /** 右键菜单（条目级）：坐标锚点，走共用浮层定位（禁自己估算位置）。 */
   const [entryMenu, setEntryMenu] = useState<{ entry: DiaryEntryView; x: number; y: number } | null>(null);
@@ -175,14 +189,20 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
   );
   /** 正在挑选目标的条目：null = 不在转换流程里。 */
   const [convertEntry, setConvertEntry] = useState<DiaryEntryView | null>(null);
-  /** 「选日期新建」浮层（加号 = 今天，这里 = 任意日期）。
-   *  两段式：先弹**应用内月历**（kit 的 .ln-calendar，与多维表日期字段同源），选完再弹确认（保持原弹窗语义）。
-   *  261214：浮层改用与多维表日期字段同一个 `Popover`（.ln-popover + width 264）——.ln-menu 按内容收缩，
-   *  会把月历压成一条窄卡。 */
+  /** 「选择日期」浮层（261231 D5/D9）：先弹**应用内月历**（共享 CalendarPanel，与多维表日期字段同源、
+   *  有日记的日期带中性点），选完先识别当天条目：0 篇 → 原「新建」确认；≥1 篇 → 列当天条目 +
+   *  打开最新一篇 / 再写一篇。261214：浮层用与多维表日期字段同一个 `Popover`（width 264）。 */
   const [dateOpen, setDateOpen] = useState(false);
   const dateButtonRef = useRef<HTMLButtonElement>(null);
   const [pickDate, setPickDate] = useState(todayKey);
-  const [dateStage, setDateStage] = useState<"calendar" | "confirm">("calendar");
+  const [dateStage, setDateStage] = useState<"calendar" | "day" | "confirm">("calendar");
+  const pickedDateEntries = useMemo(() => diaryEntriesOnDate(entries, pickDate), [entries, pickDate]);
+  /** 打开日期浮层：每次从月历开始（不沿用上次停在的当天面板）。 */
+  const openDatePicker = () => {
+    setPickDate(formatDiaryDateKey());
+    setDateStage("calendar");
+    setDateOpen(true);
+  };
   /** 同一天多篇时行内显示时刻（HH:mm）区分；只有一篇仍显示「更新于」。 */
   const sameDayCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -213,58 +233,115 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
         className="diary-split"
       >
       <aside className="diary-dir" aria-label="日记目录">
-        <div className="diary-dir__head">
-          {/* 261113 用户裁决：日记本只开放「重命名 / 设置图标」（入口与 Android 日记页 ⋯ 对称）。 */}
+        <SpaceHeader glyph="diary" name="日记" className="diary-dir__head">
+          <button
+            type="button"
+            className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent"
+            aria-label="搜索日记"
+            title="搜索日记"
+            onClick={onOpenSearch}
+          >
+            <Search size={14} aria-hidden="true" />
+          </button>
+          <button
+            ref={dateButtonRef}
+            type="button"
+            className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent"
+            aria-label="选择日期"
+            title="选择日期"
+            onClick={openDatePicker}
+          >
+            <CalendarDays size={15} aria-hidden="true" />
+          </button>
+          {/* 261113 用户裁决：日记本只开放「重命名 / 设置图标」；低频入口收进头部的「更多」。 */}
           {notebook && (
             <button
               ref={notebookButtonRef}
               type="button"
-              className="ln-iconbtn ln-iconbtn--compact"
+              className="ln-iconbtn ln-iconbtn--compact ln-iconbtn--accent"
               aria-label="日记本设置"
               title="日记本设置"
+              aria-haspopup="menu"
+              aria-expanded={notebookMenu !== null}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect();
                 setNotebookMenu({ x: rect.left, y: rect.bottom + 4 });
               }}
             >
-              <MoreVertical size={14} />
+              <MoreHorizontal size={14} aria-hidden="true" />
             </button>
           )}
-          {/* 261110 用户点单定稿：头部按钮左→右 = 搜索、日历、＋（＋始终最右）；
-              语义不变——搜索 = 打开既有全局搜索面板，日历 = 选日期新建，＋ = 今天新建。 */}
-          <button
-            type="button"
-            className="ln-iconbtn ln-iconbtn--compact"
-            aria-label="搜日记（全库范围，含日记）"
-            title="搜日记（全库范围，含日记）"
-            onClick={onOpenSearch}
-          >
-            <Search size={14} />
-          </button>
-          <button
-            ref={dateButtonRef}
-            type="button"
-            className="ln-iconbtn ln-iconbtn--compact"
-            aria-label="选择日期新建日记"
-            title="选择日期新建日记"
-            onClick={() => {
-              setPickDate(formatDiaryDateKey());
-              setDateStage("calendar");
-              setDateOpen(true);
-            }}
-          >
-            <CalendarDays size={15} />
-          </button>
-          <button
-            type="button"
-            className="ln-iconbtn ln-iconbtn--compact"
-            aria-label="新建今天的日记"
-            title="新建今天的日记"
-            onClick={() => onCreateEntry(formatDiaryDateKey())}
-          >
-            <Plus size={15} />
-          </button>
-        </div>
+        </SpaceHeader>
+        {/* 今日卡（261231 D3）：替换上一轮的头下全宽「写今天」槽位，不叠加第二个入口。
+            D1 选 A：主操作 = open 幂等（今天有则打开最新，没有则建）；已写时另给「再写一篇」。 */}
+        <section className="diary-today" aria-label="今日">
+          <div className="diary-today__head">
+            <h2 className="diary-today__label">今天</h2>
+            <span className="diary-today__date">{todaySummary.dayLabel}</span>
+          </div>
+          <p className="diary-today__status">
+            {todaySummary.wroteToday ? `已写 ${todaySummary.todayCount} 篇，可继续写` : "还没有写"}
+          </p>
+          <div className="diary-today__actions">
+            <button
+              type="button"
+              className="ln-btn ln-btn--primary ln-btn--compact diary-today__write"
+              aria-label={todaySummary.wroteToday ? "继续写今天的日记" : "写今天的日记"}
+              title={todaySummary.wroteToday ? "继续写今天的日记" : "写今天的日记"}
+              onClick={() => onWriteToday(todayKey)}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              <span>{todaySummary.wroteToday ? "继续写今天" : "写今天"}</span>
+            </button>
+            {todaySummary.wroteToday && (
+              <button
+                type="button"
+                className="ln-btn ln-btn--secondary ln-btn--compact"
+                aria-label="再写一篇今天的日记"
+                title="再写一篇今天的日记"
+                onClick={() => onCreateEntry(todayKey)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>再写一篇</span>
+              </button>
+            )}
+          </div>
+        </section>
+        {/* 往年今日（261231 D6）：只在有同月同日历史条目时占位；默认折叠、不通知、不自动跳转。 */}
+        {onThisDay.length > 0 && (
+          <section className="diary-otd" aria-label="往年今日">
+            <button
+              type="button"
+              className="diary-year__head"
+              aria-expanded={onThisDayOpen}
+              onClick={() => setOnThisDayOpen((open) => !open)}
+            >
+              <ChevronRight size={14} className={"diary-caret" + (onThisDayOpen ? " is-open" : "")} aria-hidden="true" />
+              <span className="diary-year__label">往年今日</span>
+              <span className="diary-year__count">{onThisDay.length} 篇</span>
+            </button>
+            {onThisDayOpen && (
+              <div className="diary-otd__list">
+                {onThisDay.map((entry) => {
+                  const clock = diaryEntryClock(entry);
+                  return (
+                    <button
+                      key={entry.nodeId}
+                      type="button"
+                      className="diary-otd__item ln-row"
+                      title={entry.dateKey}
+                      aria-label={`打开 ${entry.dateKey}${clock ? " " + clock : ""} 的日记`}
+                      onClick={() => onOpenEntry(entry.documentId)}
+                    >
+                      <span className="diary-otd__year">{entry.dateKey.slice(0, 4)} 年</span>
+                      <span className="diary-otd__time">{clock || entry.dateKey.slice(5)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
         <div className="diary-tree ln-scroll" role="tree" aria-label="年 / 月">
           {years.length === 0 ? (
             <p className="diary-tree__empty">还没有日记。写下今天的这一篇，从今天开始。</p>
@@ -297,28 +374,59 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
                         <span className="diary-month__label">{month.month} 月</span>
                         <span className="diary-year__count">{month.entries.length}</span>
                       </button>
-                      {monthOpen && month.entries.map((entry) => (
-                        <button
-                          key={entry.nodeId}
-                          type="button"
-                          role="treeitem"
-                          aria-selected={entry.documentId === activeNoteId}
-                          className={"diary-entry ln-row" + (entry.documentId === activeNoteId ? " is-selected" : "")}
-                          onClick={() => onOpenEntry(entry.documentId)}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            setEntryMenu({ entry, x: event.clientX, y: event.clientY });
-                          }}
-                          title={entry.dateKey}
-                        >
-                          <span className="diary-entry__day">{entry.dateKey.slice(8, 10)}</span>
-                          <span className="diary-entry__title ln-ellipsis">{entry.dateKey}</span>
-                          {/* 同一天多篇（261109）时用时刻区分，否则同名行分不清。 */}
-                          {(sameDayCounts.get(entry.dateKey) ?? 0) > 1 && (
-                            <span className="diary-entry__time">{diaryClock(entry.createdAt)}</span>
-                          )}
-                        </button>
-                      ))}
+                      {monthOpen && month.entries.map((entry) => {
+                        const isTodayEntry = entry.dateKey === todayKey;
+                        const showClock = (sameDayCounts.get(entry.dateKey) ?? 0) > 1;
+                        const clock = showClock ? diaryEntryClock(entry) : "";
+                        const selected = entry.documentId === activeNoteId;
+                        return (
+                          <div
+                            key={entry.nodeId}
+                            role="treeitem"
+                            tabIndex={0}
+                            aria-selected={selected}
+                            aria-label={`打开 ${entry.dateKey}${clock ? " " + clock : ""} 的日记`}
+                            title={entry.dateKey}
+                            className={"diary-entry ln-row" + (selected ? " is-selected" : "")}
+                            onClick={() => onOpenEntry(entry.documentId)}
+                            onKeyDown={(event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                onOpenEntry(entry.documentId);
+                              }
+                            }}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              setEntryMenu({ entry, x: event.clientX, y: event.clientY });
+                            }}
+                          >
+                            <span className="diary-entry__day">{entry.dateKey.slice(8, 10)}</span>
+                            {/* D4：行内只留日号 + 星期（今天用主题色「今天」）；完整日期在 title / aria-label。 */}
+                            <span className={"diary-entry__weekday" + (isTodayEntry ? " is-today" : "")}>
+                              {isTodayEntry ? "今天" : diaryWeekdayLabel(entry.dateKey)}
+                            </span>
+                            {/* 同一天多篇（261109）时用时刻区分，否则同名行分不清。 */}
+                            {showClock && clock && <span className="diary-entry__time">{clock}</span>}
+                            <button
+                              type="button"
+                              className="ln-iconbtn ln-iconbtn--compact diary-entry__more"
+                              aria-label={`日记操作 ${entry.dateKey}${clock ? " " + clock : ""}`}
+                              title="更多操作"
+                              aria-haspopup="menu"
+                              aria-expanded={entryMenu?.entry.nodeId === entry.nodeId}
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                const rect = event.currentTarget.getBoundingClientRect();
+                                setEntryMenu({ entry, x: rect.left, y: rect.bottom + 4 });
+                              }}
+                            >
+                              <MoreHorizontal size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}
@@ -339,6 +447,13 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
       </aside>
 
       <section className="diary-main" aria-label="日记正文">
+        {/* D8 阅读排版：主区顶部以人话日期展示；存储标题仍是 YYYY-MM-DD（EditorTab 仍收 dateKey）。
+            正文里旧的机器日期标题由 diary.css 在 .diary-main 作用域内隐藏，不污染其它空间。 */}
+        {activeTab && (
+          <header className="diary-readhead">
+            <h2 className="diary-readhead__date">{formatDiaryHumanDate(activeTab.title) || activeTab.title}</h2>
+          </header>
+        )}
         {activeTab ? (
           <Suspense fallback={<p className="diary-main__loading">正在打开日记…</p>}>
             <EditorTab
@@ -352,7 +467,7 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
               outlineEnhance={outlineEnhance}
               onChange={() => onContentChange(activeTab.noteId)}
               prefs={editorPrefs}
-              // 261213：日记也是 Lake 文档 ⇒ 正文开头展示标题（标题就是日期，只读；改名入口不开放）。
+              // 存储契约不变：标题即日期（YYYY-MM-DD）、只读、改名入口不开放；人话日期只是主区展示层（D8）。
               title={activeTab.title}
               titleReadOnly
               pathTitle={null}
@@ -362,21 +477,20 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
           </Suspense>
         ) : (
           <div className="diary-empty">
-            <h2 className="diary-empty__title">{notebook ? "今天还没有写" : "还没有日记本"}</h2>
-            <p className="diary-empty__hint">
-              {notebook
-                ? "日记按天一篇，标题就是日期。点下面开始写今天这一篇。"
-                : "日记放在一个独立的日记本里（与文档同一套存储）。写今天时会自动建好它。"}
-            </p>
-            <button type="button" className="ln-btn ln-btn--primary" onClick={() => onWriteToday(formatDiaryDateKey())}>
-              <NotebookPen size={15} aria-hidden="true" />写今天
+            {/* D2 空态去技术化：不解释存储/标题机制；今日卡已承担主 CTA，这里不再放第二个同义「写今天」。 */}
+            <h2 className="diary-empty__title">今天还没有写</h2>
+            <p className="diary-empty__hint">记录今天的一件小事、一个念头，或一句总结。</p>
+            <p className="diary-empty__prompt">今日一问：{diaryPromptForDate(todayKey)}</p>
+            <button type="button" className="ln-btn ln-btn--secondary" onClick={openDatePicker}>
+              <CalendarDays size={15} aria-hidden="true" />从日历选一天
             </button>
           </div>
         )}
       </section>
       </SplitPane>
 
-      {/* 条目右键菜单（新建浮层只挂一条动作；位置走共用 usePopoverPosition，禁自己估算）。 */}
+      {/* 条目菜单（右键 / 行尾 ⋯ 共用；位置走共用 usePopoverPosition，禁自己估算）：
+          打开 = 行点击、「今天再写一篇」= 新增动作、转为文档 / 转为小记 / 删除 = 既有右键动作。 */}
       {entryMenu && (
         <Menu
           surfaceRef={entryMenuPos.surfaceRef}
@@ -384,6 +498,25 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
           onDismiss={() => setEntryMenu(null)}
           aria-label="日记条目操作"
         >
+          <button
+            type="button"
+            role="menuitem"
+            className="ln-menu__item"
+            onClick={() => { onOpenEntry(entryMenu.entry.documentId); setEntryMenu(null); }}
+          >
+            <NotebookPen size={15} aria-hidden="true" />
+            <span>打开</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="ln-menu__item"
+            onClick={() => { onCreateEntry(todayKey); setEntryMenu(null); }}
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>今天再写一篇</span>
+          </button>
+          <div className="context-menu-sep" />
           <button
             type="button"
             role="menuitem"
@@ -484,14 +617,59 @@ export function DiaryWorkspace(props: DiaryWorkspaceProps) {
         </Suspense>
       )}
 
-      {/* 选日期新建（261109）：加号 = 今天；这里 = 任意日期，永远新建一篇。 */}
+      {/* 选择日期（261231 D5/D9）：先识别已有条目 —— 0 篇走原「新建」确认；≥1 篇列当天条目 +
+          打开最新一篇 / 再写一篇。月历 = 共享原语（带中性点），不造第二套日期选择器。 */}
       <Popover open={dateOpen} anchor={dateButtonRef.current} onClose={() => setDateOpen(false)} width={264}>
           {dateStage === "calendar" ? (
-            /* 月历 = 共享原语（与多维表日期字段同一实现），不再是系统 date picker。 */
+            /* 月历 = 共享原语（与多维表日期字段同一实现）；有日记的日期由 hasDot 画中性点（D9）。 */
             <CalendarPanel
               value={pickDate}
-              onPick={(dateKey) => { setPickDate(dateKey); setDateStage("confirm"); }}
+              hasDot={(dateKey) => entryDateKeys.has(dateKey)}
+              onPick={(dateKey) => {
+                setPickDate(dateKey);
+                setDateStage(entries.some((entry) => entry.dateKey === dateKey) ? "day" : "confirm");
+              }}
             />
+          ) : dateStage === "day" && pickedDateEntries.length > 0 ? (
+            <div className="diary-day-panel">
+              <div className="diary-day-panel__head">
+                <span className="diary-day-panel__date">{formatDiaryDayLabel(pickDate) || pickDate}</span>
+              </div>
+              <div className="diary-day-panel__list ln-scroll">
+                {pickedDateEntries.map((entry) => {
+                  const clock = diaryEntryClock(entry);
+                  return (
+                    <button
+                      key={entry.nodeId}
+                      type="button"
+                      className="diary-day-panel__item ln-row"
+                      title={entry.dateKey}
+                      aria-label={`打开 ${entry.dateKey}${clock ? " " + clock : ""} 的日记`}
+                      onClick={() => { onOpenEntry(entry.documentId); setDateOpen(false); }}
+                    >
+                      <span className="diary-day-panel__clock">{clock || entry.dateKey.slice(5)}</span>
+                      <span className="diary-day-panel__open">打开</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="diary-day-panel__actions">
+                <button
+                  type="button"
+                  className="ln-btn ln-btn--primary ln-btn--compact"
+                  onClick={() => { onOpenEntry(pickedDateEntries[0].documentId); setDateOpen(false); }}
+                >
+                  打开最新一篇
+                </button>
+                <button
+                  type="button"
+                  className="ln-btn ln-btn--secondary ln-btn--compact"
+                  onClick={() => { onCreateEntry(pickDate); setDateOpen(false); }}
+                >
+                  再写一篇
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="diary-date-picker">
               <span className="diary-date-picker__value">{pickDate}</span>

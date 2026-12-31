@@ -7,14 +7,31 @@ import { useConfirm } from "../../hooks/useConfirm";
 import { native } from "../../lib/native";
 import { getNativeErrorMessage } from "../../lib/nativeErrors";
 import type { QuickNoteTagSummary } from "../../core/quickNoteTags";
+import { normalizedTagName } from "../tags/tagsModel";
+import {
+  MERGE_TAG_HINT,
+  deleteTagConfirmOptions,
+  mergeTagConfirmOptions,
+  renameTagConflictConfirmOptions,
+  tagNotice,
+  type TagMergeImpact,
+} from "../tags/tagManageCopy";
+
+/** 标签管理行：可带文档/小记拆分计数（标签空间传入）；缺省时退回 QuickNoteTagSummary.count。 */
+export interface QuickNoteTagManagerTag extends QuickNoteTagSummary {
+  docCount?: number;
+  quickNoteCount?: number;
+}
 
 interface QuickNoteTagManagerProps {
   open: boolean;
-  tags: readonly QuickNoteTagSummary[];
+  tags: readonly QuickNoteTagManagerTag[];
   onClose(): void;
   /** 任一写操作完成后刷新目录与列表（工作区提供）。 */
   onChanged(): Promise<void>;
   onError(message: string): void;
+  /** 轻提示（App showNotice 注入；未接入时不弹）。 */
+  onNotify?(message: string): void;
 }
 
 /**
@@ -22,7 +39,7 @@ interface QuickNoteTagManagerProps {
  * 标签表是唯一来源；删除只清除所有关联，不删除文档或小记（用户 261024 定稿）。
  * 261105：**顺序是设备本地视图**（不参与同步）；置顶功能已整体删除。
  */
-export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }: QuickNoteTagManagerProps) {
+export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError, onNotify }: QuickNoteTagManagerProps) {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -46,43 +63,73 @@ export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }:
     return tags.filter((tag) => tag.name.toLocaleLowerCase().includes(needle));
   }, [tags, query]);
 
-  async function run(action: () => Promise<unknown>): Promise<void> {
+  /** 写入成功返回 true；失败经 onError 提示并返回 false（调用方据此决定是否给轻提示）。 */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     try {
       await action();
       await onChanged();
+      return true;
     } catch (reason) {
       onError(getNativeErrorMessage(reason));
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
+  function impactOf(tag: QuickNoteTagManagerTag): TagMergeImpact {
+    return typeof tag.docCount === "number" && typeof tag.quickNoteCount === "number"
+      ? { docCount: tag.docCount, quickNoteCount: tag.quickNoteCount }
+      : { total: tag.count };
+  }
+
+  /** 当前目录的归一化重名检测（NFC/空白折叠同后端 normalizeQuickNoteTag；不含自身）。 */
+  function findNameClash(name: string, excludeId: string): QuickNoteTagManagerTag | null {
+    const normalized = normalizedTagName(name);
+    if (!normalized) return null;
+    return tags.find((tag) => tag.id !== excludeId && normalizedTagName(tag.name) === normalized) ?? null;
+  }
+
+  /** 合并统一写通道（合并按钮与改名撞名确认后走同一条）。 */
+  async function applyMerge(source: QuickNoteTagManagerTag, target: QuickNoteTagManagerTag): Promise<boolean> {
+    const ok = await run(() => native.mergeQuickNoteTags(source.id, target.id));
+    if (ok) {
+      setMergeSource(null);
+      setEditingId(null);
+      onNotify?.(tagNotice.merged(source.name, target.name));
+    }
+    return ok;
+  }
+
   async function saveRename(tag: QuickNoteTagSummary): Promise<void> {
     const name = editName.trim();
     if (!name || name === tag.name) { setEditingId(null); return; }
-    await run(() => native.updateQuickNoteTag(tag.id, { name }));
+    const row = tag as QuickNoteTagManagerTag;
+    const clash = findNameClash(name, tag.id);
+    if (clash) {
+      // T2：命中已有标签绝不静默合并——先问「合并到已有标签」或「换个名字」；取消保留编辑态。
+      if (!(await confirm(renameTagConflictConfirmOptions(tag.name, clash.name, impactOf(row))))) return;
+      await applyMerge(row, clash);
+      return;
+    }
+    const ok = await run(() => native.updateQuickNoteTag(tag.id, { name }));
     setEditingId(null);
+    if (ok) onNotify?.(tagNotice.renamed(name));
   }
 
   async function remove(tag: QuickNoteTagSummary): Promise<void> {
-    if (!(await confirm({
-      title: `删除标签「${tag.name}」？`,
-      body: `将从 ${tag.count} 条关联中移除该标签，不会删除文档或小记。`,
-      confirmText: "删除标签",
-    }))) return;
-    await run(() => native.deleteQuickNoteTag(tag.id));
+    if (!(await confirm(deleteTagConfirmOptions(tag.name, impactOf(tag as QuickNoteTagManagerTag))))) return;
+    const ok = await run(() => native.deleteQuickNoteTag(tag.id));
+    if (!ok) return;
     if (mergeSource?.id === tag.id) setMergeSource(null);
+    onNotify?.(tagNotice.deleted(tag.name));
   }
 
   async function merge(source: QuickNoteTagSummary, target: QuickNoteTagSummary): Promise<void> {
-    if (!(await confirm({
-      title: `把「${source.name}」合并到「${target.name}」？`,
-      body: "合并后源标签消失，受影响的文档与小记保留。",
-      confirmText: "合并",
-    }))) return;
-    await run(() => native.mergeQuickNoteTags(source.id, target.id));
-    setMergeSource(null);
+    // 与标签空间目录 ⋯「合并到…」同一确认文案与处理路径（先确认、再执行）。
+    if (!(await confirm(mergeTagConfirmOptions(source.name, target.name, impactOf(source as QuickNoteTagManagerTag))))) return;
+    await applyMerge(source as QuickNoteTagManagerTag, target as QuickNoteTagManagerTag);
   }
 
   function drop(targetId: string): void {
@@ -107,6 +154,7 @@ export function QuickNoteTagManager({ open, tags, onClose, onChanged, onError }:
         {mergeSource ? (
           <div className="quick-note-tag-manager__merge">
             <p>把“{mergeSource.name}”合并到：</p>
+            <p className="quick-note-tag-manager__hint">{MERGE_TAG_HINT}</p>
             <div className="quick-note-tag-manager__list">
               {tags.filter((tag) => tag.id !== mergeSource.id).map((tag) => (
                 <button key={tag.id} type="button" className="ln-row qn-tag-merge-row" disabled={busy} onClick={() => void merge(mergeSource, tag)}>

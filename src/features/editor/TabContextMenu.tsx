@@ -7,7 +7,7 @@
  * 语义（思源式）：关闭 / 关闭其他 / 关闭全部 / 关闭左侧 / 关闭右侧 / 钉住；**钉住的标签不参与批量关闭**，
  * 由调用方在 handler 里跳过（菜单只负责发动作）。
  */
-import { ArrowLeftRight, ChevronsLeft, ChevronsRight, Pin, X, XCircle, XSquare } from "lucide-react";
+import { ArrowLeftRight, ChevronsLeft, ChevronsRight, Pin, RotateCcw, X, XCircle, XSquare } from "lucide-react";
 import { Menu } from "../../components/ui/Overlay";
 import { usePopoverPosition } from "../../hooks/usePopoverPosition";
 import { useHeldValue } from "../../hooks/useHeldValue";
@@ -32,13 +32,16 @@ export interface TabContextMenuProps {
   onCloseLeft: () => void;
   onCloseRight: () => void;
   onCloseAll: () => void;
+  /** 刚关闭的知识库页签数（K2）：>0 且在知识库标签条时显示「重新打开关闭的页签」。 */
+  closedTabCount?: number;
+  onReopenClosedTab?: () => void;
   canCloseOthers: boolean;
   hasLeft: boolean;
   hasRight: boolean;
   onClose: () => void;
 }
 
-export function TabContextMenu({ open = true, x, y, split, pinned, allowPin = true, onTogglePin, onCloseTab, onCloseOthers, onCloseLeft, onCloseRight, onCloseAll, canCloseOthers, hasLeft, hasRight, onClose }: TabContextMenuProps) {
+export function TabContextMenu({ open = true, x, y, split, pinned, allowPin = true, onTogglePin, onCloseTab, onCloseOthers, onCloseLeft, onCloseRight, onCloseAll, closedTabCount = 0, onReopenClosedTab, canCloseOthers, hasLeft, hasRight, onClose }: TabContextMenuProps) {
   // 坐标菜单统一走「先量尺寸、贴底翻上方」的共用定位（不再按 210/280 估算高度夹取）
   const { surfaceRef, style } = usePopoverPosition({ open, at: { x, y } });
   // 常驻后关闭瞬间定位状态归零 ⇒ 退场相位继续用最后一次落点（否则 fixed 表面会跳到文档流位置）。
@@ -60,7 +63,13 @@ export function TabContextMenu({ open = true, x, y, split, pinned, allowPin = tr
       {hasRight && <button className="ln-menu__item" role="menuitem" onClick={() => { onCloseRight(); onClose(); }}><ChevronsRight size={15} /><span>关闭右侧</span></button>}
       {allowPin && <>
         <div className="context-menu-sep" />
-        <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }}><Pin size={15} /><span>{pinned ? "取消钉住" : "钉住"}</span></button>
+        <button className="ln-menu__item" role="menuitem" onClick={() => { onTogglePin(); onClose(); }} title={pinned ? "取消钉住页签" : "钉住页签，关闭其他时保留"}><Pin size={15} aria-hidden="true" /><span>{pinned ? "取消钉住" : "钉住"}</span></button>
+      </>}
+      {onReopenClosedTab && closedTabCount > 0 && <>
+        <div className="context-menu-sep" />
+        <button className="ln-menu__item" role="menuitem" onClick={() => { onReopenClosedTab(); onClose(); }} title="重新打开刚关闭的页签（⇧⌘T）">
+          <RotateCcw size={15} aria-hidden="true" /><span className="ln-menu__label">重新打开关闭的页签</span><span className="ln-menu__hint">⇧⌘T</span>
+        </button>
       </>}
     </Menu>
   );

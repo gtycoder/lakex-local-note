@@ -47,7 +47,7 @@ const FILES = [
   "mobile/usheet/usheet-chrome.css", // 261021：表格 Yuque 式 chrome（40px 工具条 / 21px 公式栏 / 锚定卡片 / 32px 底栏 / 阅读态 5 项）；旧底部 dock 路线已覆盖
   "mobile/ai/ai.css", // 261023：AI 全屏功能页（布局 + 对话流 + Markdown）；控件复用 kit/floating 原语
   "mobile/diary/diary.css", // 261109：日记页（只补月分组小标题；行/卡/页头全部复用 kit 与设置页原语）
-  "mobile/ui/monthCalendar.css", // 261110：月历格子原语（多维表日期 Sheet / 日历视图 / 日记「按日期新建」共用一份视觉）
+  "mobile/ui/monthCalendar.css", // 261110：月历格子原语（多维表日期 Sheet / 日历视图 / 日记「选择日期」共用一份视觉）
   "mobile/bitable/mobileBitable.css", // 261030：多维表 P0（视图页签 / 表单填写 / 卡片布局 / 只读详情 / 视图配置）；令牌取值，无字面量
   "mobile/board/board.css", // 261103 task-4：移动端画板（Drawnix）编辑态工具条几何；vendor >720px 的竖向轨被遗留 translateY(-50%) 顶出视口，这里夹回可视区（≤720px 横轨保持 vendor 原样）
   "mobile/notebook/notePaneSkeleton.css", // 261119 F-E：表格/多维表/手写板首开的同构骨架几何（填充复用 .mb-skel；对拍护栏 notePaneSkeleton.geometry.test.ts）
