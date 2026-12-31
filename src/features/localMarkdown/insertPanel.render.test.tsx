@@ -102,7 +102,7 @@ describe("Lakex 风格 + 插入面板", () => {
     expect(itemKeys(host)).toEqual(["image", "table", "quote", "hr", "callout", "codeBlock", "mathBlock"]);
 
     const text = host.textContent ?? "";
-    for (const expected of ["图片", "上传本地图片或粘贴截图", "![]()", "表格", "插入可直接编辑的表格", "引用", "插入引用格式", "分割线", "高亮块", "用彩色背景来高亮提示", "代码块", "支持多种语言和主题切换", "公式", "支持 LaTeX 语法"]) {
+    for (const expected of ["图片", "从本机选择图片或粘贴截图", "![]()", "表格", "插入可直接编辑的表格", "引用", "插入引用格式", "分割线", "高亮块", "用彩色背景来高亮提示", "代码块", "支持多种语言和主题切换", "公式", "支持 LaTeX 语法"]) {
       expect(text).toContain(expected);
     }
     for (const banned of ["正文", "标题1", "无序列表", "待办列表", "行内代码", "画板", "流程图", "思维导图", "数据表", "日历", "附件", "分栏", "折叠块"]) {

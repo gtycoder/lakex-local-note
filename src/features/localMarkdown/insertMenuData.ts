@@ -99,7 +99,7 @@ export const LAKEX_INSERT_GROUPS: readonly LocalMdLakexInsertGroup[] = [
       {
         key: "image",
         label: "图片",
-        description: "上传本地图片或粘贴截图",
+        description: "从本机选择图片或粘贴截图",
         keywords: ["图片", "tupian", "tp", "image", "img", "photo", "picture"],
         markdownHint: "![]()",
         icon: "insert-image",

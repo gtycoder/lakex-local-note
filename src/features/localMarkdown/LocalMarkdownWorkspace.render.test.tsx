@@ -924,6 +924,14 @@ describe("LocalMarkdownWorkspace（261228 / 261229 多目录 + 笔记本式侧�
     expect(document.body.textContent).toContain("已复制相对路径");
   });
 
+  it("代码块复制成功给出轻提示（Lakex viewer 同口径；不改复制内容）", async () => {
+    await render();
+    await act(async () => { fileRow("a.md").click(); });
+    await flush(20);
+    await act(async () => { (editor.props!.onCopyCode as (code: string) => void)("console.log(1)"); });
+    expect(document.querySelector(".mdstudio-banner[role=status]")?.textContent).toContain("已复制代码");
+  });
+
   it("更多选项：在文件列表中显示当前文件会展开目录根并滚动到活动行", async () => {
     await render();
     await act(async () => { fileRow("a.md").click(); });

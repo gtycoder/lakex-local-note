@@ -67,6 +67,8 @@ export interface LocalMarkdownEditorProps {
   findActiveIndex?: number;
   onFindMatches?: (report: FindMatchReport) => void;
   onError?: (message: string) => void;
+  /** 代码块复制成功（Lakex viewer 同款反馈）：由宿主展示轻提示；不改变复制内容。 */
+  onCopyCode?: (code: string) => void;
 }
 
 const CREPE_LOCALE_ZH: Partial<CrepeLocale> = {
@@ -185,6 +187,7 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
   const importImageRef = useRef(props.importImage);
   const importRemoteImageRef = useRef(props.importRemoteImage);
   const onRemoteImageErrorRef = useRef(props.onRemoteImageError);
+  const onCopyCodeRef = useRef(props.onCopyCode);
   const remoteImageGateRef = useRef(props.remoteImageGate);
   const onDocChangeRef = useRef(props.onDocChange);
   const onStatsRef = useRef(props.onStats);
@@ -207,6 +210,7 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
   importImageRef.current = props.importImage;
   importRemoteImageRef.current = props.importRemoteImage;
   onRemoteImageErrorRef.current = props.onRemoteImageError;
+  onCopyCodeRef.current = props.onCopyCode;
   remoteImageGateRef.current = props.remoteImageGate;
   onDocChangeRef.current = props.onDocChange;
   onStatsRef.current = props.onStats;
@@ -326,7 +330,11 @@ const WysiwygMarkdownEditor = forwardRef<WysiwygHandle, Omit<LocalMarkdownEditor
             [Crepe.Feature.Mdx]: false,
           },
           featureConfigs: {
-            [Crepe.Feature.CodeMirror]: { theme: localCodeBlockTheme },
+            [Crepe.Feature.CodeMirror]: {
+              theme: localCodeBlockTheme,
+              // 复制按钮本身由 Crepe 写剪贴板；成功后再通知宿主给轻提示（Lakex viewer「复制成功」同口径）。
+              onCopy: (text: string) => { onCopyCodeRef.current?.(text); },
+            },
             // 261231 第四轮：`/` 菜单完全由 LocalMarkdownSlashMenu 接管（自带触发 + Lakex SearchCardMenu 面板）。
             // 关掉 Crepe 默认的文本/列表/高级分组并给一个空 renderMenu：Crepe 的 SlashProvider 仍做定位/监听但
             // 不渲染任何内容、分组筛到 0 会自动 hide；localMarkdown.css 同时把 .milkdown-slash-menu 兜底隐藏。

@@ -2152,6 +2152,7 @@ export default function LocalMarkdownWorkspace({ visible = true, topbarLeading, 
                   importImage={importImage}
                   importRemoteImage={importRemoteImage}
                   onRemoteImageError={(message) => setFileError(message)}
+                  onCopyCode={() => showActionNotice("已复制代码")}
                   remoteImageGate={remoteImageGateRef.current}
                   onSaveRequest={() => void saveCurrentRef.current()}
                   onToggleSourceMode={() => toggleSourceModeRef.current()}
